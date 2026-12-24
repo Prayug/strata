@@ -91,8 +91,8 @@ function EventStudy() {
             <div className="flex flex-col gap-1.5">
               {f.conds.map((c: string, i: number) => (
                 <div key={i} className="flex items-start gap-1">
-                  <ExprInput className="flex-1" value={c} onChange={(v) => setF({ ...f, conds: f.conds.map((x: string, j: number) => (j === i ? v : x)) })} onValid={(ok) => setValid((m) => (m[i] === ok ? m : { ...m, [i]: ok }))} />
-                  <Button size="iconSm" variant="ghost" className="mt-0.5" onClick={() => setF({ ...f, conds: f.conds.filter((_: string, j: number) => j !== i) })}><X /></Button>
+                  <ExprInput className="flex-1" aria-label={`Rule ${i + 1}`} value={c} onChange={(v) => setF({ ...f, conds: f.conds.map((x: string, j: number) => (j === i ? v : x)) })} onValid={(ok) => setValid((m) => (m[i] === ok ? m : { ...m, [i]: ok }))} />
+                  <Button size="iconSm" variant="ghost" className="mt-0.5" aria-label={`Remove rule ${i + 1}`} onClick={() => setF({ ...f, conds: f.conds.filter((_: string, j: number) => j !== i) })}><X /></Button>
                 </div>
               ))}
               {f.conds.length === 0 && <div className="text-2xs text-faint">No rule: every session is measured (this is the baseline).</div>}

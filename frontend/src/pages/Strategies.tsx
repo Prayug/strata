@@ -49,7 +49,7 @@ export default function Strategies() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Saved Strategies" sub={<span className="text-2xs text-muted">{rows.length} strategies</span>}>
-        <Input sz="sm" className="w-52" placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input sz="sm" className="w-52" aria-label="Find a strategy" placeholder="Filter…" value={q} onChange={(e) => setQ(e.target.value)} />
         <Button disabled={sel.length < 2} onClick={() => setCompare(true)}><GitCompare /> Compare {sel.length > 1 ? sel.length : ""}</Button>
         <Button variant="ghost" onClick={() => seed.mutate()}><Sparkles /> Add examples</Button>
         <Button variant="primary" onClick={() => nav("/builder")}><Blocks /> New</Button>

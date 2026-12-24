@@ -43,7 +43,18 @@ export default function Optimize() {
 
 type PSel = { path: string; label: string; kind: string; current: any; on: boolean; min: number; max: number; step: number };
 
-function toMin(t: string) { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); }
+/** Minutes after midnight of an entry time as a strategy writes it: "10:30", "open" or "close"; ten o'clock when it is none of these. */
+function toMin(t: string) {
+  const w = String(t).trim().toLowerCase(), [h, m] = w.split(":").map(Number);
+  return w === "open" ? 570 : w === "close" ? 960 : Number.isFinite(h * 60 + (m || 0)) ? h * 60 + (m || 0) : 600;
+}
+const toClock = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+/** A time of day, taken once it is whole; what is half typed is left alone, and put right on leaving the field. */
+function Clock({ value, onChange, name }: { value: number; onChange: (min: number) => void; name: string }) {
+  const [text, setText] = useState<string | null>(null);
+  return <input className="field field-sm num w-16" aria-label={name} value={text ?? toClock(value)} onBlur={() => setText(null)}
+    onChange={(e) => { const t = e.target.value; setText(t); if (/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)) onChange(toMin(t)); }} />;
+}
 const NICE = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500];
 const nice = (x: number) => NICE.find((n) => n >= x - 1e-9) ?? x;
 
@@ -108,23 +119,22 @@ function NewStudy() {
           </Field>
           <span className="text-2xs text-muted pb-1.5">{b.start} → {b.end} · ${(b.capital.initial_capital / 1000).toFixed(0)}k · {b.execution.fill_model} fills (from builder settings)</span>
         </div>
-        <Panel title="Parameters to sweep" right={<span className="text-2xs text-muted">{active.length} selected · grid {total.toLocaleString()} combinations</span>}>
+        <Panel title="Parameters to sweep" right={<span className="text-2xs text-muted">{active.length} selected · {total.toLocaleString()} {total === 1 ? "combination" : "combinations"} in a grid</span>}>
           {opt.isLoading ? <Loading /> : (
             <div className="overflow-x-auto"><table className="tbl">
-              <thead><tr><th /><th>Parameter</th><th>Path</th><th className="r">Current</th><th className="r">From</th><th className="r">To</th><th className="r">Step</th><th className="r">Values</th></tr></thead>
+              <thead><tr><th /><th>Parameter</th><th className="r">Current</th><th>From</th><th>To</th><th>Step</th><th className="r">Values</th></tr></thead>
               <tbody>
                 {sel.map((p, i) => (
                   <tr key={p.path} className={cn(!p.on && "opacity-60")}>
-                    <td><Switch checked={p.on} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, on: v } : x)))} /></td>
-                    <td className="text-fg">{p.label}</td>
-                    <td className="font-mono text-2xs text-faint max-w-56 truncate" title={p.path}>{p.path.replace("strategies.0.", "")}</td>
+                    <td><Switch aria-label={`Try several values of ${p.label}`} checked={p.on} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, on: v } : x)))} /></td>
+                    <td className="text-fg" title={p.path.replace("strategies.0.", "")}>{p.label}</td>
                     <td className="r num">{String(p.current)}</td>
                     {(["min", "max", "step"] as const).map((k) => (
-                      <td key={k} className="r w-24">
+                      <td key={k}>
                         {p.kind === "time" && k !== "step" ? (
-                          <input className="field field-sm num w-20" value={`${String(Math.floor(p[k] / 60)).padStart(2, "0")}:${String(p[k] % 60).padStart(2, "0")}`} onChange={(e) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: toMin(e.target.value) } : x)))} />
+                          <Clock name={`${p.label}, ${k === "min" ? "from" : "to"}`} value={p[k]} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v } : x)))} />
                         ) : (
-                          <NumInput sz="sm" className="w-20" value={p[k]} step={p.step} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v ?? 0 } : x)))} />
+                          <NumInput sz="sm" className="w-16" aria-label={`${p.label}, ${k === "min" ? "from" : k === "max" ? "to" : "step"}`} value={p[k]} step={p.step} onChange={(v) => setSel((s) => s.map((x, j) => (j === i ? { ...x, [k]: v ?? 0 } : x)))} />
                         )}
                       </td>
                     ))}

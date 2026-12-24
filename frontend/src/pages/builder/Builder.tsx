@@ -141,7 +141,7 @@ export default function Builder() {
       )}
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-bg-1 px-3 py-1.5">
         <Blocks className="size-4 text-accent" />
-        <Input className="h-7 w-64 bg-transparent border-transparent hover:border-line-2 text-sm font-semibold" value={s.name} onChange={(e) => setStrategy((x) => { x.name = e.target.value; })} />
+        <Input className="h-7 w-64 bg-transparent border-transparent hover:border-line-2 text-sm font-semibold" aria-label="Name of the strategy" value={s.name} onChange={(e) => setStrategy((x) => { x.name = e.target.value; })} />
         {b.dirty && <span className="text-2xs text-warn">● unsaved</span>}
         <Select className="w-32" value={s.symbol} onChange={(v) => setStrategy((x) => { x.symbol = v; })} options={symbolOpts.some((o) => o.value === s.symbol) ? symbolOpts : [{ value: s.symbol, label: s.symbol }, ...symbolOpts]} />
         {modeled && <span className="rounded-[2px] border border-warn/60 bg-warn/10 px-1.5 py-px text-[10px] font-semibold tracking-wider text-warn">MODELED PREMIUMS</span>}
@@ -163,9 +163,9 @@ export default function Builder() {
         </Menu>
         <div className="flex items-center gap-1 ml-2">
           <span className="label">Range</span>
-          <Input sz="sm" type="date" className="w-[118px] num" value={b.start} onChange={(e) => patch({ start: e.target.value })} />
+          <Input sz="sm" type="date" className="w-[118px] num" aria-label="From" value={b.start} onChange={(e) => patch({ start: e.target.value })} />
           <span className="text-faint">→</span>
-          <Input sz="sm" type="date" className="w-[118px] num" value={b.end} onChange={(e) => patch({ end: e.target.value })} />
+          <Input sz="sm" type="date" className="w-[118px] num" aria-label="To" value={b.end} onChange={(e) => patch({ end: e.target.value })} />
         </div>
         <span className="flex-1" />
         <Menu>
@@ -206,7 +206,7 @@ export default function Builder() {
             </div>
           </div>
         </RPanel>
-        <Separator />
+        <Separator aria-label="Width of the sections" />
         <RPanel defaultSize="50%" minSize="35%">
           <div className="flex h-full flex-col">
             <div className="flex h-8 shrink-0 items-center gap-0 border-b border-line px-2">
@@ -225,7 +225,7 @@ export default function Builder() {
             </div>
           </div>
         </RPanel>
-        <Separator />
+        <Separator aria-label="Width of the preview" />
         <RPanel defaultSize="33%" minSize="22%" className="bg-bg-1">
           <PreviewPanel />
         </RPanel>

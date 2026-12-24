@@ -63,7 +63,7 @@ function RunList() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title="Backtests" sub={<span className="text-2xs text-muted">{rows.length} runs</span>}>
-        <Input sz="sm" className="w-52" placeholder="Search: name, symbol, id, pricing…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input sz="sm" className="w-52" aria-label="Search the runs" placeholder="Search: name, symbol, id, pricing…" value={q} onChange={(e) => setQ(e.target.value)} />
         <Segmented value={kind} onChange={setKind} options={[{ value: "backtest,portfolio,study", label: "All" }, { value: "backtest", label: "Option backtests" }, { value: "study", label: "Market studies" }, { value: "portfolio", label: "Portfolios" }]} />
       </PageHeader>
       <div className="min-h-0 flex-1">

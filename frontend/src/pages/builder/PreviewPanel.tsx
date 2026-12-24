@@ -61,10 +61,10 @@ export function PreviewPanel() {
         <SyntheticBadge on={d?.synthetic} />
         <span className="flex-1" />
         <Tip content="Reference session for contract selection (latest stored session on or before this date)">
-          <Input sz="sm" type="date" className="w-[118px] num" value={previewDay || d?.date || ""} min={d?.available_days?.[0]} max={d?.available_days?.[1]}
+          <Input sz="sm" type="date" className="w-[118px] num" aria-label="Day of the preview" value={previewDay || d?.date || ""} min={d?.available_days?.[0]} max={d?.available_days?.[1]}
             onChange={(e) => patch({ previewDay: e.target.value || null })} />
         </Tip>
-        <Select sz="sm" className="w-[64px]" value={previewTime} onChange={(v) => patch({ previewTime: v })} options={TIMES} />
+        <Select sz="sm" className="w-[64px]" aria-label="Time of the preview" value={previewTime} onChange={(v) => patch({ previewTime: v })} options={TIMES} />
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {q.isLoading && <Loading label="Resolving contracts" />}

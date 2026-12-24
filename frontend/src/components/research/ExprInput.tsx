@@ -43,7 +43,7 @@ export function ExprReference({ onInsert }: { onInsert: (sig: string) => void })
   );
 }
 
-export function ExprInput({ value, onChange, className, placeholder, onValid }: { value: string; onChange: (v: string) => void; className?: string; placeholder?: string; onValid?: (ok: boolean) => void }) {
+export function ExprInput({ value, onChange, className, placeholder, onValid, "aria-label": name }: { value: string; onChange: (v: string) => void; className?: string; placeholder?: string; "aria-label"?: string; onValid?: (ok: boolean) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [intraday, setIntraday] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -68,7 +68,7 @@ export function ExprInput({ value, onChange, className, placeholder, onValid }: 
   return (
     <div className={cn("flex flex-col gap-0.5", className)}>
       <div className="flex items-center gap-1">
-        <Input ref={ref} sz="sm" spellCheck={false} className={cn("font-mono text-2xs", err && "border-down/60")} value={value} placeholder={placeholder || "previous_session.return_pct <= -3"} onChange={(e) => onChange(e.target.value)} />
+        <Input ref={ref} sz="sm" aria-label={name} spellCheck={false} className={cn("font-mono text-2xs", err && "border-down/60")} value={value} placeholder={placeholder || "previous_session.return_pct <= -3"} onChange={(e) => onChange(e.target.value)} />
         <ExprReference onInsert={insert} />
       </div>
       {err ? <span className="text-2xs text-down">{err}</span> : intraday ? <span className="text-2xs text-info">needs intraday bars - sessions with only daily bars are excluded and reported</span> : null}

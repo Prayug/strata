@@ -37,9 +37,9 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 ));
 
 /** Number input that tolerates empty / partial edits and commits numbers (or null). */
-export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix }: {
+export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix, "aria-label": name }: {
   value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowNull?: boolean;
-  className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string;
+  className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string; "aria-label"?: string;
 }) {
   const [text, setText] = React.useState(value === null || value === undefined ? "" : String(value));
   React.useEffect(() => {
@@ -51,6 +51,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
       <input
         className={cn("field num pr-1", sz === "sm" && "field-sm", suffix && "pr-6")}
         value={text}
+        aria-label={name}
         placeholder={placeholder}
         inputMode="decimal"
         onChange={(e) => {
@@ -88,11 +89,11 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
   );
 }
 
-export function Select<T extends string>({ value, onChange, options, className, sz = "md", disabled }: {
-  value: T; onChange: (v: T) => void; options: (T | { value: T; label: string })[]; className?: string; sz?: "sm" | "md"; disabled?: boolean;
+export function Select<T extends string>({ value, onChange, options, className, sz = "md", disabled, "aria-label": name }: {
+  value: T; onChange: (v: T) => void; options: (T | { value: T; label: string })[]; className?: string; sz?: "sm" | "md"; disabled?: boolean; "aria-label"?: string;
 }) {
   return (
-    <select disabled={disabled} className={cn("field cursor-pointer", sz === "sm" && "field-sm", className)}
+    <select disabled={disabled} aria-label={name} className={cn("field cursor-pointer", sz === "sm" && "field-sm", className)}
       value={value} onChange={(e) => onChange(e.target.value as T)}>
       {options.map((o) => {
         const v = typeof o === "string" ? o : o.value;
@@ -103,9 +104,9 @@ export function Select<T extends string>({ value, onChange, options, className, 
   );
 }
 
-export function Switch({ checked, onChange, className }: { checked: boolean; onChange: (v: boolean) => void; className?: string }) {
+export function Switch({ checked, onChange, className, "aria-label": name }: { checked: boolean; onChange: (v: boolean) => void; className?: string; "aria-label"?: string }) {
   return (
-    <SwitchP.Root checked={checked} onCheckedChange={onChange} className={cn("relative h-3.5 w-6 shrink-0 rounded-full bg-bg-4 data-[state=checked]:bg-accent/80 transition-colors border border-line-2", className)}>
+    <SwitchP.Root checked={checked} aria-label={name} onCheckedChange={onChange} className={cn("relative h-3.5 w-6 shrink-0 rounded-full bg-bg-4 data-[state=checked]:bg-accent/80 transition-colors border border-line-2", className)}>
       <SwitchP.Thumb className="block h-2.5 w-2.5 rounded-full bg-fg transition-transform translate-x-[1px] data-[state=checked]:translate-x-[11px]" />
     </SwitchP.Root>
   );

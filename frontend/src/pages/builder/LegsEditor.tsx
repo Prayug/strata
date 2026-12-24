@@ -74,8 +74,8 @@ function LegRow({ leg, legs, onChange, onDup, onRemove }: { leg: LegSpec; legs: 
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("grid grid-cols-[16px_36px_56px_44px_48px_92px_1fr_auto] items-center gap-1.5 rounded-sm border border-line-2 bg-bg-2 px-1.5 py-1", leg.side === "sell" ? "shadow-[inset_2px_0_0_var(--color-down)]" : "shadow-[inset_2px_0_0_var(--color-up)]")}>
-      <button {...attributes} {...listeners} className="cursor-grab text-faint hover:text-fg-2 touch-none"><GripVertical className="size-3.5" /></button>
-      <Input sz="sm" className="font-mono" value={leg.id} onChange={(e) => {
+      <button {...attributes} {...listeners} aria-label="Move this leg" className="cursor-grab text-faint hover:text-fg-2 touch-none"><GripVertical className="size-3.5" /></button>
+      <Input sz="sm" className="font-mono" aria-label="Name of the leg" value={leg.id} onChange={(e) => {
         const v = e.target.value.replace(/[^\w-]/g, "");
         if (v && !legs.some((x) => x.id === v && x !== leg)) onChange((l) => { l.id = v; });
       }} />
@@ -84,29 +84,29 @@ function LegRow({ leg, legs, onChange, onDup, onRemove }: { leg: LegSpec; legs: 
       {stock ? <span className="text-2xs text-muted text-center">STOCK</span> : (
         <button onClick={() => onChange((l) => { l.right = l.right === "C" ? "P" : "C"; })} className="h-6 rounded-sm border border-line-2 text-xs font-mono hover:border-faint">{leg.right === "C" ? "CALL" : "PUT"}</button>
       )}
-      <NumInput sz="sm" value={leg.quantity} min={1} onChange={(v) => onChange((l) => { l.quantity = Math.max(1, Math.round(v ?? 1)); })} suffix={stock ? "sh" : "x"} />
+      <NumInput sz="sm" aria-label={stock ? "Shares" : "Contracts"} value={leg.quantity} min={1} onChange={(v) => onChange((l) => { l.quantity = Math.max(1, Math.round(v ?? 1)); })} suffix={stock ? "sh" : "x"} />
       {stock ? <span /> : (
         <div className="flex items-center gap-0.5">
-          <NumInput sz="sm" className="w-11" value={leg.dte} min={0} onChange={(v) => onChange((l) => { l.dte = Math.max(0, Math.round(v ?? 0)); })} />
-          <Select sz="sm" className="w-[46px] px-1 text-2xs" value={leg.dte_mode || "nearest"} onChange={(v) => onChange((l) => { l.dte_mode = v; })}
+          <NumInput sz="sm" className="w-11" aria-label="Days to expiration" value={leg.dte} min={0} onChange={(v) => onChange((l) => { l.dte = Math.max(0, Math.round(v ?? 0)); })} />
+          <Select sz="sm" className="w-[46px] px-1 text-2xs" aria-label="How the expiration is chosen" value={leg.dte_mode || "nearest"} onChange={(v) => onChange((l) => { l.dte_mode = v; })}
             options={[{ value: "nearest", label: "≈" }, { value: "exact", label: "=" }, { value: "at_least", label: "≥" }, { value: "at_most", label: "≤" }]} />
         </div>
       )}
       {stock ? <span className="text-2xs text-faint">filled at the underlying price ± stock slippage</span> : (
         <div className="flex items-center gap-1 min-w-0">
-          <Tip content={METHOD_HINT[m]}><span><Select sz="sm" className="w-[104px]" value={m} onChange={(v) => onChange((l) => {
+          <Tip content={METHOD_HINT[m]}><span><Select sz="sm" className="w-[104px]" aria-label="How the strike is chosen" value={m} onChange={(v) => onChange((l) => {
             l.strike.method = v;
             l.strike.value = { delta: 0.2, premium: 1, pct_otm: 2, atm_offset: 0, fixed: 400, leg_offset: l.right === "P" ? -5 : 5 }[v];
             l.strike.ref_leg = v === "leg_offset" ? legs.find((x) => x.id !== l.id && x.kind !== "stock")?.id ?? null : null;
             l.strike.unit = "points";
           })} options={Object.entries(METHOD_LABEL).map(([value, label]) => ({ value: value as StrikeMethod, label }))} /></span></Tip>
           {m === "leg_offset" && (
-            <Select sz="sm" className="w-16" value={leg.strike.ref_leg || ""} onChange={(v) => onChange((l) => { l.strike.ref_leg = v; })}
+            <Select sz="sm" className="w-16" aria-label="Measured from which leg" value={leg.strike.ref_leg || ""} onChange={(v) => onChange((l) => { l.strike.ref_leg = v; })}
               options={legs.filter((x) => x.id !== leg.id && x.kind !== "stock").map((x) => x.id)} />
           )}
-          <NumInput sz="sm" className="w-16" value={leg.strike.value} step={m === "delta" ? 0.01 : m === "premium" ? 0.05 : 1} onChange={(v) => onChange((l) => { l.strike.value = v ?? 0; })} />
+          <NumInput sz="sm" className="w-16" aria-label="Strike value" value={leg.strike.value} step={m === "delta" ? 0.01 : m === "premium" ? 0.05 : 1} onChange={(v) => onChange((l) => { l.strike.value = v ?? 0; })} />
           {(m === "leg_offset" || m === "atm_offset") && (
-            <Select sz="sm" className="w-[66px]" value={leg.strike.unit || "points"} onChange={(v) => onChange((l) => { l.strike.unit = v; })} options={[{ value: "points", label: "pts" }, { value: "strikes", label: "strikes" }, { value: "pct", label: "%" }]} />
+            <Select sz="sm" className="w-[66px]" aria-label="Unit of the strike distance" value={leg.strike.unit || "points"} onChange={(v) => onChange((l) => { l.strike.unit = v; })} options={[{ value: "points", label: "pts" }, { value: "strikes", label: "strikes" }, { value: "pct", label: "%" }]} />
           )}
         </div>
       )}
@@ -114,7 +114,7 @@ function LegRow({ leg, legs, onChange, onDup, onRemove }: { leg: LegSpec; legs: 
         {!stock && (
           <Popover>
             <PopoverTrigger asChild>
-              <Button size="iconSm" variant="ghost" className={cn(filters > 0 && "text-accent")} title="Filters: IV, spread, liquidity, DTE bounds, group"><SlidersHorizontal /></Button>
+              <Button size="iconSm" variant="ghost" className={cn(filters > 0 && "text-accent")} title="Filters: IV, spread, liquidity, DTE bounds, group" aria-label="Filters of this leg"><SlidersHorizontal /></Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-72 p-2.5">
               <div className="label mb-2">Leg {leg.id} · contract filters</div>
@@ -133,8 +133,8 @@ function LegRow({ leg, legs, onChange, onDup, onRemove }: { leg: LegSpec; legs: 
             </PopoverContent>
           </Popover>
         )}
-        <Tip content="Duplicate leg"><Button size="iconSm" variant="ghost" onClick={onDup}><Copy /></Button></Tip>
-        <Tip content="Remove leg"><Button size="iconSm" variant="ghost" onClick={onRemove} disabled={legs.length <= 1}><Trash2 /></Button></Tip>
+        <Tip content="Duplicate leg"><Button size="iconSm" variant="ghost" aria-label="Duplicate this leg" onClick={onDup}><Copy /></Button></Tip>
+        <Tip content="Remove leg"><Button size="iconSm" variant="ghost" aria-label="Remove this leg" onClick={onRemove} disabled={legs.length <= 1}><Trash2 /></Button></Tip>
       </div>
     </div>
   );
