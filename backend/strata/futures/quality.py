@@ -55,10 +55,63 @@ def _jumps(frame: pl.DataFrame) -> list[tuple[str, int, str]]:
     return out
 
 
+def _hm(minute: int) -> str:
+    return f"{minute // 60 % 24:02d}:{minute % 60:02d}"
+
+
+def _clock(f: pl.DataFrame, bs: int, known: bool) -> tuple[bool | None, str]:
+    """(whether the bars' clock is read rightly, what shows it). Futures trade from 18:00 to 17:00 New York, so bars of whole sessions leave one hour
+    of the day empty, the daily halt, and bars of the day session alone begin at 09:30. The busiest hour shows neither: read an hour or six wrong it
+    still falls on the open or the close. None: the bars cannot tell. `known`: an index future of Strata's own list, whose day session is known."""
+    if bs > 3600:
+        return None, ""
+    f = f.with_columns(pl.col("ts").dt.convert_time_zone(T.NY).dt.date().alias("_d"))
+    on = pl.concat([f.select(((pl.col("_m") // 30 + k) % 48).alias("slot"), "_d") for k in range(max(1, bs // 1800))]).unique().group_by("slot").len()
+    seen = np.zeros(48)  # on how many days each half hour of the day has a bar, against the half hour seen most often
+    seen[on["slot"].to_numpy()] = on["len"].to_numpy() / on["len"].max()
+    rest, begins = 0, 0  # the longest stretch of half hours without bars, and the half hour that ends it
+    for a in range(48):
+        k = 0
+        while k < 48 and seen[(a + k) % 48] < .1:
+            k += 1
+        if k > rest:
+            rest, begins = k, (a + k) % 48
+    if rest == 0:
+        return (False, "bars start in the daily halt, from 17:00 to 18:00 New York, as often as at other times of the day: the file's clock is read wrongly, or it changes inside the file"
+                ) if known and bs <= 1800 and min(seen[34], seen[35]) >= .5 else (None, "")
+    if min(seen[begins], seen[(begins - rest - 1) % 48]) < .5:
+        return None, ""  # no clear edge: too few trades in those hours
+    start = int(f.filter(pl.col("_m") // 30 == begins).group_by("_d").agg(pl.col("_m").min())["_m"].mode().min())  # type: ignore[arg-type]
+    far = lambda m: {30: "half an hour", 60: "an hour"}.get(abs(m)) or (f"{abs(m) // 60} hours" if m % 60 == 0 else f"{abs(m) // 60} and a half hours")  # noqa: E731
+    beside = lambda m: "late" if m > 0 else "early"  # noqa: E731
+    dated = lambda m: (f"{'a bar' if bs < 3600 else 'an hour'} {beside(m)}: the file dates a bar when it {'ends' if m > 0 else 'begins'}, and it was read the other way"  # noqa: E731
+                       + (f", or its clock was read an hour {beside(m)}" if bs == 3600 else ""))
+    if rest <= 3:
+        off, halted = (start - 18 * 60 + 720) % 1440 - 720, f.filter(pl.col("_m") == 17 * 60)["_d"].n_unique() >= .5 * f["_d"].n_unique()
+        if known and abs(off) == bs // 60 and (off < 0 or halted):
+            return False, f"a day's first bar starts at {_hm(start)} New York and not at 18:00, {dated(off)}"
+        if begins == 36:
+            return True, "In these bars a day starts at 18:00 New York, after the daily halt, so the file's clock is read rightly."
+        off = ((begins - 36) * 30 + 720) % 1440 - 720
+        return (False, f"the daily halt of these futures, from 17:00 to 18:00 New York, lies from {_hm((begins - rest) % 48 * 30)} to {_hm(begins * 30)} in these bars: "
+                       f"the file's clock is read {far(off)} {beside(off)}") if known else (None, "")
+    if 32 <= rest <= 36 and known:
+        off = start - (9 * 60 + 30)
+        if off == 0:
+            return True, "In these bars a day starts at 09:30 New York, when the day session opens, so the file's clock is read rightly."
+        if abs(off) == bs // 60:
+            return False, f"a day's first bar starts at {_hm(start)} New York and not at 09:30, when the day session opens, {dated(off)}"
+        if off % 60 == 0:
+            return False, (f"in these bars a day starts at {_hm(start)} New York, and the day session opens at 09:30: if they are of the day session, the file's clock is read "
+                           f"{far(off)} {beside(off)}")
+    return None, ""
+
+
 def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, duplicates_dropped: int | None = None,
-           rolls: pl.DataFrame | None = None, first: list[tuple[str, int, str]] = ()) -> dict:
+           rolls: pl.DataFrame | None = None, first: list[tuple[str, int, str]] = (), about: list[tuple[str, int, str]] = ()) -> dict:
     """`findings`: what was found, each with its kind, count and words, the ones that can make a figure wrong before the others; `warnings` are
-    the same words alone. `first`: findings of the reader of a file, which come right after the doubted prices."""
+    the same words alone. `about`: findings of the reader of a file on the file as a whole, which are said before all others; `first`: those on
+    single rows, which come right after the doubted prices."""
     n = frame.height
     out: dict = {"series": info.series_id, "provider": info.provider, "res": info.res, "kind": info.kind, "bars": n,
                  "first": None, "last": None, "trade_dates": 0, "warnings": [], "findings": [], "usable_for": []}
@@ -68,7 +121,10 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         out["warnings"].append(words)
     bs = info.bar_seconds
     daily = bs >= 86400
-    for finding in (*(() if daily else _jumps(frame)), *first):
+    f, right, shown = None if daily or n == 0 else _ny_minutes(frame), None, ""
+    if f is not None and spec.calendar != "always":
+        right, shown = _clock(f, bs, spec.root in T.BUILTIN_SPECS)
+    for finding in (*about, *([("time_zone", 1, shown)] if right is False else []), *(() if daily else _jumps(frame)), *first):
         say(*finding)
     if n == 0:
         say("no_bars", 0, "no bars")
@@ -101,18 +157,19 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
     if out["future_dated"]:
         say("future", out["future_dated"], f"{out['future_dated']} {_bars(out['future_dated'])} dated after today ({today}) or later than now: not a recorded price; check the file's dates")
     out["zero_volume_share"] = round(float((vol == 0).sum()) / n, 6) if vol.null_count() < n else None
-    if not daily:
-        f = _ny_minutes(frame)
+    if f is not None:
         out["in_break"] = int(f.filter((pl.col("_m") >= 17 * 60) & (pl.col("_m") < 18 * 60)).height) if spec.calendar != "always" else None
         out["outside_week"] = int(f.filter(((pl.col("_wd") == 5) & (pl.col("_m") >= 17 * 60)) | (pl.col("_wd") == 6)
                                            | ((pl.col("_wd") == 7) & (pl.col("_m") < 18 * 60))).height) if spec.calendar != "always" else None
         byh = f.group_by("_h").agg(pl.col("volume").sum()).sort("volume", descending=True)
         top = int(byh["_h"][0]) if byh.height and vol.null_count() < n else None
-        # F-150: the busiest hour of a handful of bars says nothing about the time zone: judged only with a day of bars or more
-        judged = top is not None and n >= TZ_CHECK_MIN_BARS
-        out["timezone_check"] = {"busiest_ny_hour": top, "ok": (top in (9, 10, 15)) if judged else None, "bars_needed": TZ_CHECK_MIN_BARS}
-        if judged and top not in (9, 10, 15) and spec.calendar != "always":
+        # F-150: the busiest hour of a handful of bars says nothing about the time zone: judged only with a day of bars or more. It can show a wrong
+        # clock where the hours of trading do not, never a right one: an hour's shift at the open passes it.
+        if right is None and top is not None and n >= TZ_CHECK_MIN_BARS and top not in (9, 10, 15) and spec.calendar != "always":
+            right = False
             say("time_zone", 1, f"the busiest New York hour is {top}:00, not 09:00-10:00 or 15:00-16:00: the time zone may be read wrongly")
+        out["timezone_check"] = {"busiest_ny_hour": top, "ok": right, "bars_needed": TZ_CHECK_MIN_BARS,
+                                 "words": shown if right else None if right is False or spec.calendar == "always" else "Whether the file's clock is read rightly cannot be told from these bars."}
         # users r2 A14: a file of regular hours only made every trade date look cut short ("early closes") while the check said nothing
         outside = int(f.filter((pl.col("_m") < 9 * 60 + 30) | (pl.col("_m") >= 16 * 60)).height)
         out["bars_outside_regular_hours"] = outside if spec.calendar != "always" else None

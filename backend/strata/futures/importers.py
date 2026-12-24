@@ -10,14 +10,12 @@ from pathlib import Path
 import polars as pl
 
 from strata.data.store import DatasetKey, MarketStore
-from strata.futures import quality, sessions, specs
+from strata.futures import quality, sessions, specs, table
 from strata.futures import types as T
 
-_NAMES = {"timestamp": "ts", "datetime": "ts", "date_time": "ts", "ts": "ts", "time": "time", "date": "date",
+_NAMES = {"timestamp": "ts", "datetime": "ts", "date_time": "ts", "date/time": "ts", "ts_event": "ts", "ts": "ts", "time": "time", "date": "date",
           "open": "open", "o": "open", "high": "high", "h": "high", "low": "low", "l": "low", "close": "close", "c": "close", "last": "close",
           "settle": "settle", "volume": "volume", "vol": "volume", "v": "volume", "openinterest": "open_interest", "open_interest": "open_interest", "oi": "open_interest"}
-_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%Y%m%d %H:%M:%S",
-            "%Y%m%d %H%M%S", "%Y-%m-%d", "%m/%d/%Y", "%Y%m%d")
 
 
 def _rename(df: pl.DataFrame, columns: dict | None) -> pl.DataFrame:
@@ -29,34 +27,6 @@ def _rename(df: pl.DataFrame, columns: dict | None) -> pl.DataFrame:
     if columns:
         m.update({src: dst for dst, src in columns.items() if src in df.columns})  # columns = {our name: the file's name}
     return df.rename(m).select([v for v in dict.fromkeys(m.values())])
-
-
-def _parse_dt(s: pl.Series) -> pl.Series:
-    if s.dtype.is_temporal():
-        return s.cast(pl.Datetime("us")) if s.dtype != pl.Date else s.cast(pl.Datetime("us"))
-    if s.dtype.is_integer():
-        v = int(s.drop_nulls()[0])
-        unit = "ms" if v > 10**11 else "s"
-        return pl.from_epoch(s, unit).cast(pl.Datetime("us"))
-    s = s.cast(pl.String).str.strip_chars()
-    for fmt in _FORMATS:
-        out = s.str.to_datetime(fmt, strict=False, time_unit="us")
-        if out.null_count() == s.null_count():
-            return out
-    out = s.str.to_datetime(strict=False, time_unit="us")
-    if out.null_count() > s.null_count():
-        # F-159: name the first value that could not be read and its row, not the first value of the file
-        bad = (out.is_null() & s.is_not_null()).arg_true()
-        row = int(bad[0]) if bad.len() else 0
-        raise ValueError(f"cannot read the time on data row {row + 1} of the file ({s[row]!r}); a time is written like 2026-12-01 09:30")
-    return out
-
-
-def _read(path: str) -> pl.DataFrame:
-    p = Path(path)
-    if p.suffix.lower() in (".parquet", ".pq"):
-        return pl.read_parquet(p)
-    return pl.read_csv(p, infer_schema_length=10000, try_parse_dates=False)
 
 
 def _infer_res(ts: pl.Series) -> str:
@@ -76,7 +46,7 @@ def _infer_res(ts: pl.Series) -> str:
 # why a row of a file is not stored: it cannot be a recorded bar
 _NO_BAR = {"no_time": "no time is given", "no_such_time": "the time does not exist in {tz}, where the clocks went forward over it",
            "unreadable": "a price is missing or is not a number", "not_above_zero": "a price is at or below 0",
-           "impossible": "the high and the low do not hold the other prices", "future": "the time is later than now"}
+           "impossible": "the high and the low do not hold the other prices", "future": "the time is later than now", "too_old": "the time is before 1970"}
 
 
 def _why_no_bar(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: bool) -> pl.Expr:
@@ -86,11 +56,11 @@ def _why_no_bar(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: boo
     others_high, others_low = pl.max_horizontal(o, l) if daily else pl.max_horizontal(o, l, c), o if daily else pl.min_horizontal(o, c)
     begins = pl.col("ts") - pl.duration(seconds=T.BAR_SIZES[res] if stamp == "end" and not daily else 0)
     later = begins.dt.convert_time_zone(tz if tz != "UTC" else T.NY).dt.date() > sessions.trade_date_of(now) if daily else begins > now
-    return (pl.when(pl.col("_written").is_null()).then(pl.lit("no_time")).when(pl.col("ts").is_null()).then(pl.lit("no_such_time"))
+    return (pl.when(~pl.col("_given")).then(pl.lit("no_time")).when(pl.col("ts").is_null()).then(pl.lit("no_such_time"))
             .when(~pl.all_horizontal([x.is_finite().fill_null(False) for x in (o, h, l, c)])).then(pl.lit("unreadable"))
             .when(pl.lit(above_zero) & (pl.min_horizontal(o, h, l, c) <= 0)).then(pl.lit("not_above_zero"))
             .when((h < others_high) | (l > others_low)).then(pl.lit("impossible"))
-            .when(later).then(pl.lit("future")).otherwise(pl.lit(None)))
+            .when(later).then(pl.lit("future")).when(pl.col("ts").dt.year() < 1970).then(pl.lit("too_old")).otherwise(pl.lit(None)))
 
 
 def _bars_only(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: bool) -> tuple[pl.DataFrame, list[tuple[str, int, str]], dict]:
@@ -117,7 +87,47 @@ def _bars_only(df: pl.DataFrame, res: str, stamp: str, tz: str, above_zero: bool
         found.append(("negative_volume", n, f"{n} {'bar has' if n == 1 else 'bars have'} a volume below 0: the prices were kept, the volume was not"))
         df = df.with_columns(pl.when(pl.col("volume") < 0).then(None).otherwise(pl.col("volume")).alias("volume"))
     counts.update(duplicates=again, duplicates_with_other_prices=differ)
-    return df.unique("ts", keep="last", maintain_order=True).sort("ts").drop("_row", "_why", "_written"), found, counts
+    return df.unique("ts", keep="last", maintain_order=True).sort("ts").drop("_row", "_why", "_given"), found, counts
+
+
+def _whose(who: pl.Series | None, ts: pl.Series, root: str, kind: str) -> list[tuple[str, int, str]]:
+    """What a column that names each row's instrument says against the choice made: refused when two of them trade at the same times, because one series
+    can hold only one of them; said when the name is another instrument's, or when there are several one after the other."""
+    if who is None:
+        return []
+    names = who.drop_nulls().unique().sort().to_list()
+    listed = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    if len(names) > 1:
+        at = pl.DataFrame({"ts": ts, "who": who}).drop_nulls().group_by("ts").agg(pl.col("who").n_unique())
+        if (at["who"] > 1).any():
+            raise ValueError(f"it holds {len(names)} instruments at the same times ({listed}), and Strata stores one at a time. Keep the rows of one of them, or make a file of each")
+    other = sorted({r for n in names if (r := table.root_of(n)) and r != root})
+    if other:
+        return [("other_name", len(names), f"the file names its rows {listed}, and you chose {root}: storing it here would mix the prices of {' and '.join(other)} into {root}")]
+    if len(names) > 1 and kind == "contract":
+        return [("several_names", len(names), f"the file holds {len(names)} contracts one after the other ({listed}), and you chose one contract month: their prices would be stored as one contract's")]
+    return []
+
+
+def other_prices(store, dataset: str, incoming: pl.DataFrame) -> list[tuple[str, int, str]]:
+    """The finding that a file's prices are far from those stored for the same instrument at the same times (its mini or its micro trades at the same
+    prices): of the stored series the one farthest from it, when half of the common times are more than 5% away."""
+    key, far = DatasetKey.parse(dataset), None
+    same = lambda symbol: (lambda s: s.mini or s.root)(specs.get(specs.parse_series(symbol)["root"], store.m))  # noqa: E731
+    col, mine = "date" if key.res == "1d" else "ts", same(key.symbol)
+    for k in store.keys():
+        if (k.res == "1d") != (key.res == "1d") or same(k.symbol) != mine or not (held := store.facts(k))["bars"] or held["last"] < incoming[col].min() or held["first"] > incoming[col].max():
+            continue
+        both = store._read_stored(k).select(col, "close").join(incoming.select(col, pl.col("close").alias("new")), on=col).filter((pl.col("close") > 0) & (pl.col("new") > 0))
+        off = float((both["new"] / both["close"]).median()) - 1 if both.height >= 5 else 0.0  # type: ignore[arg-type]
+        if abs(off) > .05 and (far is None or abs(off) > abs(far[0])):
+            far = (off, both.height, k)
+    if far is None:
+        return []
+    off, n, k = far
+    joined = any(specs.parse_series(s)["kind"] != "contract" for s in (k.symbol, key.symbol))
+    return [("other_prices", n, f"at the {n:,} times that {k.symbol} from {T.SOURCE_NAMES.get(k.provider, k.provider)} also has, this file's prices are {abs(off):.0%} {'below' if off < 0 else 'above'} it: "
+                                f"one of the two holds prices of another instrument{', or prices adjusted by its provider' if joined else ''}")]
 
 
 def tried(path: str, root: str, kind: str, spec: T.InstrumentSpec | None = None, **args) -> tuple[dict, pl.DataFrame]:
@@ -215,28 +225,19 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
         sid = f"{root}.c" + (f".{label.lower()}" if label else "")
         if not T.SERIES_ID.match(sid):
             raise ValueError(f"label {label!r}: lower-case letters and digits, at most 16")
-    raw = _rename(_read(path), columns)
-    missing = [c for c in ("open", "high", "low", "close") if c not in raw.columns]
+    file = table.read(path)
+    raw = _rename(file, columns)
+    missing = [c for c in T.PRICE_COLUMNS if c not in raw.columns]
     if missing:
-        raise ValueError(f"the file has no {', '.join(missing)} column (columns are recognised by name: Date, Time, Timestamp, Open, High, Low, Close/Last, Volume/Vol, OpenInterest)")
-    if "ts" in raw.columns:
-        ts = _parse_dt(raw["ts"])
-    elif "date" in raw.columns and "time" in raw.columns:
-        ts = _parse_dt(raw["date"].cast(pl.String).str.strip_chars() + " " + raw["time"].cast(pl.String).str.strip_chars())
-    elif "date" in raw.columns:
-        ts = _parse_dt(raw["date"])
-    elif "time" in raw.columns:
-        ts = _parse_dt(raw["time"])
-    else:
-        raise ValueError("the file has no time column (Timestamp, Datetime, or Date with or without Time)")
-    written = ts
-    if ts.dtype.time_zone is None:  # type: ignore[union-attr]
-        ts = ts.dt.replace_time_zone(tz, ambiguous="earliest", non_existent="null")
-    ts = ts.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC"))
-    df = raw.with_columns(ts.alias("ts"), written.alias("_written")).drop([c for c in ("date", "time") if c in raw.columns])
-    for c in ("open", "high", "low", "close", "volume", "open_interest", "settle"):
-        if c in df.columns:
-            df = df.with_columns(pl.col(c).cast(pl.Float64, strict=False))
+        raise ValueError(f"the file has no {', '.join(missing)} column. Its first line names {', '.join(file.columns[:12])}; columns are recognised by name: "
+                         "Date, Time, Timestamp, Open, High, Low, Close or Last, Volume or Vol, OpenInterest")
+    when = table.times(raw, tz)
+    about = [*_whose(table.names_in(file), when.ts, root, kind), *when.found]
+    df = raw.with_columns(when.ts, when.given.alias("_given"), when.day.alias("_day")).drop([c for c in ("date", "time") if c in raw.columns])
+    df = table.numbers(df, list(T.PRICE_COLUMNS), [c for c in ("volume", "open_interest", "settle") if c in df.columns])
+    most = df["close"].fill_nan(None).median()
+    if root in T.BUILTIN_SPECS and most is not None and abs(most) > 1_000_000:  # type: ignore[arg-type, operator]
+        raise ValueError(f"its prices are about {most:,.0f}, which {root} has never traded at: the file may count them in a smaller unit. Write them like 21000.25")
     if df["ts"].drop_nulls().len() == 0:
         raise ValueError("the file holds no row with a time")
     res = res or _infer_res(df["ts"].drop_nulls())
@@ -246,26 +247,21 @@ def import_file(store, path: str, root: str, kind: str, res: str | None = None, 
     dups = counts["duplicates"]
     if kind == "contract" and contract.upper() != sid and not T.SERIES_ID.match(contract.upper()):
         sid = specs.from_two_digit(contract.upper(), df["ts"].max().date())  # a two-digit year: the one nearest the file's last bar
-    if res == "1d":
-        # a daily bar's date is the trade date as the file wrote it (in `tz`; New York when the file gives UTC times)
-        df = df.with_columns(pl.col("ts").dt.convert_time_zone(tz if tz != "UTC" else T.NY).dt.date().alias("date")).drop("ts")
+    df = df.with_columns(pl.col("_day").alias("date")).drop("ts", "_day") if res == "1d" else df.drop("_day")
     desc = {"series_kind": kind, "adjustment": "none" if kind in ("contract", "spot") and adjustment == "unknown" else adjustment,
-            "source_file": Path(name or path).name, "source_tz": tz, "source_stamp": stamp, "label": label or "", "duplicates_dropped": dups,
+            "source_file": Path(name or path).name, "source_tz": tz if when.clock is None else "the file's own", "source_stamp": stamp, "label": label or "", "duplicates_dropped": dups,
             "rows_not_stored": {k: v for k, v in counts.items() if k in _NO_BAR}}
     if kind == "provider_continuous":
         desc["rolls"] = "declared" if rolls_path else "detected"
     key = store.write_bars("import", sid, res, df, **desc)
     if rolls_path:
-        rr = _read(rolls_path)
+        rr = table.read(rolls_path, typed=True)
         tcol = next((c for c in rr.columns if c.lower() in ("ts", "timestamp", "datetime", "date", "trade_date")), None)
         if tcol is None:
             raise ValueError("the roll file needs a ts or trade_date column")
-        t = _parse_dt(rr[tcol])
-        if t.dtype.time_zone is None:  # type: ignore[union-attr]
-            t = t.dt.replace_time_zone(tz)
-        rr = rr.with_columns(t.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")).alias("ts"))
+        rr = rr.with_columns(table.times(rr.select(pl.col(tcol).alias("ts")), tz).ts)
         store.write_rolls(key, rr)
     frame, info = store.load(T.SeriesRef("import", sid), res)
     rolls = store.rolls(T.SeriesRef("import", sid), res) if info.kind == "provider_continuous" else None
-    rep = quality.report(frame, info, sp, duplicates_dropped=dups, rolls=rolls, first=found)
-    return {"dataset": key.id, "bars": frame.height, "first": rep.get("first"), "last": rep.get("last"), "quality": rep}
+    rep = quality.report(frame, info, sp, duplicates_dropped=dups, rolls=rolls, first=found, about=about)
+    return {"dataset": key.id, "bars": frame.height, "first": rep.get("first"), "last": rep.get("last"), "quality": rep, "clock": when.clock}

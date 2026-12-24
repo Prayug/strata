@@ -28,6 +28,7 @@ SERIES_ID = re.compile(r"^(?P<root>[A-Z0-9]{1,6})(?:(?P<month>[FGHJKMNQUVXZ])(?P
 # "NQH2026" a dated contract; "NQ.c" a continuous series as its provider rolled it; "NQ.c.firstrate" a second one kept apart;
 # "NQ.b" is never stored: it names the series Strata builds from stored dated contracts when it is read; "BTC.spot" a spot series
 ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"   # every time in a result: UTC, whole seconds
+SOURCE_NAMES = {"import": "your import", "cnbc": "CNBC"}  # how a sentence names where stored bars came from
 TRADE_DATE_ROLLOVER = "18:00"       # New York time: a bar that starts at or after it belongs to the next calendar day's trade date
 BREAK_NY = ("17:00", "18:00")       # the daily maintenance break, New York time: no bar starts inside it
 ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + max(this, one bar)); else no_bar

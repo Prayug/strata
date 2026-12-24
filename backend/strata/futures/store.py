@@ -284,6 +284,10 @@ class FuturesStore:
             hit = _ROLLS[str(self.m.dataset_dir(key))]
         return hit[1]
 
+    def state(self, key: DatasetKey) -> list[list]:
+        """The names, times and sizes of the files of a stored dataset: equal states, equal bars. Lists, so that it can be kept as JSON."""
+        return [list(x) for x in self._state(key)]
+
     def _state(self, key: DatasetKey) -> tuple:
         return tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted((self.m.dataset_dir(key) / "data").glob("*.parquet")))
 
@@ -397,7 +401,7 @@ class FuturesStore:
             if more and (c["series_id"] not in rest or len(more) > rest[c["series_id"]][0]):
                 rest[c["series_id"]] = (len(more), c, more)
         for sid, (n, c, more) in sorted(rest.items(), key=lambda x: x[1][2][0]):
-            src = {"import": "your import", "cnbc": "CNBC"}.get(c["provider"], c["provider"])
+            src = T.SOURCE_NAMES.get(c["provider"], c["provider"])
             head = f"{sid} from {src} is stored too ({n} more trade date{'s' if n != 1 else ''}, {more[0]} to {more[-1]}) and is not read"
             if c["kind"] != "contract":
                 why = "name it as the series to read it instead."
