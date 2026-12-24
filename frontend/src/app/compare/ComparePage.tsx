@@ -273,6 +273,7 @@ function Costs({ v, strats, scope, slippage }: { v: SideBySide; strats: Strat[];
 }
 
 /** Where no trade can be worked out again on paper: what each one paid, and why other costs need a new run. */
+/** To the cent: a row is a sum, and in whole dollars -$8,465 and -$896 would stand beside -$9,362. */
 function Paid({ v, strats, scope, why }: { v: SideBySide; strats: Strat[]; scope: "full" | "common"; why: string }) {
   return (
     <div data-testid="cmp-paid">
@@ -284,8 +285,8 @@ function Paid({ v, strats, scope, why }: { v: SideBySide; strats: Strat[]; scope
             const f = v.scopes[scope].items[s.id];
             return (
               <tr key={s.id}><th scope="row" className="who"><Tag s={s} /></th>
-                <td><span className={tone(f?.before_costs)}>{signed(f?.before_costs)}</span></td><td>{signed(typeof f?.costs === "number" ? -f.costs : null)}</td>
-                <td><span className={tone(f?.net)}>{signed(f?.net)}</span></td></tr>
+                <td><span className={tone(f?.before_costs)}>{moneySigned(f?.before_costs, true)}</span></td><td>{moneySigned(typeof f?.costs === "number" ? -f.costs : null, true)}</td>
+                <td><span className={tone(f?.net)}>{moneySigned(f?.net, true)}</span></td></tr>
             );
           })}
         </tbody>
