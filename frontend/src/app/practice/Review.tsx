@@ -90,8 +90,8 @@ function Again({ set }: { set: PracticeSet }) {
   const nav = useNavigate(), start = useStart();
   return (
     <p className="prac-again">
-      <button className="btn2 main" disabled={start.isPending} data-testid="practice-again"
-        onClick={() => start.mutate({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats }, { onSuccess: (s) => nav(`/practice/${s.id}`) })}>{start.isPending ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
+      <button className="btn2 main" disabled={start.isPending || start.isSuccess} data-testid="practice-again"
+        onClick={() => start.mutate({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats }, { onSuccess: (s) => nav(`/practice/${s.id}`) })}>{start.isPending || start.isSuccess ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
       <Link className="lnk quiet" to="/practice">Change the rules</Link>
       {start.isError && <span className="note warn" role="alert">{(start.error as ApiError).message}</span>}
     </p>
@@ -135,7 +135,7 @@ function Drawn({ set }: { set: PracticeSet }) {
   const d = set.drawn!, out: { date: string; words?: string; reason?: string }[] = Array.isArray(d.left_out) ? d.left_out : [];
   return (
     <Fold q="How the days were drawn" plain testid="review-drawn">
-      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` With the seed ${d.seed} the same days come out again.`}</p>
+      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` The seed was ${d.seed}. The same days come out of it again only while the same days can be used as then; days you have seen are left out unless you allow them.`}</p>
       {out.length > 0 && <p className="note">Left out: {out.map((x) => `${longDate(x.date)} (${(x.words ?? x.reason ?? "").replace(/\.$/, "").toLowerCase()})`).join("; ")}.</p>}
       {set.state === "stopped" && <p className="note">The days you did not decide stay hidden and can come again.</p>}
     </Fold>
