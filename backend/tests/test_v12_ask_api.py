@@ -43,6 +43,7 @@ def _events(client, sid: str) -> list[dict]:
 
 
 def test_status_says_what_is_found_and_whether_it_is_chosen(client, cc):  # noqa: F811
+    client.put("/api/settings", json={"settings": {"ai.engine": "auto"}})
     s = client.get("/api/ask/status").json()
     assert set(s) == {"engine", "claude_code", "chosen", "sign_in_here", "otherwise"} and s["chosen"] is False
     assert s["otherwise"] == {"kind": "built_in", "name": "Strata's own reader", "paid": False}  # V14: who answers when it is not Claude Code

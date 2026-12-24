@@ -7,7 +7,7 @@ tool. This module never reads, stores or forwards a credential. The work is done
   GET  /api/ask/status          whether the program is found, signed in and ready, and whether it is the chosen engine
                                 (?fresh=1: ask the program again instead of using the answer remembered for a minute)
   POST /api/ask                 {"text", "conversation": id | null, "request": id | null} -> {"conversation", "turn"}: starts a turn,
-                                returns at once; the same request sent twice is one turn
+                                returns at once; the same request sent twice is one turn; 409 while another reader is chosen
   GET  /api/ask/{sid}           the conversation and its turns
   GET  /api/ask/{sid}/stream    server-sent events of the running turn (replayed from its start), ending after its "done"
   POST /api/ask/{sid}/stop      stop the running turn
@@ -92,11 +92,14 @@ def _sign_in_origin(origin: str, request: Request) -> bool:
 @router.post("/api/ask")
 async def ask_start(req: AskReq) -> JSONResponse:
     from strata.ai import claude_code as CC
+    from strata.ai.toolagent import SettingsUnread
     _hook()  # a running turn's program is ended when the server stops, so the server must know when it does
     try:
         return J(await asyncio.to_thread(CC.start, req.text, req.conversation, req.request))
-    except CC.Busy as e:
+    except (CC.Busy, CC.NotChosen) as e:
         raise HTTPException(409, str(e))
+    except SettingsUnread as e:
+        raise HTTPException(503, f"{e} The question was not sent.")
     except LookupError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:

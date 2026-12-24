@@ -399,6 +399,7 @@ def talk(tmp_settings, monkeypatch):  # noqa: F811
     prog.write_text(PROGRAM.replace("{python}", sys.executable))
     prog.chmod(0o755)
     set_setting("claude_code.path", str(prog))
+    set_setting("ai.engine", "claude_code")  # V14: a question reaches Claude Code only while it is the one chosen
     (tmp_settings / "plan_results").mkdir()
     monkeypatch.setattr(CC, "STOP_GRACE_SECONDS", 0.5)
     CC.forget_status()
@@ -561,7 +562,7 @@ def two_runs(talk, tmp_settings):  # noqa: F811
 
 def test_a_turn_keeps_what_its_result_changed_also_what_nobody_asked_for(two_runs):
     one, two = CC.conversation(two_runs)["turns"]
-    assert one["changes"] == [] and one["rests_on"] == [] and one["figures_rule"] == 2
+    assert one["changes"] == [] and one["rests_on"] == [] and one["figures_rule"] == 3
     assert two["changes"] == [{"id": AT_ELEVEN, "from": FIRST, "changes": ["close at 15:30 → 11:00", "commission $0.70 → $0.35 a contract"], "also": []}]
 
 

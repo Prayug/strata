@@ -79,7 +79,7 @@ def test_the_guide_and_ids_and_trade_numbers_are_not_figures():
     run, st = _run_with_steps()
     _feed(run, st, "plan_guide", "A delta of 0.30 is written 30. Use 45 days. For example 63% of sessions.")
     _feed(run, st, "get_trades", {"result_id": "eeeeeeeeeeee", "rows": [{"trade": 377, "pnl": 12.5}]})
-    fc = CC.figures_check("63% of sessions; trade 377 made $12.50.", st["numbers"])
+    fc = CC.figures_check("63% of sessions; there were 377 trades, and one trade made $12.50.", st["numbers"])
     assert fc["not_found"] == ["63%", "377"]
 
 

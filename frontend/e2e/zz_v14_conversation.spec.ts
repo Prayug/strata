@@ -14,10 +14,13 @@ const READY = { engine: "claude_code", chosen: true, claude_code: { found: true,
 const SIGNED_OUT = { engine: "claude_code", chosen: true, sign_in_here: true, claude_code: { found: true, version: "2.1.339 (Claude Code)", signed_in: false, ready: false,
   problem: "Claude Code is not signed in on this computer.", what_to_do: "Press Sign in to Claude: Claude Code's own sign-in opens in a Terminal window." } };
 
+const OWN_READER = { ...READY, engine: "rules", chosen: false, otherwise: { kind: "built_in", name: "Strata's own reader", paid: false } };
+const NOT_SENT = "This question was not sent: Claude Code is not chosen to answer questions now. The choice is under Settings.";
+
 const iso = (secondsAgo = 0) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 type T = Record<string, any>;
 const turn = (n: number, question: string, more: T = {}): T => ({ n, question, status: "done", text: "It lost $100.00 after costs.", steps: [], results: [], error: null,
-  figures_check: { checked: 0, not_found: [] }, figures_rule: 2, rests_on: [], changes: [], labels: {}, seconds: 67, started: iso(600), model: "claude-opus-5-6", usage: null, ...more });
+  figures_check: { checked: 0, not_found: [] }, figures_rule: 3, rests_on: [], changes: [], labels: {}, seconds: 67, started: iso(600), model: "claude-opus-5-6", usage: null, ...more });
 const written = (n: number, question: string, more: T = {}): T => turn(n, question, { status: "running", text: "", figures_check: null, seconds: null, started: iso(), ...more });
 const step = (id: string, label: string, more: T = {}) => ({ id, tool: "run_backtest", label, status: "done", seconds: 4.2, result_id: null, ...more });
 
@@ -39,6 +42,7 @@ async function assistant(page: Page, turns: T[] = [], status: any = READY) {
     if (at === "/api/ask" && req.method() === "POST") {
       if (s.lose === "the question") { s.lose = ""; return route.abort("connectionreset"); }
       const b = req.postDataJSON();
+      if (!known.has(b.request) && s.status.chosen === false) return json({ detail: NOT_SENT }, 409);
       s.posted.push(b);
       if (!known.has(b.request)) {
         known.set(b.request, s.turns.length + 1);
@@ -118,13 +122,15 @@ test("an answer reads from its conclusion to who wrote it: its results, what eac
   expect(await page.getByTestId("conversation").innerText()).not.toMatch(/\b[0-9a-f]{12}\b/);
 });
 
-test("a figure with the wrong sign, one that was never calculated, a chart nobody saw and what was not checked are each said in words", async ({ page }) => {
+test("a figure with the wrong sign, one said of the wrong side, a limit that does not fit, one that was never calculated, a chart nobody saw and what was not checked are each said in words", async ({ page }) => {
   await results(page, CALLS);
-  const text = "It made $9,835.44, about $812.55 for each winner. It won two-thirds of the time. As the chart above shows, it rose all summer.";
+  const text = "It made $9,835.44, about $812.55 for each winner. It won two-thirds of the time, on 162 trades, so in more than half of them. As the chart above shows, it rose all summer.";
   await assistant(page, [turn(1, "Was it good?", { text, rests_on: [A, B],
-    figures_check: { checked: 3, not_found: ["$9,835.44", "$812.55"], sign: ["$9,835.44"], not_checked: ["two-thirds"], in: [{ id: A, figures: ["250"] }], chart: "As the chart above shows, it rose all summer." } })]);
+    figures_check: { checked: 3, not_found: ["$9,835.44", "$812.55", "162", "more than half"], sign: ["$9,835.44"], opposite: [{ figure: "162", held: "lost" }], side: [{ figure: "more than half", held: "35.2%" }], not_checked: ["two-thirds"], in: [{ id: A, figures: ["250"] }], chart: "As the chart above shows, it rose all summer." } })]);
   await page.goto(`/c/${SID}`);
   await expect(page.getByTestId("figures-check-sign")).toHaveText("$9,835.44: the results hold this figure with the opposite sign. A gain is written as a loss, or a loss as a gain.");
+  await expect(page.getByTestId("figures-check-side")).toHaveText("“more than half” does not fit: the results hold 35.2%.");
+  await expect(page.getByTestId("figures-check-opposite")).toHaveText("162: the results hold this for what lost, not for what won.");
   await expect(page.getByTestId("figures-check")).toHaveText("$812.55: in no calculated result. Claude worked it out, or wrote it down without a calculation.");
   await expect(page.getByTestId("figures-check-chart")).toContainText("Claude is given numbers and has seen no chart, but it writes: “As the chart above shows, it rose all summer.”");
   await expect(page.getByTestId("figures-not-checked")).toContainText("Not checked: “two-thirds”.");
@@ -156,7 +162,7 @@ test("an answer stored before V14 opens, says that an earlier rule checked it, a
   await assistant(page, turns);
   await page.goto(`/c/${SID}`);
   await expect(page.getByTestId("turn")).toHaveCount(turns.length);
-  await expect(nth(page, 2).getByTestId("figures-not-checked")).toHaveText("They were checked by an earlier rule, which did not look at which result a figure stands in.");
+  await expect(nth(page, 2).getByTestId("figures-not-checked")).toHaveText("They were checked by an earlier rule, which could miss a figure said the wrong way round.");
   for (const [i, p] of PLANS.pairs.entries()) {
     const says: string[] = p.page ?? p.says, line = nth(page, 2 * i + 2).getByTestId("turn-changes");
     await expect(line, p.name).toContainText(says.length ? `Changed from the one before: ${says.join("; ")}. Nothing else.` : "The same plan as the result before it, calculated again.");
@@ -236,6 +242,31 @@ test("when only the reply is lost, the question is asked once", async ({ page })
   expect(mondays.length).toBe(2);
   expect(mondays[0].request).toBe(mondays[1].request);
   expect(s.arrived).toBe(2);
+});
+
+test("when another reader was chosen in another window, a question sent before this one knows is refused and kept; coming back to the window is enough to know", async ({ page }) => {
+  const s = await assistant(page, [turn(1, "How often does SPY close above its open?")]);
+  await openIt(page);
+  await expect(page.getByTestId("answered-by")).toContainText("Answered by Claude Code");
+  s.status = OWN_READER;
+  await box(page).fill("And QQQ?");
+  await box(page).press("Enter");
+  await expect(page.getByTestId("ask-note")).toHaveText(`${NOT_SENT} Your question is still here.`);
+  await expect(page.getByTestId("claude-code-offer")).toContainText("No assistant is chosen, so a question cannot be asked here.");
+  await expect(box(page)).toHaveValue("And QQQ?");
+  expect(s.posted).toHaveLength(0);
+
+  s.status = READY;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("answered-by")).toContainText("Answered by Claude Code");
+  await box(page).press("Enter");
+  await expect(page.getByTestId("turn")).toHaveCount(2);
+  await expect(box(page)).toHaveValue("");
+  expect(s.arrived).toBe(1);
+
+  s.status = OWN_READER;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("claude-code-offer")).toBeVisible();
 });
 
 test("a question that never reached the engine stays in the box", async ({ page }) => {

@@ -50,26 +50,46 @@ export function stepState(s: ShownStep): string {
   return [said, typeof s.seconds === "number" ? duration(s.seconds) : null].filter(Boolean).join(", ") || "done";
 }
 
+/** The rule the figures are checked by now (ai/figures.py); a stored answer keeps what an earlier one found, and the page says so. */
+const RULE = 3;
 const some = (xs: (string | undefined | null)[] | undefined) => (xs ?? []).filter((x): x is string => !!x && !!x.trim());
+
+/** A figure and what the results hold instead: of a limit ("more than 50%") the number itself, of a figure said of the wrong one of two opposites its side. */
+interface Instead { figure: string; held: string }
+export type CheckOfFigures = FiguresCheck & { side?: Instead[]; opposite?: Instead[] };
+const SIDES: Record<string, [string, string]> = {
+  won: ["what won", "what lost"], up: ["higher", "lower"], on: ["what went on", "what turned back"], call: ["the calls", "the puts"], long: ["the long side", "the short side"], target: ["the target", "the stop"],
+  high: ["the high", "the low"], broke: ["what broke out", "what stayed inside"],
+};
+const OTHER: Record<string, string> = { lost: "won", down: "up", back: "on", put: "call", short: "long", stop: "target", low: "high", held: "broke" };
+/** "346: the results hold this for what lost, not for what won." */
+function sideWords({ figure, held }: Instead): string {
+  const [a, b] = SIDES[held] ?? [...(SIDES[OTHER[held]] ?? ["the opposite", "this"])].reverse();
+  return `${figure}: the results hold this for ${a}, not for ${b}.`;
+}
 
 export interface Checked { ok: string | null; warn: { id: string; text: string }[]; open: string | null }
 /** What the check of an answer's figures found: what stands in a result, what does not, and what it did not look at. It says that a figure
-    stands there, never that it is stated of the right thing. */
-export function checkWords(fc: FiguresCheck | null | undefined, rule: number | undefined): Checked {
+    stands there, with its sign and on its side, never that it is stated of the right thing. */
+export function checkWords(fc: CheckOfFigures | null | undefined, rule: number | undefined): Checked {
   const out: Checked = { ok: null, warn: [], open: null };
   if (!fc) return out;
   const withheld = some(fc.withheld), sign = some(fc.sign).filter((x) => !withheld.includes(x));
-  const missing = some(fc.not_found).filter((x) => !withheld.includes(x) && !sign.includes(x));
+  const side = (fc.side ?? []).filter((x) => x?.figure && x.held), opposite = (fc.opposite ?? []).filter((x) => x?.figure && x.held);
+  const named = [...withheld, ...sign, ...side.map((x) => x.figure), ...opposite.map((x) => x.figure)];
+  const missing = some(fc.not_found).filter((x) => !named.includes(x));
   const it = (xs: string[], one: string, more: string) => (xs.length === 1 ? one : more);
   if (sign.length) out.warn.push({ id: "sign", text: `${sign.join(", ")}: the results hold ${it(sign, "this figure", "these figures")} with the opposite sign. A gain is written as a loss, or a loss as a gain.` });
+  if (side.length) out.warn.push({ id: "side", text: side.map((x) => `“${x.figure}” does not fit: the results hold ${x.held}.`).join(" ") });
+  if (opposite.length) out.warn.push({ id: "opposite", text: opposite.map(sideWords).join(" ") });
   if (missing.length) out.warn.push({ id: "missing", text: `${missing.join(", ")}: in no calculated result. Claude worked ${it(missing, "it", "them")} out, or wrote ${it(missing, "it", "them")} down without a calculation.` });
   if (withheld.length) out.warn.push({ id: "withheld", text: `${withheld.join(", ")}: from a withheld result, which failed a check and has no confirmed figures.` });
   if (fc.chart) out.warn.push({ id: "chart", text: `Claude is given numbers and has seen no chart, but it writes: “${fc.chart}”` });
-  if (!sign.length && !missing.length && !withheld.length) {
-    if (fc.checked) out.ok = fc.checked === 1 ? "The one figure in this answer was found in a calculated result." : `All ${int(fc.checked)} figures in this answer were found in the calculated results.`;
-  } else if (fc.in?.some((x) => x.figures.length)) out.ok = "The other figures were found in the calculated results.";
   const open = some(fc.not_checked);
-  out.open = [open.length ? `Not checked: ${open.map((x) => `“${x}”`).join(", ")}.` : "", !rule && fc.checked ? "They were checked by an earlier rule, which did not look at which result a figure stands in." : ""].filter(Boolean).join(" ") || null;
+  if (!named.length && !missing.length) {
+    if (fc.checked) out.ok = fc.checked === 1 ? `${open.length ? "One" : "The one"} figure in this answer was found in a calculated result.` : `${open.length ? "" : "All "}${int(fc.checked)} figures in this answer were found in the calculated results.`;
+  } else if (fc.in?.some((x) => x.figures.length)) out.ok = "The other figures were found in the calculated results.";
+  out.open = [open.length ? `Not checked: ${open.map((x) => `“${x}”`).join(", ")}.` : "", (rule ?? 0) < RULE && fc.checked ? "They were checked by an earlier rule, which could miss a figure said the wrong way round." : ""].filter(Boolean).join(" ") || null;
   return out;
 }
 

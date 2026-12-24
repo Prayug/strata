@@ -22,18 +22,34 @@ test("the first sentence of an answer is its conclusion when it is a short one",
 
 test("what the check of the figures found is said as it is: found, another sign, nowhere, withheld, not looked at", () => {
   const fc = { checked: 3, not_found: [], withheld: [] };
-  assert.deepEqual(checkWords(null, 2), { ok: null, warn: [], open: null });
-  assert.deepEqual(checkWords(fc, 2), { ok: "All 3 figures in this answer were found in the calculated results.", warn: [], open: null });
-  assert.equal(checkWords({ ...fc, checked: 1 }, 2).ok, "The one figure in this answer was found in a calculated result.");
-  assert.deepEqual(checkWords({ ...fc, checked: 0 }, 2), { ok: null, warn: [], open: null });
-  const bad = checkWords({ checked: 5, not_found: ["$12", "$7,747"], sign: ["$7,747"], withheld: ["9%"], not_checked: ["3 of 4 months"], in: [{ id: "a".repeat(12), figures: ["54%"] }] }, 2);
+  assert.deepEqual(checkWords(null, 3), { ok: null, warn: [], open: null });
+  assert.deepEqual(checkWords(fc, 3), { ok: "All 3 figures in this answer were found in the calculated results.", warn: [], open: null });
+  assert.equal(checkWords({ ...fc, checked: 1 }, 3).ok, "The one figure in this answer was found in a calculated result.");
+  assert.deepEqual(checkWords({ ...fc, checked: 0 }, 3), { ok: null, warn: [], open: null });
+  const bad = checkWords({ checked: 5, not_found: ["$12", "$7,747"], sign: ["$7,747"], withheld: ["9%"], not_checked: ["3 of 4 months"], in: [{ id: "a".repeat(12), figures: ["54%"] }] }, 3);
   assert.deepEqual(bad.warn.map((w) => w.id), ["sign", "missing", "withheld"]);
   assert.match(bad.warn[0].text, /^\$7,747: the results hold this figure with the opposite sign/);
   assert.match(bad.warn[1].text, /^\$12: in no calculated result/);                                            // the one with another sign is not named twice
   assert.equal(bad.ok, "The other figures were found in the calculated results.");
   assert.equal(bad.open, "Not checked: “3 of 4 months”.");
-  assert.match(checkWords(fc, undefined).open!, /checked by an earlier rule/);
-  assert.equal(checkWords({ ...fc, chart: "the chart shows a steady climb" }, 2).warn[0].text, "Claude is given numbers and has seen no chart, but it writes: “the chart shows a steady climb”");
+  for (const rule of [undefined, 2]) assert.match(checkWords(fc, rule).open!, /checked by an earlier rule/);
+  assert.equal(checkWords(fc, 3).open, null);
+  assert.equal(checkWords({ ...fc, not_checked: ["more than half"] }, 3).ok, "3 figures in this answer were found in the calculated results.");     // not "all": one was not checked
+  assert.equal(checkWords({ ...fc, checked: 1, not_checked: ["more than half"] }, 3).ok, "One figure in this answer was found in a calculated result.");
+  assert.equal(checkWords({ ...fc, chart: "the chart shows a steady climb" }, 3).warn[0].text, "Claude is given numbers and has seen no chart, but it writes: “the chart shows a steady climb”");
+});
+
+test("a figure said the wrong way round is named with what the results hold", () => {
+  const c = checkWords({ checked: 4, not_found: ["more than 50%", "346", "24%", "$5"], side: [{ figure: "more than 50%", held: "48.6%" }], opposite: [{ figure: "346", held: "lost" }, { figure: "24%", held: "call" }], in: [] }, 3);
+  assert.deepEqual(c.warn.map((w) => [w.id, w.text]), [
+    ["side", "“more than 50%” does not fit: the results hold 48.6%."],
+    ["opposite", "346: the results hold this for what lost, not for what won. 24%: the results hold this for the calls, not for the puts."],
+    ["missing", "$5: in no calculated result. Claude worked it out, or wrote it down without a calculation."],                                       // neither of the others is named again
+  ]);
+  assert.equal(c.ok, null);
+  assert.equal(checkWords({ checked: 1, not_found: ["48.6%"], opposite: [{ figure: "48.6%", held: "up" }] }, 3).warn[0].text, "48.6%: the results hold this for higher, not for lower.");
+  assert.equal(checkWords({ checked: 2, not_found: ["34", "87"], opposite: [{ figure: "34", held: "low" }, { figure: "87", held: "broke" }] }, 3).warn[0].text,
+    "34: the results hold this for the low, not for the high. 87: the results hold this for what broke out, not for what stayed inside.");
 });
 
 test("the plan's allowance is said for now under a new answer, and as it was under an old one", () => {
