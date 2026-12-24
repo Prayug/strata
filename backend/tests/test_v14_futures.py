@@ -1285,6 +1285,22 @@ def test_a_continuous_intraday_file_can_be_asked_about(page_of):
     assert got["valid"] is True and "NQ.c.mine" in got["reading"]
 
 
+def test_the_page_opens_when_every_bar_is_from_before_its_contract_was_the_front_month(page_of):
+    web, m, _ = page_of
+    put(FuturesStore(m), "import", "NQH2027", days("2026-10-05", "2026-10-30"))  # the front month from 10 December 2026, 20 trade dates later
+    o = web.overview()
+    row = next(r for r in o["plans_read"] if r["root"] == "NQ")
+    assert (row["series_id"], row["trade_dates"], row["first"], row["last"], row["start_needed"]) == ("NQH2027", 20, "2026-10-05", "2026-10-30", True)
+    assert o["longest_front_trade_dates"] == 0 and "when the question names its first trade date" in o["can"][0] and "NQH2027, 20 trade dates from 2026-10-05 to 2026-10-30" in o["can"][0]
+    # and so it is: without a first trade date the plan is refused, with the one offered it reads what the page says
+    assert "write the first trade date in `period`" in refused(backtest(), m)["period"]
+    assert "trade dates 2026-10-05 to 2026-10-30" in accepted(backtest(period={"start": row["first"]}), m)["reading"]
+    # once a contract holds bars from its own front month, those are what a plan reads
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-10-05", "2026-10-09"))
+    row = next(r for r in web.overview()["plans_read"] if r["root"] == "NQ")
+    assert (row["series_id"], row["trade_dates"], row["start_needed"]) == ("NQZ2026", 5, False)
+
+
 def test_a_micro_the_user_adds_is_offered_at_once(page_of):
     from dataclasses import replace
 

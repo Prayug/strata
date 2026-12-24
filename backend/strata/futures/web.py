@@ -134,7 +134,8 @@ _reads: dict[str, tuple] = {}  # store -> (its mark, the instruments known, what
 
 def plans_read(fs) -> list[dict]:
     """For every futures contract that a study or backtest can be asked about, the series it reads when the plan names none, with the bar sizes
-    it reads it for and its trade dates: what the page offers is then what a plan gets. More than one row where another bar size reads another series."""
+    it reads it for and its trade dates: what the page offers is then what a plan gets. More than one row where another bar size reads another series.
+    `start_needed`: every bar is from before its contract became the front month, so a plan reads them only when it names its first trade date."""
     from strata.futures.plan import BAR_MINUTES
     from strata.futures.tools import mark
     now, hit = (mark(fs), specs.all_specs(fs.m)), _reads.get(str(fs.m.root))
@@ -152,9 +153,10 @@ def plans_read(fs) -> list[dict]:
         for n in BAR_MINUTES if sizes else ():
             if any(n % size == 0 for size in sizes):
                 got = fs.choose(root, None, n)
+                dates = got["dates"] or got["stored_dates"]
                 row = found.setdefault((got["provider"], got["id"], got["res"]), {
                     "root": root, "series_id": got["id"], "provider": got["provider"], "res": got["res"], "kind": got["kind"], "priced_from": got["priced_from"], "contracts": got["contracts"],
-                    "bar_minutes": [], "trade_dates": len(got["dates"]), "first": str(got["dates"][0]), "last": str(got["dates"][-1]), "why": got["why"], "left_out": got["left_out"]})
+                    "bar_minutes": [], "trade_dates": len(dates), "first": str(dates[0]), "last": str(dates[-1]), "start_needed": not got["dates"], "why": got["why"], "left_out": got["left_out"]})
                 row["bar_minutes"].append(n)
         out += found.values()
     _reads[str(fs.m.root)] = (*now, out)
@@ -171,13 +173,16 @@ def overview() -> dict:
     for r in rows:
         r["usable"] = _usable_words(r)
     can, cannot, reads = [], [], plans_read(fs)
-    longest = max((r["trade_dates"] for r in reads), default=0)
+    front = [r for r in reads if not r["start_needed"]]
+    longest = max((r["trade_dates"] for r in front), default=0)
     if reads:
-        best = max(reads, key=lambda r: (r["trade_dates"], r["priced_from"] is None))
+        best = max(front or reads, key=lambda r: (r["trade_dates"], r["priced_from"] is None))
         joined = f" joined from {' and '.join(best['contracts'])}," if best["kind"] == "built_continuous" else ""
-        can.append(f"intraday studies and bar-based backtests of {', '.join(sorted({r['root'] for r in intraday}))} over the trade dates of their stored intraday bars, a dated "
-                   f"contract from the date it becomes the front month (the longest: {best['series_id']},{joined} {best['trade_dates']} trade dates from {best['first']} to {best['last']})")
-        if longest < SHORT_HISTORY:
+        over = ("over the trade dates of their stored intraday bars, a dated contract from the date it becomes the front month" if front else
+                "when the question names its first trade date, because every stored bar is from before its contract became the front month")
+        can.append(f"intraday studies and bar-based backtests of {', '.join(sorted({r['root'] for r in intraday}))} {over} "
+                   f"(the longest: {best['series_id']},{joined} {best['trade_dates']} trade dates from {best['first']} to {best['last']})")
+        if front and longest < SHORT_HISTORY:
             can.append(f"a first look only: the longest stored front-month history is {longest} trade dates, and a result over fewer than "
                        f"{SHORT_HISTORY} trade dates (about a year) is marked short history")
     if not intraday:
