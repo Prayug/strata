@@ -852,6 +852,13 @@ def _last_quoted_strike(rec: dict) -> bool | None:
         rec, lambda spot, rule: 0.025 * spot + 5 * abs(int(rule.get("strikes") or 0))) else False
 
 
+def _crossed_quote(rec: dict) -> bool | None:
+    """V14, round 3: withheld on end-of-day quotes because another strike was nearer the price or the delta asked for: the nearest one had a quote that is no price (the
+    bid above the ask), and its neighbour was taken. Such an entry is skipped now."""
+    checks = (rec.get("check") or {}).get("checks") or [] if rec.get("status") == "withheld" and _prices_mode(rec) == "end_of_day" else []
+    return None if any(c.get("name") == "strikes" and not c.get("ok") and "another listed strike was nearer" in str(c.get("examples")) for c in checks) else False
+
+
 def _spot_of_other_shares(rec: dict, store=None) -> bool | None | str:
     """V14, round 2: modeled prices worked out from a share price that was not divided for a split yet (or already was)."""
     of = _in_all(rec) if rec.get("kind") == "backtest" and _prices_mode(rec) == "modeled" else []
@@ -1350,6 +1357,9 @@ FIXES: tuple[Fix, ...] = (
         "open, can change by the cents between the two.", uses_store=True),
     Fix("options-shares-end-with-options", "7.3.0", ("backtest",), _ended_with_its_options,
         "A position whose options are settled at a close ends with them, and is called held to expiration. No figure changes.", uses_store=True, changes="report"),
+    Fix("options-crossed-quote", "7.3.0", ("backtest",), _crossed_quote,
+        "It was withheld because the strike nearest the price or delta asked for was passed over. Where that strike's bid stood above its ask, which is no price, such an entry is now skipped, "
+        "and a new run can be confirmed.", changes="recheck"),
 )
 
 

@@ -510,3 +510,25 @@ def test_money_by_month_and_year_is_counted_when_the_trade_was_closed():
     # a future's trade has its trade date: an evening session belongs to the next day
     assert I.closed_on({"entry_date": "2026-10-30", "exit_date": "2026-11-02", "exit_time": None}) == "2026-11-02"
     assert I.closed_on({"trade_date": "2026-11-02", "exit_time": "2026-11-01T23:20:00Z"}) == "2026-11-02"
+
+
+# ----------------------------------------------------------------------------- 10: a crossed quote
+@pytest.mark.parametrize("side", ["buy", "sell"])
+@pytest.mark.parametrize("asked, traded", [(6.05, None), (8.05, 495.0)], ids=["the crossed one is the nearest", "another one is"])
+def test_a_crossed_quote_takes_only_its_own_strike_out_of_the_choice(tmp_path, side, asked, traded):
+    """Five calls at the close, 9.05 down to 5.05; the 505 stands at 6.10 bid and 6.00 asked, which is no price. Asked for at its own price there is no trade on that day (the 500 was
+    taken for it, and the check then withheld the whole result); asked for at another strike's price nothing changes."""
+    days = R2.TO_JULY[:3]
+    quotes = [(d, R2.FRIDAYS[1], k, "C", *((6.10, 6.00) if k == 505 else (9.0 - (k - 490) / 5, 9.1 - (k - 490) / 5))) for d in days for k in (490, 495, 500, 505, 510)]
+    question = fx.plan(period={"start": days[0].isoformat(), "end": days[0].isoformat()}, prices="end_of_day", entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1},
+                       legs=[{**R2.leg({"type": "premium", "dollars": asked}, side=side), "expiration": {"date": R2.FRIDAYS[1].isoformat()}}])
+    rec = fx.run(R2.at_the_close(tmp_path, days, lambda d: 500.11, quotes), question, real_audit=True)
+    assert [t["legs"][0]["strike"] for t in rec["_trades"]] == ([] if traded is None else [traded]) and rec["status"] == ("empty" if traded is None else "confirmed")
+    assert [x["reason"] for x in rec["entries"]["skipped"]] == (["no usable recorded price for the contract (no bid, or a crossed quote)"] if traded is None else [])
+
+
+def test_a_result_withheld_over_a_crossed_quote_says_that_a_new_run_can_confirm_it():
+    rec = {"kind": "backtest", "status": "withheld", "prices": {"used": "end_of_day"}, "engine_version": "7.2.4",
+           "check": {"checks": [{"name": "strikes", "ok": False, "examples": ["trade 9: leg c: strike 96 costs 1.31; another listed strike was nearer 1.00"]}]}}
+    said = lambda r: [level for level, s in A.corrections(r) if "bid stood above its ask" in s]  # noqa: E731
+    assert len(said(rec)) == 1 and said({**rec, "status": "confirmed"}) == said({**rec, "prices": {"used": "intraday"}}) == []
