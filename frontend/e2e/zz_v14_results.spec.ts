@@ -173,6 +173,21 @@ test("the account's line is read day by day with the keyboard, and Return opens 
   await expect(tip).toHaveCount(0);
 });
 
+test("a date typed into a date field by hand is that date: nothing runs with the years on the way to it", async ({ page }) => {
+  await change(page, id.study);
+  const from = page.getByTestId("run-again-from"), said = page.getByTestId("run-again-changes");
+  await expect(from).not.toHaveValue("");                                        // the first stored day is in it
+  await from.focus();                                                            // on its first part, the month
+  await page.keyboard.type("0327202", { delay: 20 });                            // the year is not written out yet: it was taken for the year 202
+  await expect(from).toHaveValue("0202-03-27");
+  await expect(said).toContainText("from 27 Mar 2024");
+  await page.keyboard.type("3");
+  await expect(from).toHaveValue("2023-03-27");
+  await expect(said).toContainText("from 27 Mar 2023");
+  await page.getByTestId("run-again-to").focus();
+  await expect(from).toHaveValue("2023-03-27");
+});
+
 test("change and run again: only the period changes, a new result opens, and each names the other", async ({ page }) => {
   test.setTimeout(120_000);
   await change(page, id.study);

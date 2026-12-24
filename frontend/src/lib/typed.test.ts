@@ -25,4 +25,5 @@ test("a date that is being typed is no day until its year is written out", () =>
   // what a date field holds while "01012025" is typed: nothing (half written), then the years 2, 20, 202 and 2025
   assert.deepEqual([["", true], ["0002-01-01", false], ["0020-01-01", false], ["0202-01-01", false], ["2025-01-01", false]].map(([t, half]) => dayTyped(t as string, half as boolean)), [false, false, false, false, true]);
   assert.equal(dayTyped("", false), true);      // emptied: that is an answer
+  assert.deepEqual(["3272-03-22", "12025-01-03", "1899-12-31", "1993-01-29"].map((t) => dayTyped(t, false)), [false, false, false, true]);      // digits that went on into the year
 });

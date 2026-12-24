@@ -107,6 +107,28 @@ test("the same question typed is the same calculation, on Futures and on Ask, an
   expect(runs).toEqual([]);
 });
 
+test("a time without a city is meant on the clock that Settings says, and the question the empty box suggests can be asked", async ({ page, request }) => {
+  const settings = (v: object) => request.put("/api/settings", { data: { settings: v } }), typed = "How often does NQ go +40 before -20 from 06:30 to 13:00?";
+  expect((await settings({ "ui.timezone": "America/Los_Angeles", "ui.timezone_confirmed": true })).ok()).toBeTruthy();
+  try {
+    await page.goto("/futures");
+    const box = page.getByTestId("futures-ask-input");
+    await box.fill(typed);
+    await box.press("Enter");
+    await page.waitForURL(/\/r\//, { timeout: 60_000 });
+    await expect(page.getByTestId("result-lead")).toBeVisible();
+    const plan = (await (await request.get(`/api/futures/results/${page.url().split("/r/")[1].split("?")[0]}`)).json()).plan;
+    expect(plan.measure.entries.at).toMatchObject({ clock: "06:30", zone: "America/Los_Angeles" });     // at 06:30 New York there is not one bar here
+    await page.goto("/futures");
+    const suggested = (await box.getAttribute("placeholder"))!.replace(/^For example:?\s*/i, "");
+    await box.fill(suggested);
+    await box.press("Enter");
+    await page.waitForURL(/\/r\//, { timeout: 60_000 });
+  } finally {
+    await settings({ "ui.timezone_confirmed": false });
+  }
+});
+
 test("the trades of those levels add up to the cent, and the bar that cannot tell is said with what it is worth", async ({ page }) => {
   await page.goto("/futures?do=test");
   await expect(page.getByTestId("futures-money")).toHaveText("After costs a stop is -$409.50 and a target +$795.50: the target has to come first 34.0% of the time to break even.");
