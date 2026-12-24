@@ -49,6 +49,13 @@ def spy(monkeypatch, FW) -> list:
     return calls
 
 
+def entries(eid: str, kind: str) -> list[dict]:
+    """The dated entries of one kind in a forward test's record, their text read."""
+    from strata.api import db
+    with db.connect() as con:
+        return [{**dict(r), "body": json.loads(r["body"])} for r in con.execute("SELECT session, kind, body FROM forward_ledger WHERE experiment_id=? AND kind=? ORDER BY session", (eid, kind))]
+
+
 def states(eid: str) -> list[dict]:
     from strata.api import db
     with db.connect() as con:
@@ -229,3 +236,38 @@ def test_a_run_continued_session_by_session_is_the_run_made_in_one_piece(tmp_set
     assert strip(again.trades[0]) == strip(nxt.trades[0]) and again.meta["state"]["cash"] == nxt.meta["state"]["cash"]
     with pytest.raises(ValueError, match="format this engine does not read"):
         run_backtest(cfg(D[1], D[1]), store=st, record_paths=False, resume={**state, "version": 2})
+
+
+def test_shares_delivered_at_an_expiration_are_sold_at_the_next_open_as_in_a_run_made_in_one_piece(tmp_settings, clock):
+    """A put sold for $1.00 is assigned at 95 when the day ends at 93, and the shares are sold at the next open, 92: 100 - 300 less the commission.
+    Each session of a forward test is a run of its own; its last close is not the end of the test, so nothing is sold there (V14: it was, a day early)."""
+    from strata.engine.engine import run_backtest
+    from strata.research import forward as FW
+    st = make_store(tmp_settings, settlement="physical", exercise="american")
+    write_minutes(st, "TST", [date(2024, 3, 1)], lambda d, i: 100.0)
+    put = put_spread_strategy(legs=[{"id": "sp", "side": "sell", "right": "P", "dte": 0, "strike": {"method": "fixed", "value": 95}}])
+    deliver = {"execution": {"stock_slippage_bps": 0, "physical_settlement": "close_next_open"}}
+    clock.set(date(2024, 3, 1))
+    ex = FW.create("strategy", "TST", {"start": "2024-01-02", "end": "2024-03-01", "strategies": [put], **deliver}, "a put that is assigned", assumptions=deliver, store=st)
+    price = {D[0]: lambda i: 100.0 if i < 300 else 93.0, D[1]: lambda i: 92.0, D[2]: lambda i: 100.0}
+
+    def day(d):
+        write_minutes(st, "TST", [d], lambda _d, i: price[d](i))
+        write_options(st, "TST", d, quotes(d, d))
+        clock.set(d)
+    seen = {}
+    for d in D[:3]:
+        day(d)
+        seen[d] = FW.evaluate(ex["id"], store=st)
+    # the evening of the first session: the put is gone, the shares are held, no result is written yet
+    assert not [e for e in entries(ex["id"], "exit") if e["session"] == D[0].isoformat()]
+    held = json.loads(states(ex["id"])[0]["state"])["positions"]
+    assert [p["shares"] for p in held] == [100.0] and seen[D[0]]["open_positions"]
+    first = next(e["body"] for e in entries(ex["id"], "exit") if e["session"] == D[1].isoformat())
+    assert first["exit_reason"] == "assigned" and first["exit_time"].startswith("2024-03-05T09:30") and first["pnl"] == pytest.approx(100 - 300 - 0.65)
+    whole = run_backtest({**ex["config"], "start": D[0].isoformat(), "end": D[2].isoformat()}, store=st, record_paths=False, keep_open=True)
+    assert [t["pnl"] for t in whole.trades if t["entry_date"] == D[0].isoformat()] == [pytest.approx(first["pnl"])]
+    assert json.loads(states(ex["id"])[-1]["state"])["cash"] == pytest.approx(whole.meta["state"]["cash"])
+    # an ordinary backtest has an end: what is delivered on its last day is sold at that day's close
+    alone = run_backtest({**ex["config"], "start": D[0].isoformat(), "end": D[0].isoformat()}, store=st, record_paths=False)
+    assert [t["pnl"] for t in alone.trades] == [pytest.approx(100 - 200 - 0.65)]

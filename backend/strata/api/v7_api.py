@@ -205,7 +205,7 @@ def forward_account(eid: str):
         st = _json.loads(r["state"])
         rows.append({"session": r["session"], "origin": r["origin"], "stored_at": r["created_at"], "engine_version": r["engine_version"], "state_hash": r["state_hash"], "data_fingerprint": r["data_fingerprint"],
                      "cash": st.get("cash"), "realised": st.get("realised"), "closed_positions": st.get("closed"),
-                     "open_positions": [{"strategy": p.get("strategy"), "entry_ts": p.get("entry_ts"), "units": p.get("units"), "pending_exit": p.get("pending_exit"),
+                     "open_positions": [{"strategy": p.get("strategy"), "entry_ts": p.get("entry_ts"), "units": p.get("units"), "pending_exit": p.get("pending_exit"), "shares": p.get("shares") if p.get("pending_stock_close") else None,
                                          "legs": [{"right": "C" if l.get("is_call") else "P", "strike": l.get("strike"), "qty": l.get("qty"), "entry_price": l.get("entry_price")} for l in p.get("legs") or []]} for p in st.get("positions") or []]})
     return J({"experiment": eid, "states": rows, "note": "Each evaluation starts from the last of these and runs the new sessions only. They are append-only: a stored state cannot be changed or deleted."})
 

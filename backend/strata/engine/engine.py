@@ -2336,7 +2336,7 @@ class Backtester:
             ctx.t = int(close_dt.timestamp())
             self.settle_expiring(d, am=False)
             self.early_assignment(d)
-            if di == len(days) - 1:
+            if di == len(days) - 1 and not self.keep_open:  # a continuing record sells delivered shares at the next open, as every other day does: each of its sessions is a run
                 self.liquidate_stock(d, int(close_dt.timestamp()), at_close=True)
             self._record_day(d)
             if self.progress and (di % 5 == 0 or di == len(days) - 1):
