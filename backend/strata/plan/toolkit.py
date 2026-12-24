@@ -390,6 +390,7 @@ def _not_saved(code: int | None, done: str = "The calculation finished, but") ->
     return ToolError("not_saved", f"{done} its result could not be saved: {why}. {then} and run this again. The results saved before are untouched.",
                      hint="Tell the user this. Calling again gives the same answer until it is put right.")
 
+
 def instrument_set(store: MarketStore, symbol: str) -> dict:
     """What is set for an instrument, its volatility index and their stored datasets, and is read by a calculation from beside the bars (V14: a
     contract that settles in cash since, or prices declared adjusted, give other figures from the same files). Part of what names a result, and

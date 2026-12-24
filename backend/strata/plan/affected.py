@@ -1720,7 +1720,7 @@ def _set_otherwise(store, then: dict) -> list[str]:
     return [f"The {then['root']} contract is set otherwise now than when this was calculated: {', and '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}."] if said else []
 
 
-INSTRUMENT = (("multiplier", "a contract is worth", lambda x: f"{x:g} times its price"), ("settlement", "its options settle", lambda x: "in cash" if x == "cash" else "in shares"),
+INSTRUMENT = (("multiplier", "a contract is worth its price", lambda x: f"times {x:g}"), ("settlement", "its options settle", lambda x: "in cash" if x == "cash" else "in shares"),
               ("exercise", "its options can be exercised", lambda x: "only when they expire" if x == "european" else "on any day"),
               ("settlement_time", "its options settle", lambda x: {"AM": "at the open", "AM_MONTHLY": "at the open in the monthly series"}.get(x, "at the close")),
               ("vol_index", "its volatility index is", str))
@@ -1756,7 +1756,7 @@ def _instrument_otherwise(store, symbol: str, then: dict) -> list[str]:
         with _bars_lock:
             _states[key] = hit
     said = instrument_differs(then, hit[1])
-    return [f"{symbol} is set otherwise now than when this was calculated: {', '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}."] if said else []
+    return [f"{symbol} is set otherwise now than when this was calculated: {'; '.join(said)}."] if said else []
 
 
 def same_series(rec: dict, store) -> bool:

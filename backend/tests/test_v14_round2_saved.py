@@ -338,7 +338,7 @@ def test_an_option_result_says_when_its_instrument_is_set_otherwise_now(tmp_path
     assert stale_now(tk, first) is None and stale_now(tk, prices) is None
     store.upsert_symbol(replace(store.symbol_meta("SPY"), multiplier=10.0))
     AF.clear()  # a look at the store is kept for 30 seconds
-    otherwise = "a contract is worth 10 times its price, not 100 times its price"
+    otherwise = "a contract is worth its price times 10, not times 100"
     assert stale_now(tk, first) == {"engine": AF.current(), "current": AF.current(), "level": "data", "can_rerun": True,
                                     "reasons": [f"SPY is set otherwise now than when this was calculated: {otherwise}."]}
     assert stale_now(tk, prices) is None, "a study of its prices counts no contracts"
@@ -349,6 +349,10 @@ def test_an_option_result_says_when_its_instrument_is_set_otherwise_now(tmp_path
     store.upsert_symbol(replace(store.symbol_meta("SPY"), vol_index="VXN"))
     AF.clear()
     assert stale_now(tk, second) is None and stale_now(tk, prices) is None, "neither plan asks for the volatility index"
+    store.upsert_symbol(replace(store.symbol_meta("SPY"), settlement="cash", exercise="european", settlement_time="AM"))
+    AF.clear()
+    assert stale_now(tk, second)["reasons"] == ["SPY is set otherwise now than when this was calculated: its options settle in cash, not in shares; its options can be exercised "
+                                                "only when they expire, not on any day; its options settle at the open, not at the close."]
 
 
 def test_a_new_dataset_beside_the_old_ones_is_not_said_to_be_an_instrument_set_otherwise(tmp_path):

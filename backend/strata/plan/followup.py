@@ -602,7 +602,7 @@ def between(old: dict, new: dict) -> dict:
     if _moved(old, new, not said):
         also.append("calculated on stored data that has changed since")
     if old["symbol"] == new["symbol"] and (otherwise := instrument_differs(old.get("set"), new.get("set"))):
-        also.append(f"calculated after {new['symbol']} was set otherwise: {', '.join(otherwise)}")
+        also.append(f"calculated after {new['symbol']} was set otherwise: {'; '.join(otherwise)}")
     if old["engine"] and new["engine"] and old["engine"] != new["engine"]:
         also.append("calculated by another version of Strata's engine")
     return {"from": old["id"], "changes": said, "also": also}
