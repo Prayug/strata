@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 
 from strata.futures import sessions
@@ -105,7 +106,7 @@ class Times:
     ts: pl.Series                 # UTC; null where the row gives no time, and where its clock skipped the time given
     given: pl.Series              # the row gives a time
     day: pl.Series                # the trade date a daily bar of this time belongs to
-    clock: str | None = None      # the file's own clock, in words, when its times carry one
+    clock: str | None = None      # a sentence on the file's own clock, when its times carry one
     found: list[tuple[str, int, str]] = field(default_factory=list)  # what the page says of how the dates were read
 
 
@@ -142,13 +143,13 @@ def _instants(y: pl.Expr, m: pl.Expr, d: pl.Expr) -> pl.Expr:
 
 
 def _likely(dates: pl.Series) -> int:
-    """How unlike a run of trading days these dates are: those still to come, those on a Saturday, and the weekdays between them without a bar."""
-    u = [x for x in dates.unique().to_list() if x is not None]
-    if not u:
+    """How unlike a run of trading days these dates are: those still to come, those on a Saturday, and the weekdays without a bar between one date and
+    the next, a long hole counted as a week so that one mistyped date does not decide."""
+    u = dates.drop_nulls().unique().sort().to_numpy().astype("datetime64[D]")
+    if not u.size:
         return 10**9
-    a, b = min(u), max(u)
-    weekdays = sum(1 for k in range((b - a).days + 1) if (a + timedelta(days=k)).weekday() < 5) if (b - a).days < 40000 else 10**6
-    return weekdays - sum(1 for x in u if x.weekday() < 5) + sum(1 for x in u if x.weekday() == 5) + 1000 * sum(1 for x in u if x > date.today() + timedelta(days=1))
+    holes = np.minimum(np.busday_count(u[:-1] + np.timedelta64(1, "D"), u[1:]), 5)
+    return int(holes.sum() + np.is_busday(u, weekmask="Sat").sum() + 1000 * (u > np.datetime64(date.today() + timedelta(days=1))).sum())
 
 
 def _layout(s: pl.Series, name: str) -> pl.DataFrame:
@@ -257,9 +258,9 @@ def times(df: pl.DataFrame, tz: str) -> Times:
             unit = "distance" if utc else None
         if unit is not None:
             own, t = "UTC", t.dt.replace_time_zone("UTC")
-            clock = ("the file's times say how far they are from UTC" if unit == "distance" else f"the file gives its times as Unix numbers ({unit} since 1970), which are UTC")
+            clock = "The file's times say how far they are from UTC" if unit == "distance" else f"The file gives its times as Unix numbers ({unit} since 1970), which are UTC"
     if own and clock is None:
-        clock = f"the file's times carry their own clock ({own})"
+        clock = f"The file's times carry their own clock ({own})"
     given = t.is_not_null()
     if own is None:
         day = t.dt.date()
@@ -268,7 +269,7 @@ def times(df: pl.DataFrame, tz: str) -> Times:
         # a daily bar dated at midnight on its own clock means that date; one dated at another moment is of the trading day that moment lies in
         ts, at = t, t.drop_nulls()
         day = t.dt.date() if (at.dt.time() == datetime.min.time()).all() else t.to_frame("t").select(sessions.trade_date_expr("t")).to_series()
-    return Times(ts.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")).alias("ts"), given, day.alias("date"), f"{clock}, so the clock chosen for it was not used" if clock else None, found)
+    return Times(ts.dt.convert_time_zone("UTC").cast(pl.Datetime("us", "UTC")).alias("ts"), given, day.alias("date"), f"{clock}, so the clock chosen for it was not used." if clock else None, found)
 
 
 # ----------------------------------------------------------------------------- whose bars they are

@@ -10,6 +10,9 @@ import { commitImport, previewImport, type ImportPreview, type Overview } from "
 const ZONES: [string, string][] = [["America/Chicago", "Chicago (the exchange)"], ["America/New_York", "New York"], ["America/Los_Angeles", "Pacific"], ["UTC", "UTC"], ["Europe/London", "London"], ["Asia/Tokyo", "Tokyo"]];
 const HOLDS: [string, string][] = [["contract", "One contract month"], ["provider_continuous", "Months joined into one history"]];
 const STAMP: [string, string][] = [["start", "when it starts (09:30 covers 09:30–09:31)"], ["end", "when it ends (09:31 covers 09:30–09:31)"]];
+/** a moment on one city's clock, with its date when asked: "Sunday 15 November 2026 at 18:00" */
+const at = (iso: string, zone: string, day = false) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  ...(day ? { weekday: "long", day: "numeric", month: "long", year: "numeric" } as const : {}) }).format(new Date(iso));
 const four = (x: number[]) => x.map((v) => v.toLocaleString("en-US", { minimumFractionDigits: 2 })).join(" / ");
 
 export function Import({ o }: { o: Overview }) {
@@ -35,11 +38,10 @@ export function Import({ o }: { o: Overview }) {
     try { setFound(await previewImport(f)); } catch (e) { setProblem(e); } finally { setBusy(null); }
   }
   async function store() {
-    const was = found?.existing;
     if (!found?.token) return;
     setBusy("store"); setProblem(null);
     try {
-      setStored(await commitImport(found.token, !!was && (replace || !was.replaced_bars)));
+      setStored(await commitImport(found.token, replace));
       setFound(null);
       qc.invalidateQueries({ queryKey: ["futures"] });
     } catch (e) { setProblem(e); } finally { setBusy(null); }
@@ -53,7 +55,7 @@ export function Import({ o }: { o: Overview }) {
         <div className="fld" data-type="file">
           <label htmlFor="fut-file">File</label>
           <input id="fut-file" type="file" accept=".csv,.parquet,.txt" onChange={(e) => { setFile(e.target.files?.[0] ?? null); clear(); }} data-testid="futures-import-file" />
-          <small>CSV with a header row, or Parquet</small>
+          <small>CSV or text whose first line names the columns, or Parquet</small>
         </div>
         <FieldBox label="Instrument" type="choice" value={form.root} onChange={set("root")} choices={o.instruments.map((i) => [i.root, `${i.root}, ${i.name}`])} />
         <FieldBox label="What the file holds" type="choice" value={form.kind} onChange={set("kind")} choices={HOLDS}
@@ -75,7 +77,9 @@ export function Import({ o }: { o: Overview }) {
           <h3>{int(found.bars)} bars of {q.series}, {dateRange(q.first_trade_date, q.last_trade_date)}</h3>
           <p>
             {plural(q.trade_dates, "trade date")}, {q.res} bars.
-            {q.timezone_check?.ok ? ` The busiest New York hour is ${q.timezone_check.busiest_ny_hour}:00, as it should be: the file's clock is read rightly.` : ""}
+            {q.res !== "1d" && found.first ? ` The first bar starts on ${at(found.first, "America/New_York", true)} New York time, ${at(found.first, "America/Chicago")} in Chicago.` : ""}
+            {found.clock ? ` ${found.clock}` : ""}
+            {q.timezone_check?.words ? <span data-testid="futures-import-clock"> {q.timezone_check.words}</span> : null}
             {q.usable_for.length > 0 && <span data-testid="futures-import-usable"> Good for {q.usable_for.join("; ")}.</span>}
           </p>
           {findings.length > 0 ? (
@@ -111,7 +115,7 @@ export function Import({ o }: { o: Overview }) {
           {stored.merged
             ? `Stored in ${stored.quality.series}: ${int(stored.merged.replaced_bars)} bars replaced, ${int(stored.merged.added_bars)} added. It now holds ${int(stored.merged.bars_now)} bars; it held ${int(stored.merged.stored_before)}.`
             : `Stored ${int(stored.bars)} bars of ${stored.quality.series} as a series of its own.`}
-          {" "}No other stored series was changed. It is listed under “Which bars are stored”.
+          {" "}No other stored series was changed. It is listed under “What is stored”.
         </p>
       )}
     </div>

@@ -29,13 +29,14 @@ export interface QualityReport {
   first_trade_date?: string; last_trade_date?: string; warnings: string[]; usable_for: string[];
   /** what was found in the bars, the ones that can make a figure wrong before the others; `warnings` are the same words alone */
   findings?: { kind: string; count: number; words: string }[];
-  timezone_check?: { busiest_ny_hour: number | null; ok: boolean | null };
+  /** `words`: what shows that the clock was read rightly, or that the bars cannot tell; a clock read wrongly is one of the findings */
+  timezone_check?: { busiest_ny_hour: number | null; ok: boolean | null; words?: string | null };
 }
 /** what is already stored under the name an import writes to (null: nothing): the file's bars are merged into it */
 export interface ImportExisting { series_id: string; res: string; stored_bars: number; replaced_bars: number | null; added_bars: number | null; other_prices?: number;
   other_prices_examples?: { time: string; stored: number[]; file: number[] }[] }
 export interface ImportMerged { stored_before: number; bars_now: number; added_bars: number; replaced_bars: number; previous_source_file?: string | null }
-export interface ImportPreview { token?: string; filename?: string; bars: number; first: string | null; last: string | null; quality: QualityReport; committed: boolean; dataset?: string;
+export interface ImportPreview { /** the file's own clock, in the server's words, when its times carry one */ clock?: string | null; token?: string; filename?: string; bars: number; first: string | null; last: string | null; quality: QualityReport; committed: boolean; dataset?: string;
   existing?: ImportExisting | null; merged?: ImportMerged | null;
   /** exactly what storing the file does, in the server's words */
   will_store?: string }
