@@ -2156,13 +2156,14 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
                    "so the largest possible loss is not given.")
     over = beyond_max_loss(trades)
     if over:
+        from strata.plan.insight import why_beyond
         by, worst = max(over, key=lambda x: x[0])
         risk = (" The size was set from that maximum, so on those trades more was lost than the size allowed for."
                 if plan.size.type.startswith("risk") and plan.size.basis == "max_loss" else "")
         out.append(f"The maximum loss is the most the position can lose AT EXPIRATION. {len(over)} of the {n} trades lost more than that plus their commissions "
                    f"(the largest by {money(by)}, entered {worst['entry_date']}; the largest loss of any trade was {money(-min(float(t['pnl']) for t in trades))}): "
-                   "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), made worse by the "
-                   "slippage in the plan." + risk)
+                   + why_beyond([t for _x, t in over], "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), "
+                                                       "made worse by the slippage in the plan") + "." + risk)
     if trades and equity:
         eq = {d: v for d, v in equity}
         worst = None

@@ -13,7 +13,9 @@ from strata.core import calendar as cal
 from strata.data.providers import sources as SRC
 from strata.data.store import MarketStore, minutes_to_daily
 from strata.engine import engine as E
+from strata.plan import audit as A
 from strata.plan import backtest as B
+from strata.plan import insight as I
 from tests import fix_a_fixture as fx
 from tests.helpers import et_epoch
 
@@ -454,3 +456,50 @@ def test_the_check_calls_an_impossible_price_by_its_own_reading(tmp_path, monkey
     for call, status in ((11.70, "confirmed"), (12.00, "withheld")):
         rec = ask_weeks(held_for_weeks(tmp_path / str(call), {(500, "P"): 6.80, (502, "C"): call}), COLLAR, shares=100)
         assert rec["status"] == status, (call, rec["headline"])
+
+
+# ============================================================================ shares sold in the last minute beside an option settled at the official close
+LAST_CENTS = 499.26  # the official close of Monday: six cents above the last minute's price
+
+
+def closing_auction(tmp_path: Path, monkeypatch) -> MarketStore:
+    """The share stands at 500.11 all Monday and at 499.20 in its last minute; the official close is 499.26. The same-day 500 put costs 1.20 each minute,
+    the 503 call 0.30."""
+    monkeypatch.setattr(fx, "write_minutes", lambda st, sym, days, spot: last_minute_store(st, days))
+    return fx.build(tmp_path, [MON], None, [(MON, fx.hm(m), k, r, MON, px) for m in range(571, 961) for k, r, px in ((500, "P", 1.20), (503, "C", 0.30), (500, "C", 1.30), (503, "P", 3.20))])
+
+
+def last_minute_store(st: MarketStore, days: list[date]) -> None:
+    rows = [(et_epoch(d, fx.hm(570 + i)), *([499.20 if d == MON and i == 389 else 500.11] * 4), 1000.0) for d in days for i in range(cal.session_minutes(d))]
+    df = pl.DataFrame(rows, schema=["ts", "open", "high", "low", "close", "volume"], orient="row").with_columns(
+        pl.from_epoch("ts", time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")))
+    st.write_minutes("SPY", df)
+    st.write_daily("SPY", minutes_to_daily(df).with_columns(pl.when(pl.col("date") == MON).then(LAST_CENTS).otherwise(pl.col("close")).alias("close")))
+
+
+@pytest.mark.parametrize("collar, most, lost", [(False, 131.0, 137.0), (True, 101.0, 107.0)], ids=["put", "collar"])
+def test_shares_sold_in_the_last_minute_beside_a_put_settled_at_the_official_close_are_a_result(tmp_path, monkeypatch, collar, most, lost):
+    """Shares 500.11 to 499.20, -91; the put 1.20 to 500 - 499.26 = 0.74, -46; the 503 call sold at 0.30 ends worthless, +30. The most it can lose at expiration is
+    500.11 + 1.20 - 500 = 1.31 (or 1.01) a share. The 6.00 beyond it are the six cents between the two closes: said, and no fault."""
+    legs = [leg({"type": "atm"}, "put", "buy", id="put")] + ([leg({"type": "from_leg", "leg": "put", "points": 3}, "call", "sell", id="call")] if collar else [])
+    st = closing_auction(tmp_path, monkeypatch)
+    rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=legs, shares=100, entry={"at": ["10:00"]}, exits={"time": "close"}), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    f = rec["figures"]
+    assert (round(f["net_pnl"], 2), f["largest_max_loss"], f["trades_beyond_max_loss"], f["largest_loss_beyond_max"]) == (-lost, most, 1, 6.0)
+    said = "its options were settled at the official close and its shares sold at the last minute's price"
+    assert said in " ".join(rec["notes"]) and "slippage in the plan" not in " ".join(rec["notes"])
+    finding = I.beyond_max_loss_finding(rec["_trades"])
+    assert said in finding["text"] and "slippage charged on each leg" not in finding["text"] and "$6.00" in finding["text"]
+
+
+def test_a_position_settled_as_a_whole_still_cannot_lose_more_than_its_maximum(tmp_path, monkeypatch):
+    """The same shares and put held to expiration end at the official close together: 500.11 to 499.26 and 1.20 to 0.74 are -131.00, the maximum. A record that
+    shows six dollars more is wrong."""
+    st, p = closing_auction(tmp_path, monkeypatch), fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg({"type": "atm"}, "put", "buy", id="put")], shares=100,
+                                                            entry={"at": ["10:00"]}, exits={"hold_to_expiration": True})
+    rec = fx.run(st, p, real_audit=True)
+    assert (rec["status"], round(rec["figures"]["net_pnl"], 2)) == ("confirmed", -131.0)
+    worse = [{**t, "pnl": t["pnl"] - 6.0} for t in rec["_trades"]]
+    c = next(c for c in A.audit(p, worse, B.moments(p, st)["moments"], st)["checks"] if c["name"] == "maximum_loss")
+    assert not c["ok"] and "held to expiration and lost 137.00, more than its maximum loss of 131.00" in c["examples"][0]

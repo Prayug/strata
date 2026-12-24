@@ -357,6 +357,29 @@ def beyond_max_loss(trade: dict) -> dict | None:
     return out
 
 
+BESIDE_SETTLEMENT = "options were settled at the official close and {} shares sold at the last minute's price"
+
+
+def sold_beside_settlement(trade: dict) -> bool:
+    """A position closed "at the close" of its expiration day: the options settled, and the shares sold in the last minute. The official close
+    is a few cents away from that price, so the two together can lose a little more than one price at expiration allows."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    opts = [l for l in legs if l.get("kind", "option") == "option"]
+    return bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts) and any(l.get("kind") == "stock" and l.get("exit_reason") not in (*SETTLED, "expiration") for l in legs)
+
+
+def why_beyond(trades: list[dict], closed_early: str) -> str:
+    """Why these trades could lose more than their maximum at expiration: `closed_early`, the sentence for those closed before it, and the one for those
+    whose shares were sold beside a settlement."""
+    apart = sum(sold_beside_settlement(t) for t in trades)
+    if not apart:
+        return closed_early
+    if apart == len(trades):
+        its = "its" if apart == 1 else "their"
+        return f"{its} {BESIDE_SETTLEMENT.format(its)}"
+    return f"{closed_early}; of {apart:,} of them the {BESIDE_SETTLEMENT.format('the')}"
+
+
 def _beyond_words(b: dict) -> str:
     """'bought back for $5.12 a share on a $5.00-wide spread, $11.57 past its maximum loss of $278.53 before commissions', or
     'closed $11.57 past its maximum loss of $278.53 before commissions' when the width is not known."""
@@ -444,9 +467,9 @@ def beyond_max_loss_finding(trades: list[dict]) -> dict | None:
             f"{'its' if n == 1 else 'their'} maximum loss, {money(total)} beyond it in all before commissions"
             + (f" ({wide:,} bought back for more than the spread's width)" if wide else "")
             + f"; the largest was the trade entered {day_words(str(worst_t.get('entry_date')))}, {_beyond_words(worst)}. "
-            "A defined-risk position cannot lose more than its maximum loss as one order: these closes were priced from the legs' "
-            "recorded trades, which were not at the same moment, with slippage charged on each leg. They are in every figure as "
-            "recorded (no fill is capped or changed): together they lost that much more than the positions' own maximum losses allow.")
+            "A defined-risk position cannot lose more than its maximum loss as one order: "
+            + why_beyond([t for t, _b in hit], "these closes were priced from the legs' recorded trades, which were not at the same moment, with slippage charged on each leg")
+            + ". They are in every figure as recorded (no fill is capped or changed): together they lost that much more than the positions' own maximum losses allow.")
     return _finding("beyond_max_loss", "caution", "Closes priced past the maximum loss", text,
                     {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "beyond_width": wide,
                      "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
