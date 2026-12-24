@@ -27,14 +27,18 @@ NY = ZoneInfo("America/New_York")
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
 # "on time": made at the minute it was due, a planned clock time or the minute a price rule fired (a stopped trade labelled "at the
 # planned time" read as false: users r1 A3; the page shows the rule from `exit_reasons` / the row's `exit_rule`)
-EXIT_LABELS = {"on_time": "on time", "older_trade": "from an earlier trade", "delayed": "later than planned",
-               "settlement": "settled at expiration", "unavailable": "no exit price"}
-EXIT_ORDER = ("unavailable", "settlement", "delayed", "older_trade", "on_time")
+# "reach_not_recorded": a target or stop of a record made before engine 7.2.3, which does not say when its level was reached (V14: these
+# were counted, and kept by the page's filter, as "on time")
+EXIT_LABELS = {"on_time": "on time", "reach_not_recorded": "by a target or stop (minute reached not recorded)", "older_trade": "from an earlier trade",
+               "delayed": "later than planned", "settlement": "settled at expiration", "unavailable": "no exit price"}
+EXIT_ORDER = ("unavailable", "settlement", "delayed", "older_trade", "reach_not_recorded", "on_time")
 # the rule that closed a trade, when it was a price rule: an exit "on time" is then on the minute the rule fired, not at a planned
 # clock time, and the note says which rule it was (users read "Closed at the planned time" on a stopped trade as false: A3)
 RULE_EXITS = {"profit_target": "the plan's profit target", "stop_loss": "the plan's stop", "trailing_stop": "the plan's trailing stop",
               "underlying_up": "the plan's exit on a rise of the underlying", "underlying_down": "the plan's exit on a fall of the underlying",
               "daily_loss_limit": "the plan's daily loss limit"}
+# the rules of a plan that the engine evaluates as one expression and records as "custom_exit": the label each carries there, and its reason
+PLAN_EXITS = {"time": "time_exit", "underlying_up": "underlying_up", "underlying_down": "underlying_down"}
 SMALL_SAMPLE = 30
 # ONE cutoff for every sentence that names a year's rate (a year range, a best or worst year): the analysis used 5, the page 20 and
 # the short view 30, so the same result named three different ranges (users_r2 A3). The page and the result module import this.
@@ -362,17 +366,30 @@ def _beyond_words(b: dict) -> str:
     return f"closed {money(b['beyond_dollars'])} past its maximum loss of {money(b['max_loss'])} before commissions"
 
 
+def exit_rule(trade: dict) -> str:
+    """The rule that closed a trade: the `exit_reason` of its record, and for the rules of a plan that the engine evaluates as one expression
+    ("custom_exit": a clock time on a later session, a move of the underlying) the one whose condition was met, by the label at the start of
+    its text in `exit_explain`. The one place that is read (V14, defect A10: the pages called these exits "custom exit")."""
+    r = str(trade.get("exit_reason") or "")
+    if r == "custom_exit":
+        for e in trade.get("exit_explain") or []:
+            label = str(e.get("text") or "").split(":", 1)[0].strip() if isinstance(e, dict) else ""
+            if label in PLAN_EXITS:
+                return PLAN_EXITS[label]
+    return r
+
+
 def exit_words(trade: dict) -> str:
     """The trade's exit in a few words, the rule first and then how it was carried out: "stop, reached 13:43, carried out 11 minutes
     later: the 575 put had not traded", "profit target, on time". What a trade table prints; the page derives nothing."""
     from strata.plan.library import EXIT_REASON_LABELS  # the labels of exit_reasons, so a row and the filter say the same
-    r = str(trade.get("exit_reason") or "")
+    r = exit_rule(trade)
     rule = EXIT_REASON_LABELS.get(r, r.replace("_", " ") or "not recorded")
     le = late_exit(trade)
     if le:  # the price rule whose level was reached names it, also when the position ended in a settlement (exit_reason "expiration")
         return f"{EXIT_REASON_LABELS.get(str(le['reason']), le['rule'])}, {le['words']}"
     kind, label = exit_kind(trade)
-    if kind == "on_time" and reach_not_recorded(trade):
+    if kind == "reach_not_recorded":
         at = _clock(_num(trade.get("exit_ts")), trade.get("entry_date"))
         words = f"{rule}, carried out{f' {at}' if at else ''} ({UNRECORDED_REACH})"
     elif kind == "settlement" and r in SETTLED:
@@ -480,7 +497,7 @@ def _never_words(record: dict, lp: dict, more: bool = True) -> str:
     ended: dict = defaultdict(int)
     for t in _trades(record):
         if isinstance(t.get("price_exit_unfilled"), dict):
-            r = str(t.get("exit_reason") or "")
+            r = exit_rule(t)
             ended[EXIT_REASON_LABELS.get(r, r.replace("_", " ") or "not recorded")] += 1
     if ended:
         text += ": " + ("the trade ended by " if n == 1 else "the trades ended by ") + ", ".join(
@@ -529,9 +546,12 @@ def before_costs(trade: dict) -> float:
 
 
 def exit_kind(trade: dict) -> tuple[str, str]:
-    """How a trade was closed (CONTRACT E): unavailable, settlement, delayed, older_trade or on_time, with its plain label.
-    A kind the trade carries itself (later engine versions) is used as it is."""
+    """How a trade was closed (CONTRACT E): unavailable, settlement, delayed, older_trade, reach_not_recorded or on_time, with its plain
+    label. A kind the trade carries itself (later engine versions) is used as it is, but for one: what an engine before 7.2.3 called on time
+    was a target or stop whose level may have been reached earlier (see reach_not_recorded), and then on time is not known."""
     own = trade.get("exit_kind")
+    if own == "on_time" and reach_not_recorded(trade):
+        own = "reach_not_recorded"
     if own in EXIT_LABELS:
         return own, EXIT_LABELS[own]
     flags = set(trade.get("flags") or [])
@@ -545,7 +565,7 @@ def exit_kind(trade: dict) -> tuple[str, str]:
     elif "exit_at_last_session_price" in flags:
         k = "older_trade"
     else:
-        k = "on_time"
+        k = "reach_not_recorded" if reach_not_recorded(trade) else "on_time"
     return k, EXIT_LABELS[k]
 
 
@@ -622,13 +642,12 @@ def exit_detail(trade: dict) -> dict:
     # a time the record does not hold is left out of the sentence (never written as "None")
     when = f", {asked_at or filled_at}," if (asked_at or filled_at) else ""
     wanted = f"The plan asked to close at {asked_at}. " if asked_at else ""
-    rule = RULE_EXITS.get(str(trade.get("exit_reason") or ""))
+    rule = RULE_EXITS.get(exit_rule(trade))
     at_planned = f"Closed when {rule} fired" if rule else "Closed at the planned time"
     unrecorded = reach_not_recorded(trade)
     if unrecorded:  # engine before 7.2.3: when the level was reached is not known, so never "fired" at the fill minute (R2-3)
         at_planned = f"Carried out by {rule}"
-    if kind == "on_time" and unrecorded:
-        label = "carried out; when its level was reached is not recorded"
+    if kind == "reach_not_recorded":
         price = "a trade recorded in that minute" if recorded or age is not None else "the contract's last trade of the five minutes before"
         note = (f"{at_planned}{when} at {price}. This result was made by an engine before 7.2.3, which also held a target or stop while "
                 "a leg had no recent trade but did not record the minute its level was reached: whether it was reached earlier is not known.")
@@ -1236,7 +1255,7 @@ def backtest(record: dict) -> dict:
     late -= late_px
     # targets and stops of a record made before engine 7.2.3: when their level was reached is not recorded, so they are not counted
     # as made at the planned time (review 2, R2-3)
-    unrec = sum(1 for t in trades if exit_kind(t)[0] == "on_time" and reach_not_recorded(t))
+    unrec = count.get("reach_not_recorded", 0)
 
     def was(k: int) -> str:
         return f"{k:,} {'was' if k == 1 else 'were'}"
@@ -1259,7 +1278,7 @@ def backtest(record: dict) -> dict:
     if none:
         bits.append(f"{none:,} {'has' if none == 1 else 'have'} no exit price")
     if bits:
-        on = count.get("on_time", 0) - unrec
+        on = count.get("on_time", 0)
         # a record made before each price's age was kept cannot say "in that minute": its on-time exits are within five minutes
         recorded = any(t.get("exit_kind") in EXIT_LABELS for t in trades)
         head = (f"Of {n:,} exits, {was(on)} made at the planned time at "

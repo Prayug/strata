@@ -11,7 +11,7 @@ import polars as pl
 import pytest
 
 from strata.core import calendar as cal
-from strata.plan import backtest as B, insight as I
+from strata.plan import backtest as B, insight as I, library as L, toolkit as K
 from tests import fix_a_fixture as fx, test_v11_backtest as T
 
 D, NEXT, SHORT = date(2024, 11, 26), date(2024, 11, 27), date(2024, 11, 29)  # the 28th is Thanksgiving; the 29th closes at 13:00
@@ -140,3 +140,42 @@ def test_an_entry_time_after_an_early_close_is_a_skipped_moment_in_the_headline_
     assert r["status"] == "empty" and r["entries"]["moments"] == 1
     for s in told(r):
         assert "its only entry moment was skipped" in s and "closes early" in s, s
+
+
+# ============================================================================ A9: a stop whose reach was never recorded is not "on time"
+def old_trade(n: int, reason: str = "stop_loss") -> dict:
+    """A trade as engine 7.2.2 wrote it: it says "on_time", and nothing of when its stop was reached."""
+    return {"id": n, "entry_date": "2024-08-01", "exit_reason": reason, "exit_kind": "on_time", "exit_ts": 1722535980.0, "exit_requested_ts": 1722535980.0,
+            "exit_delay_seconds": 0, "pnl": -50.0, "units": 1, "legs": [{"kind": "option", "strike": 575, "right": "P", "exit_print_age_seconds": 30}]}
+
+
+SEVEN_AND_THREE = [old_trade(n) for n in range(1, 8)] + [old_trade(n, "time_exit") for n in range(8, 11)]
+
+
+def test_stops_whose_reach_was_not_recorded_are_counted_apart_from_exits_on_time():
+    kinds = {k["kind"]: (k["count"], k["label"]) for k in I.exit_kinds(SEVEN_AND_THREE)}
+    assert kinds.keys() == {"on_time", "reach_not_recorded"}
+    assert kinds["on_time"][0] == 3 and kinds["reach_not_recorded"][0] == 7 and "on time" not in kinds["reach_not_recorded"][1]
+    # the filter of the trades keeps what the count says, for the owner and for the assistant
+    assert [L.trade_row(t)["exit_kind"] for t in SEVEN_AND_THREE].count("on_time") == 3
+    assert [K._trade_row(t)["exit_kind"] for t in SEVEN_AND_THREE].count("on_time") == 3
+
+
+def test_a_stop_that_was_recorded_as_on_time_stays_on_time():
+    new = {**old_trade(1), "trigger_basis": "recorded", "price_exit": {"reason": "stop_loss", "condition_ts": 1722535980, "late": False, "waited_for": []}}
+    late = {**old_trade(2), "exit_kind": "delayed"}  # a wait that was recorded is still told as what it is
+    assert I.exit_kind(new) == ("on_time", "on time") and I.exit_kind(late)[0] == "delayed"
+
+
+# ============================================================================ A10: the plan's own rule closed it, and it is named
+def test_the_rule_that_closed_a_trade_is_read_from_the_condition_that_was_met():
+    """The engine keeps the plan's clock time on a later day and its exits on a move of the underlying as one "custom exit", and writes down which of
+    their conditions was met."""
+    def t(*texts, reason="custom_exit"):
+        return {"exit_reason": reason, "exit_explain": [{"reason": "custom_exit", "text": x} for x in texts]}
+    clock = "time: position.sessions_held=1 > 1; position.sessions_held=1 >= 1; time=900 >= 900"
+    up, down = "underlying_up: position.underlying_move_pct=1.5 >= 1.0", "underlying_down: position.underlying_move_pct=-1.5 <= -1.0"
+    assert [I.exit_rule(t(x)) for x in (clock, up, down)] == ["time_exit", "underlying_up", "underlying_down"]
+    assert I.exit_rule(t(f"{up}; {clock}")) == "underlying_up"  # both in one minute: the price rule is named, as for a stop at the closing minute
+    assert I.exit_rule(t(clock, reason="stop_loss")) == "stop_loss"  # another rule closed it
+    assert I.exit_rule(t()) == I.exit_rule(t("something else")) == "custom_exit" and I.exit_rule({}) == ""
