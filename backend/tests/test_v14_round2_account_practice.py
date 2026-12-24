@@ -334,6 +334,14 @@ def test_what_came_first_on_one_day_is_named():
     assert first_rules(rules, day, kinder) == [("failed", "passed", "drawdown", "ended_the_account", "2024-01-02", "before")]
 
 
+def test_a_comparison_of_a_single_start_is_told_in_the_singular():
+    day, rules = [one("2024-01-02", -900)], {"starting_balance": S, "drawdown": static(500)}
+    changed = pass_rate(rules, day, n_boot=50, compare_with={"rules": {**rules, "drawdown": static(1000)}})["comparison"]["answer"]
+    assert "The one start changed from failed to survived. The first rule to make a difference was the drawdown limit." in changed and "the 1 " not in changed
+    same = pass_rate(rules, day, n_boot=50, compare_with={"rules": {**rules, "drawdown": static(600)}})["comparison"]["answer"]
+    assert "The one start did not change its result." in same
+
+
 def test_a_target_reached_too_early_is_the_targets_doing_when_the_target_was_changed():
     """+300, +300, +10 and then -2,500 with at least three trading days. A target of 500 is reached on the second day and counts on the third; one of 2,000 never is. With the same
     target and four days instead of three, it is the days that make the difference, on the third."""

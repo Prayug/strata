@@ -116,8 +116,12 @@ def _both_ways(now: list[str], was: list[str], survival2: bool, survival: bool) 
     def words(results: list[str], fails_only: bool, short: bool) -> str:
         c = Counter(results)
         done = c["passed"] + c["failed"]
+        if fails_only and len(results) == 1:
+            return f"the one start {'failed' if c['failed'] else 'did not fail'}"
         if fails_only:
             return str(c["failed"]) if short else f"{c['failed']} of the {len(results)} starts failed"
+        if done == 1:
+            return f"the one start that finished {'passed' if c['passed'] else 'failed'}"
         return "no start finished" if not done else f"{c['passed']} of the {done}{'' if short else ' starts that finished passed'}, {share(c['passed'], done)}"
     new = words(now, survival2, False)
     return f"With the change, {new}; without it, {words(was, survival, survival == survival2 and not new.startswith('no start'))}."
@@ -129,6 +133,9 @@ def _changes(c: dict, kinds: Counter) -> list[str]:
     n, of, said = sum(k for k, _ in went), f"Of the {c['compared']} starts" + (" with a result both ways" if c["left_out"] else ""), []
     if not c["compared"]:
         said.append("No start has a result both ways.")
+    elif c["compared"] == 1:
+        said.append(f"The one start{' with a result both ways' if c['left_out'] else ''} {f'changed {went[0][1]}' if n else 'did not change its result'}.")
+        said += [f"The first rule to make a difference was {RULE[next(iter(c['first_rules']))]}."] if n else []
     elif not n:
         said.append(f"{of}, none changed its result.")
     else:

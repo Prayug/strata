@@ -89,9 +89,10 @@ export function lead(d: PassRate): string {
   const k = main.passed, n = finished(main), open = main.unresolved_censored;
   if (two ? open > 0 : often(k, n + open) !== often(k, n) || often(k + open, n + open) !== often(k, n)) {
     const more = `${int(open)} more ${open === 1 ? "was" : "were"} still open when the data ended`;
-    if (two) return `Between ${two[0]} and ${two[1]} of the accounts that finished passed; ${more}.`;
+    if (two) return `Of the accounts that finished, between ${two[0]} and ${two[1]} passed; ${more}.`;
     if (n === 1) return `The one account that finished ${k ? "passed" : "failed"}; ${more}.`;
-    return `${k === n ? `All ${int(n)}` : k === 0 ? `None of the ${int(n)}` : `${int(k)} of the ${int(n)}`} accounts that finished passed${k > 0 && k < n ? `, ${often(k, n)}` : ""}; ${more}.`;
+    if (k === 0 || k === n) return `${k ? "All" : "None of the"} ${int(n)} accounts that finished passed; ${more}.`;
+    return `Of the accounts that finished, ${often(k, n).replace(/ times? in /, " in ").replace(" the time", "")} passed; ${more}.`;   // the counts stand in the next line
   }
   if (two) return `This account passed between ${two[0]} and ${two[1]} of the time.`;
   return `This account ${k === 0 ? "never passed" : `passed ${often(k, n)}`}.`;

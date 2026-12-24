@@ -71,7 +71,7 @@ test("two readings of what happened inside the trades give two rates, and one wh
   assert.equal(lead(said(rate(10, 90), rate(25, 75))), "This account passed between 10.0% and 25.0% of the time.");
   assert.equal(twoRates(said(rate(10, 90))), null);
   assert.equal(lead(said(rate(0, 0, 4))), "No account finished: every one was still open when the data ended.");
-  assert.equal(lead(said(rate(145, 570, 2), rate(147, 568, 2))), "Between 20.3% and 20.6% of the accounts that finished passed; 2 more were still open when the data ended.");
+  assert.equal(lead(said(rate(145, 570, 2), rate(147, 568, 2))), "Of the accounts that finished, between 20.3% and 20.6% passed; 2 more were still open when the data ended.");
 });
 
 test("how often is said of the accounts that finished when those still open could change it", () => {
@@ -80,7 +80,9 @@ test("how often is said of the accounts that finished when those still open coul
   assert.equal(lead(said(rate(29, 0, 171))), "All 29 accounts that finished passed; 171 more were still open when the data ended.");
   assert.equal(lead(said(rate(0, 12, 67))), "None of the 12 accounts that finished passed; 67 more were still open when the data ended.");
   assert.equal(lead(said(rate(0, 1, 1))), "The one account that finished failed; 1 more was still open when the data ended.");
-  assert.equal(lead(said(rate(9, 51, 140))), "9 of the 60 accounts that finished passed, about 1 time in 7; 140 more were still open when the data ended.");
+  assert.equal(lead(said(rate(9, 51, 140))), "Of the accounts that finished, about 1 in 7 passed; 140 more were still open when the data ended.");
+  assert.equal(lead(said(rate(30, 30, 140))), "Of the accounts that finished, half passed; 140 more were still open when the data ended.");
+  assert.equal(lead(said(rate(1, 400, 140))), "Of the accounts that finished, less than 1 in 100 passed; 140 more were still open when the data ended.");
   assert.equal(lead(said(rate(0, 40))), "This account never passed.");
 });
 
