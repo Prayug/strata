@@ -139,7 +139,8 @@ def names(recs: list[dict]) -> dict[str, str]:
         firsts = [base[i].split() for i in own]
         side = firsts[0][0] if len(own) > 1 and firsts[0] and firsts[0][0] in ("Sold", "Bought") and len({w[0] if w else "" for w in firsts}) == 1 else ""
         k = 1 if side else 0  # words every name starts with say nothing here ("Same-day ATM call", "Same-day ATM put"); a side is said all the same
-        while len(own) > 1 and all(len(w) > k + 1 for w in firsts) and len({w[k] for w in firsts}) == 1 and _COMMON.fullmatch(firsts[0][k]):
+        several = any({"or", "and"} & set(w) for w in firsts)  # what is said of the first of two options and not of the second would tell them apart
+        while len(own) > 1 and not several and all(len(w) > k + 1 for w in firsts) and len({w[k] for w in firsts}) == 1 and _COMMON.fullmatch(firsts[0][k]):
             k += 1
         for i, w in zip(own, firsts):
             base[i] = " ".join(([side] if side else []) + w[k:])

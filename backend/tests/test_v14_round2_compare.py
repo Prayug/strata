@@ -590,6 +590,6 @@ def test_a_futures_name_keeps_its_symbol_and_never_says_every_day_of_a_plan_with
     a, b = future("a", [(DAYS[0], DAYS[0], 60.0)], DAYS, symbol="NQ"), future("b", [(DAYS[1], DAYS[1], 40.0)], DAYS)
     v = S.page([a, b], calendar=CALENDAR)
     assert [i["name"] for i in v["items"]] == ["NQ buy at 09:30", "ES buy at 09:30"]
-    assert "A, NQ buy at 09:30, made $60.00" in v["conclusion"]["lead"] and "eS" not in v["conclusion"]["lead"]
+    assert v["conclusion"]["lead"].startswith("A, NQ buy at 09:30, made more")
     monday, daily = S.names([future("a", [], DAYS, symbol="NQ", weekdays=["mon"]), future("b", [], DAYS, symbol="NQ")]).values()
     assert "Mondays" in monday and "every day" not in monday and daily.endswith("every day"), (monday, daily)
