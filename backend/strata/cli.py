@@ -604,6 +604,9 @@ def _asks_elsewhere(a) -> str | None:
             "access": "the check of what the key can retrieve", "hires": "the execution check", "validate": "the validation, which downloads its data,"}.get(a.cmd)
 
 
+USES_DATABASE = ("init", "serve", "collect", "usecase", "eval-nl")  # and `backtest --save`: these make an empty one where there is none
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("mcp", "plan"):
@@ -771,10 +774,11 @@ def main(argv=None):
     if a.data_dir:
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
+    lost = ""  # what is said when a command that goes on without the library's missing database comes to need it
     if a.cmd not in ("validate", "bench", "restore") and not getattr(a, "health", False):
         # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected. V14: no command makes it in that place,
         # not only the server (`restore` does: to make a library is what it is for). Nor is a library opened on a disk that cannot be
-        # written, or without its database (`backup` copies what is there)
+        # written, and none is given an empty database in the place of its own that is missing: what needs none goes on without
         from strata.config import HOME_ROOT, get_settings
         from strata.desktop import data_missing, unusable
         data = get_settings().data_dir
@@ -783,10 +787,11 @@ def main(argv=None):
         if not why:
             said = unusable(data)
             if said.get("state") == "no_database":
-                if getattr(a, "new_database", False) or a.cmd == "backup":
+                told = "To go on without it: strata init --new-database"
+                if getattr(a, "new_database", False):
                     said = {}
-                else:
-                    told = "To go on without it: strata init --new-database"
+                elif a.cmd not in USES_DATABASE and not getattr(a, "save", False):
+                    lost, said = f"{said['error'].replace('choose Try Again', 'run this again')} {told}", {}
             why = said.get("error", "")
         if why:
             if a.cmd != "serve":
@@ -828,6 +833,9 @@ def main(argv=None):
         if a.cmd in ("collect", "download"):  # these run for hours: a folder that goes away meanwhile is not made anew
             from strata.config import get_settings
             instance.opened(get_settings().data_dir, back=(lambda: None) if getattr(a, "daemon", False) else None)
+        if lost:
+            from strata.api import db
+            db.missing = lost
         a.fn(a)
     except instance.Busy as e:
         hint = ("Run the command again when it is back." if isinstance(e, instance.Gone) else "Run the command there, or quit Strata there first." if e.holder.get("elsewhere")
@@ -837,12 +845,15 @@ def main(argv=None):
         sys.exit(3)
     except (OSError, sqlite3.Error) as e:
         from strata.core import disk
-        words = disk.said(e)
+        words = str(e) if lost and str(e) == lost else disk.said(e)
         if not words:
             raise
         print(f"\nNOT FINISHED. {words}", file=sys.stderr)
         sys.exit(3)
     finally:
+        if lost:
+            from strata.api import db
+            db.missing = ""
         if a.cmd != "serve":
             instance.release()
 

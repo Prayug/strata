@@ -258,8 +258,17 @@ def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class NoDatabase(sqlite3.OperationalError):
+    """The library's database is missing, and this command may not make an empty one in its place."""
+
+
+missing = ""  # the sentence for that, while a command works on such a library (strata.cli)
+
+
 def connect() -> sqlite3.Connection:
     p = get_settings().db_path
+    if missing and not p.exists():
+        raise NoDatabase(missing)
     p.parent.mkdir(parents=True, exist_ok=True)
     # the database is opened by one machine at a time (see strata.core.instance): raises instance.Busy when a copy of
     # Strata on the other side of a container boundary holds this data directory

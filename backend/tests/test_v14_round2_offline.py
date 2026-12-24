@@ -401,12 +401,31 @@ def test_a_folder_of_results_without_a_database_can_be_chosen(lost):
     assert desktop.folder(str(data))["kind"] == "library"
 
 
-@pytest.mark.parametrize("command", [["serve", "--port", "0"], ["init"], ["collect", "--status"], ["--data-dir", "HERE", "init"]], ids=lambda c: " ".join(c))
+@pytest.mark.parametrize("command", [["serve", "--port", "0"], ["init"], ["collect", "--status"], ["--data-dir", "HERE", "init"], ["backtest", "x.py", "--save"]], ids=lambda c: " ".join(c))
 def test_no_command_makes_an_empty_database_in_the_place_of_the_one_that_is_missing(lost, command):
     data, aside = lost
     r = _strata(*(str(data) if x == "HERE" else x for x in command), cwd=aside.parent, data=data)
     assert r.returncode == 3 and "the file app.db is not there" in r.stderr and r.stderr.strip().endswith("To go on without it: strata init --new-database"), r.stderr[-900:]
     assert not (data / "app.db").exists()
+
+
+def test_a_command_that_needs_no_database_works_without_one_and_makes_none(lost, monkeypatch, capsys):
+    """The research and the prices are there, so what only reads or adds to them is not refused."""
+    from strata import cli
+    from strata.api import db, settings
+    data, aside = lost
+    before, seen = _files(data), []
+    monkeypatch.setattr(cli, "cmd_migrate", lambda a: seen.append((settings.get_setting("llm.provider"), (data / "app.db").exists())))
+    cli.main(["migrate"])
+    assert seen == [(settings.DEFAULTS["llm.provider"], False)], "it goes on with the usual settings"
+    monkeypatch.setattr(cli, "cmd_migrate", lambda a: db.list_strategies())
+    with pytest.raises(SystemExit) as end:
+        cli.main(["migrate"])
+    said = capsys.readouterr().err
+    assert end.value.code == 3 and "NOT FINISHED. " in said and "the file app.db is not there" in said and said.strip().endswith("To go on without it: strata init --new-database"), said
+    assert _files(data) == before
+    db.init_db()  # what is no command is not held to this
+    assert (data / "app.db").is_file()
 
 
 def test_a_terminal_can_go_on_without_the_database_and_can_copy_what_is_there(lost, tmp_path):
