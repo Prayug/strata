@@ -77,8 +77,8 @@ export default function ComparePage() {
       <div className="acts">
         <div className="acts-row">
           <button className="btn2" aria-expanded={choosing} onClick={() => set({ do: choosing ? null : "choose" })} data-testid="add-or-remove">Add or remove</button>
-          <Choice label="Which days" testid="scope" value={params.get("days") === "same" ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={!enough}
-            options={[["all", "Every day each one traded"], ["same", enough ? `Only the ${plural(v.scopes.common.sessions, "day")} all traded` : "Only the days all traded"]]} />
+          <Choice label="Which days" testid="scope" value={params.get("days") === "same" ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={traded.length < 2}
+            options={[["all", "Every day each one traded"], ["same", traded.length >= 2 ? `Only ${sameDays(v, "all")}` : "Only the days all traded"]]} />
           {v.items.some((i) => i.recost.ok) && <Choice label="Slippage" testid="slippage" value={slippage === null ? "run" : String(slippage)} onPick={(k) => set({ slippage: k === "run" ? null : k })} disabled={!enough}
             options={[["run", "Costs as run"], ...SLIP.map((s): [string, string] => [String(s), `${s}%`])]} />}
         </div>
@@ -154,7 +154,7 @@ function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: S
         <div data-testid="cmp-equity">
           <div className="pane-h"><h2>Money made or lost, day by day</h2></div>
           {drawn.length > 0 && <div className="v12"><TimeSeries kind="money" zeroLine includeZero toScale height={286} testid="equity-chart" series={lines} /></div>}
-          <p className="cap">After costs{scope === "common" ? `, on the ${plural(v.scopes.common.sessions, "day")} all of them traded` : ", flat while a strategy waits"}.{on.length > drawn.length ? ` Eight lines can be told apart: ${on.filter((s) => !s.colour).map((s) => s.letter).join(", ")} are only in the tables. Switch some off to draw them.` : ""}{alike.map((x) => ` ${x.text}`).join("")}</p>
+          <p className="cap">After costs{scope === "common" ? `, on ${sameDays(v)}` : ", flat while a strategy waits"}.{on.length > drawn.length ? ` Eight lines can be told apart: ${on.filter((s) => !s.colour).map((s) => s.letter).join(", ")} are only in the tables. Switch some off to draw them.` : ""}{alike.map((x) => ` ${x.text}`).join("")}</p>
         </div>
         <Costs v={v} strats={on} scope={scope} slippage={slippage} />
       </div>
@@ -233,8 +233,13 @@ function Could({ it, same }: { it?: Item; same: boolean }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ other costs */
+/** "the 79 days all of them traded", with their letters when another of them made no trade at all. */
+const sameDays = (v: SideBySide, all = "all of them") => {
+  const traded = v.items.filter((i) => i.trades > 0);
+  return `the ${plural(v.scopes.common.sessions, "day")} ${traded.length < v.items.length ? `${listed(traded.map((i) => i.letter))} ${traded.length === 2 ? "both" : "all"}` : all} traded`;
+};
 /** Said below the lower tables when only some days are looked at, so that they are not read as the whole run. */
-const onThese = (v: SideBySide, scope: "full" | "common") => (scope === "common" ? `On the ${plural(v.scopes.common.sessions, "day")} all of them traded. ` : "");
+const onThese = (v: SideBySide, scope: "full" | "common") => (scope === "common" ? `On ${sameDays(v)}. ` : "");
 
 function Costs({ v, strats, scope, slippage }: { v: SideBySide; strats: Strat[]; scope: "full" | "common"; slippage: number | null }) {
   const items = new Map(v.items.map((i) => [i.id, i])), of = (id: string) => v.scopes[scope].items[id];
@@ -262,7 +267,7 @@ function Costs({ v, strats, scope, slippage }: { v: SideBySide; strats: Strat[];
           })}
         </tbody>
       </table></div>
-      <p className="cap" data-testid="costs-note">{onThese(v, scope)}Slippage is how much worse than the recorded price each fill is taken to be. Commissions stay as run{dollars.length ? `, and ${listed(dollars)}` : ""}; “No costs” leaves all of it out. The same trades worked out again on paper, not new tests.{missing.length ? ` Where a figure is missing: ${missing.join(" ")}` : ""}</p>
+      <p className="cap" data-testid="costs-note">{onThese(v, scope)}Slippage is how much worse than the recorded price each fill is taken to be. Commissions stay as run{dollars.length ? `, and ${listed(dollars)}` : ""}; “No costs” leaves all of it out. The same trades worked out again on paper, not new tests.{missing.length ? ` A dash means that it cannot be worked out on paper. ${missing.join(" ")}` : ""}</p>
     </div>
   );
 }
