@@ -699,6 +699,84 @@ def test_a_count_of_strikes_past_the_last_one_quoted_is_no_trade(tmp_path, legs,
     assert [x["reason"] for x in rec["entries"]["skipped"]] == (["the strike the plan asks for is further out than any strike in this session's prices"] if bought is None else [])
 
 
+@pytest.mark.parametrize("strike, bought", [({"type": "fixed", "strike": 512}, 510.0), ({"type": "fixed", "strike": 525}, None), ({"type": "percent_otm", "percent": 2.4}, 510.0),
+                                            ({"type": "percent_otm", "percent": 5}, None)], ids=["512", "525", "2.4 percent", "5 percent"])
+def test_a_strike_far_past_the_last_one_quoted_is_no_trade(tmp_path, strike, bought):
+    """The same five strikes, five dollars apart. 510 is the strike nearest 512, and nearest 512.11 (2.4% above 500.11); 525 and 525.12 (5%) are three steps past it."""
+    days = TO_JULY[:3]
+    quotes = [(d, FRIDAYS[1], k, "C", round(9.0 - abs(k - 500) / 5, 2), round(9.1 - abs(k - 500) / 5, 2)) for d in days for k in (490, 495, 500, 505, 510)]
+    question = fx.plan(period={"start": days[0].isoformat(), "end": days[0].isoformat()}, prices="end_of_day", legs=[{**leg(strike), "expiration": {"date": FRIDAYS[1].isoformat()}}],
+                       entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1})
+    rec = fx.run(at_the_close(tmp_path, days, lambda d: 500.11, quotes), question, real_audit=True)
+    assert [t["legs"][0]["strike"] for t in rec["_trades"]] == ([] if bought is None else [bought])
+    assert [x["reason"] for x in rec["entries"]["skipped"]] == (["the strike the plan asks for is further out than any strike in this session's prices"] if bought is None else [])
+
+
+@pytest.mark.parametrize("side, traded", [("sell", None), ("buy", 505.0)])
+@pytest.mark.parametrize("strike", [{"type": "fixed", "strike": 505}, {"type": "percent_otm", "percent": 1}, {"type": "atm", "strikes": 1}, {"type": "atm", "points": 5}, {"type": "premium", "dollars": 0.03}],
+                         ids=lambda x: " ".join(map(str, x.values())))
+def test_a_contract_nobody_bid_for_is_not_sold_and_nor_is_its_neighbour(tmp_path, strike, side, traded):
+    """The same five strikes; for the 505 call 0.05 is asked and nothing is bid, which makes its price 0.025, and the others cost 7 to 9 dollars. It can be bought. It cannot be
+    sold, and the 500 or the 510 is another contract."""
+    days = TO_JULY[:3]
+    quotes = [(d, FRIDAYS[1], k, "C", *((0.0, 0.05) if k == 505 else (round(9.0 - abs(k - 500) / 5, 2), round(9.1 - abs(k - 500) / 5, 2)))) for d in days for k in (490, 495, 500, 505, 510)]
+    question = fx.plan(period={"start": days[0].isoformat(), "end": days[0].isoformat()}, prices="end_of_day", legs=[{**leg(strike, side=side), "expiration": {"date": FRIDAYS[1].isoformat()}}],
+                       entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1})
+    rec = fx.run(at_the_close(tmp_path, days, lambda d: 500.11, quotes), question, real_audit=True)
+    assert [t["legs"][0]["strike"] for t in rec["_trades"]] == ([] if traded is None else [traded])
+    assert [x["reason"] for x in rec["entries"]["skipped"]] == (["no usable recorded price for the contract (no bid, or a crossed quote)"] if traded is None else [])
+
+
+# ============================================================================ modeled prices: the strikes the program makes prices for end a few percent from the share's price
+def ask_modeled(st: MarketStore, strike="atm", first: date = MON, last: date = THU, weekdays: list[str] | None = None) -> dict:
+    return fx.run(st, fx.plan(symbol="TQQQ", prices="modeled", period={"start": first.isoformat(), "end": last.isoformat()}, legs=[leg(strike)], exits={"time": "15:00"},
+                              entry={"at": ["10:00"], **({"where": [{"type": "weekday", "days": weekdays}]} if weekdays else {})}), real_audit=True)
+
+
+def failed_checks(rec: dict) -> dict:
+    return {c["name"]: " ".join(c.get("examples") or []) for c in rec["check"]["checks"] if not c["ok"]}
+
+
+@pytest.mark.parametrize("shape", list(SPLIT_SHAPES))
+def test_modeled_prices_around_a_split_are_made_for_the_shares_of_each_day(after_a_split, shape):
+    """The share opens at 100, 101, 51 and 51.50 and has risen by 0.04 (twice that before the split) at 10:00: the strikes at the money are 100, 101, 51 and 52."""
+    first, last, weekdays, which = SPLIT_SHAPES[shape]
+    for _ in range(2):
+        rec = ask_modeled(after_a_split, first=first, last=last, weekdays=weekdays)
+        assert (rec["status"], [t["legs"][0]["strike"] for t in rec["_trades"]]) == ("confirmed", [(100.0, 101.0, 51.0, 52.0)[k] for k in which]), failed_checks(rec)
+
+
+@pytest.mark.parametrize("strike, bought", [
+    ({"type": "atm", "strikes": 2}, [102.0, 103.0, 53.0, 54.0]), ({"type": "atm", "strikes": 40}, []), ({"type": "atm", "points": 2}, [102.0, 103.0, 53.0, 54.0]), ({"type": "percent_otm", "percent": 2}, [102.0, 103.0, 52.0, 53.0]),
+    ({"type": "percent_otm", "percent": 10}, []), ({"type": "fixed", "strike": 102}, [102.0, 102.0]), ({"type": "fixed", "strike": 160}, []),
+    ({"type": "premium", "dollars": 2}, [98.0, 99.0, 49.0, 50.0]), ({"type": "premium", "dollars": 30}, [])], ids=lambda x: " ".join(map(str, x.values())) if isinstance(x, dict) else "")
+def test_a_strike_no_modeled_price_was_made_for_is_no_trade(after_a_split, strike, bought):
+    """The share stands at 100.07, 101.07, 51.04 and 51.54. 10% above 100.07 is 110.08: the 104 call was bought for it, the last one of the ladder, and called confirmed. A call that
+    ends the same day is worth its intrinsic value when it is far in the money: 2.07 at two dollars, 2.04 on Wednesday, and on Thursday 1.54 for the 50 and 2.54 for the 49."""
+    rec = ask_modeled(after_a_split, strike)
+    got = [t["legs"][0]["strike"] for t in rec["_trades"]]
+    assert got[:len(bought)] == bought and len(got) == len(bought), (got, rec["entries"]["skipped"])
+    assert rec["status"] == ("confirmed" if bought else "empty"), failed_checks(rec)
+    assert sum(x["count"] for x in rec["entries"]["skipped"]) == 4 - len(bought)
+    assert {x["reason"] for x in rec["entries"]["skipped"]} <= {"the strike the plan asks for is further out than any strike in this session's prices"}
+
+
+def test_the_check_finds_a_modeled_strike_that_is_not_where_the_plan_puts_it(after_a_split, monkeypatch):
+    """The check has no list of modeled strikes; it holds each strike against the share's stored price. The engine is made to answer wrongly here: once it forgets the split, once it takes
+    the last strike of the ladder."""
+    with monkeypatch.context() as m:
+        m.setattr(E.Backtester, "apply_splits", lambda self, d: None)
+        assert "strike 102 " in failed_checks(ask_modeled(after_a_split))["strikes"]
+    choose = E.select_contracts
+
+    def the_last_one(ch, si, legs, *a, **kw):
+        nearer = [x.model_copy(update={"strike": x.strike.model_copy(update={"method": "atm_offset", "value": 3.0, "unit": "strikes"})}) for x in legs]
+        return choose(ch, si, nearer, *a, **kw)
+    monkeypatch.setattr(E, "select_contracts", the_last_one)
+    for strike in ({"type": "percent_otm", "percent": 10}, {"type": "fixed", "strike": 160}, {"type": "premium", "dollars": 30}, {"type": "atm", "strikes": 40}, {"type": "atm", "points": 40}):
+        assert "strikes" in failed_checks(ask_modeled(after_a_split, strike, last=TUE)), strike
+
+
 # ============================================================================ a trade that comes out exactly even
 def test_a_trade_that_comes_out_even_is_neither_a_winner_nor_a_loser(tmp_path):
     """The 498 put sold and the 495 put bought: on Monday at 4.72 and 3.00, both five cents dearer an hour later; on Tuesday at 4.70 and 3.00, both three cents dearer. Nothing

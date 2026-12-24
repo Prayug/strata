@@ -407,7 +407,7 @@ class Context:
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
         listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
         sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
-                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None)
+                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None, exact=exact)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -1762,7 +1762,11 @@ class Backtester:
             vols.append(v)
         max_dte = max((max(l.dte, l.dte_max or 0, (l.expiration - d).days if l.expiration else 0) for c in self.cfg.strategies if c.symbol == sym for l in c.legs if l.kind == "option"), default=7)
         df = modeled_chain(d, use, spots, vols, pr, max_dte)
-        return DayChain(df, pr.rate) if not df.is_empty() else None
+        if df.is_empty():
+            return None
+        ch = DayChain(df, pr.rate)
+        ch.modeled = True  # its strikes end where the program stopped making prices, not where the exchange's do (select_contracts)
+        return ch
 
     def _quiet_shape(self):
         """Decided once, before the run, from the configuration alone: can a minute be known to be QUIET, i.e. a minute at which

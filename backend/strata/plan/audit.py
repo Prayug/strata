@@ -1245,6 +1245,13 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                 if abs(k - (ref + sk.points)) > EPS:
                     probs.append(f"leg {pl_.id} strike {k:g} is {k - ref:+g} dollars from leg {sk.leg} ({ref:g}); the plan says {sk.points:+g}")
                 continue
+            if data.prices == "modeled":
+                why = _modeled_strike(sk, l, k, data.spot(d, m), right)
+                if why is None:
+                    unchecked.append(f"leg {pl_.id}: modeled prices have no stored list of strikes to hold it against")
+                elif why:
+                    probs.append(f"leg {pl_.id}: {why}")
+                continue
             if isinstance(sk, S.AtmStrike) and sk.strikes == 0 and sk.points == 0 and spot is None:
                 unchecked.append(f"leg {pl_.id}: no underlying price at {_hhmm(m)}")
                 continue
@@ -1258,7 +1265,7 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                 if hole:
                     probs.append(f"leg {pl_.id}: {hole}")
                     continue
-            if _tid(t) not in sampled or data.prices == "modeled":
+            if _tid(t) not in sampled:
                 unchecked.append(f"leg {pl_.id}: option data not read for this trade")
                 continue
             if _is_new(t) and data.prices == "intraday" and data.index_full():
@@ -1307,7 +1314,8 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                       if any(_is_new(t) for t in trades) else "."))
     return c.out("each strike must follow its rule: dollars or listed strikes from another leg; the listed strike nearest the "
                  "underlying's price at the entry, moved as written; the listed strike nearest a fixed number or a percentage out of the "
-                 "money; the contract with the recorded price (or delta) nearest the plan's.")
+                 "money; the contract with the recorded price (or delta) nearest the plan's. Modeled prices have no list of strikes: there "
+                 "a strike must lie where the plan puts it, measured from the share's stored price at the entry.")
 
 
 class _Every:
@@ -1523,6 +1531,39 @@ def _nearest_ok(k: float, target: float, strikes: list[float]) -> bool:
     return abs(abs(k - target) - best) <= EPS
 
 
+def _past_the_end(target: float, strikes: list[float]) -> bool:
+    """Does a place lie more than a whole step beyond the outermost strikes of a whole list? Then none of them is it, also not the nearest one."""
+    s = sorted(strikes)
+    steps = [b - a for a, b in zip(s, s[1:])]
+    if not steps:
+        return False
+    usual = statistics.median(steps)
+    return target < s[0] - max(steps[0], usual) or target > s[-1] + max(steps[-1], usual)
+
+
+def _modeled_strike(sk, l, k, spot, right) -> str | None:
+    """'' when a strike on modeled prices is where the plan puts it, the reason when not, None when that cannot be told. The prices are made for strikes half a
+    dollar apart under 50 dollars, a dollar under 1,000 and five dollars above. The one taken therefore lies within half such a step of the place the plan names,
+    and one chosen by its price costs within half a step of that price: between two strikes a dollar apart an option's price changes by a dollar at most."""
+    if not spot:
+        return None
+    steps = {0.5 if x < 50 else 1.0 if x < 1000 else 5.0 for x in (spot * 0.97, spot, spot * 1.03)}  # they were made for the share's price up to five minutes earlier
+    if isinstance(sk, S.PremiumStrike):
+        cost = _num(l.get("entry_mid"))
+        return None if cost is None else "" if abs(cost - sk.dollars) <= max(steps) * 0.6 + 0.02 else f"strike {k:g} costs {cost:.2f}; the plan asks for {sk.dollars:.2f}"
+    if isinstance(sk, S.AtmStrike):
+        places = [(spot + sk.points + sk.strikes * step, step / 2 + (max(0.5, abs(sk.points) / 10) if sk.points else 0.0)) for step in steps]
+    elif isinstance(sk, S.OtmStrike):
+        places = [(spot * (1 + sk.percent / 100 * (1 if right == "C" else -1)), step / 2) for step in steps]
+    elif isinstance(sk, S.FixedStrike):
+        places = [(float(sk.strike), step / 2) for step in steps]
+    else:
+        return None
+    if any(abs(k - at) <= room + EPS for at, room in places):
+        return ""
+    return f"strike {k:g} is not the one nearest {places[0][0]:.2f}, where the plan puts it with the share at {spot:.2f}"
+
+
 def _strike_rule(pl_, sk, k, spot, sets, px, legs, pos, prices) -> str | None:
     """'' when the strike obeys its rule under one of the listed-strike sets, the reason when not, None when not checkable."""
     if isinstance(sk, S.LegStrike):  # listed strikes from another leg
@@ -1531,6 +1572,10 @@ def _strike_rule(pl_, sk, k, spot, sets, px, legs, pos, prices) -> str | None:
             if ref in s and k in s and s.index(k) - s.index(ref) == sk.strikes:
                 return ""
         return f"strike {k:g} is not {sk.strikes:+d} listed strikes from leg {sk.leg} ({ref:g})"
+    if prices == "end_of_day" and isinstance(sk, S.FixedStrike | S.OtmStrike | S.AtmStrike):  # a whole list: beyond its end there is no such strike (V14)
+        place = float(sk.strike) if isinstance(sk, S.FixedStrike) else spot if isinstance(sk, S.AtmStrike) else spot * (1 + sk.percent / 100 * (1 if pl_.right == "call" else -1))
+        if all(_past_the_end(place, s) for s in sets):
+            return f"strike {k:g} is not {place:.2f}, where the plan puts it: that is past the last strike quoted"
     if isinstance(sk, S.AtmStrike):
         for s in sets:
             best = min(abs(x - spot) for x in s)
