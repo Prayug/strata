@@ -59,7 +59,9 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
       if (saved(key).trim() === sent) keep(key, "");
       setText((now) => (now.trim() === sent ? "" : now));
     } catch (e) {
-      setNote(`${(e as Error)?.message || e} Your question is still here.`);
+      // the box may hold other words by now: then the ones that were not sent are said, not that they are still there
+      const cut = sent.length > 160 ? `${sent.slice(0, 160)}…` : sent;
+      setNote(`${(e as Error)?.message || e} ${saved(key).trim() === sent || !saved(key) ? "Your question is still here." : `Not sent: “${cut}”`}`);
     } finally {
       busy.current = false;
       setState("idle");
@@ -118,10 +120,10 @@ export function WhoAnswers({ who, again, waiting = false, asks = true }: { who: 
       </div>
     );
   }
-  const by = who.kind === "provider"
-    ? <>Answered by {who.name} through your own key, which that provider bills.</>
+  const by = !asks && who.kind !== "built_in" ? <>Only Claude Code answers here, and {who.name} is chosen.</>
+    : who.kind === "provider" ? <>Answered by {who.name} through your own key, which that provider bills.</>
     : who.kind === "local" ? <>Answered by {who.name}, a model on this Mac.</>
     : asks ? <>No assistant is chosen, so Strata's own reader answers. It knows the ready questions and many plain ones, and says so when it cannot read one.</>
     : <>No assistant is chosen, so a question cannot be asked here.</>;
-  return <p className="who" data-testid={who.claudeFound ? "claude-code-offer" : "answered-by-reader"}>{by}{who.claudeFound && <> {pick} <span className="q">It uses your own login and counts toward your Claude plan.</span></>}</p>;
+  return <p className="who" data-testid={who.claudeFound ? "claude-code-offer" : "answered-by-reader"}>{by}{who.claudeFound && <> <span className="q">Claude Code is on this Mac too: it uses your own login and counts toward your Claude plan.</span> {pick}</>}</p>;
 }

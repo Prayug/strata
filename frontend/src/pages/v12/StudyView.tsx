@@ -19,7 +19,6 @@ import { useState, type ReactNode } from "react";
 import { type StoredGroupFigures, type FrequencyFigure, type MeasureView, type MeasureViewGrouped, type ResultView, type StudyGroup, unitLabelOf } from "./api";
 import { Bars } from "./charts/Bars";
 import { date as fmtDate, int, measureValue, num, pct, plural, points, share } from "./format";
-import "./study.css";
 import { seriesColor, T } from "./theme";
 import { Empty, Section, Table } from "./ui";
 

@@ -13,8 +13,10 @@ import { Callout, Section, Skeleton } from "@/pages/lab/bits";
 
 const STATUS: Record<string, { glyph: string; word: string; tone: string; help: string; order: number }> = {
   verified: { glyph: "●", word: "verified here", tone: "text-up border-up/40 bg-up/[0.07]", help: "A real request from this installation returned the data described under Measured.", order: 0 },
+  "partly verified": { glyph: "◐", word: "partly verified", tone: "text-up border-up/40 bg-up/[0.07]", help: "Some real requests from this installation returned data and others did not. Measured says which.", order: 0 },
   "parser verified (demo symbol only)": { glyph: "◐", word: "parser verified, demo symbol only", tone: "text-warn border-warn/40 bg-warn/[0.07]", help: "The response format was read from the provider's free demo, which serves one symbol. Access to SPY, QQQ or IWM is not verified.", order: 1 },
   unverified: { glyph: "○", word: "unverified", tone: "text-warn border-warn/40 bg-warn/[0.07]", help: "An adapter exists, but no live request has succeeded from this installation. Tests against recorded responses do not count.", order: 2 },
+  failed: { glyph: "✕", word: "check failed", tone: "text-warn border-warn/40 bg-warn/[0.07]", help: "The last real request from this installation was not answered with data.", order: 2 },
   "not checked yet": { glyph: "○", word: "not checked yet", tone: "text-muted border-line-2 bg-bg-2", help: "The live check has not been run on this installation.", order: 2 },
   "import only": { glyph: "▤", word: "file import only", tone: "text-fg-2 border-line-2 bg-bg-2", help: "Strata reads files you obtain from this source yourself. It makes no request to it.", order: 3 },
   "no integration": { glyph: "–", word: "no integration", tone: "text-muted border-line-2 bg-bg-2", help: "Listed so you know it exists and why it is not connected.", order: 4 },

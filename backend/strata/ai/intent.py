@@ -301,6 +301,19 @@ def from_route(r: dict, text: str, store, default_symbol: str = "SPY") -> dict:
     return intent
 
 
+def no_model(why: str | None) -> str:
+    """Why there is no language model to ask, for whoever asked for one: `why` when the model itself said so."""
+    from strata.ai import toolagent as TA
+    if why:
+        return why
+    try:
+        if TA.chosen() == "claude_code":
+            return "Claude Code is chosen to answer, and with it no other language model is asked. Choose another answerer under Settings first"
+    except TA.SettingsUnread as e:
+        return str(e).rstrip(".")
+    return "no language model is configured: add a provider key in Settings, AI assistant (the built-in readers need none)"
+
+
 def understand(agent, text: str, default_symbol: str = "SPY", current=None, sid: str | None = None, llm: bool = False) -> dict:
     """What the application understands `text` to mean: the same decision the agent takes, expressed as one intent.
 
@@ -309,9 +322,9 @@ def understand(agent, text: str, default_symbol: str = "SPY", current=None, sid:
     returns goes through the same validation. `current` is the draft a follow-up refers to, if any."""
     known = sorted(agent.store.stored_symbols())
     if llm:
-        model, _why = agent.llm()
+        model, why = agent.llm()
         if model is None:
-            raise RuntimeError("no language model is configured: add a provider key in Settings, AI assistant (the built-in readers need none)")
+            raise RuntimeError(no_model(why))
         r, _interp, _note = agent.interpret(sid, text, current, None, None)
     else:
         r = agent._rules(text, current, known, None, default_symbol)

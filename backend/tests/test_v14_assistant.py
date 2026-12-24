@@ -253,6 +253,30 @@ def test_with_claude_code_chosen_no_other_provider_is_asked_from_an_older_notebo
         assert asked == [], more
 
 
+def test_measuring_with_a_model_that_may_not_be_asked_says_why_and_not_that_there_is_none(older):
+    from strata.ai import eval_v7, evalset, intent
+    from strata.api.settings import set_setting
+
+    class Nobody:
+        store = type("Store", (), {"stored_symbols": staticmethod(lambda: ["SPY"])})
+
+        def __init__(self, why=None):
+            self.why = why
+
+        def llm(self):
+            return None, self.why
+    for measure in (evalset.evaluate, eval_v7.evaluate):
+        set_setting("ai.engine", "claude_code")
+        with pytest.raises(RuntimeError, match="^Nothing was measured: Claude Code is chosen to answer, and with it no other language model is asked"):
+            measure(Nobody(), llm=True)
+        set_setting("ai.engine", "auto")
+        with pytest.raises(RuntimeError, match="^Nothing was measured: no language model is configured: add a provider key in Settings"):
+            measure(Nobody(), llm=True)
+        with pytest.raises(RuntimeError, match="^Nothing was measured: the monthly limit is reached"):
+            measure(Nobody("the monthly limit is reached"), llm=True)
+    assert intent.no_model("x") == "x"
+
+
 def test_with_claude_code_chosen_a_rewritten_part_of_an_older_plan_goes_to_nobody_and_the_page_says_so(older, asked):
     from strata.ai import toolagent as TA
     from strata.api import db

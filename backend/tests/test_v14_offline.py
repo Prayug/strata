@@ -611,6 +611,20 @@ def test_a_live_check_without_an_answer_keeps_the_last_good_one_and_names_both_d
     assert card["detail"].startswith("Yahoo options did not answer when it was checked again on ") and card["detail"].endswith("This is still the check of 2 March 2026.")
 
 
+def test_the_guided_alpaca_check_without_an_answer_does_not_say_the_key_was_refused(tmp_settings, monkeypatch):  # noqa: F811
+    from strata.data.providers import bench as B
+    from strata.data.providers import market as MK
+    monkeypatch.setattr(S.Alpaca, "available", lambda self: (True, ""))
+    said = {"status": "failed", "verified": False, "measured_at": "2026-12-01T15:00:00+00:00", "steps": [{"ok": False, "error": "no answer"}]}
+    monkeypatch.setattr(B, "benchmark_source", lambda *a, **k: {**said, "no_answer": True, "reason": "Alpaca did not answer on 1 December 2026. This computer may have no internet connection."})
+    out = MK.alpaca_validation()
+    assert out["summary"] == "Alpaca could not be reached, so the stored key was not checked." and "did not answer" in out["steps"][1]["detail"]
+    assert "reject" not in json.dumps(out) and "not accepted" not in json.dumps(out)
+    monkeypatch.setattr(B, "benchmark_source", lambda *a, **k: {**said, "steps": [{"ok": False, "error": "HTTP 401"}]})
+    refused = MK.alpaca_validation()
+    assert refused["summary"] == "The stored Alpaca credentials were not accepted." and "HTTP 401" in refused["steps"][1]["detail"]
+
+
 def test_a_live_check_that_was_refused_replaces_the_good_one_and_says_when_it_last_worked(tmp_settings, monkeypatch):  # noqa: F811
     from strata.data.providers import bench as B
 

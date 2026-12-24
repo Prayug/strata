@@ -104,7 +104,7 @@ export default function Library() {
   return (
     <div className="pg lib" data-testid="library" onKeyDown={walk}>
       <h1 className="pg-h">Library</h1>
-      <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, in <Link to="/discover">Lab</Link>.</p>
+      <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, under <Link to="/discover">Lab findings</Link>.</p>
 
       <div className="find-bar">
         <input ref={find} className="find-in" type="search" value={q} onChange={(e) => later({ q: e.target.value })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />

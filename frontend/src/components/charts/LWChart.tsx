@@ -41,7 +41,7 @@ export const dailyTime = (unixSeconds: number) => dayTime(dailyDate(unixSeconds)
 const BASE = {
   layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#969085", fontSize: 10.5, fontFamily: "JetBrains Mono, monospace", attributionLogo: false },
   grid: { vertLines: { color: "rgba(31,38,49,0.55)" }, horzLines: { color: "rgba(31,38,49,0.55)" } },
-  rightPriceScale: { borderColor: "#262a32", scaleMargins: { top: 0.08, bottom: 0.08 } },
+  rightPriceScale: { borderColor: "#262a32", scaleMargins: { top: 0.08, bottom: 0.08 }, entireTextOnly: true },
   timeScale: { borderColor: "#262a32", secondsVisible: false },
   crosshair: { mode: CrosshairMode.Normal, vertLine: { color: "#827c72", labelBackgroundColor: "#222a37" }, horzLine: { color: "#827c72", labelBackgroundColor: "#222a37" } },
 };

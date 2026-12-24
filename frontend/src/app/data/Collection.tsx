@@ -27,6 +27,10 @@ function Number_({ label, value, onChange, after, note }: { label: string; value
   return <FieldBox label={label} type="number" value={typed ?? String(value)} after={after} note={note} onBlur={() => setTyped(null)} onChange={(v) => { setTyped(v); if (v.trim() && Number.isFinite(Number(v))) onChange(Number(v)); }} />;
 }
 
+const ENDED: Record<string, string> = { done: "finished", partial: "finished in part", skipped: "did not run", error: "failed", cancelled: "stopped" };
+/** How a run ended, and when it was not whole the first reason it gave. */
+const whyOf = (r: any): string => (r.status === "done" ? "" : (r.report?.errors || [])[0] || (r.report?.notes || [])[0] || "");
+
 export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
   const q = useQuery({ queryKey: ["collector"], queryFn: () => api.get<any>("/api/collector"), refetchInterval: (s) => (s.state.data?.running ? 2500 : 30_000) });
   const [cfg, setCfg] = useState<any>(null);
@@ -63,7 +67,7 @@ export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
       {cont?.in_effect && cfg.enabled && <p className="note" data-testid="collector-continuing">It continues the stored archive: {cont.symbols.join(", ")} from {source?.label ?? cfg.options.provider}, with the strikes and expirations it holds already.</p>}
       <dl className="data-state">
         <div><dt>Now</dt><dd>{d.config.enabled ? "On" : "Off"}</dd><dd>{d.next_due ? `next ${new Date(d.next_due).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : "runs only when you press Collect now"}</dd></div>
-        <div><dt>Last time</dt><dd>{last ? ago(last.started_at) : "never"}</dd><dd>{last ? `${last.status}, ${int(last.report.bars || 0)} bars of option trades` : "nothing was collected yet"}</dd></div>
+        <div><dt>Last time</dt><dd>{last ? ago(last.started_at) : "never"}</dd><dd>{last ? `${ENDED[last.status] ?? last.status}, ${int(last.report.bars || 0)} bars of option trades` : "nothing was collected yet"}</dd>{last && whyOf(last) && <dd className="warn" data-testid="collector-why">{whyOf(last)}</dd>}</div>
         {d.coverage.recoverable ? <div><dt>Days to collect</dt><dd>{int(waiting.length)}</dd><dd>{waiting.length ? "still to be had: the next run fetches them" : "nothing is outstanding"}</dd></div>
           : !never && <div><dt>Days missed</dt><dd>{int(missed.length)}</dd><dd>of the last 45, and gone from this source</dd></div>}
         <div><dt>Space used</dt><dd>{bytes(d.storage.total_bytes)}</dd><dd>{(used * 100).toFixed(0)}% of the {cfg.storage_limit_gb} GB it may use</dd></div>
@@ -109,6 +113,7 @@ export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
             <tbody>{(d.recoverability || []).map((x: any, i: number) => <tr key={i}><th scope="row" className="wrap">{x.data}</th><td>{x.source}</td><td className="wrap">{x.window}</td><td className="wrap">{x.after_a_miss}</td></tr>)}</tbody>
           </table></div>
           <p className="note"><button className="btn2" onClick={() => health.refetch()} disabled={health.isFetching || off} data-testid="collector-health">{health.isFetching ? "Asking…" : "Ask the sources whether they answer"}</button></p>
+          {health.isError && <p className="note warn" role="alert" data-testid="collector-health-problem">{`The sources could not be asked. ${(health.error as Error).message}`}</p>}
           {health.data && <p className="note" data-testid="collector-health-result">{health.data.sources.map((h: any) => `${h.source} ${h.ok ? "answers" : `does not answer${h.detail ? ` (${String(h.detail).slice(0, 80)})` : ""}`}`).join("; ")}.
             {" "}{health.data.daemon.alive ? "The collector that runs without the window is working." : health.data.daemon.seconds_ago === null ? "The collector that runs without the window was never started on this Mac." : "The collector that runs without the window is not working now."}</p>}
         </Fold>
@@ -116,7 +121,7 @@ export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
           <div className="tbl-x"><table className="tbl" data-testid="collector-history">
             <thead><tr><th>Started</th><th>Outcome</th><th>By</th><th className="r">Option bars</th><th className="r">Requests</th><th className="r">Seconds</th><th>What it said</th></tr></thead>
             <tbody>{d.history.map((h: any) => (
-              <tr key={h.id}><th scope="row">{h.started_at.slice(0, 16).replace("T", " ")}</th><td className={h.status === "done" ? "yes" : "warn"}>{h.status}</td><td>{h.trigger}</td><td className="r">{int(h.report.bars || 0)}</td><td className="r">{h.report.requests ?? ""}</td><td className="r">{h.report.seconds ?? ""}</td>
+              <tr key={h.id}><th scope="row">{h.started_at.slice(0, 16).replace("T", " ")}</th><td className={h.status === "done" ? "yes" : "warn"}>{ENDED[h.status] ?? h.status}</td><td>{h.trigger}</td><td className="r">{int(h.report.bars || 0)}</td><td className="r">{h.report.requests ?? ""}</td><td className="r">{h.report.seconds ?? ""}</td>
                 <td className="wrap" title={[...(h.report.errors || []), ...(h.report.notes || [])].join("\n")}>{[...(h.report.errors || []), ...(h.report.notes || [])][0] || ""}</td></tr>
             ))}</tbody>
           </table></div>

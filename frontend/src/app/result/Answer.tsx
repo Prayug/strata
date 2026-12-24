@@ -48,12 +48,11 @@ function OutOfDate({ v }: { v: ResultView }) {
     <div className="old" data-testid="stale-note" data-level={levelOf(v.stale) ?? ""} role="note">
       <p>
         {staleNotice(v.stale)}{" "}
-        {newer ? <><Link className="lnk" to={newer.href} data-testid="stale-newer">Open the newer calculation</Link> <span className="q">{newer.text}</span></>
+        {newer ? <><span className="q">{newer.text}</span> <Link className="lnk" to={newer.href} data-testid="stale-newer">Open the newer calculation</Link></>
           : st.can_rerun && plan
-          ? <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
-              onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button>
+          ? <><span className="q">A new calculation is saved beside this one.</span> <button className="lnk" disabled={run.running !== null} data-testid="stale-run-again"
+              onClick={() => void run.start("again", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id }))}>{run.running ? "Running it again…" : "Run it again"}</button></>
           : "It cannot be calculated again here, so it is kept as it was."}
-        {!newer && st.can_rerun && plan && <span className="q"> The new result is saved beside this one.</span>}
       </p>
       {run.error && <p role="alert">{run.error} Nothing was saved.</p>}
       {why.length === 1 ? <p className="old-why" data-testid="stale-why">{why[0]}</p>

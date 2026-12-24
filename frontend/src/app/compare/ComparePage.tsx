@@ -122,9 +122,8 @@ function OutOfDate({ v }: { v: SideBySide }) {
   };
   return (
     <div className="old" role="note" data-testid="compare-stale">
-      <p>{why.map((xs) => `${listed(xs.map((i) => i.letter))} ${staleBecause(xs[0].stale, xs.length > 1)}.`).join(" ")}{" "}
-        <button className="lnk" disabled={run.running !== null} onClick={() => void run.start("again", again)} data-testid="compare-again">{run.running ? "Running them again…" : `Run ${v.all.length === 2 ? "both" : `all ${v.all.length}`} again`}</button>
-        <span className="q"> The new comparison opens beside this one.</span></p>
+      <p>{why.map((xs) => `${listed(xs.map((i) => i.letter))} ${staleBecause(xs[0].stale, xs.length > 1)}.`).join(" ")} <span className="q">A new comparison opens beside this one.</span>{" "}
+        <button className="lnk" disabled={run.running !== null} onClick={() => void run.start("again", again)} data-testid="compare-again">{run.running ? "Running them again…" : `Run ${v.all.length === 2 ? "both" : `all ${v.all.length}`} again`}</button></p>
       {run.error && <p role="alert">{run.error} Nothing was changed.</p>}
     </div>
   );

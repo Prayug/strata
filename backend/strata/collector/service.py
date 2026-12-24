@@ -971,10 +971,10 @@ class Scheduler(threading.Thread):
     def __init__(self, jobs, interval: float = 60.0):
         super().__init__(daemon=True, name="strata-collector")
         self.jobs, self.interval = jobs, interval
-        self._stop = threading.Event()
+        self._ended = threading.Event()
 
     def stop(self):
-        self._stop.set()
+        self._ended.set()
 
     def tick(self) -> str | None:
         from strata.core.offline import refused
@@ -997,7 +997,7 @@ class Scheduler(threading.Thread):
         return rid
 
     def run(self):
-        while not self._stop.wait(self.interval):
+        while not self._ended.wait(self.interval):
             try:
                 self.tick()
             except Exception:  # noqa: BLE001  (the scheduler must survive a bad cycle)

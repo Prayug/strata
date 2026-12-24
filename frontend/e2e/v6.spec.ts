@@ -246,10 +246,10 @@ test("a copy on standby says so on the whole page and continues by itself", asyn
   await page.goto("/settings");
   const sb = page.getByTestId("standby");
   await expect(sb).toBeVisible();
-  await expect(sb).toContainText("This copy of Strata is not running the app");
+  await expect(sb.getByRole("heading")).toHaveText("Another copy of Strata has the data open");
   await expect(sb.getByTestId("standby-holder")).toHaveText("the app running directly on this Mac");
   await expect(sb).toContainText("engine 6.0.0");
-  await expect(sb).toContainText("nothing entered here would be saved");
+  await expect(sb).toContainText("nothing entered here would be kept");
   await expect(sb.getByTestId("standby-open")).toHaveAttribute("href", "http://localhost:8765");
   // nothing of the application is on the page: no navigation, no form that could take a key
   await expect(page.locator("#alpaca")).toHaveCount(0);
@@ -258,6 +258,24 @@ test("a copy on standby says so on the whole page and continues by itself", asyn
   standby = false;
   await expect(sb).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator("#alpaca")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a data folder that is away, or in use on another computer, is said as that and not as another copy on this Mac", async ({ page }) => {
+  let state: any = { standby: true, gone: true, holder: {}, message: "Strata's data folder /Volumes/Markets/strata is not there any more: connect the disk Markets again, and Strata continues by itself." };
+  await page.route("**/api/**", async (route) => {
+    if (route.request().url().endsWith("/api/health")) return route.fulfill({ json: { ok: true, engine_version: "7.3.0", data_dir: "/Volumes/Markets/strata", standby: state } });
+    await route.fulfill({ status: 503, json: { detail: state.message, standby: state } });
+  });
+  await page.goto("/library");
+  const sb = page.getByTestId("standby");
+  await expect(sb.getByRole("heading")).toHaveText("The data folder is not there");
+  await expect(sb.getByTestId("standby-why")).toHaveText(state.message);
+  await expect(sb).not.toContainText(/copy|container/);
+  state = { standby: true, holder: { where: "Strata on another computer", url: null, elsewhere: true }, message: "Strata's data folder is in use by Strata on another computer. Quit Strata on that computer: this one continues by itself within about 20 seconds." };
+  await expect(sb.getByRole("heading")).toHaveText("The data folder is in use on another computer", { timeout: 10_000 });
+  await expect(sb.getByTestId("standby-why")).toHaveText(state.message);
+  await expect(sb.getByTestId("standby-open")).toHaveCount(0);
+  await expect(sb).not.toContainText("container");
 });
 
 test("a key stored where this copy cannot read it is accounted for, not reported as missing", async ({ page }) => {

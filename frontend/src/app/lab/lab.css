@@ -69,8 +69,6 @@
 .v12 .dv-heat td.dv-marked { outline: 2px solid var(--amber); outline-offset: -2px; font-weight: 600; }
 .v12 .dv-heat th[scope="row"] { color: var(--paper-2); font-weight: 400; }
 .v12 .dv-check { display: block; margin-top: 12px; font-size: 14px; color: var(--paper-2); }
-.v12 .dv-family { padding: 16px 0; border-top: 1px solid var(--rule); }
-.v12 .dv-family h3 { font-size: 16px; font-weight: 600; color: var(--paper); margin-bottom: 6px; }
 .v12 .dv-split-wrap table.v12-table td:first-child { white-space: normal; min-width: 13em; }
 .v12 .dv-split-wrap table.v12-table td { overflow-wrap: anywhere; }
 /* one investigation */

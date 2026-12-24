@@ -73,7 +73,7 @@ DEFAULTS = {
     # Settings can use tools, otherwise the built-in rules | rules = always the built-in rules (the path before V11) |
     # tools = always the research agent (with no usable model it says how to set one up) |
     # V12: claude_code = the conversation home hands questions to the user's own Claude Code (strata.ai.claude_code); the
-    # older notebook routes then read messages as with auto
+    # older notebook routes then read messages with the built-in rules, and no other model is asked (toolagent.who_reads)
     "ai.engine": "auto",
     # V12: the user's own Claude Code program (strata.ai.claude_code). model and effort are passed to it as --model / --effort
     # (left out when empty); path = the program to run (empty: found on PATH, else ~/.local/bin/claude); max_minutes = the
