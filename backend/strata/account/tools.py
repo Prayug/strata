@@ -37,7 +37,8 @@ DETAIL_OF_STORED = ("Stored backtest trades carry mae/mfe only (the best and wor
 
 
 DETAIL_OF_FUTURES = ("Stored futures backtest trades carry per-bar marks (the worst, best and last unrealised result of each bar, after costs), taken "
-                     "from the conservative reading of bars where the stop and the target were both inside one bar. Each trade counts toward its futures trade date.")
+                     "from the conservative reading of bars where the stop and the target were both inside one bar. Of the bar in which a stop or a target closed the trade "
+                     "it is not known what came before the exit: where that decides, the account is not decided. Each trade counts toward its futures trade date.")
 
 
 def _err(kind: str, message: str, problems: list | None = None):

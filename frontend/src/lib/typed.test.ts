@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { noNumber, readNumber, typedNumber, wholeNumber } from "./typed";
+import { dayTyped, noNumber, readNumber, typedNumber, wholeNumber } from "./typed";
 
 test("a number is read with or without its dollar sign and its thousands", () => {
   for (const [t, v] of [["50,000", 50000], ["$1,250.50", 1250.5], ["1 000", 1000], ["-$3", -3], [" 0.70 ", 0.7], [".5", 0.5], ["1,234,567.8", 1234567.8], ["12", 12], ["3.", 3]] as [string, number][]) assert.equal(typedNumber(t), v, t);
@@ -19,4 +19,10 @@ test("bounds are said in words", () => {
   assert.deepEqual(readNumber("0", { above: 0 }), { ok: false, why: "it must be above 0." });
   assert.deepEqual(readNumber("2,000", { max: 1000 }), { ok: false, why: "it can be at most 1,000." });
   assert.deepEqual(readNumber("1,000"), { ok: true, value: 1000 });
+});
+
+test("a date that is being typed is no day until its year is written out", () => {
+  // what a date field holds while "01012025" is typed: nothing (half written), then the years 2, 20, 202 and 2025
+  assert.deepEqual([["", true], ["0002-01-01", false], ["0020-01-01", false], ["0202-01-01", false], ["2025-01-01", false]].map(([t, half]) => dayTyped(t as string, half as boolean)), [false, false, false, false, true]);
+  assert.equal(dayTyped("", false), true);      // emptied: that is an answer
 });

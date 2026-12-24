@@ -73,7 +73,7 @@ function Top({ r, chance }: { r: FResult; chance: boolean }) {
           against={drawn ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note={`Of the breaks where one came clearly first.${drawn ? " The dashed line is what a price without drift would do from the same distances." : ""}`} /></>,
       <><h2 className="pane-t">How the days ended</h2><Counts r={r} n={all.dates ?? 0} what="chances" of={{ continuation: all.continuation_first, reversal: all.reversal_first, both_in_one_bar: all.both_in_one_bar, undecided_in_break_bar: all.undecided_in_break_bar, neither: all.neither, unbroken: (all.dates ?? 0) - (all.broken ?? 0) }} />
         {(all.both_in_one_bar ?? 0) + (all.undecided_in_break_bar ?? 0) > 0 && ok(all.continuation_percent_low) && <p className="cap" data-testid="futures-bounds">With every unclear break counted as turned back it went on {pct(all.continuation_percent_low)} of the time; with every one as gone on, {pct(all.continuation_percent_high)}.</p>}
-        {ok(all.closed_back_inside_percent) && <p className="cap">{pct(all.closed_back_inside_percent)} of the breaks were back inside the range at the end.</p>}</>,
+        {ok(all.closed_back_inside_percent) && <p className="cap">After {pct(all.closed_back_inside_percent)} of the breaks the price was back on the other side of the broken line at the end, inside the range or beyond its other end.</p>}</>,
     );
   }
   if (r.measure === "sessions") {

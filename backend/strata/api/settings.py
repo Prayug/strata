@@ -316,6 +316,12 @@ def _row(key: str):
         return con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
 
 
+def own_clock() -> str | None:
+    """The zone a clock time in a question is meant in when it names none, as Settings says; None for New York's, where nothing else was chosen."""
+    zone = str(get_setting("ui.timezone") or "") if get_setting("ui.timezone_confirmed") else ""
+    return zone if zone not in ("", "auto", "America/New_York") else None
+
+
 def get_setting(key: str, default=None):
     from strata.core.instance import Busy
     try:

@@ -170,7 +170,7 @@ def test_the_account_of_days_in_a_row_equals_the_simulator_on_trades_built_by_ha
         if choices[-1] != "skip":
             t = sides[choices[-1]]
             seen.add("both" if t["ambiguous"] else t["reason"])
-            trades.append({"entry_time": utc("09:35", NY, d).isoformat(), "exit_time": t["marks"][-1][0].isoformat(), "trade_date": str(d), "pnl": t["net"], "contracts": 1,
+            trades.append({"entry_time": utc("09:35", NY, d).isoformat(), "exit_time": t["marks"][-1][0].isoformat(), "trade_date": str(d), "pnl": t["net"], "contracts": 1, "exit_inside": t["reason"] in ("stop", "target"),
                            "marks": [{"time": e.isoformat(), "low": lo, "high": hi, "close": cl} for e, lo, hi, cl in t["marks"]]})
     sid = start(c, count=11, order="in_a_row")["id"]
     assert [r["date"] for r in play(c, sid, choices)] == [str(d) for d in offered]

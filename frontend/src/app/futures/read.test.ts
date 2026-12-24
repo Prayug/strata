@@ -2,9 +2,9 @@ import { futuresRow } from "../ready";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultsOf, FORMS, planOf, sentence, type FormId, type Values } from "./forms";
-import { aboutFutures, futuresPlan, ownExamples, readFutures } from "./read";
+import { aboutFutures, ASK_LIKE, futuresPlan, ownExamples, readFutures } from "./read";
 
-const LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
+const NEW_YORK = "America/New_York", LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
 const NQ = { root: "NQ", point_value: 20, tick_size: 0.25, tick_value: 5, commission_assumed_per_side: 2.25, mini: null } as any;
 const reads = (root: string, bar_minutes: number[], more = {}) => ({ root, bar_minutes, priced_from: null, first: "2026-09-10", last: "2026-12-11", trade_dates: 67, start_needed: false, ...more }) as any;
 const O = { instruments: [NQ, { ...NQ, root: "MNQ" }, { ...NQ, root: "ES" }], plans_read: [reads("NQ", [1, 5]), reads("ES", [1, 5]), reads("MNQ", [1, 5], { priced_from: "NQ" })] } as any;
@@ -147,4 +147,23 @@ test("a question that was not understood to its last word is not answered", () =
     "How often does NQ go up 12,5 points before down 5?", "NQ +40 before -20 with 3 minute bars", "",
   ]) assert.equal(readFutures(q, O), null, q);
   assert.equal(readFutures("nq +40 before -20", undefined), null);        // what is stored is not known yet
+});
+
+test("a time without a city is meant on the clock that Settings says", () => {
+  const at = (q: string, own_clock?: string) => { const v = readFutures(q, { ...O, own_clock })?.values; return v && { at: v.at, clock: v.clock, until: v.until }; };
+  const long = "long NQ at 6:30 with a 20 point stop and a 40 point target";
+  assert.equal(at(long)!.clock, NEW_YORK);
+  assert.deepEqual([at(long, LA)!.at, at(long, LA)!.clock], ["06:30", LA]);
+  assert.deepEqual(at(long.replace("6:30", "6:30 Pacific"), LA), at(long, LA));
+  assert.deepEqual([at(long.replace("6:30", "9:30 New York"), LA)!.at, at(long.replace("6:30", "9:30 New York"), LA)!.clock], ["09:30", NEW_YORK]);
+  assert.deepEqual([at(long.replace("6:30", "8:30"), "America/Chicago")!.at, at(long.replace("6:30", "8:30"), "America/Chicago")!.clock], ["09:30", NEW_YORK]);
+  // both ends are the asker's; a city beside one of them is that of both; "the close" is New York's whoever says it
+  assert.deepEqual(at("NQ +40 before -20 from 6:30 to 13:00", LA), { at: "06:30", clock: LA, until: "16:00" });
+  assert.deepEqual(at("NQ +40 before -20 from 9:30 to 16:00 New York", LA), { at: "09:30", clock: NEW_YORK, until: "16:00" });
+  assert.deepEqual(at("NQ +40 before -20 from 6:30 to the close", LA), { at: "06:30", clock: LA, until: "16:00" });
+  assert.equal(at("NQ +40 before -20 from 9:30 to 16:00", LA), undefined);      // four in the afternoon on the Pacific coast is after the close
+});
+
+test("the question the empty box suggests is one the reader without an assistant understands", () => {
+  assert.equal(readFutures(ASK_LIKE, O)?.form, "test");
 });

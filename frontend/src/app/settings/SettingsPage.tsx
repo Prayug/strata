@@ -57,7 +57,7 @@ export default function SettingsPage() {
     onSuccess: (d) => {
       setTyped({}); setMinutes(null); setKeys({});
       queryClient.setQueryData(["settings"], d);
-      for (const k of ["ai-meta", "sources", "nl-eval"]) void queryClient.invalidateQueries({ queryKey: [k] });
+      for (const k of ["ai-meta", "sources", "nl-eval", "futures"]) void queryClient.invalidateQueries({ queryKey: [k] });
       void askAgainWhoAnswers();
       toast.success("Settings saved");
     },

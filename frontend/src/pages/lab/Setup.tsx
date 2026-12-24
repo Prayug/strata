@@ -216,7 +216,7 @@ function Preview({ draft }: { draft: any }) {
         <div className="mt-1 text-[13px] dim">See exactly how each rule evaluates through an actual session before running anything. Nothing is traded.</div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button className="btn sm" disabled={m.isPending} onClick={() => run(null)}>{m.isPending ? "Evaluating…" : p ? "Pick a day for me" : "Show me a day where it fires"}</button>
-          <input type="date" className="field !h-7 !w-36 !text-xs" value={day} onChange={(e) => e.target.value && run(e.target.value)} aria-label="Preview date" />
+          <DayInput className="field !h-7 !w-36 !text-xs" value={day} onDay={(t) => { if (t) run(t); }} aria-label="Preview date" />
         </div>
         {p?.samples && (
           <div className="mt-2.5 flex flex-col gap-1.5 text-xs">

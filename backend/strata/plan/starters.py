@@ -358,20 +358,22 @@ _FIVE = (rf"same day § options(?: (?P<contracts>\d+) contracts each time)?(?: i
          rf"or only (?:big candles|candles of at least (?P<min_move>{_N})%) which kept the most(?: after {_COMMISSION} and {_SLIPPAGE})?")
 
 
-def _plain(question: str, have: dict) -> tuple[str, str] | None:
-    """The instrument, and the text in small letters without punctuation. None when it names two instruments, or none that is stored."""
+def _plain(question: str, have: dict, usual: str = "SPY") -> tuple[str, str] | None:
+    """The instrument, and the text in small letters without punctuation. None when it names two instruments, or none that is stored. `usual`: the
+    one meant when none is named."""
+    usual = usual if usual in have["symbols"] else "SPY"
     t = " ".join((question or "").replace("\u2019", "'").split())
     if not t or len(t) > 400:
         return None
     names = [s for s in have["symbols"] if re.search(rf"\b{re.escape(s)}\b", t)]
     names = names or [s for s in have["symbols"] if len(s) > 2 and re.search(rf"\b{re.escape(s)}\b", t, re.I)]  # in small letters "on" and "a" are words
-    if len(names) > 1 or not (names or "SPY" in have["symbols"]):
+    if len(names) > 1 or not (names or usual in have["symbols"]):
         return None
     if names:
         t = re.sub(rf"\b{re.escape(names[0])}\b(?:'s)?", "§", t, flags=re.I)
     t = re.sub(r"(?<=\d) ?(?:%|per ?cent\b)", "%", re.sub(r"\b([ap])\.m\b\.?", r"\1m", t.lower()))
     t = re.sub(r"(?<=[a-z§])[-\u2013]|[-\u2013](?=[a-z§])|[?!;,\"\u201c\u201d()]|:(?!\d)|\.(?!\d)", " ", t)
-    return names[0] if names else "SPY", " ".join(t.split())
+    return names[0] if names else usual, " ".join(t.split())
 
 
 def _iso(day: str | None) -> str | None:
@@ -395,7 +397,7 @@ def _ny_time(hour: int, minute: str, half: str | None, zone: str) -> str | None:
         hour = hour % 12 + (12 if half == "pm" else 0)
     elif not zone and 1 <= hour < 9:
         return None  # "3:30" alone: morning or afternoon is not ours to guess
-    hour += 3 if re.match(r"p|la|los", zone) else 1 if zone.startswith("c") else 0
+    hour += 3 if re.match(r"p|la|los", zone) else 2 if zone.startswith("m") else 1 if zone.startswith("c") else 0
     t = f"{hour:02d}:{minute}"
     return t if "09:30" <= t <= "16:00" else None
 
@@ -404,9 +406,13 @@ def _in_either_order(text: str, first: list[str], then: list[str]) -> re.Match |
     return next((m for a in first for b in then for m in (re.fullmatch(f"{a} {b}", text), re.fullmatch(f"{b} {a}", text)) if m), None)
 
 
-def read(question: str, have: dict) -> dict | None:
-    """The ready question this text is, with its fields, or None: then not every word and number of it was understood."""
-    plain = _plain(question, have)
+OWN = {"America/Los_Angeles": "pacific", "America/Denver": "mountain", "America/Chicago": "central"}
+
+
+def read(question: str, have: dict, clock: str | None = None, symbol: str = "SPY") -> dict | None:
+    """The ready question this text is, with its fields, or None: then not every word and number of it was understood. `clock`: the zone of a time
+    that names none, when it is not New York's; `symbol`: the instrument meant when none is named (both from Settings)."""
+    plain = _plain(question, have, symbol)
     if plain is None:
         return None
     v: dict[str, Any] = {"symbol": plain[0]}
@@ -429,17 +435,17 @@ def read(question: str, have: dict) -> dict | None:
         v["minutes"] = lengths.pop()
     if m := next((m for q in _CANDLE if (m := re.fullmatch(rf"{q}(?: {_BIG})?(?: {_AGAINST_UP})?", text))), None):
         return _done("opening-candle", {**v, **({"min_move": float(m["n"])} if m["n"] else {})}, have)
-    return _read_trade(text, v, have)
+    return _read_trade(text, v, have, OWN.get(clock or "", ""))
 
 
-def _read_trade(text: str, v: dict, have: dict) -> dict | None:
+def _read_trade(text: str, v: dict, have: dict, own: str = "") -> dict | None:
     clocks = list(_CLOCK.finditer(text))
     zones = {m[5] for m in clocks if m[5]}
     if len(clocks) not in (0, 2) or len(zones) > 1:
         return None
     if clocks:
         a, b = clocks
-        v["enter"], v["leave"] = (_ny_time(int(m[1]), m[2] or "00", m[3] or m[4], next(iter(zones), "")) for m in clocks)  # a zone said once is meant for both
+        v["enter"], v["leave"] = (_ny_time(int(m[1]), m[2] or "00", m[3] or m[4], next(iter(zones), own)) for m in clocks)  # a zone said once is meant for both
         if None in (v["enter"], v["leave"]):
             return None
         text = " ".join(f"{text[:a.start()]} @1 {text[a.end():b.start()]} @2 {text[b.end():]}".split())

@@ -40,7 +40,8 @@ the same is true of the whole trade. Every account is therefore followed twice:
   conservative  the favourable extreme first (it raises an intraday trailing threshold), then the adverse extreme; a forced
                 close by the daily loss limit is filled at the worst unrealised value of the bar
   optimistic    the adverse extreme first, then the favourable one, then the bar's last value against the threshold its
-                own high set; a forced close by the daily loss limit is filled exactly at the limit
+                own high set; a forced close by the daily loss limit is filled exactly at the limit. A trade that ended inside its last
+                bar (`exit_inside`, at a stop or a target) saw nothing of that bar but its exit: the rest of the bar can have come after it
 and the result is `decided` only when both end the same way on the same day. Without a daily loss limit that stops the day
 the two are true bounds (the threshold of any real order lies between theirs at every moment). With one, the fill of the
 forced close is itself unknown and the two runs may go on to take different trades: they are then two scenarios, the worst
@@ -104,6 +105,7 @@ class Trade:
     spans: bool = False  # entered on an earlier trading day than its trade_date (or held more than 24 hours)
     opened: date | None = None  # the trading day it was entered on; None for a made-up trade
     n: int = -1       # its place in the list the path was read from
+    inside: bool = False  # it ended inside its last bar, whose high and low can have come after the exit
 
 
 @dataclass(frozen=True)
@@ -188,7 +190,9 @@ def compile_path(trades: Any, size: float = 1.0, commission_per_contract: float 
             long = exit_ - entry > 86400
             spans = (entry_day is not None and entry_day < day) or long
             opened = entry_day or (min(day, datetime.fromtimestamp(entry, timezone.utc).date()) if long else day)
-            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level, spans, opened, n))
+            if t.get("exit_inside") not in (None, True, False):
+                raise ValueError("`exit_inside` is true or false")
+            out.append(Trade(day, entry, exit_, pnl, contracts, min(lo, pnl, 0.0), max(hi, pnl, 0.0), bars, level, spans, opened, n, bool(t.get("exit_inside") and bars)))
         except (ValueError, TypeError, AttributeError) as e:
             if len(problems) < 20:
                 problems.append({"path": f"trades[{n}]", "message": str(e)})
@@ -384,7 +388,10 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             base, realised, closed_by_limit, k = bal, t.pnl, False, 0
             if halted:  # it was open when the day was stopped, so it was closed then, at a value nobody recorded: its worst, or its best
                 realised, closed_by_limit = (t.lo if worst else t.hi), True
+            its_end = len(t.bars) - 1 if t.inside and not worst else -1
             for k, (lo, hi, close) in enumerate(() if halted else (t.bars or ((t.lo, t.hi, t.pnl),))):
+                if k == its_end:  # optimistic: it was closed before the bar went anywhere else
+                    lo = hi = close = t.pnl
                 e_lo, e_hi = base + lo, base + hi
                 if worst and kind == 3 and e_hi > peak:  # conservative: the high came first and raised the threshold
                     peak = e_hi

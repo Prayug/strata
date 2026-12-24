@@ -331,6 +331,23 @@ def test_a_model_on_this_computer_may_be_asked_offline_and_is_named(tmp_settings
     assert CC.otherwise() == {"kind": "local", "name": "ollama:qwen3:8b", "paid": False}
 
 
+def test_a_time_without_a_city_and_a_question_without_a_symbol_follow_the_settings():
+    """Settings said that a clock time is Pacific and that QQQ is meant when none is named; Strata's own reader asked at New York's time, and of SPY (V14)."""
+    ask = "Buy one ATM same-day call on a green opening candle and a put on red, skip flat. Enter at 6:35 and exit at 12:30."
+    got = lambda **k: ST.read(ask, HAVE, **k)  # noqa: E731
+    assert got() is None                                                         # 6:35 in New York is before the open: not guessed
+    v = got(clock="America/Los_Angeles")["values"]
+    assert (v["enter"], v["leave"], v["symbol"]) == ("09:35", "15:30", "SPY")
+    v = ST.read(ask.replace("6:35", "8:35").replace("12:30", "14:30"), HAVE, clock="America/Chicago")["values"]
+    assert (v["enter"], v["leave"]) == ("09:35", "15:30")
+    assert ST.read(ask.replace("6:35", "9:35 New York").replace("12:30", "15:30"), HAVE, clock="America/Los_Angeles")["values"]["enter"] == "09:35"
+    fall = "After a fall of 1% or more in a day, how often is the next day up?"
+    assert [ST.read(fall, HAVE, symbol=s)["values"]["symbol"] for s in ("SPY", "QQQ", "NVDA")] == ["SPY", "QQQ", "SPY"]      # one that is not stored is not meant
+    named = "After {} falls 1% or more in a day, how often is the next day up?"
+    assert ST.read(named.format("SPY"), HAVE, symbol="QQQ")["values"]["symbol"] == "SPY"
+    assert ST.read(named.format("IWM"), HAVE, symbol="QQQ") is None                # named and not stored: never another one in its place
+
+
 def test_a_setting_that_cannot_be_read_is_not_taken_for_not_chosen(tmp_settings, monkeypatch):  # noqa: F811
     from fastapi.testclient import TestClient
 

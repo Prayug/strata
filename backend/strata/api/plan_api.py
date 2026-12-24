@@ -210,7 +210,8 @@ def plan_starter(starter: str, req: ValuesReq):
 def plan_read(req: QuestionReq):
     """The ready question a typed text is, or {"id": null}: nothing is guessed, and no assistant is asked."""
     from strata.plan import starters as ST
-    return J(ST.read(req.question, _have()) or {"id": None})
+    from strata.api.settings import get_setting, own_clock
+    return J(ST.read(req.question, _have(), own_clock(), str(get_setting("data.default_symbol") or "SPY").upper()) or {"id": None})
 
 
 @router.post("/api/plan/batch")

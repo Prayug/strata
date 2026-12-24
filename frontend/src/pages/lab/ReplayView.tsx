@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Eye, EyeOff, Loader2, Pause, Play, SkipBack } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LWChart, etChartTime, type LWRange, type LWSeries } from "@/components/charts/LWChart";
+import { DayInput } from "@/components/DayInput";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 
@@ -248,7 +249,7 @@ export function ReplayExplorer({ initial }: { initial?: { symbol?: string; date?
         <span className="eyebrow">Stored sessions</span>
         {["SPY", "QQQ", "IWM"].map((s) => <button key={s} className={cn("chip", sym === s && "on")} onClick={() => { setSym(s); setDay(null); }}>{s}</button>)}
         <button className="btn quiet sm !px-1.5" disabled={i < 0 || i >= days.length - 1} onClick={() => setDay(days[i + 1].date)} aria-label="Earlier session"><ChevronLeft /></button>
-        <input type="date" className="field !h-7 !w-auto" value={d || ""} min={sq.data?.first} max={sq.data?.last} onChange={(e) => setDay(e.target.value)} aria-label="Session" />
+        <DayInput className="field !h-7 !w-auto" value={d} min={sq.data?.first} max={sq.data?.last} onDay={setDay} aria-label="Session" />
         <button className="btn quiet sm !px-1.5" disabled={i <= 0} onClick={() => setDay(days[i - 1].date)} aria-label="Later session"><ChevronRight /></button>
         <span className="dim">{sq.data?.count ? `${sq.data.count} sessions from ${sq.data.first} to ${sq.data.last}` : sq.isLoading ? "…" : sq.data?.note}{i >= 0 ? ` · ${days[i].contracts} contracts, ${days[i].bars.toLocaleString()} bars this session` : day ? " · no option data stored on that date" : ""}</span>
       </div>

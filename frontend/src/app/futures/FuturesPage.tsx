@@ -18,7 +18,7 @@ import { Import } from "./Import";
 import { Running } from "../Running";
 import { useWho } from "../who";
 import { askedOf, BACK, barSizes, besideDays, CLOCKS, defaultsOf, dollarsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
-import { futuresPlan, ownExamples } from "./read";
+import { ASK_LIKE, futuresPlan, ownExamples } from "./read";
 import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
@@ -233,7 +233,7 @@ function OwnWords({ o }: { o: Overview }) {
   return (
     <section className="fut-words" data-testid="futures-ask">
       <h2 className="home-sec">Or ask in your own words</h2>
-      <AskBox ref={box} draft="futures" testid="futures-ask-input" rows={2} placeholder="Try NQ from 06:30 Pacific with a 20-point stop. Does the side matter?"
+      <AskBox ref={box} draft="futures" testid="futures-ask-input" rows={2} placeholder={ASK_LIKE}
         onClaude={async (t, request) => { const r = await askClaudeCode(t, null, request); nav(`/c/${r.conversation}`); }} onOther={read} />
       {run.running && <Running />}
       {run.error && <p className="fld-problem" role="alert" data-testid="futures-typed-failure">{cap(run.error)}</p>}

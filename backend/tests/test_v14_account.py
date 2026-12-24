@@ -1045,3 +1045,31 @@ def test_many_different_failing_days_are_told_by_their_middle_and_their_ends():
     # five starts that failed on five days with five results: -100, -250, -300, -900 and -2,000; the third of them in order is -300
     words = _failing_day_words([(f"2024-01-0{n}", f"2024-02-0{n}", v) for n, v in enumerate([-900.0, -100.0, -2000.0, -300.0, -250.0], 1)])["words"]
     assert "came to -$300.00 in the middle case, from -$2,000.00 at the worst to -$100.00 at the best." in words
+
+
+@pytest.mark.parametrize("inside, ends", [(True, ("not_decided", None)), (False, ("failed", True))])
+def test_what_the_minute_of_a_stop_did_besides_may_have_come_after_it(inside, ends):
+    """$50,000 that may fall $2,000 below its highest value while a trade is open. The highest before the last minute is $50,500. In that minute the trade is stopped at
+    -$1,400, and at some time of it stood at +$900. If the high came first the account ended at $48,600 under its threshold of $48,900; if the stop did, it stands above
+    $48,500 and goes on. Strata said "failed" for certain (V14 and before). A trade that is closed with the minute saw all of it."""
+    marks = [{"time": "2024-03-04T14:31:00Z", "low": -200.0, "high": 500.0, "close": 300.0}, {"time": "2024-03-04T14:32:00Z", "low": -1400.0, "high": 900.0, "close": -1400.0}]
+    trade = {"entry_time": "2024-03-04T14:30:00Z", "exit_time": "2024-03-04T14:32:00Z", "trade_date": "2024-03-04", "pnl": -1400.0, "contracts": 1, "marks": marks, "exit_inside": inside}
+    rules = {"starting_balance": 50000, "profit_target": 3000, "drawdown": {"kind": "trailing_intraday", "amount": 2000}}
+    got = simulate(rules, [trade])
+    assert (got["status"], got["decided"] or None) == ends
+    assert not inside or [got[k]["status"] for k in ("conservative", "optimistic")] == ["failed", "unresolved"]
+
+
+def test_a_target_reached_before_the_low_of_its_minute_is_a_reading_too():
+    """The trade ends at its target of +$1,000 in the first minute, which also went to -$700, more than the $600 a day may lose: before the target, or after it."""
+    trade = {"entry_time": "2024-03-04T14:30:00Z", "exit_time": "2024-03-04T14:31:00Z", "trade_date": "2024-03-04", "pnl": 1000.0, "contracts": 1, "exit_inside": True,
+             "marks": [{"time": "2024-03-04T14:31:00Z", "low": -700.0, "high": 1000.0, "close": 1000.0}]}
+    rules = {"starting_balance": 50000, "profit_target": 1000, "daily_loss_limit": {"amount": 600, "on_breach": "fail"}}
+    got = simulate(rules, [trade])
+    assert [got[k]["status"] for k in ("conservative", "optimistic")] == ["failed", "passed"] and not got["decided"]
+
+
+def test_a_futures_backtest_says_which_of_its_trades_ended_inside_a_minute():
+    from strata.futures import tools as FT
+    rec = {"_trades": [{"id": k, "entry_time": "a", "exit_time": "b", "trade_date": "2024-03-04", "pnl": 0.0, "exit_reason": r} for k, r in enumerate(("stop", "target", "flat_at", "data_end_early"))]}
+    assert [t["exit_inside"] for t in FT.account_path(rec)] == [True, True, False, False]

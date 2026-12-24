@@ -539,7 +539,10 @@ def account_path(rec: dict, convention: str = "conservative") -> list[dict]:
             tr = [alt.get(i) or cons[i] for i in rec["_optimistic_ids"]]
         else:  # records stored before the list was kept
             tr = [alt.get(t["id"], t) for t in tr]
-    return [{k: t.get(k) for k in keys} for t in tr]
+    from strata.futures.engine import _AT_CLOSE
+    # a stop or a target ends a trade inside its last bar: what that bar did besides may have come after the trade was closed (V14: an intraday trailing
+    # threshold was raised by a high of the stop's own minute as if it were certain, and accounts whose end nobody can tell were counted as failed)
+    return [{**{k: t.get(k) for k in keys}, "exit_inside": t.get("exit_reason") not in _AT_CLOSE} for t in tr]
 
 
 # ------------------------------------------------------------------ what the toolkit's run tools do, until hooks P2-P6 are applied

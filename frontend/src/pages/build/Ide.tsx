@@ -13,6 +13,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { JobBar, PageHeader, cancelJob } from "@/components/common";
+import { DayInput } from "@/components/DayInput";
 import { ExprInput } from "@/components/research/ExprInput";
 import { Button, Dialog, Input, Menu, MenuContent, MenuItem, MenuTrigger, NumInput, Segmented, Switch, Tip } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
@@ -236,7 +237,7 @@ function Debugger({ doc, valid, checking, symbol, breakWhen, setBreakWhen }: { d
   return (
     <div className="flex flex-col gap-2 p-2.5 text-xs" data-testid="debugger">
       <div className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1"><span className="label">Session</span><input type="date" className="field field-sm w-[136px]" value={day} max={row?.daily?.last} onChange={(e) => setDay(e.target.value)} aria-label="Session to replay" /></label>
+        <label className="flex flex-col gap-1"><span className="label">Session</span><DayInput className="field field-sm w-[136px]" value={day} max={row?.daily?.last} onDay={setDay} aria-label="Session to replay" /></label>
         <Button variant="primary" size="sm" onClick={run} disabled={busy || !valid || !day} data-testid="debug-run">{busy ? <Loader2 className="animate-spin" /> : <Bug />}Replay the entry rule</Button>
         {!valid && (checking ? <span className="text-muted">Checking the text…</span> : <span className="text-warn">Fix the errors first</span>)}
       </div>

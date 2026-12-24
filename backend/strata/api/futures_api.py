@@ -38,7 +38,8 @@ class Commit(BaseModel):
 
 @router.get("/overview")
 def futures_overview():
-    return _answer(W.overview)
+    from strata.api.settings import own_clock
+    return _answer(lambda: {**W.overview(), "own_clock": own_clock()})
 
 
 @router.post("/sample/load")

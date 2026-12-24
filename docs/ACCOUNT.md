@@ -22,6 +22,7 @@ A trade path is a list of plain JSON objects, one per trade:
 | `contracts` | size |
 | `mfe`, `mae` | best (>= 0) and worst (<= 0) unrealised dollars while open, or null |
 | `marks` | optional, one per bar while open: `{time, low, high, close}` in unrealised dollars; the order of low and high inside a bar is unknown |
+| `exit_inside` | optional, with `marks`: true when a stop or a target closed the trade inside its last bar, whose low and high may then have come after the exit |
 
 Three levels of detail exist: **marks**, **mae/mfe only**, **exit only**. A rule that cannot be decided at the level given
 says so or gives bounds; it never guesses.

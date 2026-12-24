@@ -29,3 +29,6 @@ export function readNumber(text: string, { min, max, whole, above, cents }: { mi
   return { ok: true, value: v };
 }
 export const wholeNumber = (text: string, min?: number, max?: number): Typed => readNumber(text, { min, max, whole: true });
+
+/** Whether what a date field holds is an answer: a day with its whole year, or nothing at all. `half`: some of its parts are written and some are not. */
+export const dayTyped = (t: string, half: boolean): boolean => (t === "" ? !half : /^\d{4}-\d{2}-\d{2}$/.test(t) && t >= "1900");

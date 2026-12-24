@@ -23,11 +23,12 @@ const FILL_SESSIONS = new Set("versus vs against than compare compared compariso
 const plain = (q: string) => ` ${q.replace(/\bU\.?S\b\.?/g, "New York").toLowerCase().replace(/[−–—]/g, "-").replace(/\b(tell|show|give|let) us\b/g, "$1").replace(/\bus (?=(?:cash |day )?(?:sessions?|morning|afternoon|hours)\b)/g, "new york ").replace(/(\d) ?([ap])\. ?m\b\.?/g, "$1 $2m").replace(/\btake[- ]profit\b|\btp\b/g, "target").replace(/\bstop[- ]?loss\b|\bsl\b/g, "stop").replace(/\bnoon\b/g, "12:00").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/['’]s\b/g, "").replace(/[a-z]+/g, (w) => (w in COUNT && w !== "one" ? COUNT[w] : w))
   .replace(/[?!;"“”()/]|,(?!\d)|[.:](?!\d)/g, " ").replace(/\s+/g, " ").trim()} `;
 
-interface Clock { at: string; zone: string | null; loose?: boolean }
+/** `word`: "the open" or "the close", which are New York's whoever says them. */
+interface Clock { at: string; zone: string | null; loose?: boolean; word?: boolean }
 /** A time as written; without am or pm, in 24 hours. Null for one no clock shows. `loose`: "2:30" is written by some for the night and by some for the afternoon. */
 function clockOf(m: (string | undefined)[]): Clock | null {
   const [h1, min, half1, h2, half2, word, zone] = m, half = half1 ?? half2;
-  if (word) return zone ? null : { at: word === "open" ? "09:30" : "16:00", zone: NY };
+  if (word) return zone ? null : { at: word === "open" ? "09:30" : "16:00", zone: NY, word: true };
   let h = Number(h1 ?? h2);
   if (half ? h < 1 || h > 12 : h > 23) return null;
   if (half) h = (h % 12) + (half === "pm" ? 12 : 0);
@@ -36,16 +37,20 @@ function clockOf(m: (string | undefined)[]): Clock | null {
 }
 /** New York and the Pacific coast change their clocks together; London and Tokyo do not, so an end given on theirs cannot be put on New York's. */
 const inNewYork = (c: Clock): string | null => (c.zone === null || c.zone === NY ? c.at : c.zone === "America/Los_Angeles" ? add(c.at, 180) : null);
+/** Settings can say that a time without a city is meant on the asker's own clock: Pacific stays Pacific, the two between are put on New York's. */
+const OWN: Record<string, (at: string) => Partial<Clock>> = { "America/Los_Angeles": () => ({ zone: "America/Los_Angeles" }), "America/Denver": (at) => ({ at: add(at, 120), zone: NY }), "America/Chicago": (at) => ({ at: add(at, 60), zone: NY }) };
+const asMeant = (c: Clock | null, other: Clock | null, own: string | null | undefined): Clock | null => (c && own && OWN[own] && !c.zone && !c.loose && (!other?.zone || other.word) ? { ...c, ...OWN[own](c.at) } : c);
 const CITY = "(asian?|tokyo|london|europe(?:an)?|new york|ny)";
 /** The entry, and the end on New York's clock. A city named beside one of two times is that of both; "9:30 to 4:00" ends in the afternoon. Null when a time can be
     read in two ways, or the end falls after the close of trading only because of the city it was given with the other. */
-function hoursOf(at: Clock | null, until: Clock | null): { at: Clock | null; until: string | null } | null {
+function hoursOf(start: Clock | null, stop: Clock | null, own?: string | null): { at: Clock | null; until: string | null } | null {
+  const at = asMeant(start, stop, own), until = asMeant(stop, start, own), mine = !!until && until.zone !== stop!.zone;
   const zone = until && (until.zone ?? at?.zone ?? null), carried = !!until && until.zone !== zone, from = at && { ...at, zone: at.zone ?? until?.zone ?? null };
   if (at?.loose) return null;
   let end = until && { ...until, zone };
   if (end?.loose) { if (at && (at.at < "06:00" || at.at >= "13:00")) return null; end = { ...end, at: add(end.at, 720) }; }
   const ny = end && inNewYork(end);
-  if (end && (!ny || (carried && ny > "17:00"))) return null;
+  if (end && (!ny || ((carried || mine) && ny > "17:00"))) return null;
   if (from && ny && from.zone !== at!.zone && !((inNewYork(from) ?? "24:00") < ny)) return null;
   return { at: from, until: ny };
 }
@@ -66,6 +71,9 @@ export const aboutFutures = (question: string, o: Overview | undefined) =>
   /\b(?:futures?|globex|asian?|london)\b/i.test(question) || (o?.instruments ?? []).some((i) => new RegExp(`\\b${i.root}(?:s|\\d!?|[FGHJKMNQUVXZ]\\d{1,4})?(?![\\w&])`).test(question));
 
 /** Questions that are read here, one of each kind, on the contracts that are stored. */
+/** What the empty box suggests: a question that every reader of it understands. */
+export const ASK_LIKE = "Go long NQ at 06:30 Pacific with a 20-point stop and a 40-point target";
+
 export function ownExamples(o: Overview): string[] {
   const all = symbolsOf(o).filter((s) => !s.from).map((s) => s.root), first = all.includes("NQ") ? "NQ" : all[0], second = all.includes("ES") ? "ES" : first;
   return first ? [`When ${first} breaks above the Asia high, how often does it go 50 points further before it falls back to the Asia low?`,
@@ -178,7 +186,7 @@ export function readFutures(question: string, o: Overview | undefined, symbol?: 
   }
   const early = take(`\\b(?:in|during|within|over) the first ${SPAN}\\b(?: of (?:the )?(?:day|session|trading(?: day)?))?`);
   if (early) { if (at || until) return null; at = { at: "09:30", zone: NY }; until = { at: add("09:30", minutesOf(early)), zone: NY }; }
-  const hours = hoursOf(at, until);
+  const hours = hoursOf(at, until, o?.own_clock);
   if (!hours) return null;
   if (hours.at) { got.at = hours.at.at; if (hours.at.zone) got.clock = hours.at.zone; }
   if (hours.until) got.until = hours.until;

@@ -52,7 +52,7 @@ def _trades(k: sets.Kept, other_order: bool = False) -> list[dict]:
         side = side["other_order"] or side if other_order else side
         at, _ = moments(k.meta["settings"], date.fromisoformat(r["date"]))
         out.append({"entry_time": side["entry"]["time"], "exit_time": side["exit"]["time"], "trade_date": r["date"], "entry_trade_date": r["date"], "pnl": side["net"],
-                    "costs": round(side["commission"] + side["slippage"], 2), "contracts": k.meta["settings"]["contracts"],
+                    "costs": round(side["commission"] + side["slippage"], 2), "contracts": k.meta["settings"]["contracts"], "exit_inside": side["exit"]["reason"] in ("stop", "target"),
                     "marks": [{"time": (at + timedelta(minutes=m)).astimezone(timezone.utc).isoformat(), "low": lo, "high": hi, "close": c} for m, lo, hi, c in side["marks"]]})
     return sorted(out, key=lambda t: t["trade_date"])
 

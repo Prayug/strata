@@ -20,6 +20,8 @@ export interface PlanReads { root: string; series_id: string; provider: string; 
 export interface Overview {
   /** what a plan on each contract reads when it names no series; absent on an older server */
   plans_read?: PlanReads[];
+  /** the zone a time is meant in when a question names none, where Settings says another than New York's */
+  own_clock?: string | null;
   instruments: Instrument[]; sessions: SessionDef[]; series: StoredSeries[]; loaded: boolean; can: string[]; cannot: string[]; now_utc: string;
   short_history_dates: number; longest_front_trade_dates: number;
   sample: { folder: string; present: boolean; files: number; words: string; roots: string[]; how: string };

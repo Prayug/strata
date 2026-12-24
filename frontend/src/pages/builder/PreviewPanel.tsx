@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { EChart, C, fmtMoneyAxis } from "@/components/charts/EChart";
 import { ErrorBox, Loading, SyntheticBadge } from "@/components/common";
-import { Input, Select, Tip } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
+import { Select, Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn, money, num, pct } from "@/lib/format";
 import { useBuilder } from "@/lib/store";
@@ -61,8 +62,8 @@ export function PreviewPanel() {
         <SyntheticBadge on={d?.synthetic} />
         <span className="flex-1" />
         <Tip content="Reference session for contract selection (latest stored session on or before this date)">
-          <Input sz="sm" type="date" className="w-[118px] num" aria-label="Day of the preview" value={previewDay || d?.date || ""} min={d?.available_days?.[0]} max={d?.available_days?.[1]}
-            onChange={(e) => patch({ previewDay: e.target.value || null })} />
+          <DayInput className="field field-sm num w-[118px]" aria-label="Day of the preview" value={previewDay || d?.date} min={d?.available_days?.[0]} max={d?.available_days?.[1]}
+            onDay={(t) => patch({ previewDay: t || null })} />
         </Tip>
         <Select sz="sm" className="w-[64px]" aria-label="Time of the preview" value={previewTime} onChange={(v) => patch({ previewTime: v })} options={TIMES} />
       </div>
