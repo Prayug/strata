@@ -780,10 +780,23 @@ class Toolkit:
 
     def _identity(self, node) -> str:
         """What a result is a calculation of, besides its plan: the data it reads (uncommitted writes included: dataset_version
-        commits them first), the engine version, and in a development tree the calculation sources (`code_fingerprint`)."""
+        commits them first), the engine version, in a development tree the calculation sources (`code_fingerprint`), and what is set for the instrument
+        and its datasets."""
         from strata.config import ENGINE_VERSION
         code = code_fingerprint()
-        return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+        return self._mark(node.symbol) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "") + f"|set {self._facts_set(node.symbol)}"
+
+    def _facts_set(self, symbol: str) -> str:
+        """What is set for an instrument, its volatility index and their stored datasets, and is read by a calculation from beside the bars (V14: a
+        contract that settles in cash since, or prices declared adjusted, give other figures from the same files)."""
+        said = []
+        for sym in (symbol, self.store.symbol_meta(symbol).vol_index or "VIX"):
+            meta = self.store.symbol_meta(sym)
+            said.append([getattr(meta, k) for k in ("kind", "exercise", "settlement", "settlement_time", "multiplier", "vol_index", "synthetic")])
+            for k in self.store.datasets(sym):
+                d = self.store.descriptor(k)
+                said.append([k.id, *(d.get(x) for x in ("adjustment", "complete_chain", "format", "synthetic"))])
+        return hashlib.sha256(json.dumps(said, default=str).encode()).hexdigest()[:16]
 
     def _reusable(self, rid: str) -> dict | None:
         """The stored record of this id when it may be returned instead of calculating again: confirmed (or a backtest that made
@@ -1331,7 +1344,8 @@ class Toolkit:
         for tries in range(1, DATA_CHANGE_TRIES + 1):
             start = key
             raw = self.runner.run(kind, {"plan": RS.plan_json(node)}, seconds)
-            key = self._identity(node)
+            marks = self._period_data(raw, node.symbol)
+            key = self._identity(node)  # read after the marks: data stored between the two would be named as what was calculated on (V14)
             if key == start:
                 break
             if tries == DATA_CHANGE_TRIES:
@@ -1345,14 +1359,14 @@ class Toolkit:
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
         raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-        mark = self._mark(node.symbol)
+        mark = key.split("|engine ", 1)[0]
         if changed:
             raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + list(raw.get("notes") or [])
             raw["data_changed_during_run"] = True
             raw["data_fingerprint_at_start"] = start.split("|engine ", 1)[0]  # of the last run; `data_fingerprint` is at its end
             key = f"{key}|data changed during the run"  # never an id a request is looked up under (`_stored_identical`)
         else:
-            raw.update(self._period_data(raw, node.symbol))
+            raw.update(marks)
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
         return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse, changes=changes)

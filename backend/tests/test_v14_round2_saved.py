@@ -17,7 +17,7 @@ from strata.plan import library as L
 from strata.plan import toolkit as T
 from strata.plan.worker import Inline
 from tests.test_v13_futures_plan_tools import BT, ST, _bars
-from tests.test_v14_results import PLAN, _nothing_kept, closed, kit, put_daily, stale_now  # noqa: F401  (fixtures, and a small options kit)
+from tests.test_v14_results import PLAN, SYM, _nothing_kept, closed, kit, put_daily, stale_now  # noqa: F401  (fixtures, and a small options kit)
 
 PRICES = ("open", "high", "low", "close")
 FREE = {"commission_per_side": 0, "slippage_ticks": 0}
@@ -252,3 +252,80 @@ def test_the_bars_a_plan_is_said_to_read_now_are_those_its_run_reads(futures):
                     assert AF.same_series(rec, futures.store) and stale_now(futures, got["result_id"]) is None, plan
                     checked += 1
     assert checked > 25
+
+
+# ----------------------------------------------------------------------------- what else a result is a calculation of
+def test_the_code_that_decides_a_figure_or_a_note_counts_as_calculation_code(tmp_path, monkeypatch):
+    """The market-wide halts stand in audit/bars.py, and whether a trade closed as planned is said in plan/insight.py: both run inside a calculation."""
+    import shutil
+    from pathlib import Path
+
+    from strata.plan import worker as W
+    was = W.calculation_code()
+    shutil.copytree(Path(W.__file__).resolve().parents[1], tmp_path / "strata", ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(W, "__file__", str(tmp_path / "strata" / "plan" / "worker.py"))
+    assert W.calculation_code() == was != ""
+
+    def with_a_line_more(rel: str) -> str:
+        f = tmp_path / "strata" / rel
+        text = f.read_text()
+        f.write_text(text + "\n# changed\n")
+        got = W.calculation_code()
+        f.write_text(text)
+        return got
+    for rel in ("audit/bars.py", "plan/insight.py", "plan/study.py", "futures/engine.py", "data/store.py"):
+        assert with_a_line_more(rel) != was, rel
+    for rel in ("plan/words.py", "plan/affected.py", "audit/options.py", "account/tools.py"):
+        assert with_a_line_more(rel) == was, rel
+
+
+def test_everything_the_calculations_import_counts_as_calculation_code():
+    import ast
+    from pathlib import Path
+
+    import strata
+    from strata.plan import worker as W
+    root = Path(strata.__file__).parent
+
+    def imported(f: Path):
+        for n in ast.walk(ast.parse(f.read_text())):
+            for name in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module, *(f"{n.module}.{a.name}" for a in n.names)] if isinstance(n, ast.ImportFrom) and n.module else []:
+                p = root.parent / (name.replace(".", "/") + ".py")
+                if name.startswith("strata.") and p.is_file():
+                    yield p.relative_to(root).as_posix()
+    jobs = [root / x for x in ("plan/study.py", "plan/backtest.py", "plan/recheck.py", "plan/audit.py")] + [f for f in (root / "engine").glob("*.py") if f.stem != "hires"] + [
+        root / "futures" / x for x in ("run.py", "engine.py", "engine_ref.py", "studies.py", "studies_ref.py", "store.py", "continuous.py", "sessions.py", "specs.py")]
+    left_out = {(f.relative_to(root).as_posix(), x) for f in jobs if f.is_file() for x in imported(f)
+                if x != "config.py" and not (x in W.CODE_FILES or x.split("/")[0] in W.CODE_PACKAGES and x not in W.NOT_CALCULATION)}
+    assert not left_out
+
+
+def test_an_instrument_set_otherwise_or_prices_declared_otherwise_give_a_new_result(kit):
+    from dataclasses import replace
+    first = kit.call("run_study", {"plan": PLAN})["result_id"]
+    assert kit.call("run_study", {"plan": PLAN})["result_id"] == first
+    kit.store.upsert_symbol(replace(kit.store.symbol_meta(SYM), settlement="cash", exercise="european"))
+    second = kit.call("run_study", {"plan": PLAN})
+    assert second["result_id"] != first and "reused" not in second
+    daily = next(k for k in kit.store.datasets(SYM, "underlying") if k.res == "1d")
+    kit.store.ensure_dataset(daily.provider, SYM, daily.dtype, daily.obs, daily.res, adjustment="split")
+    third = kit.call("run_study", {"plan": PLAN})
+    assert third["result_id"] not in (first, second["result_id"]) and kit.call("run_study", {"plan": PLAN})["result_id"] == third["result_id"]
+
+
+def test_data_stored_while_a_result_is_marked_is_not_said_to_be_what_it_read(kit, monkeypatch):
+    """The marks are made after the calculation: prices stored at that moment were not read by it, so it is calculated once more."""
+    made, period_data = [], AF.period_data
+
+    def slow(rec, store):
+        got = period_data(rec, store)
+        if not made:
+            put_daily(kit.store, 60, up_when=lambda i: i % 2 == 0)
+        made.append(rec["headline"])
+        return got
+    monkeypatch.setattr(AF, "period_data", slow)
+    got = kit.call("run_study", {"plan": PLAN})
+    rec = kit.results.load(got["result_id"])
+    assert len(made) == 2 and made[0] != made[1] == rec["headline"] and rec["data_fingerprint"] == kit._mark(rec["symbol"]) and not rec.get("data_changed_during_run")
+    AF.clear()
+    assert stale_now(kit, got["result_id"]) is None
