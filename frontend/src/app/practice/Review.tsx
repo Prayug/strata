@@ -98,6 +98,15 @@ function Again({ set }: { set: PracticeSet }) {
   );
 }
 
+const IN_ONE_BAR = "stop and target in one bar, stop counted";
+/** What the owner's limits did on one day alone. */
+const limitsOf = (x: NonNullable<AccountAnswer["days"]>[number]) => {
+  const daily = x.would_break_daily_limit ? "Daily loss limit reached" : null;
+  if (x.would_use_up_drawdown) return "Drawdown used up";
+  if (x.drawdown_cannot_be_told) return `${daily ? `${daily}. ` : ""}Drawdown: cannot be told`;
+  return daily ?? (x.would_break_daily_limit === null && x.would_use_up_drawdown === null ? "No such limit" : "Kept");
+};
+
 function Days({ set, r }: { set: PracticeSet; r: Review }) {
   const nav = useNavigate();
   const other = new Map(r.direction.pairs.map((p) => [p.n, p])), passed = new Map(r.skipping.skipped_dates.map((p) => [p.n, p]));
@@ -106,13 +115,14 @@ function Days({ set, r }: { set: PracticeSet; r: Review }) {
     <table className="prac-days">
       <thead><tr><th>Day</th><th>You</th><th className="r">Your result</th><th className="r">The other side</th><th /></tr></thead>
       <tbody>{set.rounds.map((x) => {
-        const p = other.get(x.n), s = passed.get(x.n);
+        const p = other.get(x.n), s = passed.get(x.n), rest = x.unknown.filter((side) => side !== x.choice);
         return (
           <tr key={x.n} onClick={() => nav(`/practice/${set.id}/${x.n}`)} data-testid="review-day" data-round={x.n}>
             <td><Link to={`/practice/${set.id}/${x.n}`} onClick={(e) => e.stopPropagation()}>{longDate(x.date)}</Link>{x.repeat && <small>seen before</small>}</td>
             <td>{x.choice ? CHOICE[x.choice] : "–"}</td>
-            <td className="r" data-tone={x.choice === "skip" ? undefined : tone(x.net)}>{x.status === "no_result" ? "no result" : x.choice === "skip" ? "$0" : moneySigned(x.net)}{x.status === "order_unknown" && <small>stop and target in one bar</small>}</td>
-            <td className="r">{p ? moneySigned(p.other) : s ? <>long {moneySigned(s.long)}, short {moneySigned(s.short)}</> : "–"}</td>
+            <td className="r" data-tone={x.choice === "skip" ? undefined : tone(x.net)}>{x.status === "no_result" ? "no result" : x.choice === "skip" ? "$0" : moneySigned(x.net)}{x.unknown.includes(x.choice as "long") && <small>{IN_ONE_BAR}</small>}</td>
+            <td className="r">{p ? moneySigned(p.other) : s ? <>long {moneySigned(s.long)}, short {moneySigned(s.short)}</> : "–"}
+              {rest.length > 0 && <small>{x.choice === "skip" ? `${rest.length === 2 ? "both" : rest[0]}: ` : ""}{IN_ONE_BAR}</small>}</td>
             <td className="r"><small>{flag(x)}</small></td>
           </tr>
         );
@@ -171,7 +181,7 @@ function Answer({ a, old }: { a: AccountAnswer; old: boolean }) {
         <table className="prac-days">
           <thead><tr><th>Day</th><th className="r">Result</th><th className="r">Worst moment</th><th>Your limits, that day alone</th></tr></thead>
           <tbody>{a.days.map((x) => <tr key={x.n}><td>{longDate(x.date)}</td><td className="r" data-tone={tone(x.net)}>{moneySigned(x.net)}</td><td className="r">{moneySigned(x.worst_open)}</td>
-            <td>{x.would_use_up_drawdown ? "Drawdown used up" : x.would_break_daily_limit ? "Daily loss limit reached" : x.would_break_daily_limit === null && x.would_use_up_drawdown === null ? "No such limit" : "Kept"}</td></tr>)}</tbody>
+            <td>{limitsOf(x)}</td></tr>)}</tbody>
         </table>
       )}
       {a.limits && <p className="note">{a.limits}</p>}

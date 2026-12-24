@@ -161,26 +161,34 @@ def _apart(k: sets.Kept, rules: Rules, size: float) -> dict:
     alone = rules.model_copy(update={"profit_target": None, "consistency": None, "daily_loss_limit": None, "position_limit": None, "min_trading_days": 0, "max_trading_days": None,
                                      "max_calendar_days": None, "payout": None})  # a new account each day with the drawdown and nothing else
 
-    def used_up(t: dict) -> bool | None:
+    def used_up(t: dict) -> tuple[bool | None, bool]:
+        """Whether this trade alone uses the drawdown up, and whether that cannot be told because the two orders inside a bar end differently."""
         if room is None:
-            return None
+            return None, False
         got = simulate(alone, [t], size=size)
-        return (got if got["decided"] else got["conservative"])["status"] == "failed"
+        ends = {w["status"] == "failed" for w in ((got,) if got["decided"] else (got["conservative"], got["optimistic"]))}
+        return (ends.pop(), False) if len(ends) == 1 else (None, True)
     days, number = [], {str(k.dates[n - 1]): n for n in k.decisions}
     for t in trades:
-        x = compile_path([t], size, rules.fees.commission_per_contract).entries[0]
+        x, (gone, unclear) = compile_path([t], size, rules.fees.commission_per_contract).entries[0], used_up(t)
         days.append({"n": number[t["trade_date"]], "date": t["trade_date"], "net": round(x.pnl, 2), "worst_open": round(x.lo, 2),
-                     "would_break_daily_limit": None if limit is None else x.lo <= -limit + 1e-9, "would_use_up_drawdown": used_up(t)})
+                     "would_break_daily_limit": None if limit is None else x.lo <= -limit + 1e-9, "would_use_up_drawdown": gone, "drawdown_cannot_be_told": unclear})
     n = len(days)
 
+    def where(times: int) -> str:
+        return "the day" if n == 1 else f"any of the {few(n)} days" if not times else f"all {few(n)} days" if times == n else f"{few(times)} of the {few(n)} days"
+
     def on(field: str, what: str, did: str) -> str:
-        times = sum(x[field] for x in days)
-        where = "the day" if n == 1 else f"any of the {few(n)} days" if not times else f"all {few(n)} days" if times == n else f"{few(times)} of the {few(n)} days"
-        return f"{what} would {'' if times else 'not '}have {did} on {where} you traded."
+        times, unclear = sum(bool(x[field]) for x in days), sum(x["drawdown_cannot_be_told"] for x in days) if field == "would_use_up_drawdown" else 0
+        if unclear and not times:
+            return f"On {where(unclear)} you traded it cannot be told whether {what[0].lower() + what[1:]} would have {did}. {OPEN['order']}"
+        return f"{what} would {'' if times else 'not '}have {did} on {where(times)} you traded" + (f"; on {few(unclear)} more it cannot be told. {OPEN['order']}" if unclear else ".")
     said = [] if limit is None else [on("would_break_daily_limit", "The open loss", f"reached the daily loss limit of {money(limit)}")]
     said += [] if room is None else [on("would_use_up_drawdown", "One trade alone", f"used up the drawdown of {money(room)}")]
     second = "You have not traded on any of them." if not n else " ".join(said) or "These rules hold no limit that looks at one day."
-    notes = _notes(k, rules)
+    notes, unknown = _notes(k, rules), sum(r["status"] == "order_unknown" and r["choice"] != "skip" for r in sets.facts(k))
+    if unknown:
+        notes.insert(0, f"On {many(unknown, 'day')} stop and target lie inside one bar, and which came first is not known. The stop is counted.")
     if n and rules.position_limit and k.meta["settings"]["contracts"] * size > rules.position_limit.contracts:
         notes.insert(0, f"{'This trade has' if n == 1 else 'These trades have'} more contracts than the position limit allows.")
     return {"continuous": False, "complete": k.state == "finished", "days": days, "starting_balance": rules.starting_balance, "daily_loss_limit": limit, "drawdown": room, "size": size,

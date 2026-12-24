@@ -193,7 +193,7 @@ function Outcome({ set, r }: { set: PracticeSet; r: Decided }) {
           {t && other && <>{other.side === "long" ? "Long" : "Short"} would have {did(other.net)}. </>}
           {mean !== null && <>A coin flip averages {moneySigned(mean)} on this day.</>}
         </p>
-        {r.words && <p className="warn">{r.words}{t?.other_order ? ` In the other order: ${moneySigned(t.other_order.net)}.` : ""}</p>}
+        {r.words && <p className="warn">{r.words}</p>}
         {r.prices_changed && <p className="warn">{r.prices_changed}</p>}
         <p className="note"><b data-testid="practice-date">{r.weekday}, {longDate(r.date)}</b>{r.contract ? `, ${r.contract}` : ""}. {r.repeat_words}{t ? ` ${points(t.entry.price)} to ${points(t.exit.price)}: ${moneySigned(t.gross)} before costs, $${t.commission.toFixed(2)} commission, $${t.slippage.toFixed(2)} slippage.` : ""}</p>
         {r.decision.thesis && <p className="note">You wrote: “{r.decision.thesis}”{r.decision.confidence ? ` Sure: ${r.decision.confidence} of 5.` : ""}</p>}

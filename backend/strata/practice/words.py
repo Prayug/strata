@@ -15,6 +15,11 @@ def money(v: float, plus: bool = False) -> str:
     return f"{MINUS if v < 0 else '+' if plus and v > 0 else ''}${abs(v):,.2f}".removesuffix(".00")
 
 
+def would(v: float) -> str:
+    """What follows "would have": made $310, lost $42.50, come out even."""
+    return f"made {money(v)}" if v > 0 else f"lost {money(-v)}" if v < 0 else "come out even"
+
+
 def plain(v: float) -> str:
     """A number without needless zeros: 20, 20.25, 24,812.5."""
     s = f"{float(v):,.6f}".rstrip("0").rstrip(".")

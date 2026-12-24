@@ -6,12 +6,14 @@ import random
 from datetime import date, timedelta
 
 import numpy as np
+import polars as pl
 import pytest
 
 from strata.account.montecarlo import monte_carlo
 from strata.account.passrate import _block_interval, pass_rate
 from strata.account.rules import RulesError, parse_rules
 from strata.account.simulate import simulate
+from tests.test_v14_practice import API, NY, day_bars, play, start, use, utc, weekdays, write  # noqa: F401
 
 S = 50_000
 
@@ -199,3 +201,101 @@ def test_the_interval_itself_is_the_one_of_before():
     for finished, open_, was, pieces in ((715, 2, (14.77, 32.06), 11.9), (300, 400, (9.13, 40.32), 5.0)):
         iv = _block_interval(np.array(passed[:finished] + [0.0] * open_), np.array([1.0] * finished + [0.0] * open_), 60, 400, 7)
         assert ((iv["low_percent"], iv["high_percent"]), iv["effective_blocks"]) == (was, pieces)
+
+
+# ----------------------------------------------------------------------------- account_practice 3: the stop is also counted on the side that was not taken
+def one_minute(d, up: float, down: float):
+    """A day at 24,000 whose 09:45 minute goes `up` points above and `down` points below. Stop 20, target 40: with 100 above and 25 below, a long has both in that minute
+    and a short only its stop."""
+    at, df = utc("09:45", NY, d), day_bars(d)
+    flat, here = pl.lit(24_000.0), pl.col("ts") == at
+    return df.with_columns(flat.alias("open"), flat.alias("close"), pl.when(here).then(24_000 + up).otherwise(flat).alias("high"), pl.when(here).then(24_000 - down).otherwise(flat).alias("low"))
+
+
+def practised(use, folder, days: list[tuple[float, float]], choices: list[str]):
+    dates = weekdays()[:len(days)]
+    write(folder, [one_minute(d, *x) for d, x in zip(dates, days)])
+    c = use(folder)
+    sid = start(c, count=len(days), order="in_a_row")["id"]
+    return c, sid, play(c, sid, choices)
+
+
+def test_a_stop_counted_on_the_side_not_taken_is_said_in_the_round_and_in_the_answers(use, tmp_path):
+    """Every day a long has stop and target in one minute, a short only its stop ($409.50; a target makes $795.50). One day each: short, long, passed on."""
+    c, sid, got = practised(use, tmp_path, [(100, 25)] * 3, ["short", "long", "skip"])
+    assert [(r["status"], r["unknown"], r["short"]["ambiguous"]) for r in got] == [("settled", ["long"], False), ("order_unknown", ["long"], False), ("order_unknown", ["long"], False)]
+    assert [r["words"] for r in got] == [
+        "For long, the side you did not take, stop and target lie inside one bar, and no finer prices say which came first. The stop is counted here. With the target first long would have made $795.50.",
+        "Stop and target lie inside one bar, and no finer prices say which came first. The stop is counted here. With the target first you would have made $795.50.",
+        "For long, stop and target lie inside one bar, and no finer prices say which came first. The stop is counted here. With the target first long would have made $795.50."]
+    assert [x["unknown"] for x in c.get(f"{API}/sets/{sid}").json()["rounds"]] == [["long"]] * 3
+    r = c.get(f"{API}/sets/{sid}/review").json()
+    # yours: two stops, or a stop and a target; the coin on these two days: two stops each, or (795.50 - 409.50) / 2 = 193 each
+    assert r["direction"]["totals"] == {"yours": -819, "long": -819, "short": -819, "coin": -819}
+    assert ("On 2 days stop and target lie inside one bar, for your side or for the other one, and which came first is not known. The stop is counted. "
+            "With the target first your directions would have made up to $386, and a coin flip would average up to $386.") in r["direction"]["limits"]
+    assert r["skipping"]["effects"]["selection"] == 409.5 and ("On that day stop and target lie inside one bar, for one side or for both, and which came first is not known. The stop is counted. "
+                                                               "With the target first, skipping would have cost you up to $193.") in r["skipping"]["limits"]
+
+
+def test_days_on_which_only_the_other_side_is_unknown_are_counted_beside_the_coin(use, tmp_path):
+    """The reviewer's case: short every day, whose own stop is certain. Only the coin flip could have done better."""
+    c, sid, got = practised(use, tmp_path, [(100, 25)] * 2 + [(0, 100)], ["short", "short", "short"])
+    r = c.get(f"{API}/sets/{sid}/review").json()["direction"]
+    assert r["totals"]["yours"] == -23.5 and r["totals"]["coin"] == -626  # two stops and a target; the coin: two days of -409.50 and one of (795.50 - 409.50) / 2
+    assert ("On 2 days stop and target lie inside one bar, for your side or for the other one, and which came first is not known. The stop is counted. "
+            "With the target first a coin flip would average up to $579.") in r["limits"]
+
+
+def test_only_one_side_can_have_reached_its_target_first_unless_the_target_is_nearer_than_the_stop():
+    """By a plain walk: every order of the moves in steps of 5 points that reaches both ends, for the target farther than the stop, as far and nearer."""
+    from strata.practice.review import _most
+    for stop, target in ((20, 40), (20, 20), (40, 20)):
+        both = False
+        for first in (1, -1):  # the price goes one way for as long as it can before the other
+            for far in range(5, 101, 5):
+                path = [first * x for x in range(0, far + 1, 5)] + [first * x for x in range(far, -101, -5)]
+                hit = {side: next(("target" if m * side >= target else "stop") for m in path if m * side >= target or m * side <= -stop) for side in (1, -1)}
+                both |= hit == {1: "target", -1: "target"}
+        most = _most({"unknown": ["long", "short"], "l": -100, "s": -100, "long_other": 3.0, "short_other": 5.0}, {"stop_points": stop, "target_points": target})
+        assert (most == 800) is both and (both or most == 400)
+
+
+def test_what_an_order_that_cannot_be_known_does_to_the_two_sides_changes_no_stored_figure(use, tmp_path):
+    c, sid, got = practised(use, tmp_path, [(100, 100)], ["skip"])
+    assert got[0]["unknown"] == ["long", "short"] and (got[0]["long"]["net"], got[0]["short"]["net"]) == (-409.5, -409.5)
+    assert got[0]["words"] == ("Stop and target lie inside one bar for long and for short, and no finer prices say which came first. The stop is counted here. "
+                               "With the target first long would have made $795.50, or short would have made $795.50.")
+    r = c.get(f"{API}/sets/{sid}/review").json()["skipping"]
+    assert r["effects"]["selection"] == 409.5 and "With the target first, skipping would have cost you up to $193." in r["limits"]  # one target and one stop, halved
+
+
+# ----------------------------------------------------------------------------- account_practice 6: a drawdown that cannot be told is not called used up
+def moved(d, *moves: tuple[str, float]):
+    """A day at 24,000 with single minutes that go this many points away and come back: up when positive."""
+    df = day_bars(d).with_columns(*(pl.lit(24_000.0).alias(c) for c in ("open", "high", "low", "close")))
+    for clock, points in moves:
+        c = "high" if points > 0 else "low"
+        df = df.with_columns(pl.when(pl.col("ts") == utc(clock, NY, d)).then(24_000 + points).otherwise(pl.col(c)).alias(c))
+    return df
+
+
+@pytest.mark.parametrize("kinds, words, table", [
+    (["both"] * 5, "On all five days you traded it cannot be told whether one trade alone would have used up the drawdown of $1,000. Whether the best or the worst price inside a bar came first "
+                   "is not known, and the two orders end differently.", [(None, True)] * 5),
+    (["high first", "low first", "both", "high first", "low first"],
+     "One trade alone would have used up the drawdown of $1,000 on two of the five days you traded; on one more it cannot be told. Whether the best or the worst price inside a bar came first "
+     "is not known, and the two orders end differently.", [(True, False), (False, False), (None, True), (True, False), (False, False)]),
+    (["low first", "low first"], "One trade alone would not have used up the drawdown of $1,000 on any of the two days you traded.", [(False, False)] * 2)])
+def test_a_drawdown_that_cannot_be_told_is_said_apart_from_one_that_was_used_up(kinds, words, table, use, tmp_path):
+    """Long one NQ ($20 a point), drawdown $1,000 below the best open equity. +25 points and then -30 is a fall of $1,100: used up. -30 first is $600 below the start: not.
+    Both in one minute: nobody can tell."""
+    moves = {"high first": (("09:45", 25), ("09:50", -30)), "low first": (("09:45", -30), ("09:50", 25)), "both": (("09:45", 25), ("09:45", -30))}
+    dates = weekdays()[:len(kinds)]
+    write(tmp_path, [moved(d, *moves[x]) for d, x in zip(dates, kinds)])
+    c = use(tmp_path)
+    sid = start(c, count=len(kinds), stop_points=45, target_points=100, slippage_ticks=0, commission_per_side=0)["id"]
+    play(c, sid, ["long"] * len(kinds))
+    r = c.post(f"{API}/sets/{sid}/account", json={"rules": {"starting_balance": S, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, "size": 1}).json()
+    assert r["continuous"] is False and r["second"] == words
+    assert [(x["date"], x["would_use_up_drawdown"], x["drawdown_cannot_be_told"]) for x in r["days"]] == [(str(d), *y) for d, y in zip(dates, table)]

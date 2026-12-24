@@ -2,7 +2,8 @@
 
 A coin that picks long or short on a date makes (long + short) / 2 on average, exactly, so the coin's average over the traded dates needs no simulation. It is worked
 out that way and again by drawing 10,000 sets, and for up to 16 trades every possible set is counted as well; if two of these ever disagree by more than drawing can
-explain, the answer is a fault and not a figure. All sums are whole cents, and everything is after costs, with the stop taken when the order inside a bar is unknown.
+explain, the answer is a fault and not a figure. All sums are whole cents, and everything is after costs, with the stop taken when the order inside a bar is unknown:
+the days on which it is unknown for either side are counted beside the answer, with what the figures would be at most with the target first.
 
 A skipped day makes $0. What skipping did is told without the directions in it: what a coin would have made on the days left out. A day without a result is in nothing.
 """
@@ -25,6 +26,8 @@ def review(id_: str) -> dict:
     if not rows:
         raise Refusal(409, "nothing_yet", "There is nothing to review before the first decision.")
     good = [{**r, "l": _cents(r["long"]), "s": _cents(r["short"])} for r in rows if r["status"] != "no_result"]
+    for r in good:
+        r["most"] = _most(r, k.meta["settings"])
     traded, skipped = [r for r in good if r["choice"] != "skip"], [r for r in good if r["choice"] == "skip"]
     missed = max(skipped, key=lambda r: max(r["l"], r["s"]), default=None)
     none, repeats = len(rows) - len(good), sum(r["repeat"] for r in rows)
@@ -38,6 +41,13 @@ def review(id_: str) -> dict:
 
 def _cents(v: float) -> int:
     return round(v * 100)
+
+
+def _most(r: dict, s: dict) -> int:
+    """The most long and short together can have made on this day, where the order inside a bar is unknown. Of a target at least as far away as the stop only one
+    side can have reached its own first: on the way there the price passes the other side's stop."""
+    long, short = _cents(r["long_other"]), _cents(r["short_other"])
+    return long + short if len(r["unknown"]) < 2 or s["target_points"] < s["stop_points"] else max(long + r["s"], r["l"] + short)
 
 
 def _usd(cents: float) -> float:
@@ -89,9 +99,12 @@ def _direction(traded: list[dict], seed: int, notes: list[str]) -> dict:
             f"About {round(100 * worse / DRAWN)} of 100 coin-flip sets did worse than you."
         second += f" Your side did {'better' if right else 'worse'} than the other one." if n == 1 else \
             f" Your side did better than the other one on {few(right) if right else 'none'} of the {dates}" + (f", and on {few(even)} both came out the same." if even else ".")
-    unknown = sum(r["status"] == "order_unknown" for r in traded)
-    if unknown:
-        notes = [f"On {many(unknown, 'day')} stop and target lie inside one bar, and which came first is not known. The stop is counted.", *notes]
+    unknown = sum(bool(r["unknown"]) for r in traded)
+    if unknown:  # for the side taken or for the other one: the coin flip is made of both
+        best = sum(_cents(r[f"{r['choice']}_other"]) for r in traded)
+        mine = "" if best == yours else f"your direction{'' if n == 1 else 's'} would have {'lost as little as ' + money(-best / 100) if best < 0 else 'made up to ' + money(best / 100)}, and "
+        notes = [f"On {many(unknown, 'day')} stop and target lie inside one bar, for your side or for the other one, and which came first is not known. The stop is counted. "
+                 f"With the target first {mine}a coin flip would average up to {money(sum(r['most'] for r in traded) / 200)}.", *notes]
     how = f"{DRAWN:,} sets of coin flips were drawn (seed {seed})." if every is None else "Both ways to flip a coin on this date were worked out." if n == 1 else \
         f"All {len(ways):,} ways to flip a coin on these dates were worked out."
     where = "exactly at" if yours == coin else f"{money(abs(yours - coin) / 100)} {'above' if yours > coin else 'below'}"
@@ -155,6 +168,13 @@ def _skipping(good: list[dict], traded: list[dict], skipped: list[dict], notes: 
         def did(p: dict) -> str:
             return "changed nothing" if not p["effect"] else f"{'cost' if p['effect'] < 0 else 'saved'} {money(abs(p['effect']))}"
         second = f"Had you always gone long, leaving {'it' if n == 1 else 'them'} out would have {did(policies[1])}. Always short, it would have {did(policies[2])}."
+        unknown = sum(bool(r["unknown"]) for r in skipped)
+        if unknown:
+            other = -sum(r["most"] for r in skipped)
+            then = "changed nothing" if not other else f"cost you up to {money(-other / 200)}" if other < 0 else f"saved you as little as {money(other / 200)}"
+            on = "that day" if n == 1 else f"{'all' if unknown == n else few(unknown)} of them"
+            notes = [f"On {on} stop and target lie inside one bar, for one side or for both, and which came first is not known. The stop is counted. "
+                     f"With the target first, skipping would have {then}.", *notes]
         limits = " ".join([f"{capital(few(n))} skipped {'day' if n == 1 else 'days'} cannot show whether you know when to stay out.", *notes])
     return {"offered": len(good), "chosen": len(traded), "skipped": n, "lead": lead, "second": second, "limits": limits, "policies": policies,
             "effects": {"direction": _usd(direction / 2), "selection": _usd(selection / 2), "together": _usd((direction + selection) / 2)},

@@ -67,8 +67,10 @@ def test_the_review_of_a_small_set_equals_the_figures_worked_out_by_hand(use, tm
         (1, "long", TARGET, STOP, 193, 602.5), (2, "short", TARGET, STOP, 193, 602.5), (3, "short", STOP, STOP, STOP, 0)]
     assert d["lead"] == "Your directions made $1,181.50 over 3 trades after costs. A coin flip on the same three dates averages \u2212$23.50."
     assert d["second"] == "6 of the 8 possible coin-flip sets did worse than you. Your side did better than the other one on two of the three dates, and on one both came out the same."
-    assert d["limits"] == ("3 trades cannot show skill: three right out of three happens by coin flip once in 8 sets. On 1 day stop and target lie inside one bar, and which came first is not known. "
-                           "The stop is counted. One day has no result and is left out of every figure here.")
+    # with the target first on the third day, short makes 795.50 too; for the coin only one side can have reached its target first there, so 193 is the most that day averages
+    assert d["limits"] == ("3 trades cannot show skill: three right out of three happens by coin flip once in 8 sets. On 1 day stop and target lie inside one bar, for your side or for the other one, "
+                           "and which came first is not known. The stop is counted. With the target first your directions would have made up to $2,386.50, and a coin flip would average up to $579. "
+                           "One day has no result and is left out of every figure here.")
     s = r["skipping"]  # the drift averages -14.50 and the other day 193: 178.50 together
     assert (s["offered"], s["chosen"], s["skipped"]) == (5, 3, 2) and s["effects"] == {"direction": 1205, "selection": -178.5, "together": 1026.5}
     assert s["policies"] == [{"id": "coin", "every_date": 155, "chosen_dates": -23.5, "effect": -178.5}, {"id": "long", "every_date": 957.5, "chosen_dates": -23.5, "effect": -981},
