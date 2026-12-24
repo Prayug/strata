@@ -28,11 +28,22 @@ test("rules, the form and back: nothing is lost, and an empty box is no rule", (
 
 test("what cannot be read is sent as it was typed, or not run at all", () => {
   assert.equal(toRules({ ...EMPTY, starting_balance: "fifty" }).starting_balance, "fifty");
+  // a comma is taken away only between thousands: 0,70 is not 70, 33,3 is not 333 and 2.000,50 is not 2.0005
+  const sent = (typed: string) => toRules({ ...EMPTY, starting_balance: typed }).starting_balance;
+  for (const [typed, number] of [["50,000", 50000], ["$50,000", 50000], ["$ 1,250,000.50", 1250000.5], ["50 000", 50000], ["500 $", 500], ["-2,500", -2500], ["-$250", -250], ["0.70", 0.7], [" 70 ", 70], [".5", 0.5]] as const) assert.equal(sent(typed), number, typed);
+  for (const typed of ["0,70", "33,3", "2.000,50", "1,50,000", "0,700", "1,5000", "1 5", "50,000,0", "1e400"]) assert.equal(sent(typed), typed);
+  assert.deepEqual(toRules({ ...EMPTY, commission: "0,70", consistency: "33,3" }), { starting_balance: null, consistency: { max_day_percent: "33,3" }, fees: { commission_per_contract: "0,70" } });
   for (const bad of ["1,5", "", "0", "-1", "x"]) assert.equal(readSize(bad), null, bad);
   assert.equal(readSize(" 1.5 "), 1.5);
   assert.equal(questionOf("{", "1").rules, null);
   assert.match(questionOf(JSON.stringify(FULL), "1,5").problem!, /size/i);
   assert.equal(questionOf(JSON.stringify(FULL), null).size, 1);
+});
+
+test("a payout rule is sent when any of its boxes is filled, so that the share that is missing is asked for", () => {
+  assert.deepEqual(toRules({ ...EMPTY, payout_threshold: "500", payout_between: "8", payout_buffer: "100" }).payout, { threshold: 500, min_trading_days_between: 8, buffer: 100 });
+  assert.equal(toRules(EMPTY).payout, undefined);
+  assert.equal(moreWords({ ...EMPTY, payout_buffer: "100" }), "payouts");
 });
 
 test("145 of the 715 that finished passed: 20.28%, with two still open", () => {

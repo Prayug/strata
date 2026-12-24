@@ -159,7 +159,7 @@ def plain_message(err: dict) -> str:
     if t == "finite_number":
         return "must be an ordinary number (this one is too large to calculate with)"
     if t in ("float_parsing", "float_type", "int_parsing", "int_type", "int_from_float"):
-        return "must be a number" + (" of whole days" if t.startswith("int") else "")
+        return "must be a number" + (" of whole days" if t.startswith("int") else ", written with a point for decimals" if "," in str(err.get("input")) else "")
     if t == "missing":
         return "is needed"
     if t == "extra_forbidden":

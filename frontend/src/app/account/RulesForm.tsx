@@ -18,7 +18,7 @@ export function moreWords(f: Form): string {
     has(f.consistency) ? `no day over ${f.consistency}% of the profit` : "",
     has(f.commission) ? `${dollars(f.commission)} more commission a contract` : "",
     [f.eval_fee, f.reset, f.activation].some(has) ? "fees" : "",
-    has(f.payout_split) ? "payouts" : "",
+    [f.payout_split, f.payout_threshold, f.payout_between, f.payout_buffer].some(has) ? "payouts" : "",
   ].filter(Boolean).join(", ");
 }
 

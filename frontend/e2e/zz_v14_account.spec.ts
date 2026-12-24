@@ -90,7 +90,7 @@ test("nothing worked out for the settings before stays under the new ones, not e
   await page.goto(link(id, RULES));
   await expect(page.getByTestId("open-start")).toBeVisible();
   const work = async () => {
-    await page.getByTestId("account-whatif-size").locator("input").or(page.locator("input[data-testid=account-whatif-size]")).first().fill("2");
+    await page.getByTestId("account-whatif-size").fill("2");
     await page.getByTestId("account-whatif-run").click();
     await expect(page.getByTestId("account-whatif-answer")).toBeVisible();
     if (!(await page.getByTestId("account-mc-run").isVisible())) await page.getByTestId("account-mc").locator("summary").first().click();
