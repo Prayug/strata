@@ -399,6 +399,7 @@ def talk(tmp_settings, monkeypatch):  # noqa: F811
     prog.write_text(PROGRAM.replace("{python}", sys.executable))
     prog.chmod(0o755)
     set_setting("claude_code.path", str(prog))
+    set_setting("ai.engine", "claude_code")  # V14: a question reaches Claude Code only while it is the one chosen
     (tmp_settings / "plan_results").mkdir()
     monkeypatch.setattr(CC, "STOP_GRACE_SECONDS", 0.5)
     CC.forget_status()

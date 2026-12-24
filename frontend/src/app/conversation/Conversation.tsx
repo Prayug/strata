@@ -2,7 +2,7 @@
    the box for the next question. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { checkClaudeAgain } from "@/pages/v12/api";
+import { askAgainWhoAnswers, checkClaudeAgain } from "@/pages/v12/api";
 import { plural, when } from "@/pages/v12/format";
 import { AskBox, newRequest } from "../AskBox";
 import { useTalk } from "./live";
@@ -29,7 +29,8 @@ function Talk({ sid }: { sid: string | undefined }) {
   const lost = turns[turns.length - 1]?.error?.kind;
   useEffect(() => { if (lost === "not_signed_in" || lost === "not_found") checkClaudeAgain().catch(() => {}); }, [lost, turns.length]);
 
-  const ask = async (text: string, request: string) => { setProblem(null); toEnd(); await talk.ask(text, request); toEnd(); };
+  // a refused question may have been refused because another reader was chosen meanwhile, in another window: who answers is read again
+  const ask = async (text: string, request: string) => { setProblem(null); toEnd(); try { await talk.ask(text, request); } catch (e) { void askAgainWhoAnswers(); throw e; } toEnd(); };
   const again = async (question: string) => { try { await ask(question, newRequest()); } catch (e) { setProblem((e as Error).message); } };
   const stop = async () => { setProblem(null); try { await talk.stop(); } catch (e) { setProblem(`It could not be stopped. ${(e as Error).message}`); } };
 

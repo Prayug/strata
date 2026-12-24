@@ -488,13 +488,14 @@ const ASK_STATUS_KEY = ["v12", "ask-status"];
 
 /** Who answers questions typed on the home page. A failure means "as before": the page says nothing about it.
     V12.1: while Claude Code is found but not ready (not signed in, say), the status is read again, fresh, whenever the
-    window gets the focus back, so that the page corrects itself after the owner has signed in elsewhere. */
+    window gets the focus back, so that the page corrects itself after the owner has signed in elsewhere.
+    V14: who answers can be changed in another window too, with the application and a browser side by side, so it is read
+    again on every return to this one. (The library's own option sees only a window that was hidden.) */
 export function useAskStatus() {
   const q = useQuery({ queryKey: ASK_STATUS_KEY, queryFn: askStatus, staleTime: 60_000, retry: false });
   const waiting = !!q.data?.claude_code?.found && !q.data.claude_code.ready;
   useEffect(() => {
-    if (!waiting) return;
-    const again = () => { checkClaudeAgain().catch(() => {}); };
+    const again = () => { waiting ? checkClaudeAgain().catch(() => {}) : void queryClient.refetchQueries({ queryKey: ASK_STATUS_KEY }, { cancelRefetch: false }); };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [waiting]);

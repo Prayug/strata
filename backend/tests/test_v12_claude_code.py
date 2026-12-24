@@ -213,6 +213,7 @@ def cc(tmp_settings, monkeypatch):  # noqa: F811
     folder.mkdir()
     prog = make_standin(folder)
     set_setting("claude_code.path", str(prog))
+    set_setting("ai.engine", "claude_code")  # V14: a question reaches Claude Code only while it is the one chosen
     res = tmp_settings / "plan_results"
     res.mkdir()
     for rid, kind in ((RID_STUDY, "study"), (RID_B1, "backtest"), (RID_B2, "backtest")):
@@ -292,6 +293,7 @@ def test_the_figures_check_allows_rounding_and_ignores_years_times_ids_and_small
 # ----------------------------------------------------------------------------- status
 def test_status_reads_only_whether_the_program_is_signed_in(cc):
     from strata.api.settings import set_setting
+    set_setting("ai.engine", "auto")
     s = CC.status()
     assert s["claude_code"] == {"found": True, "version": "9.9.9 (Stand-in)", "signed_in": True, "ready": True, "problem": None, "what_to_do": None}
     assert s["chosen"] is False and s["engine"] == "auto"

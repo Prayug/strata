@@ -14,6 +14,9 @@ const READY = { engine: "claude_code", chosen: true, claude_code: { found: true,
 const SIGNED_OUT = { engine: "claude_code", chosen: true, sign_in_here: true, claude_code: { found: true, version: "2.1.339 (Claude Code)", signed_in: false, ready: false,
   problem: "Claude Code is not signed in on this computer.", what_to_do: "Press Sign in to Claude: Claude Code's own sign-in opens in a Terminal window." } };
 
+const OWN_READER = { ...READY, engine: "rules", chosen: false, otherwise: { kind: "built_in", name: "Strata's own reader", paid: false } };
+const NOT_SENT = "This question was not sent: Claude Code is not chosen to answer questions now. The choice is under Settings.";
+
 const iso = (secondsAgo = 0) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 type T = Record<string, any>;
 const turn = (n: number, question: string, more: T = {}): T => ({ n, question, status: "done", text: "It lost $100.00 after costs.", steps: [], results: [], error: null,
@@ -39,6 +42,7 @@ async function assistant(page: Page, turns: T[] = [], status: any = READY) {
     if (at === "/api/ask" && req.method() === "POST") {
       if (s.lose === "the question") { s.lose = ""; return route.abort("connectionreset"); }
       const b = req.postDataJSON();
+      if (!known.has(b.request) && s.status.chosen === false) return json({ detail: NOT_SENT }, 409);
       s.posted.push(b);
       if (!known.has(b.request)) {
         known.set(b.request, s.turns.length + 1);
@@ -238,6 +242,31 @@ test("when only the reply is lost, the question is asked once", async ({ page })
   expect(mondays.length).toBe(2);
   expect(mondays[0].request).toBe(mondays[1].request);
   expect(s.arrived).toBe(2);
+});
+
+test("when another reader was chosen in another window, a question sent before this one knows is refused and kept; coming back to the window is enough to know", async ({ page }) => {
+  const s = await assistant(page, [turn(1, "How often does SPY close above its open?")]);
+  await openIt(page);
+  await expect(page.getByTestId("answered-by")).toContainText("Answered by Claude Code");
+  s.status = OWN_READER;
+  await box(page).fill("And QQQ?");
+  await box(page).press("Enter");
+  await expect(page.getByTestId("ask-note")).toHaveText(`${NOT_SENT} Your question is still here.`);
+  await expect(page.getByTestId("claude-code-offer")).toContainText("No assistant is chosen, so a question cannot be asked here.");
+  await expect(box(page)).toHaveValue("And QQQ?");
+  expect(s.posted).toHaveLength(0);
+
+  s.status = READY;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("answered-by")).toContainText("Answered by Claude Code");
+  await box(page).press("Enter");
+  await expect(page.getByTestId("turn")).toHaveCount(2);
+  await expect(box(page)).toHaveValue("");
+  expect(s.arrived).toBe(1);
+
+  s.status = OWN_READER;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByTestId("claude-code-offer")).toBeVisible();
 });
 
 test("a question that never reached the engine stays in the box", async ({ page }) => {

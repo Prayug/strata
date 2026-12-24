@@ -46,6 +46,7 @@ MAX_RUNNING = 2  # turns that may run at once in the whole application
 STOP_GRACE_SECONDS = 5.0
 SERVER_STOP_GRACE_SECONDS = 1.0  # a stopping server may be gone within a second or two: the force comes sooner
 WATCH_SECONDS = 1.0              # how often the watcher looks for new results
+KEEP_SECONDS = 5.0               # how often what has been written of an answer is stored while it is being written
 STORE_RETRY_SECONDS = 0.5        # between tries to write a finished turn when the database is busy
 STOP_STORE_WAIT_SECONDS = 5.0    # how long the server's stop waits for a turn's own write that is under way
 ANSWERED_EXIT_SECONDS = 10.0     # how long a program that has given its complete answer may take to end by itself
@@ -96,6 +97,10 @@ WHAT_TO_DO_SIGN_IN_HERE = ("Press Sign in to Claude: Claude Code's own sign-in o
                            "browser. Strata never sees your login.")
 IN_SETTINGS = "Settings (Claude Code: model, time limit, program)"  # the line of the Settings page behind which these are
 WHAT_TO_DO_INSTALL = f"Install Claude Code, or give the full path of the claude program under {IN_SETTINGS}, then ask again."
+
+
+class NotChosen(RuntimeError):
+    """Another reader is chosen to answer questions: Claude Code is not asked (409 at the API)."""
 
 
 class Busy(RuntimeError):
@@ -491,6 +496,14 @@ def scrub(text: str) -> str:
     return t[:400]
 
 
+def _tell(line: str) -> None:
+    """One line for Strata's log. The server's output may be a pipe whose reader has gone: a turn ends and is stored all the same."""
+    try:
+        print(f"[strata] {line}", flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 def _log_place() -> str:
     """Where the owner finds the server's log: a server started by the Mac application writes it to a file the application
     shows; one started from a terminal prints it there."""
@@ -527,6 +540,9 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
         m = f"{minutes:g}" if minutes is not None else "the allowed number of"
         return {"kind": kind, "message": f"The answer took longer than {m} minutes, so it was stopped.",
                 "what_to_do": f"Ask a narrower question, or raise the time limit for one answer under {IN_SETTINGS}."}
+    if kind == "cut_short":
+        return {"kind": "failed", "message": "Claude Code ended before its answer was complete." + (" What it had written until then is kept." if detail.strip() else ""),
+                "what_to_do": f"Ask it again. If it keeps happening, Strata's log says how it ended ({_log_place()})."}
     said = scrub(detail).strip()
     msg = "Claude Code stopped with a problem." + (f" It said: {said}{'' if said[-1] in '.!?' else '.'}" if said else "")
     return {"kind": "failed", "message": msg,
@@ -687,8 +703,10 @@ def _asked_already(request: str, text: str) -> dict | None:
 
 def start(text: str, conversation: str | None = None, request: str | None = None) -> dict:
     """POST /api/ask: start a turn and return at once {"conversation", "turn"}. LookupError: no such conversation; ValueError:
-    nothing asked; Busy: a turn is already running here, or too many in the application. `request` is the page's own id of this
-    question: sent again with the same id, it is the same turn (see _asked_already), never a second one."""
+    nothing asked; Busy: a turn is already running here, or too many in the application; NotChosen: another reader answers now (the
+    choice may have been changed in another window since the page was opened); toolagent.SettingsUnread: it cannot be known who does.
+    `request` is the page's own id of this question: sent again with the same id, it is the same turn (see _asked_already), never a second one."""
+    from strata.ai.toolagent import chosen
     text = (text or "").strip()
     if not text:
         raise ValueError("Write a question first.")
@@ -703,6 +721,8 @@ def start(text: str, conversation: str | None = None, request: str | None = None
         had = _asked_already(request, text) if request else None
         if had is not None:
             return had
+        if chosen() != ENGINE:
+            raise NotChosen("This question was not sent: Claude Code is not chosen to answer questions now. The choice is under Settings.")
         if conversation:
             s = db.get_session(conversation)
             if not _is_conversation(s):
@@ -1128,7 +1148,10 @@ def _outcome(run: dict, program: str, st: dict, code: int | None, stderr_tail: l
         last = f"the run ended with {res.get('subtype') or 'an error'}"
     if not last:
         tail = [x for x in list(stderr_tail) + list(st["diagnostics"]) if x.strip()]
-        last = tail[-1] if tail else f"the program ended with exit code {code} and no answer"
+        if not tail:
+            _tell(f"Claude Code ended with exit code {code}" + (f" in the middle of a line: {scrub(st['cut'])}" if st.get("cut") else " and gave no reason"))
+            return _error("cut_short", detail=turn["text"]), st["numbers"]
+        last = tail[-1]
     return _error("failed", last), st["numbers"]
 
 
@@ -1140,7 +1163,10 @@ def _line(run: dict, st: dict, line: str) -> None:
     try:
         o = json.loads(line)
     except ValueError:
-        st["diagnostics"].append(line[:500])  # kept as a diagnostic, never shown as an answer
+        if line.startswith("{"):
+            st["cut"] = line[:200]  # half a line of its own stream: it ended in the middle of it, and said nothing by that
+        else:
+            st["diagnostics"].append(line[:500])  # kept as a diagnostic, never shown as an answer
         return
     if not isinstance(o, dict):
         return
@@ -1220,8 +1246,10 @@ def _line(run: dict, st: dict, line: str) -> None:
                 _tool_result(run, st, block)
         return
     if typ == "result":
-        st["result"] = o
-        if not o.get("is_error") and o.get("subtype") == "success":
+        good = not o.get("is_error") and o.get("subtype") == "success"
+        if good or not run["answered"]:  # an answer that was complete stays the answer, whatever goes wrong while the program ends
+            st["result"] = o
+        if good:
             with run["lock"]:
                 if run["stop_reason"] is None:  # a stop that came before the answer was complete stands
                     run["answered"] = True
@@ -1389,11 +1417,29 @@ def _scan(run: dict) -> None:
         _emit(run, ev)
 
 
+def _keep_so_far(run: dict) -> None:
+    """Store what has been written and calculated so far. Should the server be ended by force or the Mac lose its power, the answer reads as
+    stopped, with this part of it (see _reconcile). Never written over a finished turn: the store's lock is the one its own write takes."""
+    if not run["store_lock"].acquire(blocking=False):
+        return  # the turn is being stored now
+    try:
+        with run["lock"]:
+            if run["finished"] or run.get("stored") or run.get("unsaved") is not None or run["turn"]["status"] != "running" or not (run["turn"]["text"] or run["turn"]["steps"]):
+                return
+            so_far = json.dumps(run["turn"], default=str)
+        if so_far != run.get("kept"):
+            db.update_message(run["msg_id"], json.loads(so_far))
+            run["kept"] = so_far
+    finally:
+        run["store_lock"].release()
+
+
 def _watch(run: dict) -> None:
     """While the program runs: look for new results once a second, end the program when the server is stopping, make sure
     a program that has ended does not leave its output held open by what it started, and note processes it started outside
     its group. Never raises."""
     last_scan = last_tree = 0.0
+    last_kept = time.monotonic()
     exited_at = None
     told = False  # the server's stop has been passed on (an answered turn records no reason, so the reason cannot say so)
     ended_lingering = False
@@ -1424,6 +1470,9 @@ def _watch(run: dict) -> None:
             if now - last_scan >= WATCH_SECONDS:
                 last_scan = now
                 _scan(run)
+            if now - last_kept >= KEEP_SECONDS:
+                last_kept = now
+                _keep_so_far(run)
         except Exception:  # noqa: BLE001  (the watcher must never end a turn)
             pass
         time.sleep(0.2)
@@ -1584,10 +1633,7 @@ def _finish_turn(run: dict, err: dict | None, tool_numbers: Any) -> None:
     else:
         _emit(run, {"type": "error", "error": err})
         if err.get("kind") in ("failed", "tools_unavailable", "not_signed_in", "usage_limit", "timeout"):
-            try:  # the server's output may be a pipe whose reader has gone: the turn is stored, and ends all the same
-                print(f"[strata] Claude Code: turn {turn.get('n')} of conversation {run.get('sid')} ended as {err.get('kind')}: {scrub(err.get('message') or '')}", flush=True)
-            except (OSError, ValueError):
-                pass
+            _tell(f"Claude Code: turn {turn.get('n')} of conversation {run.get('sid')} ended as {err.get('kind')}: {scrub(err.get('message') or '')}")
 
 
 def _store_turn(run: dict, stored: dict, tries: int = 3) -> bool:
