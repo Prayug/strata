@@ -1864,21 +1864,42 @@ _FUTURES = {"NQ": ("the Nasdaq-100 future", "QQQ"), "MNQ": ("the micro Nasdaq-10
             "RTY": ("the Russell 2000 future", "IWM"), "M2K": ("the micro Russell 2000 future", "IWM"), "YM": ("the Dow future", "DIA"), "MYM": ("the micro Dow future", "DIA")}
 
 
+# "ES", "/ES", "$ES", "ESZ26", "ES1!"; the plural only as written ("NQs", not "mess"); or the index with the word: "the Nasdaq future", "S&P futures"
+_FUTURE_NAME = re.compile(r"(?<![\w.'])[/$]?(?:(?P<root>M?NQ|M?ES|RTY|M2K|M?YM)(?:1!|[FGHJKMNQUVXZ]\d{1,4})?|(?-i:(?P<many>M?NQ|M?ES|RTY|M?YM)s))(?![\w&])"
+                          r"|\b(?:the )?(?:(?P<sp>s ?& ?p(?: ?500)?|sp ?500|spx)|(?P<ndx>nasdaq(?:[- ]?100)?|ndx)|(?P<rut>russell(?:[- ]?2000)?)|(?P<dow>dow(?: jones)?)) futures?\b|\b(?:the )?(?P<slang>spoo[sz])\b", re.I)
+_FUTURE_AT_ALL = re.compile(r"\bfutures\b|\b(?:index|equity) future\b|\bfuture contracts?\b|\be-?minis?\b", re.I)
+_NOT_THIS = re.compile(r"\b(?:do ?n[o']?t|not|never|instead of|rather than|forget|skip|drop|no longer|no)(?: (?:use|using|on|with|the|trade|trading|want|mean|about))*\s*$", re.I)
+
+
 def about_a_future(text: str, known: list[str] | None = None) -> dict | None:
     """Why a message about a futures contract is not answered here, with the same question about the fund where its prices are stored.
-    None for any other message; a share whose own symbol has these letters is that share."""
+    None for any other message; a share whose own symbol has these letters is that share, and "SPY instead of ES" is about SPY."""
     known = [str(k).upper() for k in known or []]
-    m = next((m for m in re.finditer(r"(?<![\w$.'])/?(M?NQ|M?ES|RTY|M2K|M?YM)(?:[FGHJKMNQUVXZ]\d{1,2})?(?!\w)", text, re.I) if m.group(1).upper() not in known), None)
+    here = "the notebook reads only the prices of shares, funds and their options"
+    also = list(dict.fromkeys(x["value"] for x in said(text, known) if x["type"] == "ticker" and x["value"] in known)) if known else []
+
+    def meant(m) -> bool:
+        return (m.groupdict().get("root") or "").upper() not in known and not (also and _NOT_THIS.search(text[:m.start()]))
+    m = next((m for m in _FUTURE_NAME.finditer(text) if meant(m)), None)
     if m is None:
-        if not re.search(r"\bfutures\b|\be-?minis?\b", text, re.I):
+        if not any(meant(x) for x in _FUTURE_AT_ALL.finditer(text)):
             return None
-        return {"text": "The notebook reads the prices of shares, funds and their options, not of futures. The Futures page answers questions about futures.", "options": []}
-    what, fund = _FUTURES[m.group(1).upper()]
-    said_, again = m.group(0).lstrip("/").upper(), text[:m.start()] + fund + text[m.end():]
+        return {"text": (f"T{here[1:]}, so it cannot see what futures did. Ask here about {_either(also)} alone; the Futures page answers questions about futures." if also else
+                         "The notebook reads the prices of shares, funds and their options, not of futures. The Futures page answers questions about futures."), "options": []}
+    root = (m["root"] or m["many"] or ("ES" if m["sp"] or m["slang"] else "NQ" if m["ndx"] else "RTY" if m["rut"] else "YM")).upper()
+    what, fund = _FUTURES[root]
+    called = m.group(0).lstrip("/$").upper() if m["root"] else root
+    if also:
+        return {"text": f"{called} is {what}, and {here}, so it cannot hold it against {_either(also)}. Ask here about {_either(also)} alone; the Futures page answers questions about {root}.", "options": []}
+    again = text[:m.start()] + fund + text[m.end():]
     points = re.search(r"\b(?:points?|pts|ticks?|handles?)\b", text, re.I)
-    return {"text": f"{said_} is {what}, and the notebook reads only the prices of shares, funds and their options. The Futures page answers questions about {said_}."
-                    + (f" The fund {fund} follows the same index, but a point of {said_} is not a dollar of {fund}." if points else f" The fund {fund} follows the same index in its own trading hours."),
-            "options": [{"label": f"Ask it about {fund}", "ask": again}] if fund in known and not points else []}
+    return {"text": f"{called} is {what}, and {here}. The Futures page answers questions about {root}."
+                    + (f" The fund {fund} follows the same index, but a point of {root} is not a dollar of {fund}." if points else f" The fund {fund} follows the same index in its own trading hours."),
+            "options": [{"label": f"Ask it about {fund}", "ask": again}] if fund in known and not points and about_a_future(again, known) is None else []}
+
+
+def _either(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
 
 
 def named_ticker(text: str, known: list[str] | None = None) -> str | None:
