@@ -310,8 +310,8 @@ def steps(node, spec) -> list[Problem]:
         if v is None or v % bar == 0:
             continue
         near = " or ".join(str(k) for k in (v // bar * bar, (v // bar + 1) * bar) if k)
-        short = f"shorter than one {bar}-minute bar" if v < bar else f"not a whole number of {bar}-minute bars"
-        out.append(Problem(path, f"{what}, {v} minute{'s' if v != 1 else ''}, is {short}: it must be a whole number of {bar}-minute bars. Write {near}, or a smaller bar size"))
+        short = f"shorter than one {bar}-minute bar: it must be a whole number of {bar}-minute bars" if v < bar else f"not a whole number of {bar}-minute bars"
+        out.append(Problem(path, f"{what}, {v} minute{'s' if v != 1 else ''}, is {short}. Write {near}, or a smaller bar size"))
     return out
 
 

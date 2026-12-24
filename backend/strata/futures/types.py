@@ -135,6 +135,10 @@ SPOT_SPECS: dict[str, InstrumentSpec] = {"BTC": InstrumentSpec(root="BTC", name=
                                                               asset_class="crypto", index="", expiration="none", last_trade_ny="", calendar="always")}
 
 
+class NoneFollow(LookupError):
+    """No two stored contracts of one source follow each other, so there is no series to join."""
+
+
 @dataclass(frozen=True)
 class SeriesRef:
     provider: str

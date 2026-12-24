@@ -421,8 +421,8 @@ class FuturesStore:
             raise LookupError(f"{series.id} is not stored at {bar_minutes}-minute bars or finer")
         have = sorted({f"{c['series_id']} ({c['res']})" for r in (root, spec.mini) if r for c in self._candidates(r, secs)})
         if got is None and built and have:
-            raise LookupError(f"a series joined from dated contracts needs two or more of {root} that follow each other{f' from provider {want!r}' if want else ', from one source'}"
-                              f", at {bar_minutes}-minute bars or finer; stored: {', '.join(have)}")
+            raise T.NoneFollow(f"a series joined from dated contracts needs two or more of {root} that follow each other{f' from provider {want!r}' if want else ', from one source'}"
+                               f", at {bar_minutes}-minute bars or finer; stored: {', '.join(have)}")
         if got is None and want is not None:
             raise LookupError(f"no {bar_minutes}-minute bars (or finer) of {root} from provider {want!r} are stored"
                               + (f"; stored from other providers: {', '.join(have)}" if have else "")

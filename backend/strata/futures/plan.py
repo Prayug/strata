@@ -107,6 +107,8 @@ def review(node, store) -> tuple[list[Problem], list[str]]:
     fs = _fs(store)
     try:
         ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
+    except T.NoneFollow as e:
+        return [Problem("series", f"{e}. Import the contract before or after the one stored, or leave out `series`: one contract is then read alone")], []
     except LookupError as e:
         stored = sorted({(s["series_id"], s["res"]) for s in fs.series(node.symbol)} | {(s["series_id"], s["res"]) for s in (fs.series(spec.mini) if spec.mini else [])})
         what = ", ".join(f"{i} {r}" for i, r in stored[:12]) or "nothing"

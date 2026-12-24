@@ -114,10 +114,12 @@ def _exits(node, spec) -> str:
         tail.append(f"after {e.max_minutes} minutes")
     if e.flat_at:
         tail.append(f"at {sessions.moment_text(e.flat_at)}")
-    tail.append("at the trade date's last bar" if not e.overnight else "held overnight when no exit comes first")
-    if e.overnight and node.roll == "reopen":
-        tail[-1] += ", closed at a contract roll and opened again on the new contract"
-    return "; ".join(parts) + ("; " if parts else "") + "else closed " + " or ".join(tail)
+    if not e.overnight:
+        tail.append("at the trade date's last bar")
+    last = "else " + (f"closed {' or '.join(tail)}" if tail else "held overnight until an exit comes")
+    if e.overnight:
+        last += (", held overnight until then" if tail else "") + (", closed at a contract roll and opened again on the new contract" if node.roll == "reopen" else "")
+    return "; ".join((*parts, last))
 
 
 def _costs(node, spec) -> str:

@@ -485,7 +485,7 @@ def _order_notes(rec: dict) -> list[str]:
     if settled:
         out.append(f"{settled} {'bars that reached two levels were' if settled != 1 else 'bar that reached two levels was'} put in order: {fin['words']}.")
     if left:
-        why = "some of its finer bars are missing, or one of them reached both levels itself" if fin.get("used") and not fin.get("without") else fin["words"]
+        why = f"some of {'its' if left == 1 else 'their'} finer bars are missing, or one of them reached both levels itself" if fin.get("used") and not fin.get("without") else fin["words"]
         out.append(f"{left} {'bars that reached two levels' if left != 1 else 'bar that reached two levels'} could not be put in order, so both orders are given: {why}.")
     return out
 

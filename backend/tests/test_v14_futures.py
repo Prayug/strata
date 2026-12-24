@@ -119,7 +119,9 @@ def test_a_missing_contract_ends_the_series_and_the_check_says_the_same_dates_as
     assert "NQM2026 from your import is stored too (10 more trade dates, 2026-06-01 to 2026-06-12) and is not read" in c["reading"]
     assert "NQU2026, between the contracts stored, is missing" in c["reading"]
     # a plan that asks for the joined series itself is told why there is none
-    assert "two or more of NQ that follow each other" in " ".join(refused(backtest(series={"roll": {"type": "calendar"}}), m).values())
+    why = refused(backtest(series={"roll": {"type": "calendar"}}), m)
+    assert list(why) == ["series"] and "two or more of NQ that follow each other" in why["series"] and why["series"].count("stored:") == 1
+    assert why["series"].endswith("Import the contract before or after the one stored, or leave out `series`: one contract is then read alone")
 
 
 def test_two_contracts_of_one_source_are_joined_and_named(tmp_path):
@@ -191,7 +193,9 @@ def test_a_time_that_falls_in_the_halt_only_while_two_cities_differ_is_judged_on
 def test_an_entry_at_or_after_its_flat_time_is_refused_unless_it_is_held_overnight(store):
     for clock in ("16:00", "16:55"):
         assert "overnight" in refused(backtest(entry=at(clock)), store)["exits.flat_at"]
-        accepted(backtest(entry=at(clock), exits={"stop": 20, "flat_at": "16:00", "overnight": True}), store)
+        held = accepted(backtest(entry=at(clock), exits={"stop": 20, "flat_at": "16:00", "overnight": True}), store)
+        assert "; else closed at 16:00 New York time, held overnight until then; " in held["reading"]
+    assert "; else held overnight until an exit comes; " in accepted(backtest(exits={"stop": 20, "overnight": True}), store)["reading"]
     for clock in ("15:55", "18:30", "09:30"):  # 18:30 is the evening before: 21 and a half hours before 16:00
         accepted(backtest(entry=at(clock)), store)
 
@@ -294,7 +298,7 @@ def test_distances_and_times_smaller_than_the_data_are_refused_and_nothing_raise
     ({"type": "first_passage", "entries": {"type": "every", "minutes": 1, "window": "ny_morning"}, "target": 40, "stop": 20}, "measure.entries.minutes"),
     ({"type": "opening_range", "minutes": 7}, "measure.minutes"), ({"type": "time_profile", "bucket_minutes": 7}, "measure.bucket_minutes")])
 def test_a_study_off_the_bar_grid_is_refused_like_a_backtest(store, measure, path):
-    assert "whole number of 5-minute bars" in refused(study(measure), store)[path]
+    assert refused(study(measure), store)[path].count("whole number of 5-minute bars") == 1
 
 
 @pytest.mark.parametrize("change", [{"exits": {"stop": 0}}, {"exits": {"stop": -5}}, {"exits": {"stop": 20, "targets": [{"distance": 0}]}}, {"exits": {"stop": 20, "targets": [{"distance": -1}]}},
@@ -730,6 +734,13 @@ def test_a_joined_series_settles_its_bars_with_each_contracts_own_minutes(tmp_pa
                           "than 5-minute bars is stored for NQU2026 and NQZ2026."]
     assert part["finer"]["without"] == ["NQZ2026"] and any("except for NQZ2026, which has none" in n for n in said(part))
     assert left(whole) < left(part) < left(none)
+
+
+def test_bars_left_in_doubt_are_counted_in_plain_words():
+    rec = {"kind": "backtest", "figures": {"trades": 9}, "finer": {"used": True, "res": "1m", "without": [], "words": "the stored 1-minute bars were read for this"}}
+    said = lambda n: R._order_notes({**rec, "ambiguous": {"bars": n, "resolved_with_finer_bars": 0}})  # noqa: E731
+    assert said(1) == ["1 bar that reached two levels could not be put in order, so both orders are given: some of its finer bars are missing, or one of them reached both levels itself."]
+    assert said(7) == ["7 bars that reached two levels could not be put in order, so both orders are given: some of their finer bars are missing, or one of them reached both levels itself."]
 
 
 def test_a_level_break_study_reads_the_stored_minutes_and_says_so(tmp_path):
