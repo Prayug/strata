@@ -409,8 +409,9 @@ def _origin_of(origin: Any) -> dict | None:
 
 
 def _uses_of(plan: Any) -> list[str]:
-    """The result ids a plan names in `dates.from_result`, in order, each once (read from the plan as sent, before the
-    dates are filled in)."""
+    """The result ids a plan's days come from, each once: those it names in `dates.from_result`, in order (read from the plan as
+    sent, before the dates are filled in), then, in a stored plan sent again with the days in it, those its days are labelled with."""
+    from strata.plan import affected as AF
     if isinstance(plan, str):
         try:
             plan = json.loads(plan)
@@ -429,7 +430,7 @@ def _uses_of(plan: Any) -> list[str]:
             for v in node.values():
                 walk(v)
     walk(plan)
-    return found
+    return AF.days_from(plan, found)
 
 
 def _text(v: Any, limit: int) -> str:
@@ -1018,7 +1019,7 @@ class Toolkit:
             raise ToolError("not_found", f"Result {rid} has none of {word}: there is nothing to build a condition on.")
         if len(dates) > 10000:
             raise ToolError("limit", f"Result {rid} has {len(dates):,} such sessions; a list of dates holds at most 10,000. Narrow the earlier result first.")
-        return list(dates), f"{word} of result {rid}"[:120]
+        return list(dates), f"{word[:100]} of result {rid}"  # whatever a group is called, the id stays: `affected.days_from` reads it
 
     def parse(self, plan: Any):
         """The plan as an object, or a ToolError that says where it is wrong. Nothing is run."""
@@ -1161,9 +1162,12 @@ class Toolkit:
             p = self.results._path(str(rec.get("result_id") or ""))
         except ToolError:
             p = None
-        if p is not None and p.is_file():
-            return stale_with_level(p, self.store, rec)
-        return with_stale_level(AF.stale(rec, self.store), AF.engine_reasons(rec, self.store))
+        return stale_with_level(p, self.store, rec) if p is not None and p.is_file() else AF.stale(rec, self.store)
+
+    def _parent_notes(self, uses: list[str]) -> list[str]:
+        """What a new result says of the results its days come from, when one of them is out of date in a way that can change its days."""
+        from strata.plan import affected as AF
+        return [said for level, said in AF.parent_reasons(self.results.root, uses, self.store) if level in ("affected", "data")]
 
     def _room_for_a_result(self) -> None:
         """Refuse, before anything is calculated, when the folder of results already holds its limit. Nothing is deleted.
@@ -1236,6 +1240,7 @@ class Toolkit:
         inst = self.instruments()[node.symbol]
         if inst.get("synthetic"):
             raw["notes"] = [f"{node.symbol} is {inst['synthetic']}."] + list(raw.get("notes") or [])
+        raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
         mark = self._mark(node.symbol)
         if changed:
             raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + list(raw.get("notes") or [])
@@ -1286,6 +1291,7 @@ class Toolkit:
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
         with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w:
             raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+            raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
             key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
             rid = RS.plan_id(node, key)
             # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
@@ -1930,29 +1936,15 @@ class Toolkit:
 # same words), why it is withheld in words, and what to do next. Every value (counts of sessions or trades, figures of
 # either calculation, the differences with their values, the failed checks' details and examples, notes that hold a
 # number) is under ONE key, `unconfirmed`, whose first field says what it is. The stored record is unchanged.
-def with_stale_level(st: dict | None, engine_reasons: list[str]) -> dict | None:
-    """`stale` with its `level` (users r2 B1, contract C-3; V13 fix9 contract C-C), in this precedence: "affected" when a named
-    correction of plan/affected.py applies to the record (its engine reasons hold more than the version sentence); "data" when no
-    correction applies but sessions were stored after the last one of its open-ended period (running it again would change it, yet
-    nothing was corrected: the final walk found three such studies told "a correction made since applies"); "older" when only the
-    engine-version sentence does: made by an earlier engine, no named correction applies. A page shows one line by level and the
-    sentences behind it."""
-    if not st:
-        return st
-    named = len(engine_reasons) > 1                       # engine_reasons()[0] is the version sentence; every later one is a correction
-    data_added = len(st.get("reasons") or []) > len(engine_reasons)
-    return {**st, "level": "affected" if named else "data" if data_added else "older"}
-
-
 def stale_with_level(path: Path, store=None, rec: dict | None = None) -> dict | None:
-    """`stale` of the record stored at `path` (plan/affected.py, read and not changed) with its `level`."""
+    """`stale` of the record stored at `path`, with its `level` (plan/affected.py says what each level means); the record is only read."""
     from strata.plan import affected as AF
-    f = AF.facts_of(path, rec, store)
-    return with_stale_level(AF.stale_of_facts(f, store), list(f["engine_reasons"]) if f else [])
+    return AF.stale_of_facts(AF.facts_of(path, rec, store), store)
 
 
-STALE_NEXT = ("`stale` is not null: this result was calculated by an older engine or before data was added (`stale.reasons` says which, "
-              "and what of it may differ). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
+STALE_NEXT = ("`stale` is not null: what calculates this result, or what it was calculated on, is not what it was (`stale.reasons` says which, and "
+              "what of it may differ; `stale.level`: affected and data can change its figures, recheck and report cannot, older says only that an "
+              "earlier engine made it). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
               "beside this one, which is never changed.")
 WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
 UNCONFIRMED = ("Values of a result that failed its checks. They are not an answer: do not report them as one. They are here only to look "

@@ -345,13 +345,13 @@ def _db_entries() -> list[dict]:
                         "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
                         "href": f"/c/{sid}" if claude else f"/ask/{sid}", "group": "", "seq": None, "uses": [], "consulted": [],
                         "_reading": "", "_id": sid, "_origin": None})
-        for r in con.execute("SELECT id, kind, name, summary, created_at FROM runs WHERE kind IN ('backtest', 'study') AND status = 'done' "
+        for r in con.execute("SELECT id, kind, name, summary, created_at, engine_version FROM runs WHERE kind IN ('backtest', 'study') AND status = 'done' "
                              "ORDER BY created_at DESC LIMIT 2000"):
             try:
                 syms = (json.loads(r["summary"] or "{}") or {}).get("symbols")
             except (ValueError, AttributeError):
                 syms = None
-            out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"])),
+            out.append({"ref": f"run:{r['id']}", "kind": "run", "stale": _run_stale(str(r["id"]), r["engine_version"]),
                         "title": str(r["name"] or f"{r['kind']} run"), "headline": _run_headline(r["kind"], r["summary"]),
                         "symbol": syms[0] if isinstance(syms, list) and syms and isinstance(syms[0], str) else None, "status": None,
                         "created": r["created_at"] or "", "source": "older_run", "source_label": SOURCE_LABELS["older_run"], "href": f"/results/{r['id']}",
@@ -363,14 +363,13 @@ def _db_entries() -> list[dict]:
     return out
 
 
-_run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns), `stale` of that older run)
+_run_stale_memo: dict = {}  # result.json path -> ((size, mtime_ns, engine in the list of runs), `stale` of that older run)
 
 
-def _run_stale(run_id: str) -> dict | None:
-    """`stale` of an older run (V13 fix9, contract C-D): level "affected" with the notices its own page shows (/api/runs/<id>,
-    plan/affected.py `notices`, the same function on the same stored file), exactly when that page says it may be out of date;
-    None otherwise. The final walk found 147 of 269 older runs saying so on their page while the Library listed them as not out
-    of date. Worked out once per stored file (kept until its size or time changes), so only the first listing reads the files."""
+def _run_stale(run_id: str, engine: str | None = None) -> dict | None:
+    """`stale` of an older run (V13 fix9, contract C-D), with the notices its own page shows (plan/affected.py, the same function on
+    the same stored file); `engine` is the version the list of runs keeps beside it, for a file that names none (an older study
+    run). Worked out once per stored file (kept until its size or time changes), so only the first listing reads the files."""
     from strata.api.results import run_dir
     from strata.plan import affected as AF
     try:
@@ -378,18 +377,14 @@ def _run_stale(run_id: str) -> dict | None:
         st = p.stat()
     except (OSError, ValueError):  # a run id that is not one (InvalidRunId is a ValueError) or a run with no stored result
         return None
-    sig = (st.st_size, st.st_mtime_ns)
+    sig = (st.st_size, st.st_mtime_ns, engine)
     hit = _run_stale_memo.get(str(p))
     if hit is not None and hit[0] == sig:
         return hit[1]
     try:
-        result = json.loads(p.read_text())
-        said = AF.notices(result) if isinstance(result, dict) else []
+        out = AF.run_stale(json.loads(p.read_text()), engine)
     except Exception:  # noqa: BLE001  (as the run's page: a notice that cannot be worked out is left out)
-        said, result = [], None
-    meta = result.get("meta") if isinstance(result, dict) and isinstance(result.get("meta"), dict) else {}
-    out = ({"engine": meta.get("engine_version"), "current": AF.current(), "reasons": list(said), "can_rerun": False, "level": "affected"}
-           if said else None)
+        out = None
     _run_stale_memo[str(p)] = (sig, out)
     return out
 
@@ -985,10 +980,10 @@ def _market_store():
 
 def stale_of(rid: str, rec: dict | None = None) -> dict | None:
     """`stale` of a stored result: None when the current engine on the data as it is now would calculate it, otherwise
-    {"engine", "current", "reasons", "can_rerun"}. Each record is read for it once per process (records never change)."""
+    {"engine", "current", "reasons", "can_rerun", "level"}. Each record is read for it once per process (records never change)."""
     from strata.plan.toolkit import stale_with_level
     _await_warm()  # V13 fix9: a result's page asked during the warm-up waits for it (it would work out the same facts beside it)
-    try:  # plan/affected.py's `stale`, with its `level` (C-3)
+    try:
         return stale_with_level(results_dir() / f"{check_id(rid)}.json", _market_store(), rec)
     except Exception:  # noqa: BLE001  (a record that cannot be judged is shown without the mark, never hidden)
         import logging
