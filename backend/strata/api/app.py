@@ -999,7 +999,8 @@ def ai_sessions():
 @app.post("/api/ai/sessions")
 def ai_session_create(title: str = Body("New research", embed=True)):
     from strata.api.settings import get_setting
-    return J(db.create_session(title[:80] or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
+    from strata.plan.words import _cut
+    return J(db.create_session(_cut(title, 80) or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
 
 
 @app.get("/api/ai/sessions/{sid}")
@@ -1009,7 +1010,8 @@ def ai_session_get(sid: str):
 
 @app.patch("/api/ai/sessions/{sid}")
 def ai_session_rename(sid: str, title: str = Body(..., embed=True)):
-    db.update_session(sid, title=title[:80])
+    from strata.plan.words import _cut
+    db.update_session(sid, title=_cut(title, 80))
     return {"ok": True}
 
 

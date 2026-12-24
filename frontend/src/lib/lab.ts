@@ -71,7 +71,7 @@ export function useAiMeta() {
 }
 /** Start a notebook with a first question (the workspace reads it once and sends it). Returns the notebook path. */
 export async function openNotebook(text: string, title?: string): Promise<string> {
-  const s = await api.post<any>("/api/ai/sessions", { title: (title || text).slice(0, 70) });
+  const s = await api.post<any>("/api/ai/sessions", { title: title || text });
   sessionStorage.setItem(`lab-first-${s.id}`, text);
   return `/lab/${s.id}`;
 }

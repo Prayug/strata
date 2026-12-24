@@ -118,9 +118,10 @@ def session_from_cell(req: CellSession):
     """A new research notebook that starts from one cell of a map or one row of an encyclopedia entry."""
     def go():
         from strata.research.features import OutcomeSpec, Pred, cond_text
-        title = f"{req.symbol.upper()}: {cond_text([Pred.load(p) for p in req.preds], req.symbol.upper())}"[:70]
+        from strata.plan.words import _cut
+        title = _cut(f"{req.symbol.upper()}: {cond_text([Pred.load(p) for p in req.preds], req.symbol.upper())}", 80)
         OutcomeSpec.load(req.outcome)
-        s = db.create_session(req.label[:70] or title)
+        s = db.create_session(_cut(req.label, 80) or title)
         _agent().propose_cell(s["id"], req.symbol, req.preds, req.outcome, req.label, req.prior_trials, req.start, req.end)
         return {"id": s["id"]}
     return _ai(go)

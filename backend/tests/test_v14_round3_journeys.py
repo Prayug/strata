@@ -443,6 +443,17 @@ def test_two_presses_are_one_run_of_the_first_question(monkeypatch):
     assert v6_api.usecase_run() == {"run_id": "run2"} and sent == ["run1", "run2"]
 
 
+# ----------------------------------------------------------------------------- 18: the title of a notebook
+def test_the_title_of_a_notebook_ends_with_a_whole_word(tmp_settings):  # noqa: F811
+    from strata.api.app import app
+    asked = "How often does SPY close above its open after three green days in a row, and by how much does it move until the next close?"
+    with TestClient(app) as web:
+        made = web.post("/api/ai/sessions", json={"title": asked}).json()
+        assert made["title"].endswith("\u2026") and len(made["title"]) <= 80 and asked.startswith(made["title"][:-1] + " ")
+        assert web.patch(f"/api/ai/sessions/{made['id']}", json={"title": "Three green days"}).status_code == 200
+        assert next(x for x in web.get("/api/ai/sessions").json() if x["id"] == made["id"])["title"] == "Three green days"
+
+
 # ----------------------------------------------------------------------------- 20: the file of a study's days
 from tests.test_v14_results import closed, kit, library_routes, read_table  # noqa: E402,F401  (a small store of daily bars, every third day a fall)
 

@@ -48,7 +48,7 @@ export default function Encyclopedia() {
   const sym = String(applied.symbol || params.symbol || (list.data?.symbols?.includes("SPY") ? "SPY" : list.data?.symbols?.[0]) || "SPY");
   const run = useQuery({ queryKey: ["ency", cur?.id, JSON.stringify(applied), sym], enabled: !!cur, staleTime: 300_000, queryFn: () => api.post<any>(`/api/encyclopedia/${cur.id}`, { ...applied, symbol: sym }) });
   const toLab = useMutation({
-    mutationFn: async (text: string) => { const s = await api.post<any>("/api/ai/sessions", { title: text.slice(0, 70) }); sessionStorage.setItem(`lab-first-${s.id}`, text); return s.id as string; },
+    mutationFn: async (text: string) => { const s = await api.post<any>("/api/ai/sessions", { title: text }); sessionStorage.setItem(`lab-first-${s.id}`, text); return s.id as string; },
     onSuccess: (sid) => nav(`/lab/${sid}`), onError: (e: any) => toast.error(e.message),
   });
   const shown = entries.filter((e) => !q || `${e.title} ${e.blurb} ${e.category}`.toLowerCase().includes(q.toLowerCase()));
