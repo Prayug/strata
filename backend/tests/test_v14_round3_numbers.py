@@ -632,6 +632,14 @@ def test_a_dollar_in_a_condition_is_one_of_the_day_it_is_looked_at(tmp_path):
     old = {**rec, "engine_version": "7.2.4", "_raw": {**rec["_raw"], "moments": []}}
     assert "2 of its entry moments are different in the shares of each day" in A._dollars_before_a_split(old, st)
     assert A._dollars_before_a_split(rec, st) is False and A._dollars_before_a_split(after, st) is False and A._dollars_before_a_split(old) is None
+    # one that does not hold its moments: it may be affected, but not where the shares never changed since
+    unknown = {**old, "_raw": {k: v for k, v in rec["_raw"].items() if k != "moments"}}
+    assert A._dollars_before_a_split(unknown, st) is None
+    assert A._dollars_before_a_split({**unknown, "period": {"tested": {"start": R2.WED.isoformat(), "end": R2.THU.isoformat()}}}, st) is False
+    # and one whose plan cannot be read any more: nothing about splits is said of shares that never had one
+    odd = {**old, "plan": {**old["plan"], "legs": "?"}}
+    assert [f(odd, st) for f in (A._dollars_before_a_split, A._raw_across_a_split)] == [None, None]
+    assert [f({**odd, "symbol": "SPY"}, st) for f in (A._dollars_before_a_split, A._raw_across_a_split)] == [False, False]
 
 
 def test_both_calculations_turn_a_stored_quotient_back_into_the_price_that_was_paid():

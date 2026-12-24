@@ -1071,6 +1071,11 @@ def _ended_with_its_options(rec: dict, store=None) -> bool | None | str:
             "and is now called held to expiration. No figure changes.") if n else False
 
 
+def _never_split(rec: dict, store) -> bool:
+    """Whether the store knows of no split of these shares at all: then no correction about splits can touch a result, whatever else cannot be read of it."""
+    return store is not None and not any(r.get("action") == "split" and r.get("ratio") for r in store.read_corporate_actions(str(rec.get("symbol") or _plan(rec).get("symbol"))).to_dicts())
+
+
 def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
     """V14, round 3: share prices stored as they were traded on both sides of a split, and conditions that look back over it. (Without one nothing was read across that day.)"""
     if not any(_plan(rec).get(k) for k in ("entry", "positions")):
@@ -1086,7 +1091,7 @@ def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
             return None
         raw = B.raw_across_a_split(plan, store, date.fromisoformat(str(tested["start"])[:10]), date.fromisoformat(str(tested["end"])[:10]))
     except Exception:  # noqa: BLE001  (a plan of an older form, or no period recorded)
-        return None
+        return False if _never_split(rec, store) else None
     return (f"The stored prices of {plan.symbol} were not adjusted for {raw[0]}, so to its conditions that day looked like {raw[1]}. Import them again, adjusted for splits, before "
             "running it again; its trades and every figure can change.") if raw else False
 
@@ -1104,13 +1109,15 @@ def _dollars_before_a_split(rec: dict, store=None) -> bool | None | str:
         plan = S.Backtest.model_validate(_plan(rec))
         if not B.dollars_in_conditions(plan):
             return False
-        if store is None or not first or not last or not isinstance(was, list):
+        if store is None:
             return None
-        if store.price_adjustment(plan.symbol) != "split" or store.split_factor(plan.symbol, date.fromisoformat(first)) == 1:
-            return False
+        if store.price_adjustment(plan.symbol) != "split" or store.split_factor(plan.symbol, date.fromisoformat(first or "1900-01-01")) == 1:
+            return False   # its shares are still those of today
+        if not first or not last or not isinstance(was, list):
+            return None
         now = B.moments(plan, store)["moments"]
     except Exception:  # noqa: BLE001  (a plan of an older form, or a store that no longer holds its prices: it may be affected)
-        return None
+        return False if _never_split(rec, store) else None
     asked = lambda ms: {(m.get("position"), str(m.get("date")), int(m.get("minute") or 0)) for m in ms if first <= str(m.get("date")) <= last}  # noqa: E731
     n = len(asked(was) ^ asked(now))
     return (f"A dollar amount in its conditions was read in today's shares, and {plan.symbol} was split since: {n:,} of its entry moments {'is' if n == 1 else 'are'} different in the shares of "
