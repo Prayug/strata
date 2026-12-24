@@ -338,9 +338,9 @@ def test_a_window_longer_than_the_stored_day_is_not_measured_as_if_it_were_whole
     for name, m in (("stored", of_bars(tmp_path / "a", (30, hourly(HALF, minutes=30)))), ("made here", of_bars(tmp_path / "b", (5, hourly(HALF, minutes=5))))):
         assert ran(win("09:30", "16:00"), m)["figures"]["09:30 America/New_York to 16:00 America/New_York"]["dates"] == len(HALF), name
         why = refused(win("09:00", "16:30"), m)
-        assert why == {"measure.windows[0].start": "No stored bar begins at 09:00 New York time: the first one after it begins at 09:30, so on every day a shorter window would be measured. "
+        assert why == {"measure.windows[0].start": "No stored bar begins at 09:00 New York time: the first one after it begins at 09:30, so only a shorter window could be measured. "
                                                    "Write 09:30, or import bars that begin earlier",
-                       "measure.windows[0].end": "No stored bar ends at 16:30 New York time: the last one before it ends at 16:00, so on every day a shorter window would be measured. "
+                       "measure.windows[0].end": "No stored bar ends at 16:30 New York time: the last one before it ends at 16:00, so only a shorter window could be measured. "
                                                  "Write 16:00, or import bars that go on longer"}, name
     # hourly bars made from them hold only half of the hour from 09:00; in another city's clock the same is said with New York's beside it
     m = of_bars(tmp_path / "c", (5, hourly(HALF, minutes=5)))
@@ -351,11 +351,19 @@ def test_a_window_longer_than_the_stored_day_is_not_measured_as_if_it_were_whole
     assert ran(win("08:00", "09:00"), m)["left_out"] == {"window_missing": len(HALF)}
     late = days("2026-11-02", "2026-11-06")
     assert refused(win({"clock": "14:00", "zone": "Europe/London"}, "16:00"), of_bars(tmp_path / "d", (30, hourly(late, minutes=30)))) == {
-        "measure.windows[0].start": "No stored bar begins at 14:00 London time (09:00 in New York): the first one after it begins at 09:30 New York time, so on every day a shorter window would be "
+        "measure.windows[0].start": "No stored bar begins at 14:00 London time (09:00 in New York): the first one after it begins at 09:30 New York time, so only a shorter window could be "
                                     "measured. Write 09:30 New York time, or import bars that begin earlier"}
     # a break of a range, and what one session did before another
     brk = {"type": "level_break", "of": {"start": "09:00", "end": "11:30"}, "watch": {"start": "11:30", "end": "16:00"}, "continuation": 5, "reversal_to": "midpoint"}
     assert list(refused(study(brk, bar_minutes=30), of_bars(tmp_path / "e", (30, hourly(HALF, minutes=30))))) == ["measure.of.start"]
+
+
+def test_a_few_days_with_more_bars_do_not_make_a_window_whole(tmp_path):
+    # bars of a minute from 07:30, on two of the ten days from 05:30: in hours from 07:00 eight days would be measured from 07:30
+    m = of_bars(tmp_path, (1, pl.concat([hourly(HALF[:2], first="05:30", minutes=1), hourly(HALF[2:], first="07:30", minutes=1)]).sort("ts")))
+    why = refused(study({"type": "sessions", "windows": [{"start": "07:00", "end": "09:00"}]}, bar_minutes=60), m)
+    assert why == {"measure.windows[0].start": "On most days no stored bar begins at 07:00 New York time: the first one after it begins at 07:30, so mostly a shorter window could be measured. "
+                                               "Write 08:00, use bars of 30 minutes or less, or import bars that begin earlier"}
 
 
 def test_a_window_with_a_bar_missing_on_some_days_is_measured_as_before(tmp_path):
