@@ -1,10 +1,10 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Database, Microscope, Play, Plus, Trash2 } from "lucide-react";
+import { Microscope, Play, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
-import { DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, type Col } from "@/components/common";
-import { Button, Field, Input, NumInput, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
+import { DataTable, Empty, ErrorBox, JobBar, Loading, Panel, type Col } from "@/components/common";
+import { Button, Field, Input, NumInput, Select, Switch } from "@/components/ui";
 import { api, useJob, useMeta, useRun } from "@/lib/api";
 import { cn, num, pct } from "@/lib/format";
 import { useBuilder } from "@/lib/store";

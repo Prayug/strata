@@ -98,7 +98,11 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
       upColor: T.gain, downColor: T.loss, wickUpColor: T.gain, wickDownColor: T.loss, borderVisible: false, priceLineVisible: false, lastValueVisible: false,
       priceFormat: { type: "custom", formatter: (x: number) => (now.current.drawn[i]?.fmt ?? dollars)(x), minMove: 0.0001 },
     }, i));
-    now.current.drawn.forEach((p, i) => c.panes()[i]?.setHeight(p.height));
+    // each pane its own share of the height; the lower ones leave room for their name above the first candle
+    now.current.drawn.forEach((p, i) => {
+      c.panes()[i]?.setStretchFactor(p.height);
+      if (i) series.current[i].priceScale().applyOptions({ scaleMargins: { top: Math.min(0.3, 24 / p.height), bottom: 0.07 } });
+    });
     c.subscribeCrosshairMove((m) => {
       if (m.logical === undefined || m.logical === null || !m.point) { setRead(null); return; }
       const i = Math.round(m.logical);

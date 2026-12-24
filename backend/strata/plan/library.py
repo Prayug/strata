@@ -1947,8 +1947,9 @@ def bars(symbol: Any, day: Any, store=None) -> dict:
 
 
 # ----------------------------------------------------------------------------- several backtests
-def compare_view(ids: list[str], costs: dict | None = None) -> dict:
-    """GET /api/lib/compare: CompareView of 2 to 12 confirmed backtests (strata.plan.compare.view)."""
+def compare_view(ids: list[str], costs: dict | None = None, without: list[str] | None = None, calendar: Callable[[str], list[str]] | None = None, off: list[str] | None = None) -> dict:
+    """GET /api/lib/compare: 2 to 12 confirmed backtests side by side (strata.plan.sidebyside.page, on compare.view)."""
+    from strata.plan import sidebyside
     ids = [str(i).strip() for i in ids if str(i).strip()]
     if not 2 <= len(ids) <= 12:
         raise LibraryError("invalid", "A comparison takes 2 to 12 backtests.")
@@ -1960,7 +1961,7 @@ def compare_view(ids: list[str], costs: dict | None = None) -> dict:
     if any(r.get("kind") != "backtest" for r in recs):
         raise LibraryError("invalid", "Only backtests can be compared here; one of these is a study.")
     try:
-        out = CP.view(recs, costs)
+        out = sidebyside.finite(sidebyside.page(recs, costs, without, calendar, off))
     except ValueError as e:
         raise LibraryError("invalid", str(e)) from None
     subs = subtitles()  # each item's subtitle, so a legend tells two near-identical strategies apart (w5-shell PATCH 3)

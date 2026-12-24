@@ -61,7 +61,6 @@ export const fmtDur = (s?: number) => {
   return t < 60 ? `${t}s` : `${Math.floor(t / 60)}m ${t % 60}s`;
 };
 export const hhmmOf = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-export const fact = (facts: Fact[] | undefined, key: string) => facts?.find((f) => f.key === key);
 export const pp = (x: number | null | undefined, dp = 1) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(dp)}%`);
 export const usd = (x: number | null | undefined, dp = 0) =>
   x === null || x === undefined || !Number.isFinite(x) ? "—" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
@@ -70,15 +69,6 @@ export const sgn = (x: number | null | undefined, dp = 2, suffix = "") => (x ===
 export function useAiMeta() {
   return useQuery({ queryKey: ["ai-meta"], queryFn: () => api.get<any>("/api/ai/meta"), staleTime: 30_000 });
 }
-export function useRunResult(id: string | null | undefined) {
-  return useQuery({ queryKey: ["run", id], queryFn: () => api.get<any>(`/api/runs/${id}`), enabled: !!id, staleTime: 60_000 });
-}
-
-/** The newest message that carries a result for a run (single / compare views). */
-export function resultMessages(messages: AiMessage[]) {
-  return messages.filter((m) => m.kind === "result" && m.content?.run_id);
-}
-
 /** Start a notebook with a first question (the workspace reads it once and sends it). Returns the notebook path. */
 export async function openNotebook(text: string, title?: string): Promise<string> {
   const s = await api.post<any>("/api/ai/sessions", { title: (title || text).slice(0, 70) });

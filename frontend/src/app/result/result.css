@@ -3,6 +3,8 @@
 .res { max-width: 1280px; }
 .res a { color: var(--paper-2); text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
 .res a:hover { color: var(--paper); }
+.res a.lnk:not(.quiet) { color: var(--amber-2); text-decoration: none; }
+.res a.lnk:not(.quiet):hover { text-decoration: underline; }
 .res .up { color: var(--up); }
 .res .down { color: var(--down); }
 .res .q { color: var(--mute); }

@@ -100,4 +100,3 @@ function Row({ y, byKey, fill, label, onTip }: {
   );
 }
 
-export default MonthGrid;

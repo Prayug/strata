@@ -643,9 +643,10 @@ def cost_grid(records: list[dict], oks: dict | None = None, common: list[str] | 
     return out
 
 
-def view(records: list[dict], costs: dict | None = None) -> dict:
+def view(records: list[dict], costs: dict | None = None, called: dict[str, str] | None = None) -> dict:
     """CompareView (CONTRACT C) of 2 to 12 confirmed backtests. `costs` = {commission_per_contract, slippage_percent,
-    slippage_dollars} (any may be left out: the test's own value is kept) recalculates every test that allows it."""
+    slippage_dollars} (any may be left out: the test's own value is kept) recalculates every test that allows it. `called`: a
+    name for each id, when the caller has better ones than the labels and questions (strata.plan.sidebyside)."""
     recs = [r for r in records if isinstance(r, dict)]
     if not 2 <= len(recs) <= 12:
         raise ValueError("A comparison takes 2 to 12 backtests.")
@@ -658,7 +659,7 @@ def view(records: list[dict], costs: dict | None = None) -> dict:
     # a result of one `run_backtests` call shares the call's question with the others; its own label is what tells it apart
     labels = {r["result_id"]: str((((r.get("origin") or {}).get("batch") or {}).get("label")) or r.get("question") or r["result_id"])
               for r in recs}
-    names = dict(zip(ids, short_names([labels[i] for i in ids])))
+    names = called or dict(zip(ids, short_names([labels[i] for i in ids])))
     items, rows, notes = [], {}, []
     oks = {r["result_id"]: recostable(r) for r in recs}
     for r in recs:

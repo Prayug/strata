@@ -83,4 +83,3 @@ export function ClockStrip({ sessions, nowUtc }: { sessions: SessionDef[]; nowUt
   );
 }
 
-export default ClockStrip;

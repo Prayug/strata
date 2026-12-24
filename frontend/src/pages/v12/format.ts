@@ -100,13 +100,6 @@ export function date(s: string | null | undefined): string {
   return p ? `${p[2]} ${MONTHS[p[1] - 1]} ${p[0]}` : s;
 }
 
-/** A short date without the year: "4 Dec". */
-export function dateShort(s: string | null | undefined): string {
-  if (!s) return DASH;
-  const p = ymd(s);
-  return p ? `${p[2]} ${MONTHS[p[1] - 1]}` : s;
-}
-
 /** A month: "Mar 2025". Takes "2025-03" or "2025-03-14". */
 export function month(s: string | null | undefined): string {
   if (!s) return DASH;
@@ -129,9 +122,6 @@ export const timeNY = (t: number | null | undefined) => (ok(t) ? NY.format(new D
 
 /** The New York calendar date of unix seconds, "2024-01-19". */
 export const dateNY = (t: number) => NY_DATE.format(new Date(t * 1000));
-
-/** The HH:MM of an ISO time as it is written (an ISO time with a New York offset gives the New York time). */
-export const hhmm = (iso: string | null | undefined) => (iso && /T(\d{2}:\d{2})/.test(iso) ? /T(\d{2}:\d{2})/.exec(iso)![1] : DASH);
 
 /** When something was made (an ISO time in UTC), in this computer's time: "7 Dec 2026, 15:32". */
 export function when(iso: string | null | undefined): string {
@@ -214,22 +204,11 @@ export function measureValue(kind: string | null | undefined, unitLabel?: string
   return (x) => unsigned0(f(x));
 }
 
-/** V13 round r2 (C-3, users r2 B1): how out of date a stored result is, in one short line. The server's `stale.level` is
-    "affected" (a named correction made since may change this result) or "older" (made with an earlier engine; no named
-    correction applies). A server that does not send the level yet gets today's one line, "May be out of date". The
-    server's own sentences (stale.reasons) are shown behind "What changed" by the caller; nothing is dropped. */
-export type StaleLevel = "affected" | "older" | null;
-export function staleLevelOf(stale: unknown): StaleLevel {
-  const l = stale && typeof stale === "object" ? (stale as { level?: unknown }).level : null;
-  return l === "affected" || l === "older" ? l : null;
-}
 export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
   affected: "May change: a correction made since applies to it",
   older: "Made with an earlier engine; no known correction applies",
   unknown: "May be out of date",
 };
-export const staleLine = (stale: unknown): string => STALE_LINE[staleLevelOf(stale) ?? "unknown"];
-
 /** V13 round r2 (users r2 A7): the SIMULATED symbols the developer sandbox generates (DEMO, DEMOX, DEMOVIX) are not market
     data; anything run on them says so (the same test as lib/store.ts `usesSandbox`). */
 export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);

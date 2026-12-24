@@ -1,10 +1,10 @@
 /* What can be done with a result, in one row; what is chosen opens right under it, and the choice is in the address. */
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { askClaudeCode, refId, useEntries, type Entry, type ResultView } from "@/pages/v12/api";
-import { when } from "@/pages/v12/format";
-import { followUpText, typedQuestion } from "../plan/edit";
+import { askClaudeCode, refId, type Entry, type ResultView } from "@/pages/v12/api";
+import { followUpText } from "../plan/edit";
 import { AskBox } from "../AskBox";
+import { Picker } from "../compare/Picker";
 import { Change } from "./Change";
 import { patch } from "./desk";
 
@@ -51,41 +51,17 @@ function Ask({ v }: { v: ResultView }) {
   );
 }
 
-/** The backtests nearest to this one first: what it was changed from, what was made from it, the others of its batch. */
+/** The backtests nearest to this one first: what it was changed from, what was made from it. */
 function Compare({ v }: { v: ResultView }) {
   const nav = useNavigate();
-  const q = useEntries({ kind: "backtest", limit: 60 });
-  const own = `result:${v.id}`;
   const near = useMemo(() => {
     const n = v.neighbours, xs: [Entry | null | undefined, string][] = [[n?.run_again_from, "this was changed from it"], ...(n?.run_again_as ?? []).map((e): [Entry, string] => [e, "changed from this"])];
-    return new Map(xs.filter(([e]) => e && e.status === "confirmed" && e.kind === "backtest").map(([e, why]) => [e!.ref, { e: e!, why }]));
+    return xs.filter(([e]) => e && e.status === "confirmed" && e.kind === "backtest").map(([e, why]) => ({ e: e!, why }));
   }, [v]);
-  const list = useMemo(() => {
-    const seen = new Set([own, ...near.keys()]);
-    return [...[...near.values()], ...(q.data?.entries ?? []).filter((e) => e.status === "confirmed" && !seen.has(e.ref)).map((e) => ({ e, why: "" }))].slice(0, 40);
-  }, [near, q.data, own]);
-  const [picked, setPicked] = useState<string[]>(() => [...near.keys()].slice(0, 1));
-  const [find, setFind] = useState("");
-  const shown = list.filter(({ e }) => !find.trim() || `${e.title} ${e.subtitle ?? ""} ${refId(e.ref)}`.toLowerCase().includes(find.trim().toLowerCase()));
-  const go = () => nav(`/compare?ids=${[v.id, ...picked.map(refId)].join(",")}`);
   return (
     <>
       {v.batch?.compare && v.batch.stored > 1 && <p className="note first"><Link className="lnk" to={v.batch.compare} data-testid="compare-batch">Compare all {v.batch.stored} that were run together</Link></p>}
-      {list.length > 8 && <input className="find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a backtest" aria-label="Find a backtest" />}
-      {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message}</p> : !list.length ? <p className="note">{q.isLoading ? "Reading the library…" : "There is no other backtest yet. Change this one and run it again, then compare the two."}</p> : (
-        <ul className="cmp-list">
-          {shown.map(({ e, why }) => (
-            <li key={e.ref}>
-              <label>
-                <input type="checkbox" checked={picked.includes(e.ref)} disabled={!picked.includes(e.ref) && picked.length >= 11} data-testid="compare-pick"
-                  onChange={(x) => setPicked((p) => (x.target.checked ? [...p, e.ref] : p.filter((r) => r !== e.ref)))} />
-                <span>{e.title || typedQuestion((e as any).question)}<small>{[why, e.subtitle, when(e.created)].filter(Boolean).join(" · ")}</small></span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="chg-do"><button className="btn2 main" onClick={go} disabled={!picked.length} data-testid="compare-go">{picked.length > 1 ? `Compare the ${picked.length + 1}` : "Compare the two"}</button></div>
+      <Picker own={[v.id]} near={near} start={near.slice(0, 1).map(({ e }) => refId(e.ref))} label={(n) => (n > 1 ? `Compare the ${n + 1}` : "Compare the two")} go={(ids) => nav(`/compare?ids=${[v.id, ...ids].join(",")}`)} />
     </>
   );
 }

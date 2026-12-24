@@ -55,5 +55,4 @@ export function EChart({ option, height = 240, className, onClick, notMerge = tr
   return <div ref={el} className={className} style={{ height, width: "100%" }} />;
 }
 
-export const axisPct = { axisLabel: { formatter: (v: number) => `${(v * 100).toFixed(0)}%` } };
 export const fmtMoneyAxis = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1)}k` : v.toFixed(0));

@@ -6,11 +6,11 @@ import { useSearchParams } from "react-router-dom";
 import { useTrade, useTrades, type BacktestView as BV, type ResultView, type TradeView } from "@/pages/v12/api";
 import { EXIT_NOT_RECORDED_NOTE, exitDay, exitReasons, exitsRecorded, reasonWords, rowExitNotRecorded, TradesSection } from "@/pages/v12/BacktestView";
 import { date as fmtDate, int, moneySigned, moneyTrade } from "@/pages/v12/format";
-import { nyUnix } from "@/pages/v12/StudyView";
 import { closedSentence, countOf, EXIT_FILTER_WORDS, optPrice, rowExitWords, ruleSentence, settledLeg, tradedWords, tradeSentence, type Row } from "@/pages/v12/TradeSheet";
-import { DayChart, type DayMark, type DayPane } from "../charts/DayChart";
+import { DayChart } from "../charts/DayChart";
 import { chooseTrades, patch, sortFrom, sortTo, type TradeShow } from "./desk";
 import { List, Step, type Col } from "./List";
+import { contractPanes, marksOf, underlyingPane } from "./tradeChart";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : x > 0 ? "up" : "down");
@@ -133,28 +133,8 @@ function OpenTrade({ id, n, at, of, go, recorded }: { id: string; n: number; at:
 const clean = (s: string) => s.trim().replace(/([^.!?])$/, "$1.");
 
 function Prices({ v, id }: { v: TradeView; id: string }) {
-  const u = v.underlying, cs = v.contracts ?? [];
-  const day = v.row.date.slice(0, 10);
-  const inAt = cs.find((c) => c.entry && ok(c.entry.t))?.entry?.t ?? u?.marks?.find((m) => m.label === "entry")?.t;
-  const outAt = Math.max(...cs.map((c) => (c.exit && ok(c.exit.t) ? c.exit.t : 0)), u?.marks?.find((m) => m.label === "exit")?.t ?? 0);
-  const marks: DayMark[] = [];
-  if (ok(inAt)) marks.push({ t: inAt, label: `In ${v.row.entry_time}` });
-  const wanted = /(?:(\d{4}-\d{2}-\d{2})[ T])?(\d{2}):(\d{2})$/.exec(v.exit?.requested_time ?? "");
-  if (wanted && v.exit?.kind !== "on_time") {
-    const t = nyUnix(wanted[1] ?? day, +wanted[2] * 60 + +wanted[3]);
-    if (ok(t) && Math.abs(t - outAt) > 60) marks.push({ t, label: `Planned ${wanted[2]}:${wanted[3]}` });
-  }
-  if (outAt) marks.push({ t: outAt, label: `Out ${/(\d{2}:\d{2})$/.exec(v.row.exit_time ?? "")?.[1] ?? ""}` });
-  const spot = (label: string) => u?.marks?.find((m) => m.label === label);
-  const many = cs.length > 1;
-  const panes: DayPane[] = [
-    { id: "u", name: u?.symbol || "The underlying", bars: (u?.bars ?? []) as DayPane["bars"], height: many ? 170 : 210, points: [spot("entry"), spot("exit")].filter((m) => !!m && ok(m.price)).map((m) => ({ t: m!.t, price: m!.price as number })),
-      empty: "No one-minute prices of the underlying are stored for this day." },
-    ...cs.slice(0, 4).map((c, i): DayPane => ({
-      id: `c${i}`, name: c.label.replace(/ exp \d{4}-\d{2}-\d{2}$/, "") + ", its own trades", bars: (c.bars ?? []) as DayPane["bars"], height: many ? 104 : 150, fmt: optPrice,
-      points: [c.entry, c.exit].filter((e) => !!e && ok(e.t) && ok(e.filled)).map((e) => ({ t: e!.t as number, price: e!.filled as number })),
-    })),
-  ];
+  const u = v.underlying, cs = v.contracts ?? [], many = cs.length > 1;
+  const panes = [underlyingPane(v, many ? 170 : 210), ...contractPanes(v, many ? 104 : 150)], marks = marksOf(v);
   const none = cs.filter((c) => !(c.bars ?? []).length);
   return (
     <>

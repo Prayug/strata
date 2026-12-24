@@ -16,18 +16,14 @@ import {
 } from "lightweight-charts";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Link } from "react-router-dom";
 import { useWidth } from "@/pages/v8/chartkit";
-import { ResultBoundary } from "@/pages/results/ResultBoundary";
 import { useTrades, type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
-import { Drawdown } from "./charts/Drawdown";
-import { Histogram } from "./charts/Histogram";
 import { MonthGrid } from "./charts/MonthGrid";
-import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, useTimeLink, type TimeLink, type TipState } from "./charts/TimeSeries";
+import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
 import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pctLikeServer, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
-import { Empty, Figures, Loading, Problem, Prose, Section, StaleNote, staleOf, Table, TableToggle, type FigureItem } from "./ui";
+import { Empty, Loading, Problem, Prose, Section, staleOf, Table } from "./ui";
 import "./backtest.css";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -64,73 +60,6 @@ const PRICE_TITLE = "Per share, for one unit of the whole position, after slippa
   "is on the trade's page. With one leg it is that option's price.";
 const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-// a part of this view that throws must not blank the whole result page: the boundary says what failed and links the raw record
-export default function BacktestView({ view }: { view: ResultView }) {
-  return (
-    <ResultBoundary id={view.id} raw={`/api/lib/results/${encodeURIComponent(view.id)}`} back={{ href: "/library", label: "Open the research library" }}>
-      <BacktestBody view={view} />
-    </ResultBoundary>
-  );
-}
-
-function BacktestBody({ view }: { view: ResultView }) {
-  const bt = view.backtest;
-  // a run with no trade has no rows to ask for (the server answers 409)
-  const trades = useTrades(view.id, view.status === "confirmed" && !!bt && !view.empty);
-  const rows = trades.data?.rows;
-  const byDate = useMemo(() => {
-    const m = new Map<string, TradeRow[]>();
-    // keyed by the day each trade was CLOSED: that is the day its profit or loss is realised in the account value
-    // (keyed by entry, an overnight trade's result was credited to the day before the account moved)
-    for (const r of rows ?? []) {
-      const k = exitDay(r);
-      if (!m.has(k)) m.set(k, []);
-      m.get(k)!.push(r);
-    }
-    return m;
-  }, [rows]);
-  // which kind of exit the trade table shows (null: every exit); "How were the trades closed?" can set it
-  const [exitFilter, setExitFilter] = useState<string | null>(null);
-  // which rule's trades it shows (null: every rule), from the server's own count per rule (`exit_reasons`)
-  const [reasonFilter, setReasonFilter] = useState<string | null>(null);
-  const showExits = useCallback((kind: string) => {
-    setExitFilter(kind);
-    document.querySelector('[data-testid="bt-trades"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-  const showReason = useCallback((reason: string) => {
-    setReasonFilter(reason);
-    document.querySelector('[data-testid="bt-trades"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-  if (!bt) return <Problem testid="backtest-view">The figures of this backtest are not in the answer from the server.</Problem>;
-  // a backtest that made no trade (every check passed): no statistic exists, so none is drawn (a "$0.00 largest fall" read as a
-  // figure); what was skipped and why is the answer, with the cautions the server gives
-  if (view.empty) {
-    return (
-      <div data-testid="backtest-view" data-empty="true">
-        <StaleNote stale={view.stale} />
-        <SkippedSection bt={bt} />
-        <CarefulSection bt={bt} />
-      </div>
-    );
-  }
-  return (
-    <div data-testid="backtest-view">
-      {/* V13: an out-of-date record says so first (the answer above is what was calculated then) */}
-      <StaleNote stale={view.stale} />
-      <TopFigures view={view} bt={bt} />
-      <MoneySection bt={bt} />
-      <AccountSection id={view.id} bt={bt} byDate={byDate} />
-      <TradeSizeSection bt={bt} />
-      <CalendarSection bt={bt} />
-      <CarefulSection bt={bt} />
-      <ExitsSection view={view} bt={bt} onShow={showExits} onShowReason={showReason} />
-      <SkippedSection bt={bt} />
-      <TradesSection view={view} bt={bt} query={trades} exitFilter={exitFilter} setExitFilter={setExitFilter}
-        reasonFilter={reasonFilter} setReasonFilter={setReasonFilter} />
-    </div>
-  );
-}
-
 /** True when the record says how old each exit price was (engine 7.1.0 or later records the age of every leg's price). */
 export function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
   const m = /^(\d+)\.(\d+)/.exec(view.engine_version ?? "");
@@ -139,32 +68,6 @@ export function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean
 }
 
 /* ------------------------------------------------------------------------------------------------ 1. figures row */
-/** True when the answer sentence already gives this amount (written with or without its sign, with or without cents) AND
-    names the quantity it is (`about`, when given, must occur in the sentence). An amount is matched as a whole figure:
-    "$1,397" is not found inside "$1,397.67", and a drawdown equal to the net loss is not taken for it unless the
-    sentence speaks of a drawdown (a substring match had dropped the drawdown from the page in both cases). */
-function inLead(lead: string, values: string[], about?: RegExp): boolean {
-  if (!lead) return false;
-  if (about && !about.test(lead)) return false;
-  return values.some((v) => {
-    if (!v) return false;
-    for (let i = lead.indexOf(v); i >= 0; i = lead.indexOf(v, i + 1)) {
-      const before = lead.slice(Math.max(0, i - 1), i), after = lead.slice(i + v.length, i + v.length + 2);
-      if (!/[\d.,]/.test(before) && !/^[.,]?\d/.test(after)) return true;
-    }
-    return false;
-  });
-}
-const ABOUT_WINS = /made money|win|profitable/i;
-const ABOUT_DRAWDOWN = /drawdown|from (a|its|the) peak|below (a|its|the) peak/i;
-function moneyForms(x: number): string[] {
-  const a = Math.abs(x);
-  return [
-    `$${a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-    ...(a >= 1000 ? [`$${Math.round(a).toLocaleString("en-US")}`] : []),
-  ];
-}
-
 /** On what the drawdown was measured (round r2 A6: a reader compared it with an intraday rule that failed on day one). The
     engine's daily account (portfolio.equity at each session's close: cash plus any position still open at its mid price) is
     what plan/backtest._drawdown walks, so the fall during a day is not in it. The peak, trough and recovery dates are the
@@ -176,32 +79,6 @@ export function drawdownBasis(dd: BV["drawdown_dates"]): string {
   const from = typeof dd.peak_date === "string" ? `From the peak on ${fmtDate(dd.peak_date)}` : "From the starting balance";
   const back = typeof dd.recovered_date === "string" ? `, back to the peak on ${fmtDate(dd.recovered_date)}` : ", not back to the peak by the end";
   return `${from} to the low on ${fmtDate(dd.trough_date)}${back}. ${basis}`;
-}
-
-function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
-  const f = bt.figures ?? {};
-  const lead = view.answer?.lead ?? "";
-  const items: FigureItem[] = [];
-  const net = ok(bt.costs?.net) ? bt.costs.net : f.net_pnl;
-  if (ok(net) && !inLead(lead, moneyForms(net))) {
-    items.push({ key: "net", value: moneySigned(net), label: "profit after costs", tone: tone(net) });
-  }
-  if (ok(f.win_rate_percent) && !inLead(lead, [pctLikeServer(f.win_rate_percent), `${Math.round(f.win_rate_percent)}%`], ABOUT_WINS)) {
-    const label = ok(f.trades) ? `of ${plural(f.trades, "trade")} made money` : "of the trades made money";
-    items.push({ key: "win", value: pctLikeServer(f.win_rate_percent), label });
-  }
-  if (ok(f.max_drawdown_dollars) && !inLead(lead, moneyForms(f.max_drawdown_dollars), ABOUT_DRAWDOWN)) {
-    items.push({
-      key: "dd",
-      value: money(-Math.abs(f.max_drawdown_dollars)),
-      label: <>
-        largest fall from a peak (max drawdown){ok(f.max_drawdown_percent) ? `, ${pctLikeServer(f.max_drawdown_percent)} of the account` : ""}
-        <span className="v12-dd-basis" data-testid="dd-basis">{drawdownBasis(bt.drawdown_dates)}</span>
-      </>,
-    });
-  }
-  if (!items.length) return null;
-  return <div className="v12-section" style={{ marginTop: 40 }}><Figures items={items} testid="backtest-figures" /></div>;
 }
 
 /* ------------------------------------------------------------------------------------------------ 2. where the money went */
@@ -305,43 +182,6 @@ export function dayNote(list: TradeRow[] | undefined): ReactNode | null {
   return `Closed ${list.length} trades: ${moneySigned(sum, true)}`;
 }
 
-function AccountSection({ id, bt, byDate }: { id: string; bt: BV; byDate: Map<string, TradeRow[]> }) {
-  const link = useTimeLink();
-  const eq = bt.equity ?? [];
-  if (!eq.length) {
-    return <Section q="How did the account do over time?"><Empty>No account values were stored for this backtest.</Empty></Section>;
-  }
-  const start = ok(bt.account?.start) ? bt.account.start : eq[0][1];
-  const end = ok(bt.account?.end) ? bt.account.end : eq[eq.length - 1][1];
-  const lede = `The account started at ${money(start)} and ended at ${money(end)}, ${end >= start ? "up" : "down"} ` +
-    `${money(Math.abs(end - start))}. The faint line is the starting value; below, how far the account stood under its earlier peak.`;
-  const dd = new Map((bt.drawdown ?? []).map(([d, v]) => [d.slice(0, 10), v]));
-  const tableRows = eq.map(([d, v]) => ({ d: d.slice(0, 10), v, dd: dd.get(d.slice(0, 10)), note: dayNote(byDate.get(d.slice(0, 10))) }));
-  const chart = (
-    <div>
-      <EquityChart points={eq} start={start} link={link} note={(d) => dayNote(byDate.get(d))} />
-      <p className="v12-chart-note" style={{ margin: "14px 0 4px" }}>Below the earlier peak, in percent</p>
-      <Drawdown points={bt.drawdown ?? []} link={link} table={false} height={140} testid="bt-drawdown" />
-    </div>
-  );
-  return (
-    <Section q="How did the account do over time?" lede={lede} testid="bt-account">
-      <TableToggle chart={chart} table={
-        <Table rows={tableRows} rowKey={(r) => r.d} columns={[
-          { key: "d", label: "Date", render: (r) => fmtDate(r.d) },
-          { key: "v", label: "Account value", right: true, render: (r) => moneyTrade(r.v) },
-          { key: "dd", label: "Below the earlier peak", right: true, render: (r) => (ok(r.dd) ? pctLikeServer(r.dd, 2) : "—") },
-          { key: "note", label: "Trades closed that day", render: (r) => r.note ?? "" },
-        ]} />
-      } />
-      {/* V13: the account-rules page checks this result's trades against rules the reader enters (U4's suggestion) */}
-      <p className="v12-chart-note" style={{ marginTop: 10 }}>
-        <Link className="link" to={`/account?backtest=${id}`} data-testid="bt-account-rules">Would these trades have passed a prop-firm evaluation or funded account's rules?</Link>
-      </p>
-    </Section>
-  );
-}
-
 /** The account value as a line with a 10% wash to the starting value, and the starting value as a faint line. It shares
     its time range and crosshair with the Drawdown pane under it through `link`. */
 export function EquityChart({ points, start, link, note, height: fixed, onPick }: {
@@ -417,23 +257,6 @@ export function EquityChart({ points, start, link, note, height: fixed, onPick }
 }
 
 /* ------------------------------------------------------------------------------------------------ 4. a single trade */
-export function TradeSizeSection({ bt }: { bt: BV }) {
-  const f = bt.figures ?? {};
-  const parts: string[] = [];
-  if (ok(f.median_pnl)) parts.push(`The middle trade (the median) ${made(f.median_pnl)}.`);
-  if (ok(f.average_winner) && ok(f.average_loser)) {
-    const lost = moneyTrade(Math.abs(f.average_loser));
-    parts.push(`A winning trade made ${moneyTrade(f.average_winner)} on average, a losing one lost ${lost}.`);
-  }
-  if (ok(f.best_pnl) && ok(f.worst_pnl)) parts.push(`The best trade ${made(f.best_pnl)} and the worst ${made(f.worst_pnl)}.`);
-  const h = bt.histogram;
-  return (
-    <Section q="What did a single trade make?" lede={parts.join(" ") || undefined} testid="bt-histogram">
-      {h && h.counts?.length ? <Histogram edges={h.edges} counts={h.counts} kind="money" /> : <Empty>No trades to count.</Empty>}
-    </Section>
-  );
-}
-
 /* ------------------------------------------------------------------------------------------------ 5. months and years */
 export function CalendarSection({ bt }: { bt: BV }) {
   const years = bt.yearly ?? [];

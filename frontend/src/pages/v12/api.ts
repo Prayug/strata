@@ -321,17 +321,6 @@ export interface Pair {
   verdict: string;
   top_sessions: { date: string; a: number; b: number; difference: number }[];
 }
-export interface CostGrid { slippage_percent: number[]; commission: number[]; net: Record<string, number[][]>; how: string }
-export interface CompareView {
-  items: { id: string; label: string; headline: string; costs_setting: CostSetting; recost: { ok: boolean; why: string }; recosted: boolean; subtitle?: string }[];
-  scopes: { full: Scope; common: Scope };
-  pairs: Pair[];
-  cost_grid: CostGrid | null;
-  notes: string[];
-  sets: { strategies: any[]; costs: any[] };
-}
-export interface CostQuery { commission?: number; slippage_percent?: number; slippage_dollars?: number }
-
 /* ------------------------------------------------------------------------------------------------ G. Claude Code */
 export interface AskStatus {
   engine: string;
@@ -380,7 +369,7 @@ export type ConversationEvent =
   | { type: "done"; turn: Turn };
 
 /* ------------------------------------------------------------------------------------------------ hooks */
-const qs = (o: Record<string, string | number | null | undefined>) => {
+export const qs = (o: Record<string, string | number | null | undefined>) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
   const s = p.toString();
@@ -467,19 +456,6 @@ export function useBars(symbol: string | null | undefined, date: string | null |
     queryFn: () => api.get<BarsResponse>(`/api/lib/bars${qs({ symbol, date })}`),
     enabled: !!symbol && !!date,
     staleTime: 30 * 60_000,
-    retry: false,
-  });
-}
-
-/** Two to twelve backtests side by side; with `costs`, those that can be recalculated are, at those costs. */
-export function useCompare(ids: string[], costs?: CostQuery | null) {
-  const params = { ids: ids.join(","), commission: costs?.commission, slippage_percent: costs?.slippage_percent, slippage_dollars: costs?.slippage_dollars };
-  return useQuery({
-    queryKey: ["v12", "compare", params],
-    queryFn: () => api.get<CompareView>(`/api/lib/compare${qs(params)}`),
-    enabled: ids.length >= 2 && ids.length <= 12,
-    placeholderData: keepPreviousData,
-    staleTime: 5 * 60_000,
     retry: false,
   });
 }
@@ -641,11 +617,6 @@ export function useLibraryLive(forMs = 8000): Set<string> {
     session, the groups together. */
 export interface MeasureGroupFigure { label: string; figure: Record<string, any> }
 export type MeasureViewGrouped = MeasureView & { groups?: MeasureGroupFigure[] | null; difference?: Record<string, any> | null };
-
-/** V13 (session sheet): GET /api/lib/bars with the session's own daily record (`day`, from the stored daily bars), so a
-    session before the one-minute history still shows its open, high, low and close. Absent from a server that does not
-    send it. */
-export type BarsResponseWithDay = BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null };
 
 /** V13 round r1 (backtest page): how many trades each rule closed, as the server counts them (the backtest view's
     `exit_reasons`: `reason` is the engine's exit_reason of the trade rows, `label` its words). Absent from a server that does

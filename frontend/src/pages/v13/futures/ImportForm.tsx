@@ -124,4 +124,3 @@ export function ImportForm({ instruments }: { instruments: Instrument[] }) {
   );
 }
 
-export default ImportForm;

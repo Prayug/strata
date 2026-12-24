@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CandlestickChart, Database, FlaskRound, Loader2, Microscope, Play, Plus, Table2, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { LWChart, dailyTime, dayTime, etChartTime } from "@/components/charts/LWChart";
+import { LWChart, dailyTime, etChartTime } from "@/components/charts/LWChart";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, SyntheticBadge } from "@/components/common";
 import { ExprInput } from "@/components/research/ExprInput";
 import { SessionReplay, StudyReport } from "@/components/research/StudyReport";

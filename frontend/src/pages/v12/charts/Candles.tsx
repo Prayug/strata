@@ -193,4 +193,3 @@ function pickOf(rows: CandleBar[], t: number): number {
   return pick;
 }
 
-export default Candles;

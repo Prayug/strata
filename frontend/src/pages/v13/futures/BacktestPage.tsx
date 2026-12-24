@@ -207,4 +207,3 @@ export function BacktestPage({ r }: { r: FResult }) {
   );
 }
 
-export default BacktestPage;

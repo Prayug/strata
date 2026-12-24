@@ -7,7 +7,6 @@
 
 /** The eight series colours, in their fixed order (validated for colour-blind separation on the dark surface). */
 export const SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"] as const;
-export const SERIES_NAMES = ["blue", "orange", "aqua", "yellow", "magenta", "green", "violet", "red"] as const;
 export const MAX_SERIES = SERIES.length;
 
 export const T = {

@@ -46,4 +46,3 @@ export function DaySheet({ rid, day, title, markers = [], lines = [], children, 
   );
 }
 
-export default DaySheet;

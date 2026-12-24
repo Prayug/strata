@@ -14,18 +14,14 @@
    filtered by outcome; a click opens the session's candles with the plan's times of day marked), and what was left out.
    Nothing here calculates a result figure: every number comes from the stored record through the server. The only
    arithmetic is writing a stored difference in words (points between two stored percentages, a p-value as "N in 100"). */
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
-import { useSessions, useStoredGroupFigures, type StoredGroupFigures, type FrequencyFigure, type MeasureView, type MeasureViewGrouped, type Outcome, type ResultView, type StudyGroup, unitLabelOf } from "./api";
+import { useState, type ReactNode } from "react";
+import { type StoredGroupFigures, type FrequencyFigure, type MeasureView, type MeasureViewGrouped, type ResultView, type StudyGroup, unitLabelOf } from "./api";
 import { Bars } from "./charts/Bars";
-import type { CandleMark } from "./charts/Candles";
-import { Histogram } from "./charts/Histogram";
 import { date as fmtDate, int, measureValue, num, pct, plural, points, share } from "./format";
-import SessionSheet from "./SessionSheet";
 import "./study.css";
 import { seriesColor, T } from "./theme";
-import { Empty, Loading, Problem, Section, StaleNote, Table, TableToggle } from "./ui";
+import { Empty, Section, Table } from "./ui";
 
 /* ------------------------------------------------------------------------------------------------ small pieces */
 
@@ -45,20 +41,12 @@ export function shortWording(label: string, max = 64): string {
   const sp = cut.lastIndexOf(" ");
   return `${(sp > 24 ? cut.slice(0, sp) : cut).replace(/[,;:]$/, "")}…`;
 }
-/** A statistics measure's wording as a column name: what is measured, without "the average and median of" and the list of
-    figures the plan asked for (those are the measure's, not each session's value). */
-export function valueWording(label: string, max = 44): string {
-  return shortWording(label.trim().replace(/^the average and median of /i, "").replace(/,? with its standard deviation[\s\S]*$/i, ""), max);
-}
 const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 
 /** A year or weekday holding fewer sessions than this: its share says little, and the page says how many it holds. */
 const THIN = 20;
 /** Fewer sessions than this in the group compared with: no comparison is made at all. */
 export const TOO_FEW = 30;
-/** Fewer sessions than this in the group compared with: the group is called small and no conclusion is drawn. */
-const ENOUGH = 100;
-
 /** A quiet disclosure, closed by default; its content is only drawn once opened (charts measure their width then). */
 export function Disclosure({ label, children, testid, initial = false }: {
   label: ReactNode; children: ReactNode; testid?: string; initial?: boolean;
@@ -148,238 +136,7 @@ export function withStoredGroups(ms: MeasureView[], rec: StoredGroupFigures | un
 
 /* ------------------------------------------------------------------------------------------------ the view */
 
-export default function StudyView({ view }: { view: ResultView }) {
-  const s = view.study;
-  // a study with groups whose view carries no group figures per measure: they are read from the stored record (the same
-  // figures the assistant quotes), so every measure gets its table by group (triage rank 8). Before any return: a hook.
-  const needStored = !!s?.measures?.length && (s.insight?.groups ?? []).length > 0 && !(s.measures[0] as MeasureViewGrouped).groups?.length;
-  const stored = useStoredGroupFigures(view.id, needStored);
-  const measures = useMemo(() => withStoredGroups(s?.measures ?? [], needStored ? stored.data : undefined), [s?.measures, needStored, stored.data]);
-  if (!s || !s.measures?.length) {
-    return (
-      <>
-        <StaleNote stale={view.stale} />
-        <Section q="What did the study find?" testid="study-view">
-          <Empty>This study stored no measure to show.</Empty>
-        </Section>
-      </>
-    );
-  }
-  const groups = s.insight?.groups ?? [];
-  const [first, ...rest] = measures;
-  // groups with a measure of their own: the plan's measure over every session is then about something else
-  const ownMeasures = groups.some((g) => !!g.definition && g.definition.includes("; counted:"));
-  const bands = groups.length > 0 && !(view.plan?.groups ?? []).length;
-  return (
-    <div data-testid="study-view">
-      {/* V13: an out-of-date record says so first (the answer above is what was calculated then) */}
-      <StaleNote stale={view.stale} />
-      {groups.length > 0 ? (
-        <>
-          <GroupsSection groups={groups} bands={bands} spread={spreadSentence(s.insight)} first={first}
-            finding={(s.insight?.findings ?? []).find((x: { id: string; text?: string }) => x.id === "groups")?.text ?? null} />
-          {/* a statistics measure's stored spread over every session, the groups together, labelled so: its description
-              promises these figures and a grouped page showed none of them (users r2 A3) */}
-          {!ownMeasures && first.type === "statistics" && (
-            <Section q="How were the values spread over all sessions?" testid="first-measure-spread"
-              lede={`All sessions, the groups together: not a group of its own.${unitSentence(first)}`}>
-              <StatisticsFigures m={first} />
-            </Section>
-          )}
-          {!ownMeasures && isFrequency(first.figure) && (
-            <>
-              <ByYear m={first} f={first.figure} scope="All sessions, the groups together." />
-              <ByWeekday m={first} f={first.figure} scope="All sessions, the groups together." />
-            </>
-          )}
-        </>
-      ) : (
-        <FirstMeasure m={first} rest={rest} rangeSaid={(view.answer?.short ?? []).some((x) => x.includes("95% range"))}
-          findings={s.insight?.findings ?? []} answered={answerText(view)} />
-      )}
-      {rest.length > 0 && (
-        <Section q="What else was measured?" ruled testid="more-measures">
-          <div className="v12r-more">
-            {rest.map((m) => <MoreMeasure key={m.index} m={m} grouped={groups.length > 0} />)}
-          </div>
-        </Section>
-      )}
-      <SessionsSection view={view} m={first} grouped={groups.length > 0} ownMeasures={ownMeasures} />
-      <LeftOut view={view} grouped={groups.length > 0 && !bands} />
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------------------------------------ the first measure */
-
-/** Every sentence of the answer drawn above (Result.tsx), to tell whether a measure's own sentence is already on the page. */
-const answerText = (view: ResultView): string => {
-  const a = (view.answer ?? {}) as { lead?: unknown; points?: unknown; short?: unknown };
-  const list = (x: unknown) => (Array.isArray(x) ? x.filter((y) => typeof y === "string") : []);
-  return [typeof a.lead === "string" ? a.lead : "", ...list(a.points), ...list(a.short)].join(" ");
-};
-
-type InsightFinding = { id: string; text?: string; numbers?: Record<string, any> | null };
-
-function FirstMeasure({ m, rest, rangeSaid, findings, answered = "" }: {
-  m: MeasureView; rest: MeasureView[]; rangeSaid: boolean; findings: InsightFinding[]; answered?: string;
-}) {
-  const f = m.figure as any;
-  if (m.type === "frequency" && isFrequency(f)) return <FrequencyMeasure m={m} f={f} rest={rest} rangeSaid={rangeSaid} findings={findings} />;
-  if (m.type === "statistics") return <StatisticsMeasure m={m} answered={answered} />;
-  return <OtherMeasure m={m} />;
-}
-
-function FrequencyMeasure({ m, f, rest, rangeSaid, findings }: {
-  m: MeasureView; f: FrequencyFigure; rest: MeasureView[]; rangeSaid: boolean; findings: InsightFinding[];
-}) {
-  // an outcome that spans several sessions has no chance figure (neighbouring sessions share it); the record says why. A record
-  // stored before that rule carries a z-test p-value with no reason beside it: insight withholds it from the stored plan's
-  // horizon, and the page takes its reason, so the two never disagree (statistics review, the duplicated chance gate)
-  const fromInsight = (findings.find((x) => x.id === "baseline")?.numbers as any)?.p_value_withheld;
-  const withheld: string | null = typeof (f.against_other_sessions as any)?.p_value_withheld === "string"
-    ? (f.against_other_sessions as any).p_value_withheld : typeof fromInsight === "string" ? fromInsight : null;
-  const ago = f.against_other_sessions && (ok(f.against_other_sessions.p_value) || withheld) ? f.against_other_sessions : null;
-  // the sessions the conditions left out: too few of them (for example only the flat first candles, on which the outcome
-  // cannot happen) make every comparison with them, and with every session, meaningless
-  const leftOutTooFew = !!ago && ago.other_n < TOO_FEW;
-  const base = f.baseline && ok(f.baseline.percent) && ok(f.baseline.n) ? f.baseline : null;
-  const showBase = !!base && base.n !== f.n && !leftOutTooFew;   // the same sessions: the baseline is the rate itself
-  const others = rest.filter((x) => isFrequency(x.figure));
-
-  const rows: RateRow[] = [
-    { key: `m${m.index}`, label: shortWording(m.label), full: cap(m.label), percent: f.percent, k: f.k, n: f.n, color: colorOf(m),
-      interval: f.interval_95 ?? null },
-    // "these included": the bar is every session, the qualifying ones too, unlike the sentence's sessions left out (users r1 #243)
-    ...(showBase ? [{ key: "baseline", label: "Every session, these included",
-      full: `Every session that could be judged, without the conditions: ${m.label}`,
-      percent: base!.percent, k: base!.k, n: base!.n, color: T.neutral, interval: null }] : []),
-    ...others.map((x) => {
-      const g = x.figure as FrequencyFigure;
-      return { key: `m${x.index}`, label: `${measureName(x.index)}: ${shortWording(x.label)}`, full: cap(x.label), percent: g.percent,
-        k: g.k, n: g.n, color: colorOf(x), interval: null };
-    }),
-  ];
-
-  const said: string[] = [];
-  // a difference between two shown percentages is written from the figures as shown (one decimal each), so that 79.0% and
-  // 40.9% never read as "38.0 points" (users r1 #304); the server's stored difference is not used here, so that one gap is
-  // never "2.4 points" in the headline (insight._points) and "2.3 points" in this sentence (final walk, 6af032d47cd7)
-  const shownDiff = (a: number, b: number) => Number(a.toFixed(1)) - Number(b.toFixed(1));
-  if (showBase) {
-    const d = shownDiff(f.percent, base!.percent);
-    said.push(Math.abs(d).toFixed(1) === "0.0"
-      ? "On every session that could be judged, without the conditions, it was the same to one decimal "
-        + `(${pct(base!.percent)} of ${int(base!.n)}).`
-      : `On every session that could be judged, without the conditions, it was ${pct(base!.percent)} of ${int(base!.n)}: `
-        + `${points(d)} ${d > 0 ? "lower" : "higher"}.`);
-  }
-  if (ago && !leftOutTooFew) {
-    const d = shownDiff(f.percent, ago.other_percent);
-    const head = `On the ${plural(ago.other_n, "session")} the conditions left out it was ${pct(ago.other_percent)}`;
-    const chance = `${head}; a difference of ${points(d)} or more would come up ${chanceWords(ago.p_value)} by chance if both had `
-      + `the same underlying rate.${chanceVerdict(ago.p_value)}`;
-    // both sides decide whether a chance figure means anything, as for two groups: a handful of qualifying sessions is
-    // too few, however many other sessions there are
-    said.push(f.n < TOO_FEW
-      ? `${head}. Fewer than ${TOO_FEW} sessions met the conditions, too few to say whether the difference of ${points(d)} is more than chance.`
-      : ago.other_n < ENOUGH
-        ? `${head}. That group is small, so the difference of ${points(d)} says little.`
-        : withheld
-          ? `${head}, a difference of ${points(d)}. No chance figure is given: ${withheld}.`
-          : f.n < ENOUGH
-            ? `${chance} With fewer than ${ENOUGH} sessions meeting the conditions, take that with caution.`
-            : chance);
-  }
-  if (!f.interval_95 && typeof (f as any).interval_withheld === "string") {
-    said.push(`No 95% range is given: ${(f as any).interval_withheld}.`);
-  }
-  const method = methodSentence(f);
-  if (method) said.push(method);
-  // a range stored before V13 for an outcome neighbouring sessions share takes each session as independent (insight says so)
-  const tooNarrow = !(f as any).interval_method && !!findings.find((x) => x.id === "sample")?.text?.includes("the real range is wider");
-  const range = f.interval_95 && !rangeSaid
-    ? `The thin line across the first bar is its 95% range: ${pct(f.interval_95[0])} to ${pct(f.interval_95[1])}`
-      + (tooNarrow ? ", but it takes each session as independent although neighbouring sessions share the outcome, so the real range is wider." : ".")
-    : "";
-
-  return (
-    <>
-      {rows.length > 1 ? (
-        <Section q="How does it compare?" testid="first-measure"
-          lede={`Each bar is the share of sessions on which it happened. Hover a bar for its exact wording.${range ? ` ${range}` : ""}`}>
-          <RateCompare rows={rows} />
-          {said.length > 0 && <p className="v12r-said" data-testid="baseline-sentence">{said.join(" ")}</p>}
-        </Section>
-      ) : (range || said.length > 0) ? (
-        <Section q="How sure is this figure?" testid="first-measure">
-          <p className="v12r-said" data-testid="baseline-sentence">
-            {range ? `The 95% range is ${pct(f.interval_95![0])} to ${pct(f.interval_95![1])}.` : ""}
-            {range && said.length ? " " : ""}{said.join(" ")}
-          </p>
-        </Section>
-      ) : null}
-      <ByYear m={m} f={f} served={findings.find((x) => x.id === "years")?.text ?? null} />
-      <ByWeekday m={m} f={f} />
-    </>
-  );
-}
-
-interface RateRow {
-  key: string; label: string; full: string; percent: number; k: number; n: number; color: string; interval: [number, number] | null;
-  note?: string;
-}
-const rangeOf = (r: RateRow) => (r.interval ? `95% range ${pct(r.interval[0])} to ${pct(r.interval[1])}` : "");
-
-/** Rates on one 0-100% scale, one row each, a short name above its bar and the exact wording on hover, the 95% range as
-    a thin line across a bar. Hand-drawn (DESIGN allows SVG/HTML bars): Bars cannot draw a range. */
-function RateCompare({ rows }: { rows: RateRow[] }) {
-  const chart = (
-    <div className="v12r-rates" data-testid="rate-compare">
-      {rows.map((r) => {
-        const title = `${r.full}\n${pct(r.percent)}, ${int(r.k)} of ${int(r.n)} sessions${r.interval ? `; ${rangeOf(r)}` : ""}`;
-        return (
-          <div className="v12r-rate" key={r.key} title={title} data-testid="rate-row">
-            <div className="lab">{r.label}</div>
-            <div className="row">
-              <div className="track">
-                {[25, 50, 75].map((g) => <span key={g} className="grid" style={{ left: `${g}%` }} />)}
-                <span className="bar" style={{ width: `${Math.max(0, Math.min(100, r.percent))}%`, background: r.color }} />
-                {r.interval && (
-                  <span className="ci" style={{
-                    left: `${Math.max(0, r.interval[0])}%`,
-                    width: `${Math.max(0.3, Math.min(100, r.interval[1]) - Math.max(0, r.interval[0]))}%`,
-                  }} />
-                )}
-              </div>
-              <span className="val">{pct(r.percent)}</span>
-            </div>
-            {r.note && <div className="sub">{r.note}</div>}
-          </div>
-        );
-      })}
-      <div className="v12r-rate axis" aria-hidden="true">
-        <div className="row">
-          <div className="track ticks">
-            {[0, 25, 50, 75, 100].map((g) => <span key={g} style={{ left: `${g}%` }}>{g}%</span>)}
-          </div>
-          <span className="val" />
-        </div>
-      </div>
-    </div>
-  );
-  return (
-    <TableToggle chart={chart} table={
-      <Table columns={[
-        { key: "label", label: "", render: (r: RateRow) => <span className="v12r-wrap" title={r.full}>{r.label}</span> },
-        { key: "percent", label: "Share", right: true, render: (r: RateRow) => pct(r.percent) },
-        { key: "kn", label: "Sessions", right: true, render: (r: RateRow) => `${int(r.k)} of ${int(r.n)}` },
-        { key: "ci", label: "95% range", right: true,
-          render: (r: RateRow) => (r.interval ? `${pct(r.interval[0])} to ${pct(r.interval[1])}` : "—") },
-      ]} rows={rows} rowKey={(r) => r.key} maxHeight={null} />
-    } />
-  );
-}
 
 /* ------------------------------------------------------------------------------------------------ groups */
 
@@ -390,43 +147,6 @@ function RateCompare({ rows }: { rows: RateRow[] }) {
 export function spreadSentence(ins: { findings?: { id: string; numbers?: Record<string, any> }[] } | null | undefined): string | null {
   const sp = ins?.findings?.find((f) => f.id === "groups")?.numbers?.spread;
   return sp && typeof sp.sentence === "string" ? sp.sentence : null;
-}
-
-export function GroupsSection({ groups, bands, spread, first, finding }: {
-  groups: StudyGroup[]; bands: boolean; spread?: string | null; first?: MeasureView; finding?: string | null;
-}) {
-  const freq = groups.filter((g) => g.type === "frequency" && ok(g.percent) && ok(g.n) && g.n > 0);
-  const word = bands ? "band" : "group";
-  // the server's per-group figures of the first measure (ranges, the difference, the method), when it sends them
-  const own = first && (first as MeasureViewGrouped).groups?.length ? first : null;
-  // without them, a table of what the view does carry (insight.groups) and the server's own "Group by group" finding, which
-  // holds the chance figure between two groups or the reason none is given (users r1, triage rank 8)
-  const fallback = own ? null : <GroupTableFromInsight groups={groups} bands={bands} first={first} finding={finding} />;
-  if (!freq.length) {
-    return (
-      <Section q={`How did the ${word}s compare?`} testid="groups">
-        {own ? <ByGroup m={own} word={word} pooled={!groups.some((g) => !!g.definition && g.definition.includes("; counted:"))} /> : fallback}
-      </Section>
-    );
-  }
-  const color = seriesColor(0) ?? T.neutral;
-  const rows: RateRow[] = [
-    ...freq.map((g, i) => ({
-      key: `g${i}`, label: g.label, full: g.definition ? `${g.label}: ${g.definition}` : g.label,
-      percent: g.percent!, k: g.k ?? 0, n: g.n!, color, interval: g.interval_95 ?? null,
-      note: g.small ? `only ${plural(g.n!, "session")}: too few to say much` : undefined,
-    })),
-  ];
-  return (
-    <Section q={`How did the ${word}s compare?`} testid="groups"
-      lede={`Each bar is the share of the ${word}'s sessions on which it happened`
-        + `${freq.some((g) => g.interval_95) ? "; the thin line is its 95% range" : ""}.`
-        + `${bands ? "" : " Hover a bar for the group's exact definition."}`
-        + `${spread && !fallback ? ` ${spread}` : ""}`}>
-      <RateCompare rows={rows} />
-      {own ? <ByGroup m={own} word={word} pooled={!groups.some((g) => !!g.definition && g.definition.includes("; counted:"))} /> : fallback}
-    </Section>
-  );
 }
 
 /** One measure's own figure in each group, its 95% range and how that range was worked out, and the comparison between the
@@ -581,43 +301,6 @@ function YearBars({ m, f, testid }: { m: MeasureView; f: FrequencyFigure; testid
   );
 }
 
-function ByYear({ m, f, scope, served }: { m: MeasureView; f: FrequencyFigure; scope?: string; served?: string | null }) {
-  if (!m.by_year?.length) return null;
-  const ys = m.by_year.filter((y) => ok(y.percent));
-  const lo = ys.reduce((a, y) => (y.percent < a.percent ? y : a), ys[0]);
-  const hi = ys.reduce((a, y) => (y.percent > a.percent ? y : a), ys[0]);
-  const pre = scope ? `${scope} ` : "";
-  const thin = ys.filter((y) => ok(y.n) && y.n < THIN);
-  const kn = (y: { k: number; n: number }) => `${int(y.k)} of ${int(y.n)}`;
-  const thinSaid = thin.length
-    ? ` The number under each year is how many sessions it holds; ${thin.length === ys.length ? "every year holds"
-      : `${thin.length} of the ${ys.length} years ${thin.length === 1 ? "holds" : "hold"}`} fewer than ${THIN}, and a share from so few says little.`
-    : "";
-  // the lowest and highest year are quoted only from years that hold enough sessions to mean something
-  const solid = ys.filter((y) => ok(y.n) && y.n >= THIN);
-  const slo = solid.reduce((a, y) => (y.percent < a.percent ? y : a), solid[0]);
-  const shi = solid.reduce((a, y) => (y.percent > a.percent ? y : a), solid[0]);
-  // the lowest and highest year in the server's own words (insight's "years" finding, the sentence the tool and the short view
-  // give), with the server's cutoff: the page worked out a range of its own over years of 20 sessions or more, so the page,
-  // the tool and the short view named three different ranges (users r2 A3, C-2). Without that sentence, as before.
-  const ranSaid = served
-    ? ` ${stop(served)}`
-    : !thin.length
-    ? ` It ran from ${pct(lo.percent)} in ${lo.year} to ${pct(hi.percent)} in ${hi.year}.`
-    : solid.length > 1
-      ? ` Among the years with ${THIN} or more sessions it ran from ${pct(slo.percent)} in ${slo.year} (${kn(slo)}) to `
-        + `${pct(shi.percent)} in ${shi.year} (${kn(shi)}).`
-      : "";
-  return (
-    <Section q="Was it the same every year?" testid="by-year"
-      lede={ys.length > 1
-        ? `${pre}Each bar is the share in one calendar year; the line is the share over all years.${ranSaid}${thinSaid}`
-        : `${pre}The share in each calendar year; the line is the share over all years.${thinSaid}`}>
-      <YearBars m={m} f={f} />
-    </Section>
-  );
-}
-
 export function ByWeekday({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?: string }) {
   const ws = m.by_weekday ?? [];
   if (!ws.length) return null;
@@ -685,22 +368,6 @@ export function measureSentence(m: MeasureView): string {
 
 /** "Values are in bp." for a measure whose values are not percents (C-1); "" otherwise. */
 const unitSentence = (m: MeasureView) => (unitLabelOf(m) ? ` Values are in ${unitLabelOf(m)}.` : "");
-
-export function StatisticsMeasure({ m, answered }: { m: MeasureView; answered: string }) {
-  const h = m.values?.histogram;
-  const hasHist = !!h && !!h.counts?.length;
-  // the server's sentence for this measure, unless the answer above already says it (users r2 A3)
-  const said = measureSentence(m);
-  const sentence = said && !answered.includes(said.slice(0, 60)) ? said : "";
-  return (
-    <Section q="How were the values spread?" testid="first-measure"
-      lede={`${hasHist ? "Each bar counts the sessions whose value fell in that range; the table under it gives the stored figures." : ""}${unitSentence(m)}`.trim() || undefined}>
-      {sentence && <p className="v12r-said" data-testid="measure-headline">{cap(sentence)}</p>}
-      {hasHist && <Histogram edges={h!.edges} counts={h!.counts} valueKind={m.value_kind} unitLabel={unitLabelOf(m)} one="session" many="sessions" signed={false} />}
-      <StatisticsFigures m={m} />
-    </Section>
-  );
-}
 
 /** The stored figure's own fields, for a measure type this page does not draw. */
 function FigureFields({ f }: { f: Record<string, any> }) {
@@ -805,12 +472,6 @@ const weekday = (d: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
   return m ? WEEKDAY[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : "";
 };
-const OUTCOME_WORD: Record<string, string> = { hit: "yes", miss: "no", unknown: "not known" };
-export const OUTCOME_SAID: Record<string, string> = {
-  hit: "it happened on this session", miss: "it did not happen on this session", unknown: "whether it happened could not be told",
-};
-const hm = (mi: number) => `${String(Math.floor(mi / 60)).padStart(2, "0")}:${String(mi % 60).padStart(2, "0")}`;
-
 /** The times of day the plan names in New York time (minutes after midnight): "open + 5 minutes", "10:30". At most three.
     `prices`: the moments at which the plan reads a price ({"type": "price", "at": ...}), the close of the bar that ended then. */
 export function planMoments(plan: unknown, prices?: Set<number>): number[] {
@@ -865,217 +526,6 @@ export function nyUnix(day: string, minutes: number): number | null {
     if (NY_HM.format(new Date(t * 1000)) === want) return t;
   }
   return null;
-}
-
-/** The plan's measure of index i (0: plan.measure, i: plan.more_measures[i - 1]), as written; null when not found. */
-export function measurePlan(plan: unknown, i: number): unknown {
-  const p = (plan ?? {}) as Record<string, any>;
-  if (i === 0) return p.measure ?? null;
-  const more = Array.isArray(p.more_measures) ? p.more_measures : [];
-  return more[i - 1] ?? null;
-}
-
-type Pick = "all" | "counted" | Outcome;
-
-/** The further measures whose values the session list shows in columns of their own (at most three: a fixed number of
-    requests). Only measures with a value per session (statistics). */
-const MORE_COLUMNS = 3;
-type SortKey = { col: string; up: boolean } | null;
-
-function SessionsSection({ view, m, grouped, ownMeasures }: { view: ResultView; m: MeasureView; grouped: boolean; ownMeasures?: boolean }) {
-  const frequency = m.type === "frequency";
-  const unknownToo = frequency && ok((m.figure as any)?.outcome_unknown) && (m.figure as any).outcome_unknown > 0;
-  const [outcome, setOutcome] = useState<Pick>(unknownToo ? "counted" : "all");
-  const q = useSessions(view.id, { measure: m.index, outcome: frequency && outcome !== "counted" ? outcome : "all", limit: 20000 });
-  // one labelled column per further measure value (users r2 B3): each measure's own list from the server, joined by date
-  const valued = (view.study?.measures ?? []).filter((x) => x.index !== m.index && x.type === "statistics").slice(0, MORE_COLUMNS);
-  const q1 = useSessions(valued[0] ? view.id : undefined, { measure: valued[0]?.index ?? 0, outcome: "all", limit: 20000 });
-  const q2 = useSessions(valued[1] ? view.id : undefined, { measure: valued[1]?.index ?? 0, outcome: "all", limit: 20000 });
-  const q3 = useSessions(valued[2] ? view.id : undefined, { measure: valued[2]?.index ?? 0, outcome: "all", limit: 20000 });
-  const moreData = [q1.data, q2.data, q3.data];
-  const extra: ExtraColumn[] = useMemo(() => valued.map((x, i) => {
-    const byDate = new Map<string, number | null>();
-    for (const r of moreData[i]?.rows ?? []) byDate.set(r.date, r.value ?? null);
-    return { key: `m${x.index}`, label: `${measureName(x.index)}: ${valueWording(x.label)}`, full: cap(x.label), kind: x.value_kind,
-      unit: unitLabelOf(x), byDate, ready: !!moreData[i] };
-  }), [valued.map((x) => x.index).join(","), q1.data, q2.data, q3.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [sort, setSort] = useState<SortKey>(null);
-  const all = q.data?.rows ?? [];
-  // "counted": the sessions on which the outcome could be told (yes and no), read off the list itself; then the order chosen
-  // by a column header (the server's order, by date, until one is chosen). "Next in list" follows the order shown.
-  const rows = useMemo(() => {
-    const base = outcome === "counted" ? all.filter((r) => r.outcome === "hit" || r.outcome === "miss") : all;
-    if (!sort) return base;
-    const valueOf = (r: SessionRow): number | string | null => {
-      if (sort.col === "date") return r.date;
-      if (sort.col === "value") return ok(r.value) ? r.value : null;
-      if (sort.col === "outcome") return OUTCOME_WORD[r.outcome] ?? null;
-      const c = extra.find((x) => x.key === sort.col);
-      const v = c?.byDate.get(r.date);
-      return ok(v) ? v : null;
-    };
-    // sessions without a value go last whichever way the column is sorted
-    return [...base].sort((a, b) => {
-      const x = valueOf(a), y = valueOf(b);
-      if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
-      const c = x < y ? -1 : x > y ? 1 : 0;
-      return sort.up ? c : -c;
-    });
-  }, [all, outcome, sort, extra]);
-  const hasValue = rows.some((r) => r.value !== null && r.value !== undefined);
-  const [open, setOpen] = useState<number | null>(null);
-  const filters: { o: Pick; label: string }[] = unknownToo
-    ? [{ o: "counted", label: "Counted" }, { o: "hit", label: "Yes" }, { o: "miss", label: "No" }, { o: "unknown", label: "Not known" }]
-    : [{ o: "all", label: "All" }, { o: "hit", label: "Yes" }, { o: "miss", label: "No" }];
-  const pick = (o: Pick) => { setOutcome(o); setOpen(null); };
-  const sortBy = (col: string) => { setSort((s) => (s && s.col === col ? { col, up: !s.up } : { col, up: col === "date" })); setOpen(null); };
-  const sel = open !== null ? rows[open] : null;
-  const priceAt = useMemo(() => new Set<number>(), [view.plan]);
-  const moments = useMemo(() => planMoments(view.plan, priceAt), [view.plan, priceAt]);
-  // a price read at 15:30 is the close of the 15:29 bar (the last bar that ended by then): the mark sits on the bar whose
-  // price was used and says so; before, it sat on the 15:30 bar, which the study never read (users r2 A12)
-  const marks: CandleMark[] = sel
-    ? moments.map((mi) => (priceAt.has(mi)
-      ? { t: nyUnix(sel.date, mi - 1) ?? NaN, label: `${hm(mi)} price = close of the ${hm(mi - 1)} bar`, kind: "note" as const }
-      : { t: nyUnix(sel.date, mi) ?? NaN, label: hm(mi), kind: "note" as const }))
-      .filter((x) => Number.isFinite(x.t))
-    : [];
-  // the measure's later sessions: the candles are of the session itself only, and the sheet says so (users r2 A12)
-  const later = useMemo(() => laterSessions(measurePlan(view.plan, m.index)), [view.plan, m.index]);
-  const what = frequency ? shortWording(m.label, 90) : valueWording(m.label, 90);
-  const shown = outcome === "counted" ? rows.length : q.data?.total;
-
-  return (
-    <Section q="Which sessions were these?" testid="sessions"
-      lede={frequency && ownMeasures
-        ? <>Every session with a value and whether, on it, {m.label.replace(/^how often /, "")}: the study's own measure. Each group
-          above counts a measure of its own, which this list does not show. Choose one to see that session (its one-minute candles
-          where they are stored).</>
-        : frequency
-        ? <>Every session the study counted{grouped ? ", the groups together," : ""} and whether it happened on it. Choose one to see
-          that session: its one-minute candles where they are stored{moments.length ? ", with the plan's times of day marked" : ""}.</>
-        : <>Every session the study counted, with its value. Choose one to see that session (its one-minute candles where they
-          are stored).</>}>
-      <div className="v12r-sess-bar">
-        {frequency && (
-          <div className="v12-toggles" role="group" aria-label="Which sessions">
-            {filters.map((x) => (
-              <button key={x.o} aria-pressed={outcome === x.o} onClick={() => pick(x.o)} data-testid={`sessions-${x.o}`}>{x.label}</button>
-            ))}
-          </div>
-        )}
-        {q.data && ok(shown) && <span className="v12r-count" data-testid="sessions-count">{plural(shown, "session")}</span>}
-      </div>
-      {q.isError && <Problem error={q.error} what="The sessions could not be read; the figures above are unaffected." />}
-      <Loading loading={q.isLoading || (q.isFetching && q.isPlaceholderData)} text="Reading the sessions…">
-        {q.data ? (
-          <>
-            {rows.length
-              ? <SessionList rows={rows} hasValue={hasValue} frequency={frequency} selected={open} onPick={setOpen}
-                valueKind={m.value_kind} unit={unitLabelOf(m)} valueLabel={valueWording(m.label)} valueFull={cap(m.label)}
-                extra={extra} sort={sort} onSort={sortBy} />
-              : <Empty>No session is in this list.</Empty>}
-            {outcome !== "counted" && q.data.total > rows.length && (
-              <p className="v12r-note">Showing {int(rows.length)} of {int(q.data.total)}.</p>
-            )}
-          </>
-        ) : null}
-      </Loading>
-      {sel && view.symbol && (
-        <SessionSheet symbol={view.symbol} date={sel.date} onClose={() => setOpen(null)} marks={marks}
-          note={frequency
-            ? (
-              <span title={cap(m.label)}>
-                Counted as <strong>{OUTCOME_WORD[sel.outcome] ?? sel.outcome}</strong>: {OUTCOME_SAID[sel.outcome] ?? ""} ({lower(what)}).
-              </span>
-            )
-            : (sel.value !== null && sel.value !== undefined
-              ? <>{what}: <strong>{valueIn(m.value_kind, sel.value, unitLabelOf(m))}</strong></>
-              : <>No value on this session ({lower(what)}).</>)}
-          detail={later > 0 ? (
-            <p className="v12r-note" data-testid="session-later">
-              {later === 1 ? "This measure reads the next session too" : `This measure reads sessions up to ${later} later`}; the
-              candles below are of {fmtDate(sel.date)} only, the session it is listed under.
-            </p>
-          ) : undefined}
-          position={`${int(open! + 1)} of ${int(rows.length)}`}
-          onPrev={open! > 0 ? () => setOpen(open! - 1) : undefined}
-          onNext={open! < rows.length - 1 ? () => setOpen(open! + 1) : undefined} />
-      )}
-    </Section>
-  );
-}
-
-const ROW_H = 34;
-type SessionRow = { date: string; outcome: Outcome; value: number | null };
-interface ExtraColumn { key: string; label: string; full: string; kind?: string | null; unit: string | null; byDate: Map<string, number | null>; ready: boolean }
-
-/** A column header that sorts the list (aria-sort says the order). */
-function SortHead({ col, label, title, sort, onSort, right }: {
-  col: string; label: string; title?: string; sort?: SortKey; onSort?: (c: string) => void; right?: boolean;
-}) {
-  const on = sort?.col === col;
-  if (!onSort) return <span className={right ? "r" : undefined} title={title}>{label}</span>;
-  return (
-    <span className={right ? "r" : undefined} role="columnheader" aria-sort={on ? (sort!.up ? "ascending" : "descending") : "none"}>
-      <button type="button" className="v12r-sort" onClick={() => onSort(col)} title={title ? `${title}\nClick to sort` : "Click to sort"}
-        data-testid={`sessions-sort-${col}`}>
-        {label}{on ? (sort!.up ? " ▲" : " ▼") : ""}
-      </button>
-    </span>
-  );
-}
-
-function SessionList({ rows, hasValue, frequency, selected, onPick, valueKind, unit, valueLabel = "Value", valueFull, extra = [], sort, onSort }: {
-  rows: SessionRow[]; hasValue: boolean; frequency: boolean; selected: number | null;
-  onPick: (i: number) => void;
-  valueKind?: string | null;
-  unit?: string | null;
-  valueLabel?: string;
-  valueFull?: string;
-  extra?: ExtraColumn[];
-  sort?: SortKey;
-  onSort?: (col: string) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const v = useVirtualizer({ count: rows.length, getScrollElement: () => box.current, estimateSize: () => ROW_H, overscan: 14 });
-  // the group(s) each session is in, when the server sends them (`groups` on a row): a study comparing groups listed its
-  // sessions with no way to tell a red open from another day (users r1 #275, #299). Never worked out here.
-  const groupsOf = (r: unknown): string[] | null => (Array.isArray((r as { groups?: unknown }).groups) ? (r as { groups: string[] }).groups : null);
-  const hasGroups = rows.some((r) => groupsOf(r) !== null);
-  const cols = useMemo(() => ["minmax(120px, 1.2fr)", "70px", ...(hasGroups ? ["minmax(120px, 1.4fr)"] : []), ...(frequency ? ["minmax(90px, 1fr)"] : []),
-    ...(hasValue ? ["minmax(120px, 1.2fr)"] : []), ...extra.map(() => "minmax(120px, 1.2fr)")].join(" "), [frequency, hasValue, hasGroups, extra]);
-  return (
-    <div ref={box} className="v12-tbox v12r-vbox" style={{ maxHeight: 440 }} data-testid="session-list">
-      <div className="v12r-vrow head" style={{ gridTemplateColumns: cols }}>
-        <SortHead col="date" label="Date" sort={sort} onSort={onSort} /><span>Day</span>{hasGroups && <span>Group</span>}
-        {frequency && <SortHead col="outcome" label="Happened" title={valueFull} sort={sort} onSort={onSort} />}
-        {hasValue && <SortHead col="value" label={valueLabel} title={valueFull} sort={sort} onSort={onSort} right />}
-        {extra.map((c) => <SortHead key={c.key} col={c.key} label={c.label} title={c.full} sort={sort} onSort={onSort} right />)}
-      </div>
-      <div style={{ height: v.getTotalSize(), position: "relative" }}>
-        {v.getVirtualItems().map((it) => {
-          const r = rows[it.index];
-          return (
-            <button key={it.key} className={`v12r-vrow${selected === it.index ? " sel" : ""}`} data-testid="session-row"
-              style={{ gridTemplateColumns: cols, position: "absolute", top: 0, left: 0, right: 0, height: ROW_H,
-                transform: `translateY(${it.start}px)` }}
-              onClick={() => onPick(it.index)}>
-              <span>{fmtDate(r.date)}</span>
-              <span className="mute">{weekday(r.date)}</span>
-              {hasGroups && <span className="v12r-wrap" data-testid="session-group">{groupsOf(r)?.length ? groupsOf(r)!.join(", ") : "none"}</span>}
-              {frequency && <span>{OUTCOME_WORD[r.outcome] ?? r.outcome ?? "—"}</span>}
-              {hasValue && <span className="r">{r.value === null || r.value === undefined ? "—" : valueIn(valueKind, r.value, unit)}</span>}
-              {extra.map((c) => {
-                const x = c.byDate.get(r.date);
-                return <span key={c.key} className="r" data-testid="session-more-value">{c.ready ? (ok(x) ? valueIn(c.kind, x, c.unit) : "—") : "…"}</span>;
-              })}
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
 
 /* ------------------------------------------------------------------------------------------------ what was left out */

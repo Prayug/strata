@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Blocks, Plus, Sigma, Trash2 } from "lucide-react";
+import { Blocks, Plus, Sigma } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
+import { C, EChart } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Stat, StatusDot, SyntheticBadge, Warnings, type Col } from "@/components/common";
 import { Button, Field, NumInput, Segmented, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";

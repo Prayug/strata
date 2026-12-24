@@ -359,4 +359,3 @@ export function Notebook({ sid }: { sid: string }) {
   );
 }
 
-export default Notebook;

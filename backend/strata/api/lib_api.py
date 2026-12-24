@@ -147,13 +147,19 @@ def lib_bars(symbol: str, date: str):
 
 
 @router.get("/api/lib/compare")
-def lib_compare(ids: str, commission: Optional[float] = None, slippage_percent: Optional[float] = None, slippage_dollars: Optional[float] = None):
+def lib_compare(ids: str, commission: Optional[float] = None, slippage_percent: Optional[float] = None, slippage_dollars: Optional[float] = None,
+                without: Optional[str] = None, off: Optional[str] = None):
+    """`without`: days (YYYY-MM-DD, separated by commas) left out of every figure, at most twenty; `off`: ids that keep their place
+    in the list and are left out of every figure."""
+    from strata.api.plan_api import _kit
     costs = {"commission_per_contract": _cost(commission, "commission"), "slippage_percent": _cost(slippage_percent, "slippage_percent"),
              "slippage_dollars": _cost(slippage_dollars, "slippage_dollars")}
     given = {k: v for k, v in costs.items() if v is not None}
-    for rid in ids.split(","):
-        _no_futures(rid.strip())
-    return _answer(lambda: L.compare_view(ids.split(","), given or None))
+    if any(_future(rid.strip()) is not None for rid in ids.split(",")):
+        raise HTTPException(422, "One of these is a futures backtest. This page compares option and share backtests; a futures result is opened on its own page.")
+    days = [d.strip() for d in (without or "").split(",") if d.strip()][:20]
+    store = lambda sym: [str(d)[:10] for d in _kit().store.read_daily(sym)["date"].to_list()]  # noqa: E731
+    return _answer(lambda: L.compare_view(ids.split(","), given or None, days, store, [i.strip() for i in (off or "").split(",") if i.strip()]))
 
 
 @router.get("/api/lib/stream")

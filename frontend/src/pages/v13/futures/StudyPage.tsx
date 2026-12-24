@@ -164,4 +164,3 @@ export function StudyPage({ r }: { r: FResult }) {
   );
 }
 
-export default StudyPage;

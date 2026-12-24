@@ -8,10 +8,10 @@
 import { useMemo } from "react";
 import { EChart } from "@/components/charts/EChart";
 import { useWidth } from "@/pages/v8/chartkit";
-import { int, money, moneyAxis } from "../format";
-import { CHART, ECHARTS_TOOLTIP, T } from "../theme";
-import { Problem } from "../ui";
-import { straddleNote } from "../charts/Histogram";
+import { int, money, moneyAxis } from "@/pages/v12/format";
+import { CHART, ECHARTS_TOOLTIP, T } from "@/pages/v12/theme";
+import { Problem } from "@/pages/v12/ui";
+import { straddleNote } from "@/pages/v12/charts/Histogram";
 
 export function SharedHistogram({ edges, counts, xMin, xMax, height = 190, testid }: {
   edges: number[]; counts: number[]; xMin: number; xMax: number; height?: number; testid?: string;
@@ -66,4 +66,3 @@ export function SharedHistogram({ edges, counts, xMin, xMax, height = 190, testi
   );
 }
 
-export default SharedHistogram;
