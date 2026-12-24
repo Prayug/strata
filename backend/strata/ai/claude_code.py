@@ -710,7 +710,8 @@ def start(text: str, conversation: str | None = None, request: str | None = None
             s = db.create_session(text[:80], {"engine": ENGINE, "claude_session": str(uuid.uuid4())})
         sid = s["id"]
         _reconcile(sid)
-        n = len(_turn_messages(sid)) + 1
+        before = _turn_messages(sid)
+        n = len(before) + 1
         try:
             model = _arg_setting("claude_code.model", "opus")
         except ValueError:
@@ -720,7 +721,8 @@ def start(text: str, conversation: str | None = None, request: str | None = None
         msg = db.add_message(sid, "assistant", "turn", turn)
         run = {"sid": sid, "msg_id": msg["id"], "turn": turn, "events": [], "lock": threading.Lock(), "finished": False,
                "proc": None, "stop_reason": None, "data_dir": data_dir, "t0": time.monotonic(), "since": _parse_time(turn["started"]),
-               "seen": set(), "batches": {}, "outside": set(), "proc_done": False, "answered": False,
+               "seen": {rid for m in before for rid in m["content"].get("results") or []},  # no result of an earlier turn is found again
+               "batches": {}, "outside": set(), "proc_done": False, "answered": False,
                "store_lock": threading.Lock(), "stored": False}
         _RUNS[sid] = run
     threading.Thread(target=_run_turn, args=(run, text), name=f"claude-code-{sid}", daemon=True).start()
@@ -1277,9 +1279,11 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
             step["done"] = min(step["total"], max(step.get("done") or 0, len(set(ids))))
         if not failed:
             run["turn"]["rests_on"] = list(dict.fromkeys([*(run["turn"].get("rests_on") or []), *st.get("reads", {}).get(step["id"], [])]))
-        # the watcher finds the results of a batch as they are stored; they stand in the order in which they were asked for
-        had, asked = run["turn"]["results"], iter([i for i in dict.fromkeys(ids) if i in run["turn"]["results"]])
-        run["turn"]["results"] = [next(asked) if i in ids else i for i in had]
+        # the watcher finds new results as they are stored, and never one that was stored before and is given again: they stand in the
+        # order in which they were asked for
+        had = run["turn"]["results"]
+        asked = iter(dict.fromkeys(ids))
+        run["turn"]["results"] = [next(asked) if i in ids else i for i in [*had, *(i for i in dict.fromkeys(ids) if i not in had)]]
     _emit(run, {"type": "step", "step": dict(step)})
     if batch is not None and "total" in step:
         _emit(run, _progress(step))

@@ -354,6 +354,7 @@ if do.get("hangs"):
     time.sleep(60)
 for i, (tool, given, answer) in enumerate(do.get("calls", [])):
     out({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": f"t{i}", "name": "mcp__strata__" + tool, "input": given}]}})
+    time.sleep((do.get("waits") or [0])[min(i, len(do.get("waits") or [0]) - 1)])
     out({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": answer if isinstance(answer, str) else json.dumps(answer), "is_error": isinstance(answer, str)}]}})
 out({"type": "result", "subtype": "success", "is_error": False, "result": do.get("say", "Written words."), "session_id": sess})
 '''
@@ -614,6 +615,35 @@ def test_several_backtests_of_one_answer_stand_in_the_order_they_were_asked_for(
     talk({"calls": [["run_study", {}, _keep(folder, CLOSES, PLANS["study"], "h", percent=50.0)], ["run_backtests", {"plans": [{}, {}, {}]}, {"results": runs}]], "say": "Three."})
     sid = CC.start("Three exits side by side")["conversation"]
     assert wait(sid)["turns"][0]["results"] == [CLOSES, QQQ, FIRST, AT_ELEVEN]
+
+
+def test_a_backtest_that_was_already_stored_keeps_its_place_among_those_that_were_asked_for_with_it(talk, tmp_settings):  # noqa: F811
+    """Five slippage settings, of which 3% had been run before: it is given again, and stands third, not last."""
+    folder = tmp_settings / "plan_results"
+    old, a, b = _keep(folder, FIRST, PLANS["call"], "h", net_pnl=1.0), _keep(folder, QQQ, PLANS["call"], "h", net_pnl=2.0), _keep(folder, AT_ELEVEN, PLANS["call"], "h", net_pnl=3.0)
+    for rid in (QQQ, AT_ELEVEN):  # the two that are new are found by the watcher before the tool has answered
+        head = json.loads((folder / f"{rid}.head.json").read_text())
+        (folder / f"{rid}.head.json").write_text(json.dumps({**head, "created": "2099-01-01T00:00:00+00:00", "origin": {"conversation": "?", "batch": {"id": "b", "index": 0, "of": 3}}}))
+    talk({"waits": [1.6], "calls": [["run_backtests", {"plans": [{}, {}, {}]}, {"results": [a, old, b]}]], "say": "Three."})
+    sid = CC.start("Three settings")["conversation"]
+    for rid in (QQQ, AT_ELEVEN):
+        p = folder / f"{rid}.head.json"
+        p.write_text(p.read_text().replace('"conversation": "?"', f'"conversation": "{sid}"'))
+    assert wait(sid)["turns"][0]["results"] == [QQQ, FIRST, AT_ELEVEN]
+
+
+def test_a_result_of_the_question_before_is_not_taken_for_one_of_this_question(talk, tmp_settings):  # noqa: F811
+    """It was stored in the very second in which the next question was asked: what was only read is no result of this turn."""
+    folder = tmp_settings / "plan_results"
+    a = _keep(folder, FIRST, PLANS["call"], "h", net_pnl=-9835.44)
+    talk({"calls": [["run_backtest", {}, a]], "say": "It lost."}, {"waits": [1.6], "calls": [["get_result", {"result_id": FIRST}, a]], "say": "It lost $9,835.44."})
+    sid = CC.start("Buy a call")["conversation"]
+    wait(sid)
+    head = json.loads((folder / f"{FIRST}.head.json").read_text())
+    (folder / f"{FIRST}.head.json").write_text(json.dumps({**head, "created": "2099-01-01T00:00:00+00:00", "origin": {"conversation": sid}}))
+    CC.start("Why?", sid)
+    t = wait(sid)["turns"][1]
+    assert t["results"] == [] and t["rests_on"] == [FIRST] and t["changes"] == []
 
 
 def test_what_cannot_be_worked_out_about_a_turn_never_costs_the_answer(talk, two_runs, monkeypatch):

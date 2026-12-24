@@ -188,7 +188,7 @@ _SCALE = {"k": (1e3, 3), "thousand": (1e3, 3), "m": (1e6, 6), "million": (1e6, 6
 _HEDGE = (r"(?:(?:about|around|roughly|nearly|almost|approximately|over|under|some|another|a further|only|just|exactly|a total of|as much as|up to|at least|at most|more than|less than"
           r"|an average of|on average|a net|net|a)\s+)*")
 _LINK = r"[^.;:!?\d$]{0,30}?(?:\s*[:=]|\s(?:was|were|is|are|of|came to|comes to|totall?ed|reached))\s+"
-_LOST = re.compile(r"(?:\b(?:lost|lose|loses|losing|down|fell|falls|dropped|declined|gave back)(?:\s+by)?\s+|(?<!stop )(?<!stop-)\bloss(?:es)?\b" + _LINK + ")" + _HEDGE + "$", re.I)
+_LOST = re.compile(r"(?:\b(?:lost|lose|loses|losing|down|fell|falls|dropped|declined|gave back|(?:g[ai]ve[sn]?|giving|ate|eats?|eaten|eating|used?|uses|using|took|takes?|taken|burn(?:s|t|ed)?) up)(?:\s+by)?\s+|(?<!stop )(?<!stop-)\bloss(?:es)?\b" + _LINK + ")" + _HEDGE + "$", re.I)
 _MADE = re.compile(r"(?:\b(?:made|make|makes|making|gained|gains|earned|earns|won|returned|returns|netted|yielded|banked|ahead|up|rose)(?:\s+by)?\s+|\b(?:profit|gain)s?\b"
                    + _LINK + ")" + _HEDGE + "$", re.I)
 _A_LOSS = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:loss(?:es)?\b|in the red\b|under\s?water\b|down\b(?!\s+(?:to|from|by)\b))", re.I)
@@ -242,15 +242,15 @@ def _around(t: str, a: int, b: int) -> tuple[str, str, str]:
     return t[start:a], t[b:end], t[start:end]
 
 
-def _table(t: str, at: int) -> str:
-    """Of a figure in a table: its row and the table's first line, which say what it is. "" anywhere else."""
+def _table(t: str, at: int) -> tuple[str, str]:
+    """Of a figure in a table: the table's first line and its own row, which say what it is. Nothing anywhere else."""
     a, b = t.rfind("\n", 0, at) + 1, t.find("\n", at)
     row = t[a:b if b >= 0 else None]
     if row.count("|") < 2:
-        return ""
+        return "", ""
     while a > 0 and "|" in t[(up := t.rfind("\n", 0, a - 1) + 1):a]:
         a = up
-    return t[a:t.find("\n", a) if "\n" in t[a:] else None] + " " + row
+    return t[a:t.find("\n", a) if "\n" in t[a:] else None], row
 
 
 def _dates(t: str, out: list[Figure]) -> str:
@@ -325,7 +325,7 @@ def read(text: Any) -> list[Figure]:
         if not m["frac"] and not scale and _ROUGHLY.search(before):  # "about $9,800", "nearly $8,000", "about 45%": round on purpose
             digits = m["whole"].replace(",", "")
             tol = max(tol, 2.0 if kind == "pct" and value % 5 == 0 else min(0.5 * 10 ** (len(digits) - len(digits.rstrip("0"))), 0.07 * value))
-        out.append(Figure(raw, value, tol, kind, _sign(m, kind, before, after, sentence, _table(t, m.start())), plain and not kind, m.span()))
+        out.append(Figure(raw, value, tol, kind, _sign(m, kind, before, after, sentence, " ".join(_table(t, m.start())).strip()), plain and not kind, m.span()))
     return sorted(out, key=lambda f: f.at)
 
 
@@ -346,6 +346,8 @@ def _in_words(text: str) -> list[tuple[str, float | None, float | None]]:
 
 # ----------------------------------------------------------------------------- the check
 _SINGLE = re.compile(r"\b(?:trade|day|session|entry|entered|exit|exited|bought|sold|filled|strike|expired|worst|best|largest|smallest|biggest|single)\b", re.I)
+_ONE_EACH = re.compile(r"\b(?:trade|day|date|session)\b", re.I)  # the first line of a table with one day or trade in each row
+_FEW_OF_FEW = re.compile(r"\s*(?:out of|of|in)\s+\d\b(?![.,]?\d|\s?%)", re.I)  # "3 of 4 months": a result holds some 3, which says nothing
 _CHART = re.compile(r"[^.!?\n]*(?:\b(?:chart|graph|plot|curve|picture)s?\s+(?:above|below|shows?|makes?|reveals?|looks?|illustrates?|confirms?|tells?)\b"
                     r"|\b(?:see|seen|shown|visible|displayed|plotted|looking)\s+(?:\w+\s+){0,3}?(?:in|on|at|from)\s+the\s+(?:\w+\s+){0,3}?(?:chart|graph|plot|curve|picture|figure)s?\b"
                     r"|\b(?:in|on|from) the (?:chart|graph|plot|picture)s? (?:above|below)\b)[^.!?\n]*[.!?]?", re.I)
@@ -435,12 +437,13 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
         counts, kinds = bool(_COUNTED.match(after)), None
         if f.whole and counts and not _ON_AVERAGE.search(sentence):  # "3 of 4 years": a count is that count, and no 3.2%
             f, kinds = f._replace(tol=0.0 if f.tol == 0.5 else f.tol), ("bare", "num")
-        # what stands only in the row of one trade or day is looked for when the sentence is about one; how many trades there were is never found there
-        places = homes + (singles if _SINGLE.search(sentence) and not (f.whole and counts) else [])
+        # what stands only in the row of one trade or day is looked for when the sentence (or the first line of the table) is about one; how many
+        # trades there were is never found there
+        places = homes + (singles if (_SINGLE.search(sentence) or _ONE_EACH.search(_table(text, f.at[0])[0])) and not (f.whole and counts) else [])
         small = f.value < 10 and f.tol in (0.0, 0.5) and f.unit != "pct"  # too small to tell from any other 3
         here = {h.rid for h in places if h.has(f, f.sign, kinds)} or ({""} if top.has(f, 0, ("any",)) else set())
         if small:
-            if not here and (f.unit or counts):
+            if (f.unit or counts) and (not here or _FEW_OF_FEW.match(after)):
                 unsure.append(_phrase(text, f))
         elif here:
             checked += 1

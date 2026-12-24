@@ -36,6 +36,7 @@ def verdict(text: str, numbers) -> str:
 HOLDS = [  # every one is true of the result; a flag here would be a false alarm
     "The net was $-7,747.", "The net was -$7,747.", "The net was −$7,747.", "The net was –$7,747.", "It lost $7,747.", "It lost 7747USD.", "It lost 7,747 dollars.", "A loss of $7,747.", "A $7,747 loss.", "Net loss: $7,747.",
     "The loss was $7,747.", "It ended $7,747 in the red.", "($7,747) after costs.", "It lost about $7,700.", "It lost nearly $8,000.", "It lost 7.7k.", "It lost $7.7 thousand.", "It is down $7,747.",
+    "The one that sells early gives up $7,747 in all.", "It gave up about $7,750.", "It ate up $7,747 of the account.",
     "| Net | -$7,747 |", "| Net loss | $7,747 |", "| | Net | Trades |\n|---|---|---|\n| SPY | -$7,747 | 99 |",
     "The average trade was -$78.25.", "It lost $78 a trade.", "Each trade lost $78.25 on average.", "The average trade cost $78.25.",
     "It won 44.4% of the time.", "It won 44.4 percent of the time.", "It won 44 per cent of the time.", "It won 44% of its trades.", "It lost money, although 44% of the trades made some.", "About 45% of the trades won.", "The win rate fell to 44.4%.",
@@ -77,6 +78,12 @@ def test_a_figure_with_another_number_sign_or_unit_is_flagged(text, result):
 @pytest.mark.parametrize("text,said", NOT_DECIDED)
 def test_what_cannot_be_decided_is_listed_as_it_is_written(text, said):
     assert F.figures_check(text, pool(LOSS)).get("not_checked") == [said]
+
+
+def test_a_share_of_two_small_counts_is_not_taken_for_checked_because_a_result_holds_a_three_somewhere():
+    many = pool({"result_id": RID, "figures": {"trades": 99, "legs": 3, "open": 4, "wins": 9}})
+    assert F.figures_check("It lost in 3 of 4 months.", many).get("not_checked") == ["3 of 4 months"]
+    assert "not_checked" not in F.figures_check("It won 9 of 99 trades with 3 legs.", many)
 
 
 @pytest.mark.parametrize("text", NO_FIGURE)
@@ -127,6 +134,9 @@ def test_a_count_that_stands_only_in_the_row_of_one_trade_is_not_found_but_an_am
         "checked": 4, "not_found": [], "in": [{"id": ONE, "figures": ["4 March 2025", "480", "$5.20", "$1,311.35"]}]}
     assert F.figures_check("In total it made $1,311.35.", p)["not_found"] == ["$1,311.35"], "one trade's profit is not the total"
     assert F.figures_check("The worst trade made $654.50.", p)["sign"] == ["$654.50"]
+    # a table of single days says so in its first line; a table of results does not, and one trade's profit is none of its totals
+    assert F.figures_check("| Day | Result |\n|---|---:|\n| 2025-03-04 | $1,311.35 |\n| 2025-04-09 | -$654.50 |", p)["not_found"] == []
+    assert F.figures_check("| Exit | Net |\n|---|---:|\n| 11:00 | $1,311.35 |", p)["not_found"] == ["$1,311.35"]
     # one trade read by itself (get_trade) is a row like the others, although it stands under the key "trade"
     assert F.figures_check("That trade made $90.10.", pool({"result_id": ONE, "trade": {"net_pnl": 90.1}}, rows=True))["not_found"] == []
 
