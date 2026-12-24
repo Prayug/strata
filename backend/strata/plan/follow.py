@@ -452,7 +452,9 @@ def _lacks(node, days: list[date], store) -> dict[date, str]:
                 elif (c - spans[d][1] - 1) * 60 > LATE:
                     out[d] = f"the stored {sym} prices end at {_clock(spans[d][1] + 1)} New York time"
     from strata.plan import backtest as B, prices as P, starters as ST, validate as V
-    if node.kind == "backtest" and (mode := P.price_mode(node, store)[0]) in ("intraday", "end_of_day"):
+    # which option prices a strategy reads can depend on its days: asked for the days that are calculated
+    mode = P.price_mode(node.model_copy(update={"period": node.period.model_copy(update={"start": days[0], "end": days[-1]})}), store)[0] if node.kind == "backtest" else None
+    if mode in ("intraday", "end_of_day"):
         known = B.option_sessions(store, node.symbol, mode)[1]
         for d in days:  # a calculation ends with the last session that has option prices: of the later ones it does not say whether there was an entry
             if d not in out and (not known or d > known[-1]):
