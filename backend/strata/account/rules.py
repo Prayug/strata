@@ -207,7 +207,7 @@ def reading(r: Rules) -> str:
         s.append(f"Daily loss limit: when a day's closed result plus the unrealised result of the open trade is down {_money(r.daily_loss_limit.amount)}, {what}.")
     if r.position_limit is not None:
         what = "is not taken" if r.position_limit.over_limit == "reject_trade" else "ends the account"
-        s.append(f"Position limit: a trade that would put more than {r.position_limit.contracts:g} contracts on at one time {what}.")
+        s.append(f"Position limit: a trade that would put more than {r.position_limit.contracts:g} contract{'' if r.position_limit.contracts == 1 else 's'} on at one time {what}.")
     over = "It fails if it has not passed after" if r.profit_target is not None else "It ends, as a failure, after"  # with no target nothing passes
     if r.max_trading_days is not None:
         s.append(f"{over} {_count(r.max_trading_days)} with a trade; days without a trade are not counted.")

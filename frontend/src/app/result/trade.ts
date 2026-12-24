@@ -9,7 +9,7 @@ const stop = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`
 const DASH = "—";
 
 /* ------------------------------------------------------------------------------------------------ shared words */
-/** One leg as a trade row may carry it (engine 7.1.0 view models; absent before). */
+/** One leg as a trade row may carry it (engine 7.1.0 view models; absent before). `contracts` counts the whole trade, every unit of it. */
 export interface RowLeg { side?: string; contracts?: number; strike?: number; right?: string; kind?: string }
 /** A trade row with the optional fields a later view model may add: how late the exit was, how old its price was, the legs. */
 export type Row = TradeRow & {
@@ -59,6 +59,12 @@ export function exitKindWords(kind: string, label?: string | null): string {
   return kind === "on_time" ? EXIT_WORDS.on_time : label || EXIT_WORDS[kind] || String(kind || "");
 }
 
+/** The same after "the 13 trades": "closed on the next session", but "settled at expiration", which is a verb of its own. */
+export const closedHow = (kind: string, label?: string | null): string => {
+  const words = exitKindWords(kind, label);
+  return /^(settled|held|closed)\b/.test(words) ? words : /^no /.test(words) ? `with ${words}` : `closed ${words}`;
+};
+
 /** "40 seconds", "9 minutes", "1 minute 30 seconds", "2 hours 5 minutes". */
 export function span(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
@@ -74,6 +80,12 @@ export function lateWords(delaySeconds: number | null | undefined, sessionsLate:
   if (ok(sessionsLate) && sessionsLate >= 1) return sessionsLate === 1 ? "the next session" : `${int(sessionsLate)} sessions later`;
   if (ok(delaySeconds) && delaySeconds > 0) return `${span(delaySeconds)} later`;
   return null;
+}
+
+/** What an exit was priced from: a recorded trade, the day's one quote, or a model. */
+function pricedAs(v: TradeView): "trade" | "quote" | "model" {
+  const of = new Set(v.legs.filter((l) => (l.kind ?? "option") === "option").map((l) => (l as { price_source?: string }).price_source));
+  return of.size === 1 && of.has("model") ? "model" : of.size === 1 && of.has("quote") ? "quote" : "trade";
 }
 
 /** "a trade recorded in that minute" / "a trade 3 minutes old". */
@@ -124,7 +136,7 @@ export function tradedWords(r: Row): string {
   const legs = (r.legs ?? []).filter(Boolean);
   if (legs.length > 1) {
     return legs.map((l) => {
-      const q = ok(l.contracts) ? Math.abs(l.contracts) * (ok(r.units) ? r.units : 1) : null;
+      const q = ok(l.contracts) ? Math.abs(l.contracts) : null;
       if (l.kind && l.kind !== "option") return `${q !== null ? int(q) : ""} shares ${l.side === "sell" ? "sold" : "bought"}`.trim();
       return `${q !== null ? `${int(q)} x ` : ""}${num(l.strike, 2)} ${rightWord(l.right)} ${l.side === "sell" ? "sold" : "bought"}`;
     }).join(", ");
@@ -142,11 +154,10 @@ export function tradedWords(r: Row): string {
 /* ------------------------------------------------------------------------------------------------ one trade */
 type Leg = TradeView["legs"][number];
 
-/** How many contracts of a leg the trade held (the row's count for a single leg, else the leg's own count). */
+/** How many contracts of a leg the trade held: the leg's own count, which is of every unit of the position already. */
 export function countOf(v: TradeView, leg: Leg): number {
-  const units = ok((v.row as Row).units) ? (v.row as Row).units! : ok(leg.units) ? leg.units : 1;
   if (v.legs.length === 1 && ok(v.row.contracts)) return v.row.contracts;
-  const c = Math.abs(Number(leg.contracts)) * units;
+  const c = Math.abs(Number(leg.contracts));
   return ok(c) ? c : 1;
 }
 
@@ -207,7 +218,12 @@ export function closedSentence(v: TradeView): string {
   const label = e.label || EXIT_WORDS[e.kind] || e.kind;
   const asked = clock(e.requested_time), filled = clock(e.filled_time);
   const age = exitAge(v);
-  const several = v.legs.length > 1;
+  const several = v.legs.length > 1, of = pricedAs(v);
+  if (of !== "trade" && e.kind !== "settlement" && e.kind !== "unavailable") {
+    const late = e.kind === "delayed" ? lateWords(e.delay_seconds, e.sessions_late ?? (v.row as Row).exit_sessions_late) : null;
+    const from = of === "model" ? "at a modeled price: nobody is known to have traded there" : "at that day's end-of-day quote";
+    return `Closed ${filled ? `at ${filled}, ` : ""}${late ? `${late.replace(/ later$/, "")}, later than planned, ` : e.kind === "on_time" ? "on time (at the minute its exit rule chose), " : ""}${from}.`;
+  }
   switch (e.kind) {
     case "on_time":
       return `Closed ${filled ? `at ${filled}` : ""}${filled ? ", " : ""}on time (at the minute its exit rule chose), ${age !== null

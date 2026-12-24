@@ -295,7 +295,9 @@ calendar limit that assumption is stated with the figures.
 `account_simulate`, `account_pass_rate`, `account_monte_carlo`: plain JSON in and out, each taking `trades` or the
 `result_id` of a stored backtest. **What a stored Strata options backtest gives:** entry and exit time, net `pnl`, costs
 (commissions + slippage), contracts (summed over the legs), and `mfe`/`mae` of the whole position at the engine's mark
-times, valued at **mid prices** after the entry commission. No per-bar marks. So the level is mae/mfe only: intraday rules
+times, valued at **mid prices** after the entry commission. A result stored before V14 can hold a worst or a best that its
+strikes do not allow (each option at its own last trade): it is taken at the most the position could lose or make, and the
+answer says of how many trades (`worst_and_best_held`). No per-bar marks. So the level is mae/mfe only: intraday rules
 come as bounds, and mid valuation is kinder than the bid/ask a forced close would get. Each trade counts toward the
 New York session date of its exit; the session date of its entry is passed as `entry_trade_date`, so a position held
 overnight spans days (above). A futures backtest's trades carry the engine's own `entry_trade_date` (futures trade dates

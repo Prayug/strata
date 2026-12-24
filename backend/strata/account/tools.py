@@ -9,7 +9,9 @@ costs, its contracts (summed over the legs) and `mfe`/`mae`: the best and worst 
 the engine's mark times, valued at mid prices after the entry commission. There are no per-bar marks. So the level of detail
 is mae/mfe: the intraday rules are bounded (a conservative and an optimistic reading) rather than decided, and the mid-price
 valuation is kinder than what closing the position would have fetched, so the conservative reading is not a worst case for
-the bid/ask actually paid. The trade counts toward the New York session date of its exit, when its result is realised; the
+the bid/ask actually paid. A result stored before the engine held those values to what options that expire together can be
+worth together (V14, round 3) can carry a worst or a best that no position of its strikes can have: such a value is taken here
+at the most the position can lose or make, and the answer says of how many trades. The trade counts toward the New York session date of its exit, when its result is realised; the
 New York session date of its entry is passed as `entry_trade_date`, so a position held overnight is known to span days (the
 simulator then reports an account under a daily loss limit or an end-of-day trailing drawdown that took one as not decided).
 """
@@ -25,6 +27,7 @@ from strata.account.montecarlo import METHODS, monte_carlo
 from strata.account.passrate import KINDER_ONLY, pass_rate, share, weekdays_in
 from strata.account.rules import RulesError
 from strata.account.simulate import PathError, simulate
+from strata.engine.margin import stood_between
 
 NY = ZoneInfo("America/New_York")
 DETAIL_OF_STORED = ("Stored backtest trades carry mae/mfe only (the best and worst unrealised result of the whole position at the engine's mark times, at mid "
@@ -47,8 +50,29 @@ def _utc(v: Any) -> str:
     return (d if d.tzinfo else d.replace(tzinfo=NY)).astimezone(timezone.utc).isoformat()
 
 
-def trades_from_stored(stored: list[dict]) -> list[dict]:
-    """The trade path of a stored backtest's trades (`_trades` of a plan result, or a run's trades.json)."""
+def _fee_of(rec: dict) -> float:
+    """What the stored backtest paid a contract to enter, in commission."""
+    fee = ((rec.get("plan") or {}).get("costs") or {}).get("commission_per_contract") if isinstance(rec.get("plan"), dict) else None
+    return float(fee) if isinstance(fee, (int, float)) else 0.0
+
+
+def _possible(t: dict, fee: float) -> tuple[Any, Any, bool]:
+    """(best, worst while open, whether one of them had to be held to what the position can make or lose)."""
+    mfe, mae, between = t.get("mfe"), t.get("mae"), stood_between(t, fee)
+    if between is None or mfe is None or mae is None:
+        return mfe, mae, False
+    lo, hi = between
+    return min(mfe, hi), max(mae, lo), mae < lo - 0.01 or mfe > hi + 0.01
+
+
+def _held_words(stored: list[dict], fee: float) -> str:
+    n = sum(_possible(t, fee)[2] for t in stored)
+    return (f"In {f'{n:,} of its {len(stored):,} trades' if len(stored) > 1 else 'its only trade'} the stored worst or best while open is more than the position could lose or make, because each option "
+            "was taken at its own last trade. Here it counts as the most that was possible.") if n else ""
+
+
+def trades_from_stored(stored: list[dict], fee: float = 0.0) -> list[dict]:
+    """The trade path of a stored backtest's trades (`_trades` of a plan result, or a run's trades.json); `fee` is the commission a contract paid to enter."""
     out = []
     for t in stored:
         if t.get("entry_time") is None or t.get("exit_time") is None or t.get("pnl") is None:
@@ -58,7 +82,7 @@ def trades_from_stored(stored: list[dict]) -> list[dict]:
         entry_ny = datetime.fromisoformat(str(t["entry_time"]))
         entry_ny = (entry_ny if entry_ny.tzinfo else entry_ny.replace(tzinfo=NY)).astimezone(NY)
         contracts = sum(abs(float(l.get("contracts") or 0)) for l in t.get("legs") or [] if l.get("kind", "option") == "option") or float(t.get("units") or 1)
-        mfe, mae = t.get("mfe"), t.get("mae")
+        mfe, mae, _ = _possible(t, fee)
         out.append({"entry_time": _utc(t["entry_time"]), "exit_time": _utc(t["exit_time"]), "trade_date": exit_ny.date().isoformat(),
                     "entry_trade_date": entry_ny.date().isoformat(),
                     "pnl": round(float(t["pnl"]), 4), "costs": round(float(t.get("commissions") or 0) + float(t.get("slippage") or 0), 4), "contracts": contracts,
@@ -126,8 +150,9 @@ def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[lis
             src["sample"] = (f"A short sample: these trades fall on {len(days)} trade dates in less than a year. Every figure below rests on that one short period; "
                              "report it as a short sample.")
         return path, src
-    path = trades_from_stored(stored)
-    return path, {"source": f"stored backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec), "level_of_detail": DETAIL_OF_STORED,
+    path, held = trades_from_stored(stored, _fee_of(rec)), _held_words(stored, _fee_of(rec))
+    return path, {"source": f"stored backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec),
+                  "level_of_detail": " ".join(x for x in (held, DETAIL_OF_STORED) if x), **({"worst_and_best_held": held} if held else {}),
                   **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
 
 
@@ -203,7 +228,8 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
     _mark_subset(out)
     if head:
         # a short history (the futures sample: about three months) is said in the same breath as the rate, not further down (users r1 #4)
-        say = (out.get("answer") or head.get("say_first") or "") + _say_stale(src) + (" " + src["sample"] if src.get("sample") else "")
+        say = ((out.get("answer") or head.get("say_first") or "") + _say_stale(src) + (" " + src["worst_and_best_held"] if src.get("worst_and_best_held") else "")
+               + (" " + src["sample"] if src.get("sample") else ""))
         head = {"say_first": say, **{k: v for k, v in head.items() if k != "say_first"},
                 "rule": SURVIVAL_RULE if head.get("answer_kind") == "survival" else SUBSET_RULE}
     if isinstance(out.get("control"), dict):

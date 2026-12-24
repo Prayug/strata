@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import date
 
 
 @dataclass
@@ -153,6 +154,49 @@ def max_profit_loss(legs: list[MLeg], shares: float, entry_cash: float) -> tuple
 
 
 MOST_INTEREST = 0.08  # a year: more than any short-term rate of the years for which option prices are stored
+ONE_SESSION = 8 * 3600  # seconds: what settles later than this settles on a later day
+
+
+def least_and_most(legs: list[MLeg], shares: float) -> tuple[float, float]:
+    """The least and the most (dollars) that options which expire at one moment, and shares held with them, can be worth together then, wherever the
+    underlying ends; -inf or inf where nothing bounds them."""
+    ends = [_value_at(legs, shares, S) for S in [0.0, *sorted({l.strike for l in legs})]]
+    slope = shares + sum(l.qty * l.multiplier for l in legs if l.is_call)   # past the highest strike
+    return -math.inf if slope < -1e-9 else min(ends), math.inf if slope > 1e-9 else max(ends)
+
+
+def worth_now(least: float, most: float, seconds: float, dividends: bool) -> tuple[float, float]:
+    """`least_and_most` some time before that moment: what is certain to be received (or owed) later is worth a little less now, by interest. Shares
+    held past the day bring dividends nobody here knows (`dividends`: shares with a put, whose price carries them), so then nothing is too much."""
+    kept = 1 - MOST_INTEREST * max(seconds, 0) / (365 * 86400)
+    return least * kept if least > 0 else least, math.inf if dividends and seconds > ONE_SESSION else most * kept if most < 0 else most
+
+
+def stood_between(trade: dict, per_contract: float = 0.0) -> tuple[float, float] | None:
+    """The least and the most (dollars) a STORED trade can have stood at while it was open, `per_contract` of commission paid to enter it: what its entry
+    brought or paid, and its legs at what those that expire together can be worth together, or at what they were closed at. None where nothing bounds it.
+    Records made before the marks were held to it (V14, round 3) can lie outside."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    signed = lambda l: (1 if l.get("side") == "buy" else -1) * float(l.get("contracts") or 0)  # noqa: E731
+    options, shares = [l for l in legs if (l.get("kind") or "option") == "option"], sum(signed(l) for l in legs if l.get("kind") == "stock")
+    if len(legs) < 2 or not options or trade.get("hedge") or trade.get("stage_exits") or not isinstance(trade.get("entry_cash"), (int, float)):
+        return None
+    first, at = str(trade.get("entry_date"))[:10], {}
+    for l in options:
+        at.setdefault(str(l.get("expiration"))[:10], []).append(MLeg(str(l.get("right"))[:1].upper() == "C", float(l["strike"]), signed(l), float(l.get("multiplier") or 100), 0.0))
+    if shares and len(at) > 1:
+        return None
+    paid = float(trade["entry_cash"]) - per_contract * sum(abs(signed(l)) for l in options)
+    least = most = paid
+    for day, group in at.items():
+        seconds = max((date.fromisoformat(day) - date.fromisoformat(first)).days * 86400, ONE_SESSION)
+        lo, hi = worth_now(*least_and_most(group, shares), seconds, bool(shares) and any(not l.is_call for l in group))
+        least, most = least + lo, most + hi
+    if not (math.isfinite(least) or math.isfinite(most)):
+        return None
+    out = [signed(l) * float(l.get("multiplier") or 1) * l["exit_mid"] for l in legs if isinstance(l.get("exit_mid"), (int, float))]
+    closed = paid + sum(out) if len(out) == len(legs) else least if math.isfinite(least) else most
+    return min(least, closed), max(most, closed)
 
 
 def outside_its_value(legs: list[MLeg], shares: float, entry_cash: float, years: float = 0.0, tol: float = 1e-6) -> str:

@@ -48,10 +48,12 @@ def test_the_day_that_decides_it_is_named():
 def test_the_range_is_the_wider_of_days_and_weeks():
     diffs = [10, -5, 12, -15, -10, 18, -25, 15, -16]
     plain = stats.mean_interval([float(x) for x in diffs])
-    e = _pair()
-    lo, hi = e["interval_95"]
-    assert hi - lo >= plain["high"] - plain["low"] - 1e-9 and e["p_value"] >= plain["p_value"] - 1e-9
-    assert "Chance alone often gives a gap this size." in e["words"] and e["words"].startswith("Over the 9 days on which both could trade, B ended $1.78 a day ahead of A")
+    t, e = S._interval([float(x) for x in diffs], [d for d in DAYS if d != "2024-01-08"], 0), _pair()
+    lo, hi = t["interval_95"]
+    assert hi - lo >= plain["high"] - plain["low"] - 1e-9 and t["p_value"] >= plain["p_value"] - 1e-9
+    # nine days are too few for a range, and to say anything about chance
+    assert e["interval_95"] is None and e["p_value"] is None
+    assert e["words"] == "Over the 9 days on which both could trade, B ended $1.78 a day ahead of A on average. That is too few days to tell the gap from luck."
 
 
 def test_days_that_were_not_recorded_are_not_guessed():
@@ -148,10 +150,12 @@ def test_a_name_says_what_is_different_and_a_label_that_says_nothing_is_not_used
     ([-10.0, -20.0, -30.0], "All three lost money"), ([10.0, -20.0, -30.0], "Only one of the three made money"),
     ([10.0, 20.0, -30.0], "Two of the three made money"), ([10.0, 20.0, 30.0], "All three made money"),
 ])
-def test_the_lead_counts_who_made_money_and_says_after_costs_only_when_there_were_any(nets, said):
+def test_the_lead_counts_who_made_money_and_says_after_costs_only_when_all_had_any(nets, said):
     none = "No commission and no slippage were counted for any of them, so real accounts would have done worse."
-    paid = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5 if k else 0.0) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
+    paid = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
     assert paid["lead"].startswith(said + " after costs.") and none not in (paid["why"] or "")
+    one = S.page([_run(f"r{k}", {DAYS[0]: x}, fee=1.5 if k else 0.0) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]  # A paid none: not "after costs"
+    assert one["lead"].startswith(said + ".") and "were counted for A, so its total looks better beside the others than it is." in one["why"]
     free = S.page([_run(f"r{k}", {DAYS[0]: x}) for k, x in enumerate(nets)], calendar=CALENDAR)["conclusion"]
     assert free["lead"].startswith(said + ".") and free["why"].endswith(none)
 
@@ -166,7 +170,9 @@ def test_a_strategy_whose_account_ran_out_is_named_beside_the_totals():
 
 
 def test_the_notes_speak_of_this_page_and_not_of_the_older_test():
-    v = S.page([_run("a", A), _run("b", B, ASKED_B), _run("c", {d: 1.0 + k for k, d in enumerate(DAYS)})], calendar=CALENDAR)
+    days = [f"2024-{m:02d}-{d:02d}" for m in (4, 5) for d in range(1, 21)]
+    made = lambda f: {d: f(k) for k, d in enumerate(days)}  # noqa: E731
+    v = S.page([_run("a", made(lambda k: 10.0 * (-1) ** k), days=days), _run("b", made(lambda k: float(k % 7 - 3)), days=days), _run("c", made(lambda k: float(k % 5 - 1)), days=days)], calendar=lambda _s: days)
     text = " ".join(v["notes"])
     assert "3 pairs are looked at here" in text and "$0" in text and "treat sessions as independent" not in text and "not evidence that it will continue" in text
 

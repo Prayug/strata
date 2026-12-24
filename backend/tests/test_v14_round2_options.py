@@ -482,20 +482,27 @@ def last_minute_store(st: MarketStore, days: list[date]) -> None:
     st.write_daily("SPY", minutes_to_daily(df).with_columns(pl.when(pl.col("date") == MON).then(LAST_CENTS).otherwise(pl.col("close")).alias("close")))
 
 
-@pytest.mark.parametrize("collar, most, lost", [(False, 131.0, 137.0), (True, 101.0, 107.0)], ids=["put", "collar"])
-def test_shares_sold_in_the_last_minute_beside_a_put_settled_at_the_official_close_are_a_result(tmp_path, monkeypatch, collar, most, lost):
-    """Shares 500.11 to 499.20, -91; the put 1.20 to 500 - 499.26 = 0.74, -46; the 503 call sold at 0.30 ends worthless, +30. The most it can lose at expiration is
-    500.11 + 1.20 - 500 = 1.31 (or 1.01) a share. The 6.00 beyond it are the six cents between the two closes: said, and no fault."""
+@pytest.mark.parametrize("collar, most, shown", [(False, 131.0, 137.0), (True, 101.0, 107.0)], ids=["put", "collar"])
+def test_shares_held_with_a_put_that_settles_at_the_close_end_at_the_official_close_with_it(tmp_path, monkeypatch, collar, most, shown):
+    """Shares 500.11 to the official 499.26, -85; the put 1.20 to 500 - 499.26 = 0.74, -46; the 503 call sold at 0.30 ends worthless, +30: -131.00 (or -101.00), the
+    most it can lose. Until the third round "close" sold the shares at the last minute's 499.20 beside options settled at 499.26, six dollars more."""
     legs = [leg({"type": "atm"}, "put", "buy", id="put")] + ([leg({"type": "from_leg", "leg": "put", "points": 3}, "call", "sell", id="call")] if collar else [])
     st = closing_auction(tmp_path, monkeypatch)
-    rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=legs, shares=100, entry={"at": ["10:00"]}, exits={"time": "close"}), real_audit=True)
+    p = fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=legs, shares=100, entry={"at": ["10:00"]}, exits={"time": "close"})
+    rec = fx.run(st, p, real_audit=True)
     assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
     f = rec["figures"]
-    assert (round(f["net_pnl"], 2), f["largest_max_loss"], f["trades_beyond_max_loss"], f["largest_loss_beyond_max"]) == (-lost, most, 1, 6.0)
-    said = "its options were settled at the official close and its shares sold at the last minute's price"
-    assert said in " ".join(rec["notes"]) and "slippage in the plan" not in " ".join(rec["notes"])
-    finding = I.beyond_max_loss_finding(rec["_trades"])
-    assert said in finding["text"] and "slippage charged on each leg" not in finding["text"] and "$6.00" in finding["text"]
+    assert (round(f["net_pnl"], 2), f["largest_max_loss"], f["trades_beyond_max_loss"]) == (-most, most, 0)
+    assert "last minute's price" not in " ".join(rec["notes"])
+    # a record that sold them apart is no longer confirmed: at the last minute's price, or by a rule at all
+    t = rec["_trades"][0]
+    apart = {**t, "pnl": -shown, "gross_pnl": -shown, "exit_reason": "time_exit", "exit_cash": t["exit_cash"] - 6.0, "legs": [l if l["kind"] == "option" else {**l, "exit_reason": "time_exit", "exit_price": 499.20, "exit_mid": 499.20, "pnl": l["pnl"] - 6.0} for l in t["legs"]]}
+    checks = {c["name"]: c for c in A.audit(p, [apart], B.moments(p, st)["moments"], st)["checks"]}
+    assert not checks["prices"]["ok"] and "shares closed at 499.2000 when the options were settled; the official close" in checks["prices"]["examples"][0]
+    assert not checks["maximum_loss"]["ok"]
+    # what is stored of the time before still says how it came to lose more
+    finding = I.beyond_max_loss_finding([{**apart, "max_loss": most}])
+    assert "its options were settled at the official close and its shares sold at the last minute's price" in finding["text"] and "$6.00" in finding["text"]
 
 
 def test_a_position_settled_as_a_whole_still_cannot_lose_more_than_its_maximum(tmp_path, monkeypatch):

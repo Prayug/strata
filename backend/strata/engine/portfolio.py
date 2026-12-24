@@ -94,7 +94,11 @@ class Position:
     mfe: float = 0.0
     mae: float = 0.0
     peak_pnl: float = 0.0
+    # mid_value: the open legs at their last prices, each leg on its own. mark_value: what the position is worth, those prices held to what legs that
+    # settle together can be worth together (Backtester._beyond): the account's value and the best and worst result while open are made from it,
+    # targets and stops never (they compare prices)
     mark_value: float = 0.0
+    mid_value: float = 0.0
     close_value: float = 0.0
     shares: float = 0.0  # stock delivered by exercise/assignment awaiting liquidation
     share_cost: float = 0.0
@@ -136,6 +140,7 @@ class Position:
     # first minute it was met in the current wait (cleared when it no longer is); price_exit what the record says of the exit
     price_cross: dict | None = None
     price_exit: dict | None = None
+    settle: tuple | None = None  # (quantities, groups of legs that settle together and their bounds): Backtester._settle_groups
 
     @property
     def is_open(self) -> bool:
@@ -176,7 +181,7 @@ class Position:
         """Profit of the whole position at recorded prices, before slippage and commissions: entry and earlier exits at the recorded
         prices their fills started from, the open legs at `value` (default: the recorded prices a closing fill would start from now)."""
         if value is None:
-            value = self.mark_value if use_mid else self.rec_close_value
+            value = self.mid_value if use_mid else self.rec_close_value
         return self.trigger_entry_cash(use_mid) + self.exit_cash + self.exit_slip + value
 
     def greeks(self) -> tuple[float, float, float, float]:

@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
 from itertools import accumulate
+from pathlib import Path
 from types import SimpleNamespace
 
 from strata.core import calendar as cal
@@ -60,6 +61,7 @@ MAX_UNITS = 1_000_000  # the engine's own cap (100 by default) must never decide
 MAX_ENTRIES_PER_DAY = 10_000
 MAX_AGE = 300  # seconds: "no recorded price within five minutes"
 SMALL_SAMPLE = 30
+RANGE_FROM = 10  # no 95% range of the average from fewer trades than this
 EXAMPLES = 5
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
 # V12: how many times the engine is run again after the moments at which the expiration the plan asks for had not traded by
@@ -169,6 +171,10 @@ def _read_coverage(plan: S.Backtest, store) -> dict:
         out["problems"].append({"path": "period", "message": f"The {what} for {sym} are stored from {first} to {last}; the plan's period "
                                                               f"({_iso(a) or 'the start of the history'} to {_iso(b) or 'the end of the history'}) does not overlap them. "
                                                               "Choose a period inside those dates."})
+        return out
+    if raw := raw_across_a_split(plan, store, start, end):
+        out["problems"].append({"path": "period", "message": f"The stored prices of {sym} were not adjusted for {raw[0]}, so that day would look like {raw[1]}. Import them again, adjusted "
+                                                              "for splits, or test a period that does not reach across that day."})
         return out
     if out["stored"] is not None and not P.served_somewhere(plan, out["stored"], start, end):
         out["problems"].append({"path": _unserved_path(plan, out["stored"], start, end), "message": _unserved_message(plan, out["stored"], store, start, end)})
@@ -335,6 +341,58 @@ def entry_study(plan: S.Backtest, pos: S.Position, at: S.At | None, column: dict
     return st
 
 
+def dollars_in_conditions(plan: S.Backtest) -> bool:
+    """Whether an entry condition holds an amount of dollars: a distance from a price ("$1.00 above the previous close") or a price itself ("above $500")."""
+    def holds(n) -> bool:
+        if isinstance(n, S.Level) and n.points:
+            return True
+        level = getattr(n, "level", None)
+        if isinstance(level, S.Number) and level.value:   # a price that is reached
+            return True
+        if isinstance(n, S.Math) and n.op in ("multiply", "divide"):
+            return False
+        sides = [v for _, v in V.children(n)]
+        return any(isinstance(v, S.Number) and v.value for v in sides) and any(V.kind(v) in (V.PRICE, V.POINTS) for v in sides)
+    conditions = [*plan.entry.where, *([plan.entry.trigger] if plan.entry.trigger else []), *(c for pos in plan.alternatives() for c in pos.when)]
+    return any(holds(n) for c in conditions for _, n in V.walk(c))
+
+
+def _stretches(plan: S.Backtest, store, start: date, end: date) -> list[tuple[date, date, float]]:
+    """The tested period, cut where the shares changed when that matters to its conditions: (first day, last day, how many of today's shares one share of those days
+    has become). Stored prices are divided by every split since; a dollar in a condition is one of the day it is looked at (V14, round 3), as in a strike."""
+    if not dollars_in_conditions(plan) or store.price_adjustment(plan.symbol) != "split":
+        return [(start, end, 1.0)]
+    cuts = sorted({r["ex_date"] for r in store.read_corporate_actions(plan.symbol).to_dicts() if r["action"] == "split" and r["ratio"] and start < r["ex_date"] <= end})
+    firsts = [start, *cuts]
+    return [(a, b, store.split_factor(plan.symbol, a)) for a, b in zip(firsts, [*(c - timedelta(days=1) for c in cuts), end])]
+
+
+class _InTheSharesOf:
+    """The store with its share prices in the shares of one stretch of sessions. Read by the first calculation of the entry moments; the second one has its own (strata.plan.audit)."""
+
+    def __init__(self, store, symbol: str, factor: float):
+        self._store, self._symbol, self._factor = store, symbol, factor
+        self.root = Path(store.root) / f"in-shares-of-{factor:g}"   # what a calculation has read it keeps under this name
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+    def _then(self, symbol: str, frame):
+        import polars as pl
+        if symbol != self._symbol:
+            return frame
+        whole = [(pl.col(c).cast(pl.Float64) * self._factor).alias(c) for c in ("open", "high", "low", "close")]
+        # it was traded in cents, and the stored quotient is rounded at the fourth decimal: 33.3333 was 100.00 and not 99.9999
+        cents = [pl.when((pl.col(c) - pl.col(c).round(2)).abs() <= 0.00007 * self._factor).then(pl.col(c).round(2)).otherwise(pl.col(c)).alias(c) for c in ("open", "high", "low", "close")]
+        return frame.with_columns(whole).with_columns(cents)
+
+    def read_daily(self, symbol, *a, **k):
+        return self._then(symbol, self._store.read_daily(symbol, *a, **k))
+
+    def read_minutes(self, symbol, *a, **k):
+        return self._then(symbol, self._store.read_minutes(symbol, *a, **k))
+
+
 def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
     """The moments at which the plan opens a position, from both calculators:
     {"agree", "differences", "moments": [{"position", "date", "minute"}], "sessions_in_period", "sessions_meeting_conditions",
@@ -349,20 +407,26 @@ def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
     selected_all, unknown_all = set(), set()
     absent: list[dict] = []  # entry times that do not exist on an early-close session that meets the conditions (V12)
     in_period = 0
+    stretches = _stretches(plan, store, cov["start"], cov["end"])
+    if any(f != 1 for *_, f in stretches):
+        from strata.plan.audit import SharesAsTraded
     for pi, pos in enumerate(plan.alternatives()):
         label = pos.label
         info = {"entries": [], "moments": 0}
         for path, at, column, trigger in _entries(plan):
-            st = entry_study(plan, pos, at, column, cov["start"], cov["end"], path)
-            a, b = first(st, store), second(st, store)
-            verdict = agree.compare(a, b)
-            for d in verdict["differences"]:
-                diffs.append({**d, "where": f"{label} / {path}: {d.get('where', '')}"})
-            m = a.get("measure") or {}
-            if (m.get("total") or 0) > len(m.get("rows") or []):
-                raise PlanError([Problem(path, f"{m.get('total')} sessions meet the entry conditions; at most 10,000 can be entered in one backtest. Shorten the period")])
-            in_period = max(in_period, (a.get("sessions") or {}).get("in_period") or 0)
-            sel, unk = set(a.get("selected") or []), set(a.get("not_evaluable") or [])
+            parts = []
+            for since, until, factor in stretches:
+                st = entry_study(plan, pos, at, column, since, until, path)
+                a, b = (first(st, store), second(st, store)) if factor == 1 else (first(st, _InTheSharesOf(store, plan.symbol, factor)), second(st, SharesAsTraded(store, plan.symbol, since)))
+                verdict = agree.compare(a, b)
+                for d in verdict["differences"]:
+                    diffs.append({**d, "where": f"{label} / {path}: {d.get('where', '')}"})
+                parts.append(a)
+            m = {"total": sum((a.get("measure") or {}).get("total") or 0 for a in parts), "rows": [r for a in parts for r in (a.get("measure") or {}).get("rows") or []]}
+            if m["total"] > len(m["rows"]):
+                raise PlanError([Problem(path, f"{m['total']} sessions meet the entry conditions; at most 10,000 can be entered in one backtest. Shorten the period")])
+            in_period = max(in_period, sum((a.get("sessions") or {}).get("in_period") or 0 for a in parts))
+            sel, unk = {d for a in parts for d in a.get("selected") or []}, {d for a in parts for d in a.get("not_evaluable") or []}
             selected_all |= sel
             unknown_all |= unk
             n = 0
@@ -388,7 +452,8 @@ def moments(plan: S.Backtest, store=None, calculators=None) -> dict:
     return {"agree": not diffs, "differences": diffs,
             "moments": [{k: x[k] for k in ("position", "date", "minute")} for x in out],
             "sessions_in_period": in_period, "sessions_meeting_conditions": len(selected_all), "not_evaluable": len(unknown_all - selected_all),
-            "per_position": per, "period": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat()}, "absent": absent}
+            "per_position": per, "period": {"start": cov["start"].isoformat(), "end": cov["end"].isoformat()}, "absent": absent,
+            "in_shares": [(since.isoformat(), until.isoformat(), f) for since, until, f in stretches if f != 1]}
 
 
 # ----------------------------------------------------------------------------- expirations, exit times and skipped moments
@@ -654,6 +719,66 @@ def _max_loss_defined(pos: S.Position) -> bool:
     short = sum(l.quantity for l in pos.legs if l.right == "call" and l.side == "sell")
     long_ = sum(l.quantity for l in pos.legs if l.right == "call" and l.side == "buy")
     return pos.shares >= 0 and short * 100 <= long_ * 100 + pos.shares
+
+
+RAW_SPLIT = 1.5   # from 3-for-2 on (or 2-for-3), a day of a split cannot be taken for a wild day
+
+
+def _conditions_reach(plan: S.Backtest) -> int:
+    """How many sessions before the one of an entry its conditions read (0 without one that looks back)."""
+    period = {"week": 5, "month": 23, "quarter": 66, "year": 262}
+
+    def back(x) -> int:
+        if isinstance(x, list):
+            return max(map(back, x), default=0)
+        if not isinstance(x, dict):
+            return 0
+        own = sum(max(-(x.get(k) or 0), 0) for k in ("day", "ending_day"))
+        own += {"rolling": (x.get("sessions") or 1) - 1, "streak": 20, "period_close": period.get(x.get("unit"), 0) * (1 - min(x.get("offset") or 0, 0))}.get(x.get("type"), 0)
+        return own + max(map(back, x.values()), default=0)
+    entry = plan.entry
+    return back([c.model_dump(mode="json") for c in [*entry.where, *([entry.trigger] if entry.trigger else []), *(c for pos in plan.alternatives() for c in pos.when)]])
+
+
+def raw_across_a_split(plan: S.Backtest, store, first: date, last: date) -> tuple[str, str] | None:
+    """The split between `first` and `last` that the stored share prices were never adjusted for, and what that day looks like in them: ("the 2-for-1 split of 6 Mar
+    2024", "a fall of 50%"). Such a plan is not tested (V14, round 3: to every condition the split was that fall, and the result confirmed). Told from the prices, not
+    from how they are described: the close before and the first price of the day stand as far apart as the split itself. Adjusted prices meet that day without such a step."""
+    from fractions import Fraction
+
+    import polars as pl
+
+    from strata.plan.insight import day_words
+    sym = plan.symbol
+    actions = store.read_corporate_actions(sym)
+    splits = [(r["ex_date"], float(r["ratio"])) for r in actions.to_dicts() if r["action"] == "split" and r["ratio"] and abs(math.log(float(r["ratio"]))) >= math.log(RAW_SPLIT) - 1e-9]
+    if not any(ex <= last for ex, _ in splits):
+        return None
+    daily = store.read_daily(sym).sort("date")
+    days = daily["date"].to_list()
+    reach = _conditions_reach(plan)
+    first = days[max(bisect_right(days, first - timedelta(days=1)) - reach, 0)] if reach else first
+    for ex, ratio in sorted(splits):
+        if not first < ex <= last:
+            continue
+        steps, near = [], (ex - timedelta(days=7), ex + timedelta(days=7))
+        old, new = daily.filter(pl.col("date").is_between(near[0], ex, closed="left")).tail(1), daily.filter(pl.col("date").is_between(ex, near[1])).head(1)
+        if len(old) and len(new):
+            steps.append((old["close"][0], new["open"][0]))
+            bars = store.read_minutes(sym, old["date"][0], new["date"][0]).sort("ts")   # the minute bars may come from another place than the closes
+            day = pl.col("ts").dt.convert_time_zone("America/New_York").dt.date()
+            a, b = bars.filter(day < ex).tail(1), bars.filter(day >= ex).head(1)
+            if len(a) and len(b):
+                steps.append((a["close"][0], b["open"][0]))
+        said_adjusted = store.price_adjustment(sym) == "split"   # then only a step that is just the split's
+        for before, after in steps:
+            if not before or not after or before <= 0 or after <= 0:
+                continue
+            off = abs(math.log(before / after) - math.log(ratio))
+            if off < (0.15 if said_adjusted else abs(math.log(ratio)) / 2):
+                r = Fraction(ratio).limit_denominator(50)
+                return (f"the {r.numerator}-for-{r.denominator} split of {day_words(ex.isoformat())}", f"a {'fall' if ratio > 1 else 'rise'} of {abs(1 - 1 / ratio) * 100:,.0f}%")
+    return None
 
 
 def refusals(plan: S.Backtest, store=None) -> list[Problem]:
@@ -1336,7 +1461,8 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
     cash_in, cash_out = per_unit_cash(trades)
     underlying = underlying or {}
     wins, losses = [p for p in pnl if p > 0], [p for p in pnl if p < 0]
-    mi = stats.trade_mean_interval(trades)  # trades that overlap are tested on their per-session sums (plan/stats.py)
+    # trades that overlap are tested on their per-session sums (plan/stats.py); fewer than ten say nothing about how far the average may be off
+    mi = stats.trade_mean_interval(trades) if len(trades) >= RANGE_FROM else None
     comm = sum(float(t.get("commissions") or 0) for t in trades)
     slip = sum(_leg_slippage(l) for t in trades for l in t.get("legs") or [])
     dd, ddp = _drawdown(equity, plan.account.capital)
@@ -2020,6 +2146,10 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     ok = all(c["ok"] for c in checks)
     status = "withheld" if not ok else ("confirmed" if trades else "empty")
     notes = _notes(plan, cov, f, trades, diag, equity) + _engine_notes(trades, unresolved)
+    if mo.get("in_shares"):
+        from strata.plan.insight import day_words
+        notes.append(f"{plan.symbol} was split since. A dollar amount in the conditions is meant in the shares of the day it is looked at, so there prices are taken as they were traded: "
+                     + ", ".join(f"up to {day_words(until)} {x:g} times the adjusted price" for _, until, x in mo["in_shares"]) + ".")
     unstored = sum(x["count"] for x in skipped if x["reason"].startswith("no option trades are stored for an expiration"))
     if unstored:  # V12 convention, section 7: the sessions tested are the ones the store happens to hold the expiration for
         notes.append(f"On {unstored} of the {len(mlist)} entry moments the store holds no option trades of the expiration the plan asks for, so "
@@ -2202,7 +2332,7 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
     out: list[str] = []
     n = len(trades)
     if 0 < n < SMALL_SAMPLE:
-        out.append(f"Only {n} trade{'s' if n != 1 else ''}: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.")
+        out.append(f"Only {n} trade{'s' if n != 1 else ''}: too few for the average to say much" + ("." if n < RANGE_FROM else ", and too few to tell the result from luck."))
     if cov["mode"] == "modeled":
         out.append("The option prices are THEORETICAL (the engine's default model: American options priced from a volatility taken from the VIX), not recorded "
                    "prices: every figure is an estimate.")
@@ -2268,29 +2398,17 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
 
 
 def _settled_shares(plan: S.Backtest, trades: list[dict]) -> str:
-    """What happened to the shares of the trades whose options were all settled: closed by the settlement itself, at the official
-    close (the shares recorded with the settlement's name), or sold by the plan's exit at that close, at the underlying's price at
-    the minute of the exit (the shares recorded with the exit's name). The audit checks each against that price."""
+    """What happened to the shares of the trades whose options were all settled: they end with them, at the same official close (V14, round 3), whatever
+    rule of the plan fell on that minute. The audit checks them against that close."""
     if not any(pos.shares for pos in plan.alternatives()):
         return ""
-    by_close, by_exit = [], []
+    n = 0
     for t in trades:
         opts = [l for l in t.get("legs") or [] if l.get("kind", "option") == "option"]
-        stock = [l for l in t.get("legs") or [] if l.get("kind") == "stock"]
-        if not stock or not opts or not all((l.get("exit_reason") or "") in SETTLED for l in opts):
-            continue
-        r = stock[0].get("exit_reason") or ""
-        (by_close if r in SETTLED or r == "expiration" else by_exit).append(t)
-    if not by_close and not by_exit:
-        return " The shares of a position whose options are settled are closed at that same official close." if plan.exits.hold_to_expiration else ""
-    out = ""
-    if by_close:
-        out += f" In {len(by_close)} of them the shares were closed at that same official close, by the settlement."
-    if by_exit:
-        out += (f" In {len(by_exit)} of them the plan's exit sold the shares at the close at which the options were settled (for example the "
-                f"trade entered {by_exit[0]['entry_date']}), at the underlying's price at the minute of that exit, which can differ from the "
-                "official close.")
-    return out
+        n += bool(opts) and all((l.get("exit_reason") or "") in SETTLED for l in opts) and any(l.get("kind") == "stock" for l in t.get("legs") or [])
+    if n:
+        return f" In {n} of them the shares were closed at that same official close."
+    return " The shares of a position whose options are settled are closed at that same official close." if plan.exits.hold_to_expiration else ""
 
 
 # ----------------------------------------------------------------------------- the chart

@@ -20,7 +20,7 @@ import re
 from functools import lru_cache
 from typing import Any, Callable
 
-from strata.plan.insight import times_in_100
+from strata.plan.insight import MODELED, SMALL_SAMPLE, few_trades, modeled, times_in_100
 
 STALE_IN_LABEL = re.compile(r"\d|%|\$|commission|slippage|\bcosts?\b|\bfees?\b|\bfree\b", re.I)
 ALWAYS = re.compile(r"\balways\b|\bevery (day|session|time)\b|\bbaseline\b|\bbenchmark\b|\bcoin ?flip\b", re.I)
@@ -1177,7 +1177,7 @@ def _backtest_conclusion(record: dict) -> dict | None:
     gross = net + costs if costs is not None else None
     say = alike(net, gross, costs)
     did = "broke even" if abs(net) < 0.005 else f"{'made' if net > 0 else 'lost'} {say(abs(net))}"
-    lead = f"It {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
+    lead = f"{f'{MODELED}: it' if modeled(bt) else 'It'} {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
     second = None if after_costs(costs) else none_counted(net)
     if gross is not None and costs:
         if net < 0 <= gross:
@@ -1187,9 +1187,10 @@ def _backtest_conclusion(record: dict) -> dict | None:
         else:
             second = f"Before costs it made {say(gross)}; costs took {say(costs)}."
     second = " ".join(x for x in (ran_short(bt.get("entries"), bt.get("account")), second) if x) or None
-    iv = f.get("average_pnl_interval_95") or []
-    why = None
-    if len(iv) == 2 and None not in iv:
+    sample = (bt.get("insight") or {}).get("sample") or {}   # what the folds say of the same trades: the line above agrees with them
+    iv = (sample["interval_95"] if "interval_95" in sample else f.get("average_pnl_interval_95")) or []
+    why = sample.get("luck") or (few_trades(int(n)) if n < SMALL_SAMPLE else None)
+    if not why and len(iv) == 2 and None not in iv:
         if iv[0] <= 0 <= iv[1]:
             why = "The average trade is too close to zero, for how much the trades vary, to tell this from luck."
         elif net > 0:

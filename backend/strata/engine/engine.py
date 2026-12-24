@@ -31,7 +31,7 @@ from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
 from strata.data.store import MarketStore
 from strata.engine import execution as X
-from strata.engine.margin import MLeg, max_profit_loss, outside_its_value, requirement, spot_independent
+from strata.engine.margin import MLeg, least_and_most, max_profit_loss, outside_its_value, requirement, spot_independent, worth_now
 from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory, UnderlyingSeries, _expand_trade_core, _trade_chain_arrays, atm_iv_from_chain,
                                   contract_key, day_num, expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
@@ -501,7 +501,7 @@ class _Exits:
 
 class _Held:
     """One position's prices at the minutes of a session from tick `a` on (Backtester._held)."""
-    __slots__ = ("sig", "a", "ok", "legs", "mark", "rec", "fresh", "ch", "may", "pnl")
+    __slots__ = ("sig", "a", "ok", "legs", "mark", "worth", "rec", "fresh", "ch", "may", "pnl")
 
     def __init__(self, sig: tuple, a: int):
         self.sig, self.a, self.ok, self.legs, self.may, self.pnl = sig, a, False, [], None, None
@@ -699,8 +699,8 @@ class Backtester:
     # ------------------------------------------------------------------ marks
     def _mark_leg(self, l: LegState, ch: DayChain | None, si: int, t: int, pos: Position, later: dict | None = None):
         if l.kind == "stock":
-            s = self.series[pos.symbol].price_at(t, self.ctx.today)
-            l.bid = l.ask = l.mid = s
+            last = self._ends_now(pos, t)
+            l.bid = l.ask = l.mid = self._expiry_spot(pos, last, t) if last is not None else self.series[pos.symbol].price_at(t, self.ctx.today)
             return
         if t >= l.exp_close:
             # at/after its expiration close a contract no longer trades: its value is its
@@ -759,6 +759,15 @@ class Backtester:
             self.diag.stale_marks += 1
             pos.flags.add("stale_quotes")
 
+    def _ends_now(self, pos: Position, t: int) -> LegState | None:
+        """One of the options of a position that holds shares with them, when all that are open are settled at this close; else None. The shares end
+        with them, at the same official close, so they are worth that already in this minute and no order sells them apart (V14, round 3: a target
+        met by the last trade of the share and the settlement of the call paid $90 where $60 is the most there is)."""
+        if not self.ex.stock_ends_with_options:
+            return None
+        opts = [l for l in pos.legs if l.kind == "option" and l.is_open]
+        return opts[-1] if opts and all(t >= l.exp_close for l in opts) and any(l.kind == "stock" and l.is_open and l.leg_id != "_hedge" for l in pos.legs) else None
+
     def _expiry_spot(self, pos: Position, l: LegState, t: int) -> float:
         """The underlying's official close of the leg's last session (its expiration, or the session before it when that date is
         not a session): the one price a leg is valued at, at or after that close. The last intraday price only when the session
@@ -789,8 +798,46 @@ class Backtester:
             cv += p.shares * X.stock_fill_price(s, -np.sign(p.shares), self.ex)
             rv += p.shares * s
         # close_value (after slippage) is what the account could liquidate at; rec_close_value (recorded prices) is what targets
-        # and stops compare (engine 7.2.3)
-        p.mark_value, p.close_value, p.rec_close_value = mv, cv, rv
+        # and stops compare (engine 7.2.3); mark_value is what the position is worth
+        p.mid_value, p.close_value, p.rec_close_value = mv, cv, rv
+        p.mark_value = mv + self._beyond(p, self.ctx.t)
+
+    def _settle_groups(self, p: Position) -> list[tuple]:
+        """The open options that settle at one moment, with the shares held with them (when all the position's options do), where together they have a
+        least or a most: (legs, least, most, that moment, whether unknown dividends are in their price). Kept while no quantity changes."""
+        have = (p.shares, *(l.qty for l in p.legs))
+        if p.settle is not None and p.settle[0] == have:
+            return p.settle[1]
+        at: dict[int, list[LegState]] = {}
+        for l in p.legs:
+            if l.is_open and l.kind == "option":
+                at.setdefault(l.exp_close, []).append(l)
+        stock = [l for l in p.legs if l.is_open and l.kind == "stock"] if len(at) == 1 and not p.shares else []
+        out = []
+        for moment, legs in at.items():
+            if len(legs) + len(stock) < 2:   # one option alone: any price is one it can have
+                continue
+            least, most = least_and_most([MLeg(l.is_call, l.strike, l.qty, l.multiplier, 0.0) for l in legs], sum(l.qty for l in stock))
+            if math.isfinite(least) or math.isfinite(most):
+                out.append((legs + stock, least, most, moment, bool(stock) and any(not l.is_call for l in legs)))
+        p.settle = (have, out)
+        return out
+
+    def _beyond(self, p: Position, t: int) -> float:
+        """What has to be added to a position's legs at their last prices so that legs which settle together are worth no less than the least and no
+        more than the most they can be worth together (margin.worth_now); 0 as a rule. Each leg stands at its own last trade, and those can be
+        hours apart: a spread $3 wide, one leg of it not traded since the morning, stood at a loss of $720 (V14, round 3)."""
+        off = 0.0
+        for legs, least, most, moment, dividends in self._settle_groups(p):
+            v = 0.0
+            for l in legs:
+                v += (l.qty if l.kind == "stock" else l.qty * l.multiplier) * l.mid
+            lo, hi = worth_now(least, most, moment - t, dividends)
+            if v < lo:      # a leg without a price yet makes v nan: neither
+                off += lo - v
+            elif v > hi:
+                off += hi - v
+        return off
 
     def _read_later(self, later: dict) -> None:
         """Give each leg the implied volatility and greeks of the last row it was marked at in a quiet minute: what _mark_leg
@@ -1082,9 +1129,9 @@ class Backtester:
         # for a sale and not an exercise (see RuleStrategy.check_exits)
         at_close = bool(pos.meta.get("exit_at_close")) and ctx.is_last_tick and not self.ex.expiring_legs_settle_at_close
         targets = [i for i, l in enumerate(pos.legs) if l.is_open and (leg_idx is None or i in leg_idx) and (t < l.exp_close or (at_close and t == l.exp_close))]
-        if not targets:
-            # nothing left that can be traded. A rule that fires on the last tick of the legs' life places no order: the
-            # position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
+        if not targets or (leg_idx is None and self._ends_now(pos, t) is not None):
+            # nothing left that can be traded, or only shares that end with their options at this close. A rule that fires on the last
+            # tick of the legs' life places no order: the position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
             return True
         blocked = [pos.legs[i] for i in targets if pos.legs[i].stale or not math.isfinite(pos.legs[i].mid)]
         if blocked and self.ex.pending_exits_end_with_session and leg_idx is None and ctx.is_last_tick:
@@ -1126,6 +1173,9 @@ class Backtester:
             pos.flags.add("deferred_exit")
             self.log(t, "exit_deferred", f"{reason}: no displayed size to close; retrying", pos)
             return False
+        if pos.mark_value != pos.mid_value:   # it is closed at these prices, so in this minute they are what it is worth, and best and worst while open hold them
+            now = pos.entry_cash + pos.exit_cash + pos.mid_value - pos.commissions
+            pos.mfe, pos.mae = max(pos.mfe, now), min(pos.mae, now)
         for i in targets:
             l = pos.legs[i]
             n = abs(l.qty) if (n_units >= open_units or l.leg_id == "_hedge") else abs(l.ratio) * n_units
@@ -1236,7 +1286,7 @@ class Backtester:
     def _finalize(self, pos: Position, t: int, reason: str):
         pos.exit_ts = t
         pos.exit_reason = pos.exit_reason or reason
-        pos.mark_value = pos.close_value = 0.0
+        pos.mark_value = pos.mid_value = pos.close_value = 0.0
         if pos in self.account.positions:
             self.account.positions.remove(pos)
         self.account.closed.append(pos)
@@ -1871,7 +1921,7 @@ class Backtester:
         else:
             return None
         m = n - ti
-        mark, rec, fresh = np.zeros(m), np.zeros(m), np.ones(m, bool)
+        mark, rec, fresh, each = np.zeros(m), np.zeros(m), np.ones(m, bool), {}
         for l in p.legs:
             if not l.is_open:
                 continue
@@ -1892,11 +1942,21 @@ class Backtester:
                 base[j:] = np.maximum(px, 0.0)  # recorded_price of a print (bid and ask are the print)
                 old[j:] = (T[ti + j:] - ch.print_start[r:r + m - j]) > self.max_age
             q = l.qty * l.multiplier
-            mark += q * mid
+            each[id(l)] = q * mid
+            mark += each[id(l)]
             rec += q * base
             fresh &= ~old
             h.legs.append((l, k0, f, r, j, old))
-        h.mark, h.rec, h.fresh, h.ch = mark, rec, fresh, ch
+        off = np.zeros(m)   # _beyond, at each of these minutes
+        for legs, least, most, moment, dividends in self._settle_groups(p):
+            v = np.zeros(m)
+            for l in legs:
+                v += each[id(l)]
+            out = np.flatnonzero((v < least) | (v > most)) if least <= 0 <= most else range(m)   # interest moves a bound only toward 0
+            for k in out:
+                lo, hi = worth_now(least, most, moment - int(T[ti + k]), dividends)
+                off[k] += lo - v[k] if v[k] < lo else hi - v[k] if v[k] > hi else 0.0
+        h.mark, h.worth, h.rec, h.fresh, h.ch = mark, mark + off, rec, fresh, ch
         if x.target is not None or x.stop is not None:
             if p.units < int(p.meta.get("original_units") or p.units) or "stop_pct_after_stage" in p.meta or p.meta.get("breakeven_after_stage"):
                 return None
@@ -1938,9 +1998,9 @@ class Backtester:
         total = np.zeros(n)
         for p, x, h in got:
             s0, s1 = a - h.a, b - h.a
-            mark, fresh = h.mark[s0:s1], h.fresh[s0:s1]
-            total += mark
-            pnl = p.entry_cash + p.exit_cash + mark - p.commissions
+            mark, worth, fresh = h.mark[s0:s1], h.worth[s0:s1], h.fresh[s0:s1]
+            total += worth
+            pnl = p.entry_cash + p.exit_cash + worth - p.commissions
             p.mfe, p.mae = max(p.mfe, float(pnl.max())), min(p.mae, float(pnl.min()))
             rp = p.trigger_entry_cash(True) + p.exit_cash + p.exit_slip + mark
             p.rec_peak, p.rec_trough = max(p.rec_peak, float(rp.max())), min(p.rec_trough, float(rp.min()))

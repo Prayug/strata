@@ -567,7 +567,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             cand, v = idx[ok], val[ok]
             p = int(np.argmin(np.abs(v - target)))
             j = cand[p]
-            if exact and not selective and rej and set(rej) <= {"stale_quote", "no_bid"}:
+            if exact and not selective and rej and set(rej) <= {"invalid_quote", "future_quote", "stale_quote", "no_bid"}:   # a crossed quote too (round 3)
                 # the put nearest four cents had no bid, and the one sold for it was the 57 in the money, at 0.74 (V14)
                 rest = np.setdiff1d(idx_all, idx)
                 far = np.abs((np.abs(ch.delta[rest]) if sm.method == "delta" else ch.mid[rest].astype(float)) - target)

@@ -9,7 +9,7 @@ import { MonthGrid } from "./charts/MonthGrid";
 import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, readByKeys, Tip, tickMarkWithin, timeLabel, tipWords, xLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
 import { date as fmtDate, int, listed, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
-import { REASON_WORDS, exitKindWords, type Row } from "@/app/result/trade";
+import { REASON_WORDS, closedHow, exitKindWords, type Row } from "@/app/result/trade";
 import { Prose, Section, staleOf, Table } from "./ui";
 import "./backtest.css";
 
@@ -250,7 +250,7 @@ export function CalendarSection({ bt }: { bt: BV }) {
   const traded = months.filter((m) => m.trades > 0);
   const up = traded.filter((m) => m.pnl > 0).length;
   const lede = traded.length
-    ? "Each square is one month: green made money, red lost it, and the stronger the shade the larger the amount. " +
+    ? "Each square is one month: green made money, red lost it, and the stronger the shade the larger the amount. A trade counts in the month it was closed. " +
       `${up} of ${plural(traded.length, "month")} with trades made money.`
     : undefined;
   return (
@@ -385,7 +385,7 @@ export function ExitsSection({ view, bt, onShow, onShowReason }: {
               <span key={k.kind}>
                 {i > 0 && <span className="mute"> · </span>}
                 <button className="v12-action" onClick={() => onShow(k.kind)} data-testid={`exits-show-${k.kind}`}>
-                  Show the {k.count === 1 ? "trade" : `${int(k.count)} trades`} closed {exitKindWords(k.kind, k.label)}
+                  Show the {k.count === 1 ? "trade" : `${int(k.count)} trades`} {closedHow(k.kind, k.label)}
                 </button>
               </span>
             ))}

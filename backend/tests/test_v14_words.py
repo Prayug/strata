@@ -125,10 +125,10 @@ def test_a_share_is_said_once(k, n, lead):
 
 
 def test_luck_is_named_when_the_range_holds_zero():
-    assert "to tell this from luck" in W.conclusion(bt(100, 1, [-4.0, 24.0]))["why"]
-    assert "more than chance usually gives" in W.conclusion(bt(100, 1, [2.0, 18.0]))["why"]
-    assert W.conclusion(bt(-100, 1, [-18.0, -2.0]))["why"] == "The average trade lost $10.00, further below zero than chance usually gives."
-    assert W.conclusion(bt(100, 1, [None, 3.0]))["why"] is None
+    assert "to tell this from luck" in W.conclusion(bt(400, 1, [-4.0, 24.0], 40))["why"]
+    assert "more than chance usually gives" in W.conclusion(bt(400, 1, [2.0, 18.0], 40))["why"]
+    assert W.conclusion(bt(-400, 1, [-18.0, -2.0], 40))["why"] == "The average trade lost $10.00, further below zero than chance usually gives."
+    assert W.conclusion(bt(400, 1, [None, 3.0], 40))["why"] is None
 
 
 @pytest.mark.parametrize("record", [None, {}, {**bt(5, 1), "status": "withheld"}, {**bt(5, 1), "figures": {"trades": 0, "net_pnl": 0}}, {"status": "confirmed", "kind": "study", "measures": "damaged"}])

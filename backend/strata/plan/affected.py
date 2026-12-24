@@ -852,6 +852,13 @@ def _last_quoted_strike(rec: dict) -> bool | None:
         rec, lambda spot, rule: 0.025 * spot + 5 * abs(int(rule.get("strikes") or 0))) else False
 
 
+def _crossed_quote(rec: dict) -> bool | None:
+    """V14, round 3: withheld on end-of-day quotes because another strike was nearer the price or the delta asked for: the nearest one had a quote that is no price (the
+    bid above the ask), and its neighbour was taken. Such an entry is skipped now."""
+    checks = (rec.get("check") or {}).get("checks") or [] if rec.get("status") == "withheld" and _prices_mode(rec) == "end_of_day" else []
+    return None if any(c.get("name") == "strikes" and not c.get("ok") and "another listed strike was nearer" in str(c.get("examples")) for c in checks) else False
+
+
 def _spot_of_other_shares(rec: dict, store=None) -> bool | None | str:
     """V14, round 2: modeled prices worked out from a share price that was not divided for a split yet (or already was)."""
     of = _in_all(rec) if rec.get("kind") == "backtest" and _prices_mode(rec) == "modeled" else []
@@ -954,6 +961,167 @@ def _even_trades(rec: dict) -> bool | str:
     n = sum(1 for t in of if isinstance(t.get("pnl"), (int, float)) and 0 < abs(t["pnl"]) < 1e-9)
     return (f"{n:,} of its {len(of):,} trades came out exactly even and {'was' if n == 1 else 'were'} counted as a gain or a loss. {'It is' if n == 1 else 'They are'} neither now, so its "
             "winners, losers and share of winning trades change; its result in dollars does not.") if n else False
+
+
+def _beyond_its_worth(rec: dict) -> bool | str:
+    """V14, round 3: a worst or a best while open, or an account at a close, that options which expire together (and shares held with them) cannot be
+    worth together: each stood at its own last trade."""
+    from strata.engine.margin import stood_between
+    if rec.get("kind") != "backtest" or rec.get("status") == "withheld":
+        return False
+    p, of = _plan(rec), _trades(rec)
+    costs, acc, size = ((p.get(k) if isinstance(p.get(k), dict) else {}) for k in ("costs", "account", "size"))
+    held = [(t, stood_between(t, float(costs.get("commission_per_contract") or 0))) for t in of]
+    held = [(t, b) for t, b in held if b is not None]
+    out = [t for t, (lo, hi) in held if (t.get("mae") is not None and t["mae"] < lo - 0.01) or (t.get("mfe") is not None and t["mfe"] > hi + 0.01)]
+    day = lambda t, k: str(t.get(f"{k}_time") or t.get(f"{k}_date"))[:10]  # noqa: E731
+    ends = sorted((day(t, "exit"), float(t.get("pnl") or 0)) for t in of)
+    made, dates, total = [0.0], [d for d, _ in ends], 0.0
+    for _, x in ends:
+        total += x
+        made.append(total)
+    over, closes = [(day(t, "entry"), day(t, "exit"), b) for t, b in held if day(t, "entry") < day(t, "exit")], []
+    bounded = {(day(t, "entry"), day(t, "exit"), id(t)) for t, _ in held}
+    others = [(day(t, "entry"), day(t, "exit")) for t in of if day(t, "entry") < day(t, "exit") and (day(t, "entry"), day(t, "exit"), id(t)) not in bounded]
+    for d, v in ((rec.get("_raw") or {}).get("equity") or []) if over else []:
+        now = [b for a, z, b in over if a <= d < z]
+        if now and not any(a <= d < z for a, z in others):
+            base = float(acc.get("capital") or 100_000) + made[bisect_right(dates, d)]
+            if v < base + sum(lo for lo, _ in now) - 0.01 or v > base + sum(hi for _, hi in now) + 0.01:
+                closes.append(d)
+    if not out and not closes:
+        return False
+    n, m = len(out), len(closes)
+    said = [f"In {f'{n:,} of its {len(of):,} trades' if len(of) > 1 else 'its only trade'} {_first(out)} the worst or best while open is more than the position could lose or make"] if out else []
+    said += [f"{'on' if out else 'On'} {m:,} close{'s' if m != 1 else ''} ({'the first ' if m > 1 else ''}on {closes[0]}) the account stood where its open positions could not have brought it"] if closes else []
+    resized = str(size.get("type") or "").endswith("percent") and acc.get("reinvest", True) and any(
+        a is not b and str(a.get("entry_time")) < str(b.get("entry_time")) < str(a.get("exit_time")) for a in out for b in of)
+    return (f"{', and '.join(said)}: each option stood at its own last trade, and one of them had not traded for a while. A position is now held to what its options can be worth "
+            f"together, so worst and best while open can change{', and with them the largest fall of the account' if closes else ''}. "
+            + ("The size of a trade entered while such a one was open can change too." if resized else "What each trade made stays as it is."))
+
+
+def _last_prices(store, symbol: str, year: int) -> dict[str, tuple[float, float]]:
+    """{session: (the last price of its regular hours, its official close)} of a year, as the prices are stored."""
+    files = _bar_files(store, symbol, "1m", f"{year}.parquet")
+    days = _daily_rows(store, symbol)
+    if not files or days is None:
+        return {}
+
+    def work():
+        import polars as pl
+        from strata.core import calendar as cal
+        ny = pl.col("ts").dt.convert_time_zone("America/New_York")
+        df = store.read_minutes(symbol, date(year, 1, 1), date(year, 12, 31)).select(ny.dt.date().alias("d"), (ny.dt.hour().cast(pl.Int32) * 60 + ny.dt.minute().cast(pl.Int32)).alias("m"),
+                                                                                    pl.col("close").cast(pl.Float64)).drop_nulls()
+        early = sorted(cal.early_closes(year))
+        df = df.filter(pl.col("m").is_between(570, 959) & ((pl.col("m") < 780) | ~pl.col("d").is_in(early))).sort("d", "m")
+        close = {d: float(days[1][i][3]) for i, d in enumerate(days[0])}
+        return {str(d): (float(p), close[str(d)]) for d, p in df.group_by("d", maintain_order=True).agg(pl.col("close").last()).iter_rows() if str(d) in close}
+    return _once(("last", str(store.root), symbol, year), (files, _bar_files(store, symbol, "1d", "daily.parquet")), work)
+
+
+def _with_shares_settled(rec: dict, store) -> list[tuple[dict, bool, float | None]]:
+    """The trades whose options were all settled beside shares: (trade, whether a rule sold the shares apart, the last minute's price over the official
+    close; None when the store cannot say)."""
+    from strata.plan.insight import SETTLED
+    out = []
+    for t in _trades(rec) if rec.get("kind") == "backtest" and rec.get("status") != "withheld" else []:
+        stock = [l for l in t.get("legs") or [] if isinstance(l, dict) and l.get("kind") == "stock"]
+        if not stock or not _options(t) or any(str(l.get("exit_reason")) not in SETTLED for l in _options(t)):
+            continue
+        d = str(t.get("exit_time") or t.get("exit_date"))[:10]
+        last, close = _last_prices(store, str(rec.get("symbol")), int(d[:4])).get(d, (None, None)) if store is not None else (None, None)
+        out.append((t, any(str(l.get("exit_reason")) not in (*SETTLED, "expiration") for l in stock), last / close if last and close else None))
+    return out
+
+
+def _shares_beside_a_settlement(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: shares that a rule sold at the last minute's price while the options they were held with were settled at the official close; and a
+    worst or best while open that was taken in that minute, the shares at the one price and the options at the other."""
+    of, all_, maybe = _with_shares_settled(rec, store), _trades(rec), False
+    sold = [t for t, apart, r in of if apart and r is not None and abs(r - 1) * float(t.get("exit_spot") or 100) > 0.005]
+    marked = []
+    fee = float(((_plan(rec).get("costs") or {}).get("commission_per_contract")) or 0)
+    for t, apart, r in of:
+        maybe = maybe or r is None
+        if apart or r is None or t in sold or t.get("mae") is None or t.get("mfe") is None or abs(r - 1) * float(t.get("exit_spot") or 100) <= 0.005:
+            continue
+        def worth(shares_at: float, t=t) -> float:  # noqa: E306
+            return float(t.get("entry_cash") or 0) - fee * sum(float(l.get("contracts") or 0) for l in _options(t)) + sum(
+                (1 if l.get("side") == "buy" else -1) * float(l.get("contracts") or 0) * float(l.get("multiplier") or 1) * float(l.get("exit_mid") or 0)
+                * (shares_at if l.get("kind") == "stock" else 1) for l in t["legs"])
+        then, now = worth(r), worth(1.0)   # that last minute as it was valued, and as it is
+        if abs(t["mae"] - then) < 0.011 or abs(t["mfe"] - then) < 0.011 or not t["mae"] - 0.011 < now < t["mfe"] + 0.011:
+            marked.append(t)
+    if sold:
+        return (f"In {f'{len(sold):,} of its {len(all_):,} trades' if len(all_) > 1 else 'its only trade'} {_first(sold)} the shares were sold at the last minute's price while the options held with them "
+                "were settled at the official close. They end at that close together now, so what such a trade made, and every figure, can change.")
+    if marked:
+        return (f"In {f'{len(marked):,} of its {len(all_):,} trades' if len(all_) > 1 else 'its only trade'} {_first(marked)} the last minute counted the shares at their last trade and the options at "
+                "the official close. Both stand at the official close now, so worst and best while open can change; what each trade made does not.")
+    return None if maybe else False
+
+
+def _ended_with_its_options(rec: dict, store=None) -> bool | None | str:
+    """The same where the two prices are equal: only what the end of the trade is called changes."""
+    of = _with_shares_settled(rec, store)
+    n = sum(1 for _, apart, r in of if apart and r is not None and abs(r - 1) < 5e-5)
+    return (f"{n:,} of its trades {'is' if n == 1 else 'are'} said to have been closed by a rule in the minute in which its options were settled. A position whose options are settled ends with them, "
+            "and is now called held to expiration. No figure changes.") if n else False
+
+
+def _never_split(rec: dict, store) -> bool:
+    """Whether the store knows of no split of these shares at all: then no correction about splits can touch a result, whatever else cannot be read of it."""
+    return store is not None and not any(r.get("action") == "split" and r.get("ratio") for r in store.read_corporate_actions(str(rec.get("symbol") or _plan(rec).get("symbol"))).to_dicts())
+
+
+def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: share prices stored as they were traded on both sides of a split, and conditions that look back over it. (Without one nothing was read across that day.)"""
+    if not any(_plan(rec).get(k) for k in ("entry", "positions")):
+        return False
+    from strata.plan import backtest as B
+    from strata.plan import schema as S
+    tested = (rec.get("period") or {}).get("tested") or {}
+    try:
+        plan = S.Backtest.model_validate(_plan(rec))
+        if not B._conditions_reach(plan):
+            return False
+        if store is None:
+            return None
+        raw = B.raw_across_a_split(plan, store, date.fromisoformat(str(tested["start"])[:10]), date.fromisoformat(str(tested["end"])[:10]))
+    except Exception:  # noqa: BLE001  (a plan of an older form, or no period recorded)
+        return False if _never_split(rec, store) else None
+    return (f"The stored prices of {plan.symbol} were not adjusted for {raw[0]}, so to its conditions that day looked like {raw[1]}. Import them again, adjusted for splits, before "
+            "running it again; its trades and every figure can change.") if raw else False
+
+
+def _dollars_before_a_split(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: a dollar amount in an entry condition was one of today's shares on the days before a split. The entry moments of its period are worked out again."""
+    entry = _plan(rec).get("entry") if isinstance(_plan(rec).get("entry"), dict) else {}
+    if not (entry.get("where") or entry.get("trigger") or any(p.get("when") for p in _plan(rec).get("positions") or [] if isinstance(p, dict))):
+        return False
+    from strata.plan import backtest as B
+    from strata.plan import schema as S
+    tested = (rec.get("period") or {}).get("tested") or {}
+    first, last, was = str(tested.get("start") or "")[:10], str(tested.get("end") or "")[:10], (rec.get("_raw") or {}).get("moments")
+    try:
+        plan = S.Backtest.model_validate(_plan(rec))
+        if not B.dollars_in_conditions(plan):
+            return False
+        if store is None:
+            return None
+        if store.price_adjustment(plan.symbol) != "split" or store.split_factor(plan.symbol, date.fromisoformat(first or "1900-01-01")) == 1:
+            return False   # its shares are still those of today
+        if not first or not last or not isinstance(was, list):
+            return None
+        now = B.moments(plan, store)["moments"]
+    except Exception:  # noqa: BLE001  (a plan of an older form, or a store that no longer holds its prices: it may be affected)
+        return False if _never_split(rec, store) else None
+    asked = lambda ms: {(m.get("position"), str(m.get("date")), int(m.get("minute") or 0)) for m in ms if first <= str(m.get("date")) <= last}  # noqa: E731
+    n = len(asked(was) ^ asked(now))
+    return (f"A dollar amount in its conditions was read in today's shares, and {plan.symbol} was split since: {n:,} of its entry moments {'is' if n == 1 else 'are'} different in the shares of "
+            "each day. Its trades and every figure can change.") if n else False
 
 
 def _price_exit_slipped(rec: dict) -> bool | None | str:
@@ -1234,6 +1402,21 @@ FIXES: tuple[Fix, ...] = (
         "An entry near the end of the stored option prices is now a trade when its option ends inside them; before, it was left out."),
     Fix("options-even-trades", "7.3.0", ("backtest",), _even_trades,
         "A trade that comes out exactly even is neither a winner nor a loser."),
+    # 7.3.0, the third review of V14 (tests/test_v14_round3_numbers.py)
+    Fix("options-held-to-worth", "7.3.0", ("backtest",), _beyond_its_worth,
+        "An open position is now held between the least and the most its options can be worth together, so worst and best while open and the account's largest fall can change."),
+    Fix("options-shares-at-settlement", "7.3.0", ("backtest",), _shares_beside_a_settlement,
+        "Shares held with options that are settled at a close now end at that official close too, not at the last minute's price; what such a trade made, or its worst and best while "
+        "open, can change by the cents between the two.", uses_store=True),
+    Fix("options-shares-end-with-options", "7.3.0", ("backtest",), _ended_with_its_options,
+        "A position whose options are settled at a close ends with them, and is called held to expiration. No figure changes.", uses_store=True, changes="report"),
+    Fix("options-crossed-quote", "7.3.0", ("backtest",), _crossed_quote,
+        "It was withheld because the strike nearest the price or delta asked for was passed over. Where that strike's bid stood above its ask, which is no price, such an entry is now skipped, "
+        "and a new run can be confirmed.", changes="recheck"),
+    Fix("options-prices-never-adjusted", "7.3.0", ("backtest",), _raw_across_a_split,
+        "A test is now refused where its share prices were never adjusted for a split inside its period; to its conditions that day looked like a large fall or rise.", uses_store=True),
+    Fix("options-dollars-before-a-split", "7.3.0", ("backtest",), _dollars_before_a_split,
+        "A dollar amount in an entry condition is now meant in the shares of the day it is looked at; before a split it was read in today's, so other days were entered.", uses_store=True),
 )
 
 

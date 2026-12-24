@@ -226,6 +226,39 @@ class _Kept:
 KEPT = _Kept()
 
 
+class SharesAsTraded:
+    """A store whose prices of one share are what was paid on the days of a stretch that begins on `day`: the stored ones are divided by every split since. For the second calculation
+    of a plan's entry moments, so that a dollar in a condition is a dollar of that day (V14, round 3)."""
+
+    def __init__(self, store, symbol: str, day: date):
+        self.under, self.sym = store, symbol
+        self.times = _Data(store, symbol, "intraday").shares_since(day)
+        self.root = store.root.parent / f"{store.root.name} as traded from {day}"
+
+    def __getattr__(self, name):
+        return getattr(self.under, name)
+
+    def _paid(self, frame):
+        import polars as pl
+        for name in ("open", "high", "low", "close"):
+            stored = frame[name].cast(pl.Float64).to_list()
+            paid = []
+            for x in stored:
+                y = None if x is None else x * self.times
+                # a price is a whole number of cents, and a quotient is stored with four decimals: back to the cent when it can only be that one
+                paid.append(y if y is None or y != y or abs(y * 100 - round(y * 100)) > 0.007 * self.times else round(y * 100) / 100)
+            frame = frame.with_columns(pl.Series(name, paid, dtype=pl.Float64))
+        return frame
+
+    def read_daily(self, symbol, *a, **k):
+        got = self.under.read_daily(symbol, *a, **k)
+        return self._paid(got) if symbol == self.sym else got
+
+    def read_minutes(self, symbol, *a, **k):
+        got = self.under.read_minutes(symbol, *a, **k)
+        return self._paid(got) if symbol == self.sym else got
+
+
 class _Data:
     _splits: list[tuple[date, float]] | None = None  # (the day it took effect, new shares for one), once read
 
@@ -2012,7 +2045,10 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep
                         continue
                     lx = int(l.get("exit_ts") or exit_ts)
                     name = "the shares" if l.get("kind") == "stock" else f"leg {l.get('id')}"
-                    if not at_close or r in ("profit_target", "stop_loss", "underlying_target", "underlying_stop"):
+                    if l.get("kind") == "stock" and all(o.get("exit_reason") in SETTLED for o in _opt_legs(t)):
+                        probs.append(f"the shares were closed by {r} at {_ny(lx):%Y-%m-%d %H:%M} though every option they were held with was settled: "
+                                     "they end with them, at the official close")
+                    elif not at_close or r in ("profit_target", "stop_loss", "underlying_target", "underlying_stop"):
                         probs.append(f"{name} closed by {r} at {_ny(lx):%Y-%m-%d %H:%M} while the options were settled, with no exit decided "
                                      "before the settlement and no time exit of the plan at that close")
                     elif lx != _ts(front, _close_minute(front)):
@@ -2967,12 +3003,11 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
     commissions it paid): one that did is a failure. A position closed BEFORE expiration is closed at recorded prices, which
     are each leg's last trade (not made at the same moment) made worse by the plan's slippage, and can lose more: that is a
     fact of the test, counted here trade by trade so that the record must state it (the count and the largest excess are
-    compared with the record's own in `summary`). So can one closed "at the close" of the expiration day: its shares are sold at
-    the last minute's price and its options settled at the official close, a few cents away (V14, round 2)."""
+    compared with the record's own in `summary`). One whose options were all settled ended with them, its shares too, whatever rule
+    of the plan fell on that close (V14, round 3), so it cannot."""
     c = _Check("maximum_loss")
     undefined = 0
     beyond: list[tuple[float, str]] = []
-    apart = 0  # those whose shares were sold in the last minute beside options settled at the official close
     for t in trades:
         a = per[_tid(t)]
         units = int(t.get("units") or 0)
@@ -2981,8 +3016,7 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
             c.skip("the trade's legs have no entry prices")
             continue
         opts = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
-        # settled as a whole, at one price: shares that were sold in the last minute, beside options settled at the official close, were not
-        settled = bool(opts) and all(l.get("exit_reason") in SETTLED or (l.get("kind") == "stock" and l.get("exit_reason") == "expiration") for l in t.get("legs") or [])
+        settled = bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts)
         # the commissions this trade paid: opening every contract, and closing those that were closed (expiry charges nothing)
         cost = sum(costs.commission_per_contract * abs(_qty(l, units)) * (1 if l.get("exit_reason") in SETTLED else 2) for l in opts)
         ml = max_loss_per_unit(*b) if (_single_expiration(t) and b[0]) else None
@@ -3012,7 +3046,6 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
             else:
                 a["beyond_max_loss"] = round(loss - (total + cost), 2)
                 beyond.append((loss - (total + cost), _tid(t)))
-                apart += bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts)
         if probs:
             c.fail(f"trade {_tid(t)}: " + "; ".join(probs))
             a["problems"] += probs
@@ -3021,8 +3054,7 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
     said = ""
     if beyond:
         worst = max(beyond)
-        how = "closed before expiration" + (", or with the shares sold in the last minute beside options settled at the official close," if apart else "")
-        said = (f" {len(beyond)} trade{'s' if len(beyond) != 1 else ''} {how} lost more than that (the largest by "
+        said = (f" {len(beyond)} trade{'s' if len(beyond) != 1 else ''} closed before expiration lost more than that (the largest by "
                 f"{worst[0]:,.2f}, trade {worst[1]}): not a failure of the test, and the record must state the same count and the same amount.")
     return c.out("the most a trade can lose at expiration is recomputed from its legs' strikes and entry cash (the payoff at 0, at "
                  "every strike and above the highest; unbounded when sold calls or short shares are not covered; undefined with more "
@@ -3047,25 +3079,13 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
         for l in t.get("legs") or []:
             side = 1 if _qty(l, units) > 0 else -1
             if l.get("kind") == "stock":
-                # shares are bought and sold with the options: at the underlying's price at that moment, and at the official close
-                # of the session on which the position's options were settled when it ended by settlement
+                # shares are bought and sold with the options: at the underlying's price at that moment, and, when the options of the position
+                # were all settled, at the official close they were settled at, whatever rule of the plan fell on that close: a
+                # position has one price at its end, not the last minute's for its shares and the official close for its options (V14, round 3)
                 opts = [o for o in (t.get("legs") or []) if o.get("kind", "option") == "option"]
-                # One rule: shares closed BY the settlement (recorded with the settlement's name: held to expiration) are closed at
-                # the official close; shares closed by an exit of the plan (recorded with that rule's name: a time exit at the close
-                # of the expiration day, or an exit decided earlier that session and finished by the settlement) were sold by that
-                # exit's fill, at the underlying's price at the minute of the fill, like any other fill
                 all_settled = bool(opts) and all(o.get("exit_reason") in SETTLED for o in opts)
-                by_rule = l.get("exit_reason") not in SETTLED and l.get("exit_reason") not in ("expiration", None, "")
-                with_settlement = all_settled and not by_rule
                 for when, ts, px in (("entry", e_ts, l.get("entry_price")), ("exit", int(l.get("exit_ts") or t.get("exit_ts")), l.get("exit_price"))):
-                    if when == "exit" and all_settled and by_rule:
-                        last = max(_session_on_or_before(_d(o["expiration"])) for o in opts)
-                        if ts != _ts(last, _close_minute(last)):
-                            # the options were settled at that close, so an exit that sold the shares with them filled at that close
-                            probs.append(f"the options were settled at the close of {last}, but the shares were sold by {l.get('exit_reason')} at "
-                                         f"{_ny(ts):%Y-%m-%d %H:%M}: shares are bought and sold with the options")
-                            continue
-                    if when == "exit" and with_settlement:
+                    if when == "exit" and all_settled:
                         last = max(_session_on_or_before(_d(o["expiration"])) for o in opts)
                         s = data.official_close(last)
                         if s is None:

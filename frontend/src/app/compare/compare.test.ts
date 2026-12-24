@@ -4,7 +4,7 @@ import { refId } from "@/pages/v12/api";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { offered } from "./Picker";
-import { atChosen, colourOf, every, openedOn, pairDays, running, sameMoment, type Days, studyRows, type StudyShow, type Together } from "./api";
+import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, shareDays, testedOn, type Days, type SideBySide, studyRows, type StudyShow, type Together } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -18,6 +18,11 @@ test("a day a strategy's own limits kept it out counts as $0, a day left out for
   const held: Days = { dates: D.dates, pnl: { a: [10, null, null, null], e: [null, 5, 7, null] }, state: { a: "tlln", e: "ltxl" } };
   assert.deepEqual(pairDays(held, "a", "e").map((r) => [r.date, r.sx, r.sy, r.gap]), [["2025-04-07", "t", "l", 10], ["2025-04-08", "l", "t", -5], ["2025-04-09", "l", "x", null]]);   // on the fourth neither had anything open to compare
   assert.deepEqual(pairDays(held, "a", "e", ["2025-04-08"]).map((r) => r.gap), [10, null, null]);
+});
+
+test("only the days all of them traded can be asked for when there is one", () => {
+  const v = (trades: number[], sessions: number) => ({ items: trades.map((n) => ({ trades: n })), scopes: { common: { sessions } } }) as unknown as SideBySide;
+  assert.deepEqual([v([3, 4], 2), v([3, 4], 0), v([3, 0], 2), v([3, 4, 0], 2)].map(shareDays), [true, false, false, true]);
 });
 
 test("a day whose state was not stored is not taken for a day without a trade", () => assert.equal(pairDays({ ...D, state: { a: "tntx" } }, "a", "e")[0].gap, null));
@@ -55,6 +60,16 @@ test("the days on which two questions part", () => {
   const rows: Together["rows"] = [["2024-01-05", 1, 1], ["2024-01-04", 1, 0], ["2024-01-03", 0, 1], ["2024-01-02", 0, 0]];
   const days = (show: StudyShow) => studyRows(rows, show).map((r) => r[0].slice(8));
   assert.deepEqual([days("all"), days("part"), days("first"), days("second")], [["05", "04", "03", "02"], ["04", "03"], ["04"], ["03"]]);
+});
+
+test("a gap says something about chance only where the server says it can be told", () => {
+  const e = (more: object) => ({ days: 60, mean_difference: 4, p_value: null, interval_95: null, ...more }) as any;
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.01 })), { clear: true, words: "more than chance alone often gives" });
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.4 })), { clear: false, words: "chance alone often gives a gap this size" });
+  assert.deepEqual(chanceOf(e({ luck: "That is too few days to tell the gap from luck." })), { clear: false, words: "that is too few days to tell the gap from luck" });
+  assert.deepEqual(chanceOf(e({ same_trades: true })), { clear: false, words: "the same trades at different costs: the gap is certain" });
+  assert.equal(chanceOf(e({ lag: 3 })).words, "how often chance alone gives this gap cannot be said");
+  assert.equal(chanceOf(null).clear, false);
 });
 
 test("switching a strategy off never repaints another", () => {
@@ -99,4 +114,20 @@ test("several runs open their comparison without the one whose check failed; one
 
 test("whole dollars are rounded as the server's sentences round them", () => {   // what strata/plan/words.py money(x, False) gives for the same amounts
   assert.equal([10948.5, 906.5, 10949.5, 48.50000000001, -10948.5, 0.5, 1.5, 2.5, 1000.5, 999.5].map((x) => moneyWhole(x)).join(" "), "$10,948 $906 $10,950 $48 -$10,948 $0 $2 $2 $1,000 $1,000");
+});
+
+test("a day a strategy was not tested on is neither a trade nor a choice", () => {
+  const d: Days = { dates: D.dates, pnl: { a: [10, 20, null, null], e: [null, 5, null, 7] }, state: { a: "ttnn", e: "otot" } };
+  assert.deepEqual(pairDays(d, "a", "e").map((r) => [r.date, r.sx, r.sy, r.gap]), [["2025-04-07", "t", "o", null], ["2025-04-08", "t", "t", 15], ["2025-04-10", "n", "t", -7]]);
+});
+
+test("strategies tested on different stretches each say their own", () => {
+  const i = (letter: string, start: string | null, end: string | null, sessions: number | null) => ({ letter, tested: { start, end, sessions } }) as never;
+  const range = (a: string, b: string) => `${a} to ${b}`, days = (n: number) => `${n} trading days`;
+  const at = (same: boolean, ...items: never[]) => testedOn({ tested: { start: "2026-06-01", end: "2026-12-04", sessions: 131, same }, items }, range, days);
+  assert.deepEqual(at(true, i("A", "x", "y", 1)), ["2026-06-01 to 2026-12-04, 131 trading days"]);
+  const long = ["2025-01-02", "2026-12-04", 483] as const, short = ["2026-06-01", "2026-12-04", 131] as const;
+  assert.deepEqual(at(false, i("A", ...short), i("B", ...long), i("C", ...short)), ["A and C: 2026-06-01 to 2026-12-04, 131 trading days", "B: 2025-01-02 to 2026-12-04, 483 trading days"]);
+  assert.deepEqual(at(false, i("A", ...short), i("B", ...long), i("C", "a", "b", 1), i("D", "c", "d", 2)), ["tested over different periods"]);
+  assert.deepEqual(at(false, i("A", ...short), i("B", null, null, null)), ["tested over different periods"]);
 });
