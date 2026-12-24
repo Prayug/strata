@@ -106,7 +106,10 @@ class _Opened:
         shown = self.root.replace(str(Path.home()), "~", 1) if self.root.startswith(str(Path.home()) + os.sep) else self.root
         parts = Path(self.root).parts
         do = f"connect the disk {parts[2]} again" if len(parts) > 2 and parts[1] == "Volumes" else "put it back, or connect the disk it is on"
-        return f"Strata's data folder {shown} is not there any more: {do}" + (", and Strata continues by itself." if self.back else ".")
+        then = ", and Strata continues by itself." if self.back else "."
+        if os.path.basename(self.sign) == "app.db" and any(os.path.isdir(os.path.join(self.root, x)) for x in ("market", "plan_results", "results")):
+            return f"The file app.db is not in Strata's data folder {shown} any more: put it back{then}"  # the rest of the library is where it was
+        return f"Strata's data folder {shown} is not there any more: {do}{then}"
 
 
 _opened: _Opened | None = None
@@ -176,7 +179,8 @@ def gone() -> str:
 
 
 def _wait_for_it(k: _Opened) -> None:
-    from strata.core import single
+    from strata.core import disk, single
+    told = ""
     while not k.closed.wait(LOOK):
         if not gone() or not k.there():
             continue
@@ -191,10 +195,13 @@ def _wait_for_it(k: _Opened) -> None:
         except (Busy, single.Taken) as e:
             k.waiting = str(e)
         except Exception as e:  # noqa: BLE001  (it is tried again at the next look)
-            k.waiting = "Strata's data folder is back and is being opened. If this stays, choose Restart Strata in the Strata menu."
-            print(f"[strata] the data folder is back but could not be opened yet: {type(e).__name__}: {e}", flush=True)
+            why = disk.reason(e) or disk.refuses(k.root)  # a disk that was pulled out can come back so that it can only be read
+            k.waiting = (disk.not_opened(k.root, why, back=True) if why
+                         else "Strata's data folder is back and is being opened. If this stays, choose Restart Strata in the Strata menu.")
+            if told != (told := f"{type(e).__name__}: {e}"):  # once, not at every look
+                print(f"[strata] the data folder is back but could not be opened yet: {told}", flush=True)
         else:
-            k.waiting = ""
+            k.waiting = told = ""
             print("[strata] the data folder is back: Strata continues", flush=True)
 
 
@@ -213,7 +220,8 @@ def kernel_id() -> str:
             if sys.platform.startswith("linux"):
                 k = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
             elif sys.platform == "darwin":
-                k = subprocess.run(["sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
+                # by its full name: a process with a bare PATH (one started by cron, or by another program) took itself for another computer
+                k = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], capture_output=True, text=True, timeout=5).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             k = ""
         _kernel = f"{sys.platform}:{k or platform.node()}"
@@ -243,7 +251,7 @@ def machine_id() -> str:
             if sys.platform.startswith("linux"):
                 raw = Path("/etc/machine-id").read_text().strip()
             elif sys.platform == "darwin":
-                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
+                out = subprocess.run(["/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True, text=True, timeout=5).stdout
                 for line in out.splitlines():
                     if "IOPlatformUUID" in line:
                         raw = line.split("=", 1)[-1].strip().strip('"')

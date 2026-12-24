@@ -31,6 +31,8 @@ SECRET_NAMES = {"secrets.json", ".env"}
 # an old heartbeat written back by a restore would describe processes that are not there. Left out of backups, and not copied
 # back from an older backup that holds them.
 RUNTIME_NAMES = {"instance.json", "server.lock", "collector.heartbeat"}
+# A folder with nothing else in it is empty: the command itself has just written its lease there, and Finder and a new disk leave their own.
+NOTHING = RUNTIME_NAMES | {"cache", ".DS_Store", ".localized", ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems"}
 
 
 def _sha(p: Path) -> str:
@@ -175,7 +177,7 @@ def restore(src: str | Path, data_dir: Path | None = None, force: bool = False) 
     if not chk["ok"]:
         raise ValueError("the backup did not verify, so nothing was restored: " + "; ".join((chk["damaged"] + [f"{x}: missing" for x in chk["missing"]])[:5]))
     m = json.loads((src / "MANIFEST.json").read_text())
-    has_data = root.exists() and any(p.name not in ("cache",) for p in root.iterdir())
+    has_data = root.exists() and any(p.name not in NOTHING for p in root.iterdir())
     if has_data and not force:
         raise ValueError(f"{root} already holds data. Restoring would replace files in it: pass --force to do that (every file it replaces is kept under before-restore-<time>/ and the current database beside the restored one), or restore into an empty directory with --data-dir.")
     why = _in_use(root) if root.exists() else None

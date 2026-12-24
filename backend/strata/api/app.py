@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import sqlite3
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -146,11 +147,34 @@ async def _offline_gate(request: Request) -> None:
         offline.refuse(what)
 
 
-app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan, dependencies=[Depends(_offline_gate)],
+app = FastAPI(title="Strata API", version=ENGINE_VERSION, lifespan=lifespan, dependencies=[Depends(_offline_gate)], docs_url=None, redoc_url=None,
               description="Options backtesting & research platform. All long-running work (backtests, optimisations, ingestion) runs as background jobs; poll /api/jobs or stream /api/jobs/{id}/stream.")
 app.add_middleware(CORSMiddleware, allow_origins=list(get_settings().cors_origins), allow_methods=["*"], allow_headers=["*"])
 
 app.add_exception_handler(offline.Offline, lambda request, exc: JSONResponse({"detail": str(exc), "offline": True}, status_code=409))
+
+
+def _disk(request: Request, exc: Exception):
+    """A disk that is full, or that can only be read, says so on every route (strata.core.disk). Any other error goes on as it was."""
+    from strata.core import disk
+    words = disk.said(exc)
+    if not words:
+        raise exc
+    return JSONResponse({"detail": words}, status_code=507)
+
+
+for _kind in (OSError, sqlite3.Error, pl.exceptions.PolarsError):
+    app.add_exception_handler(_kind, _disk)
+
+
+@app.get("/docs", include_in_schema=False)
+@app.get("/redoc", include_in_schema=False)
+def reference(request: Request):
+    """The list of all requests, as FastAPI shows it. Its scripts and styles come from other computers, so there is none in offline mode."""
+    offline.refuse("this page, which loads parts of itself from other computers,", "was not opened")
+    from fastapi.openapi import docs
+    page = docs.get_swagger_ui_html if request.url.path.endswith("/docs") else docs.get_redoc_html
+    return page(openapi_url=app.openapi_url, title=app.title)
 
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 

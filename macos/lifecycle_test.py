@@ -235,7 +235,7 @@ if a[:2] == ["-m", "strata.desktop"]:
             print(line, file=sys.stderr)
         print("the stand-in was told to fail this command", file=sys.stderr)
         sys.exit(1)
-    if cmd == "where" and C.get("where_answer"):  # V13: what the helper says of a data folder that is not there
+    if cmd == "where" and C.get("where_answer") and not (NOTES / "database").exists():  # V13: what the helper says of a data folder that is not there
         out = C["where_answer"]
     elif cmd == "where" and not DATA.is_dir():
         out = {"ok": False, "state": "data_missing", "error": "Strata's data folder %s is not there." % DATA}
@@ -253,6 +253,9 @@ if a[:2] == ["-m", "strata.desktop"]:
         out = {"ok": True, "kind": kind, "path": rest[0], "shown": rest[0], "sentence": "The stand-in says: " + kind}
     elif cmd == "new-folder":
         (NOTES / "made").write_text("")
+        out = {"ok": True, "data_dir": str(DATA)}
+    elif cmd == "new-database":
+        (NOTES / "database").write_text("")
         out = {"ok": True, "data_dir": str(DATA)}
     elif cmd == "first-backup":
         into = Path(rest[rest.index("--into") + 1])
@@ -320,6 +323,7 @@ while time.time() < START + float(C.get("start_delay", 0)):  # like the real eng
 PAGE = """<!doctype html><html><head><title>Stand-in</title></head><body>
 <h1 id="what">stand-in engine %d</h1>
 <a id="dl" href="/file.csv" download>save</a>
+<a id="refused" href="/refused.csv?what=x" download>save</a>
 <a id="newtab" href="https://example.com/new-tab" target="_blank">new tab</a>
 <a id="away" href="https://example.com/away">away</a>
 <a id="inside" href="/inside">inside</a>
@@ -358,6 +362,8 @@ class H(BaseHTTPRequestHandler):
             self.send(200, body)
         elif path == "/file.csv":
             self.send(200, "a,b\n1,2\n", "text/csv", {"content-disposition": 'attachment; filename="file.csv"'})
+        elif path == "/refused.csv":  # what the engine says instead of a file
+            self.send(409, {"detail": "this result was calculated by an older engine" if "what=x" in self.path else "the address was cut"})
         elif c.get("no_pages"):   # like a server started before the interface was built
             self.send(404, {"detail": "Not Found"})
         elif c.get("drop_pages"):  # the connection ends without an answer: the page's load fails
@@ -828,6 +834,32 @@ def real_cold_start(w: World):
 
 
 @scenario
+def real_library_that_cannot_be_opened_as_it_is(w: World):
+    """V14, second round, with Strata's own engine: a library this user may not write to is not opened, and is once he may; one
+    without its database asks, and goes on without it with the results that are there."""
+    c = w.fresh_real()
+    data = w.real_data
+    data.chmod(0o555)
+    try:
+        c.launch()
+        s = c.wait(lambda x: x.get("phase") == "failed", 60, "the window saying the folder cannot be written")
+        expect(s["title"] == "Strata may not write in its data folder" and "this user may not write in it" in s["detail"] and "data" in s["overlay_buttons"], f"what the window says: {s['title']} / {s['detail']}")
+    finally:
+        data.chmod(0o755)
+    (data / "app.db").rename(w.work / "app.db-elsewhere")
+    for left in data.glob("app.db-*"):
+        left.unlink()
+    c.cmd("press", "retry")
+    s = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "Your library's database is missing", 60, "the question about the database")
+    expect("app.db is not there" in s["detail"] and "without" in s["overlay_buttons"] and not (data / "app.db").exists(), f"what the window says: {s['detail']}, {s['overlay_buttons']}")
+    c.cmd("press", "without")
+    s = c.up(90)
+    status, got = http("GET", s["port"], "/api/lib/entries")
+    expect(status == 200 and got.get("entries") and (data / "app.db").is_file(), f"the saved results are not there: {status} {str(got)[:200]}")
+    c.quit()
+
+
+@scenario
 def real_saved_research_and_status(w: World):
     """The saved results are there, and the two "Check ... Status" menu items show the status page without a reload."""
     c = w.fresh_real()
@@ -1243,6 +1275,20 @@ def stub_port_lost_between_look_and_start(w: World):
 
 
 @scenario
+def stub_what_an_earlier_start_wrote_is_not_held_against_this_one(w: World):
+    """V14, second round: the engine's log goes on from start to start. A port that was in use at the last start is not the reason
+    why this one ended: its own reason is shown, and it is not tried on every port."""
+    c = w.fresh_stub(exit_at_start={str(STUB_PORTS[0]): [1, "ERROR: [Errno 48] error while attempting to bind on address: address already in use"],
+                                    "*": [3, "boom: the stand-in's own reason"]})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the start-up failure")
+    expect(s["title"] == "Strata's engine stopped while it was starting" and "boom: the stand-in's own reason" in s["overlay_detail"] and "already in use" not in s["overlay_detail"],
+           f"what the window says: {s['title']} / {s['overlay_detail'][:300]}")
+    expect([n["port"] for n in w.notes("engine_start")] == STUB_PORTS[:2], f"ports tried: {[n['port'] for n in w.notes('engine_start')]}")
+    c.quit()
+
+
+@scenario
 def stub_another_server_wins_the_race(w: World):
     """Another server takes the data folder first: the engine the application started gives way, and the other one is used."""
     c = w.fresh_stub(exit_at_start={"*": [4, "[strata] NOT STARTED. Another Strata server already uses this data folder."]}, race=STUB_PORTS[2])
@@ -1421,6 +1467,69 @@ def stub_data_folder_that_is_not_there_is_explained(w: World):
 
 
 @scenario
+def stub_library_that_cannot_be_opened_is_said_with_ways_on(w: World):
+    """V14, second round: the disk can only be read (or is full): the window says it in the helper's words, offers another
+    folder, and Try Again opens the library once it can. A library whose database is missing is a question: only its owner's
+    answer makes a new one, once."""
+    why = "Strata's data folder /Volumes/StrataTest/strata-data was not opened, because the disk it is on can only be read now."
+    c = w.fresh_stub(where_answer={"ok": False, "state": "data_refused", "title": "Strata's data folder can only be read", "error": why})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the window saying the disk can only be read")
+    expect(s["overlay_title"] == "Strata's data folder can only be read" and s["overlay_detail"] == why, f"what the window says: {s['overlay_title']!r} {s['overlay_detail']!r}")
+    expect({"data", "retry"} <= set(s["overlay_buttons"]) and "without" not in s["overlay_buttons"] and not w.notes("engine_start"), f"what is offered: {s['overlay_buttons']}")
+    w.ctl(where_answer=None)
+    c.cmd("press", "retry")
+    c.up(30)
+    c.quit()
+    made = lambda: [h for h in w.notes("helper") if h["cmd"] == "new-database"]  # noqa: E731
+    c = w.fresh_stub(where_answer={"ok": False, "state": "no_database", "title": "Your library's database is missing", "error": "The stand-in misses app.db."})
+    c.launch()
+    s = c.wait(lambda x: x.get("phase") == "failed", 30, "the question about the database")
+    expect(s["overlay_title"] == "Your library's database is missing" and s["overlay_detail"] == "The stand-in misses app.db." and {"data", "without", "retry"} <= set(s["overlay_buttons"]),
+           f"what the window says: {s['overlay_title']} / {s['overlay_detail']}, {s['overlay_buttons']}")
+    c.cmd("press", "retry")
+    time.sleep(2)
+    c.wait(lambda x: x.get("phase") == "failed", 20, "the same question again")
+    expect(not w.notes("engine_start") and not made(), "an engine was started, or a database made, before its owner answered")
+    w.ctl(helper_fail=["new-database"], helper_fail_lines=["this part of the work could not be done"])
+    c.cmd("press", "without")
+    s = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "The database could not be made", 30, "that it could not be made")
+    expect(s["overlay_detail"].strip() and {"data", "without", "retry"} <= set(s["overlay_buttons"]) and not w.notes("engine_start"), f"why, and the same choices: {s['overlay_detail']!r} {s['overlay_buttons']}")
+    w.ctl(helper_fail=None)
+    c.cmd("press", "without")
+    c.up(30)
+    expect(len(made()) == 2, "the database was not asked for once more, and once only")
+    c.quit()
+
+
+@scenario
+def stub_restart_works_while_the_engine_waits_for_its_folder(w: World):
+    """V14, second round: the folder went away and came back so that it can only be read. The engine waits and says so, the window
+    offers another folder, and Restart Strata does what it says: it only beeped. An engine from a terminal is not stopped."""
+    says = "Strata's data folder /Volumes/StrataTest/strata-data is there again, but it cannot be opened, because the disk it is on can only be read now."
+    c = w.fresh_stub()
+    c.launch()
+    s = c.up(30)
+    w.ctl(standby={"standby": True, "gone": True, "message": says})
+    g = c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says, 20, "what the engine says of its folder")
+    expect("data" in g["overlay_buttons"], f"another folder is not offered: {g['overlay_buttons']}")
+    c.cmd("menu", "restart")
+    expect(until(lambda: len(w.notes("engine_start")) == 2, 20), "Restart Strata did nothing")
+    g = c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says and x.get("pid") not in (0, s["pid"]), 20, "the new engine waiting too")
+    expect(gone([s["pid"]], 5), "the engine before is still there")
+    w.ctl(standby=None)
+    c.up(20, pid=g["pid"])
+    c.quit()
+    ext = w.external_stub(STUB_PORTS[1])
+    w.ctl(standby={"standby": True, "gone": True, "message": says})
+    c.launch()
+    c.wait(lambda x: x.get("phase") == "working" and x.get("detail") == says, 20, "what the engine from a terminal says")
+    c.cmd("menu", "restart")
+    expect(until(lambda: any(a["key"] == "restart_external" for a in c.asked()), 5) and alive(ext), "Restart Strata did not say whose engine it is")
+    c.quit()
+
+
+@scenario
 def stub_data_folder_is_chosen_in_the_menu(w: World):
     """V14, Choose Data Folder…: a folder with other files is refused, an empty one and work that is running are asked about, and
     then Strata starts on it, the next time too. When the chosen folder has gone the window offers another one or the usual one."""
@@ -1493,9 +1602,14 @@ def stub_empty_library_is_made_only_where_there_never_was_one(w: World):
     expect(f["title"] == "Where is your Strata library?" and f["detail"] == "The stand-in asks where the library is." and {"data", "empty", "retry"} <= set(f["overlay_buttons"]),
            f"what the window says: {f['title']} / {f['detail'][:160]}, {f['overlay_buttons']}")
     expect(len(w.notes("engine_start")) == 1 and not made(), "an engine was started, or the folder made, before its owner answered")
+    w.ctl(helper_fail=["new-folder"], helper_fail_lines=["this part of the work could not be done"])
+    c.cmd("press", "empty")
+    f = c.wait(lambda x: x.get("phase") == "failed" and x.get("title") == "The folder could not be made", 30, "that it could not be made")
+    expect(f["overlay_detail"].strip() and {"data", "empty", "retry"} <= set(f["overlay_buttons"]) and len(w.notes("engine_start")) == 1, f"why, and the same choices: {f['overlay_detail']!r} {f['overlay_buttons']}")
+    w.ctl(helper_fail=None)
     c.cmd("press", "empty")
     c.up(30)
-    expect(len(made()) == 1, "the folder was not made once")
+    expect(len(made()) == 2, "the folder was not asked for once more, and once only")
     c.quit()
     c = w.fresh_stub(where_answer={"ok": False, "state": "data_unknown", "error": "Strata was used from this copy before."})
     c.launch()
@@ -1700,6 +1814,12 @@ def stub_page_gets_what_a_browser_gives_it(w: World):
     c.answers(save_folder=str(saved))
     c.eval("document.getElementById('dl').click(); return 1")
     expect(until(lambda: (saved / "file.csv").exists() and (saved / "file.csv").read_text() == "a,b\n1,2\n", 10), "the download was not saved")
+    c.eval("document.getElementById('refused').click(); return 1")   # V14: the engine's refusal was saved under the file's name
+    said = until(lambda: next((a for a in c.asked() if a["key"] == "save_refused"), None), 15)
+    expect(said and said["title"] == "The file was not saved" and said["text"] == "This result was calculated by an older engine.", f"a refused download was not explained: {said}")
+    time.sleep(1)
+    expect([p.name for p in saved.iterdir()] == ["file.csv"] and not any(a["key"] == "save_failed" for a in c.asked()), f"something was saved, or the refusal was said twice: {list(saved.iterdir())}")
+    expect(c.state()["phase"] == "running" and c.eval("return document.getElementById('what') !== null") is True, "the page did not stay")
     c.eval(f"location.href = 'http://localhost:{s['port']}/inside?x=1'; return 1")
     expect(until(lambda: c.state().get("url") == f"{base}/inside?x=1", 10), f"localhost was not shown under the one address: {c.state().get('url')}")
     c.cmd("menu", "zoom_in")

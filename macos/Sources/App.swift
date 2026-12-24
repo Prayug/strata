@@ -176,7 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             case .setupAnew: setUpInTerminal(anew: true)
             case .data: chooseDataFolder(nil)
             case .usual: useUsualDataFolder(nil)
-            case .empty: startEmpty()
+            case .empty: Engine.shared.bringUpAnew("new-folder", failed: "The folder could not be made")
+            case .without: Engine.shared.bringUpAnew("new-database", failed: "The database could not be made")
             case nil: break
             }
         }
@@ -245,24 +246,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         main.show()
         main.forgetPage()  // a place remembered from the library before means nothing in this one
         Engine.shared.restart()
-    }
-
-    /// The usual data folder is not there, and its owner said to start with an empty library: only then is it made.
-    private func startEmpty() {
-        DispatchQueue.global().async {
-            let r = Helper.run(["new-folder"], seconds: 60)
-            onMain {
-                if case .success(let reply) = r, reply.json["ok"] as? Bool == true {
-                    Log.say("an empty library is started in \(reply.json["data_dir"] as? String ?? ""), as its owner chose")
-                    Engine.shared.bringUp("its owner chose an empty library")
-                    return
-                }
-                var why = ""
-                if case .failure(let w) = r { why = w }
-                if case .success(let reply) = r { why = reply.json["error"] as? String ?? "" }
-                Ask.tell("empty_failed", title: "The folder could not be made", text: why)
-            }
-        }
     }
 
     /// What Strata runs on is not there or does not work. Setting it up is the one step that needs a terminal: the command is
@@ -352,12 +335,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if closing { NSSound.beep(); return }
         let s = Engine.shared.shown
         main.show()
+        var waits = false  // the engine runs and waits for its data folder: what it says then may be to restart it
+        if case .working(_, _, let offers) = s.phase { waits = !offers.isEmpty }
         switch s.phase {
-        case .working:
+        case .working where waits && s.owned:
+            Engine.shared.restart()
+        case .working where !waits:
             NSSound.beep()  // it is starting already
         case .failed, .slow:
             startAgain("Restart Strata")
-        case .running where !s.owned:
+        case .running where !s.owned, .working:
             Ask.tell("restart_external", title: "Strata was started outside this application",
                      text: "Its engine was started from a terminal, so this application does not stop it. Stop it there (Control-C in that terminal window); "
                          + "this application then starts its own within a few seconds.")

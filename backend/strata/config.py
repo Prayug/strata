@@ -81,7 +81,8 @@ CARRIED = HOME_ROOT != REPO_ROOT
 
 def _load_dotenv() -> None:
     """Minimal .env loader so the app works without python-dotenv. STRATA_NO_DOTENV=1 skips it: the processes that serve
-    research tools to a language model must not load provider keys at all."""
+    research tools to a language model must not load provider keys at all. The file of the folder a command is typed in comes
+    first, and Strata's own is always read: it holds the offline switch and the data folder (V14)."""
     if os.environ.get("STRATA_NO_DOTENV") == "1":
         return
     for candidate in (Path.cwd() / ".env", HOME_ROOT / ".env"):
@@ -92,7 +93,6 @@ def _load_dotenv() -> None:
                     continue
                 k, v = line.split("=", 1)
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-            break
 
 
 _load_dotenv()

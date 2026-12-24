@@ -25,14 +25,22 @@ market files). This happens once. About Strata 14 shows where the copy is: a dat
 
 ### Going back to Strata 13
 
-Quit Strata 14 and open Strata as before. The library is the same one, with what you saved in Strata 14 in it.
+Quit Strata 14 and open Strata as before. The library is the same one, with what you saved in Strata 14 in it. The market data is
+shared as well: Strata 13 reads what Strata 14 has added, and goes on adding its own.
 
-If you want the library exactly as it was before Strata 14, quit both and run this in Terminal, with the folder that About
-Strata 14 names:
+If you want your conversations, notes, runs and settings as they were before Strata 14, quit both and run this in Terminal, with
+the folder that About Strata 14 names:
 
     cd ~/Coding/strata && backend/.venv/bin/strata restore "the folder" --force
 
-The research saved since is then no longer in the library. The database that was replaced stays beside it in the data folder.
+It puts back the database and the other files of that copy. The conversations, notes, runs and settings made since are then no
+longer in the library. The database that held them stays in the data folder, as `app.db.before-restore-` and the time. Results
+saved with Strata 14 stay in the library, and Strata 13 lists them among its own. So does market data added since.
+
+To look at the copy without changing your library, put it into an empty folder instead, and open that folder in Strata 14 with
+**Choose Data Folder…**:
+
+    cd ~/Coding/strata && backend/.venv/bin/strata --data-dir "an empty folder" restore "the folder" --force
 
 To remove Strata 14, put the application and the folders `Strata 14` in `~/Library/Application Support` and `~/Library/Logs`
 in the Trash. The copy of your research is in the first of the two.
@@ -48,12 +56,18 @@ When the folder is not there (a disk that is not connected), Strata makes nothin
 goes on by itself when the folder is back while it runs; otherwise choose Try Again, or choose another folder. An empty library is only
 started without a question in a copy of Strata that never had one.
 
+When the disk is full, or can only be read, Strata says which it is and changes nothing. A disk that was pulled out sometimes comes
+back so that it can only be read: eject it and connect it again, and Strata goes on by itself.
+
+The file `app.db` in the data folder keeps your conversations, notes, runs and settings. When it is missing and there is saved
+research, Strata asks before it makes a new one.
+
 ## Offline mode
 
 With the line `STRATA_OFFLINE=1` in the `.env` file in Strata's folder, and after Restart Strata, Strata asks nothing of any other
 computer: no downloads, no checks of a source or a key, no collection, no questions to an assistant that is not on this Mac, no
 updates. Whatever would need the internet says so in one sentence and sends nothing. Everything stored on this Mac works as before.
-Take the line out and restart to go back.
+Take the line out and restart to go back. The line also counts for commands in Terminal, in whatever folder they are typed.
 
 ## When Strata cannot start
 
@@ -64,6 +78,10 @@ Take the line out and restart to go back.
 | Strata's Python environment is missing, does not work or is not complete | **Set It Up in Terminal** copies the one command it needs and opens Terminal: paste it, press Return, wait for "Setup complete", then Try Again. An environment that does not work is moved to a temporary folder first. |
 | Strata's data folder is not there | Connect the disk and choose Try Again, or choose another folder. |
 | Where is your Strata library? | Strata was used here before and its folder is gone. Choose the folder it is in now, or start with an empty library. |
+| The disk is full | Make some room on it, then Try Again. |
+| Strata's data folder can only be read | Eject the disk and connect it again, then Try Again, or choose another folder. |
+| Strata may not write in its data folder | In Finder, choose Get Info for the folder and look at Locked and at Sharing & Permissions, then Try Again. |
+| Your library's database is missing | Put the file `app.db` back in the folder, then Try Again. **Go On Without It** makes a new, empty one: your saved results stay. |
 
 ## For whoever builds it
 
@@ -78,9 +96,11 @@ Take the line out and restart to go back.
 - Nothing is updated or rebuilt from inside it: a newer one is a new application.
 - An update writes down what it is about to do (`.git/strata-update.json`) and removes the note when it is done, which is how one that was cut off is
   recognised. `python -m strata.desktop update` finishes it as well.
-- Checked by `backend/tests/test_v14_candidate.py`, `test_v14_data_folder.py` and `test_v14_offline.py`, and on test copies of the application by
+- What is said of a full or read-only disk is in `backend/strata/core/disk.py`: the window (`desktop where`), every route (507), commands and a
+  server that waits for its folder use the same words. `strata init --new-database` goes on without a missing `app.db` in Terminal.
+- Checked by `backend/tests/test_v14_candidate.py`, `test_v14_data_folder.py`, `test_v14_offline.py` and `test_v14_round2_offline.py`, and on test copies of the application by
   `macos/lifecycle_test.py` (the scenarios whose names start with `carried_`, `engine_of_another_copy`, `stub_data_folder`, `stub_empty_library`,
-  `stub_update_that_was_cut_off` and `stub_python_environment`).
+  `stub_update_that_was_cut_off`, `stub_python_environment`, `stub_library_that_cannot_be_opened`, `stub_restart_works` and `real_library_that_cannot`).
 
 # What V13 changed
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 import time
 from datetime import date, datetime
@@ -243,9 +244,9 @@ def cmd_collect(a):
                 _t.sleep(5)
                 continue
             away = ""
-            beat.parent.mkdir(parents=True, exist_ok=True)
-            beat.write_text(_dt.now(cal.ET).isoformat())
             try:  # one bad cycle (an outage, a full disk, another process mid-cycle) must not stop the daemon
+                beat.parent.mkdir(parents=True, exist_ok=True)
+                beat.write_text(_dt.now(cal.ET).isoformat())
                 cfg = CS.load_config()
                 nd = CS.next_due(cfg)
                 last = CS.history(1)
@@ -254,6 +255,8 @@ def cmd_collect(a):
                     rep = CS.run_once(progress=lambda f, m: beat.write_text(_dt.now(cal.ET).isoformat()), trigger="daemon")
                     print(f"{rep['started_at'][:19]}  {rep['status']}  {rep['bars']:,} bars  {rep['requests']} requests" + (f"  recovered {len(rep['recovered'])}" if rep.get("recovered") else "")
                           + (f"  unrecoverable {len(rep['unrecoverable'])}" if rep.get("unrecoverable") else "") + ("  " + "; ".join((rep["notes"] if rep["status"] in ("skipped", "error") else [])[:1] + rep["errors"][:1])[:300]), flush=True)
+            except instance.Gone:
+                continue  # the folder went away since the look above: the next look says so, once, and waits for it
             except Exception as e:  # noqa: BLE001
                 print(f"{_dt.now(cal.ET).isoformat()[:19]}  cycle not run: {type(e).__name__}: {e}"[:300], flush=True)
             _t.sleep(60)
@@ -529,6 +532,7 @@ def cmd_backup(a):
     from strata import backup as BK
     out = BK.backup(a.dest, market=not a.no_market, progress=lambda f, m: print(f"\r  {f:5.1%} {m:40s}", end="", flush=True))
     print(f"\rbackup written to {out['path']}: {out['files']:,} files, {out['bytes'] / 2 ** 20:,.1f} MB" + ("" if out["market_data"] else " (market data not included)") + ". Credentials are never part of a backup."
+          + ("" if out["database"] else " The library's database (app.db) is not in its folder, so it is not in this copy either.")
           + (f" {len(out['skipped'])} files were removed while the backup ran and are not in it (listed in MANIFEST.json under skipped)." if out.get("skipped") else ""))
 
 
@@ -600,6 +604,9 @@ def _asks_elsewhere(a) -> str | None:
             "access": "the check of what the key can retrieve", "hires": "the execution check", "validate": "the validation, which downloads its data,"}.get(a.cmd)
 
 
+USES_DATABASE = ("init", "serve", "collect", "usecase", "eval-nl")  # and `backtest --save`: these make an empty one where there is none
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("mcp", "plan"):
@@ -618,6 +625,7 @@ def main(argv=None):
     sub.add_parser("plan", help="check or run a research plan file written by hand or by an outside assistant: strata plan check|run|guide|schema|tools")
     p = sub.add_parser("init", help="create the database (add --fetch to also download free real market data)")
     p.add_argument("--fetch", action="store_true", help="download free daily + recent intraday history for SPY, QQQ, IWM and VIX")
+    p.add_argument("--new-database", action="store_true", help="make an empty database in a library whose own (app.db) is missing, and go on without what it kept")
     p.set_defaults(fn=cmd_init)
     p = sub.add_parser("fetch", help="download free real market data (no account or key needed)")
     p.add_argument("symbols", nargs="*", default=["SPY", "QQQ", "IWM"])
@@ -766,16 +774,29 @@ def main(argv=None):
     if a.data_dir:
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
-    elif a.cmd not in ("validate", "bench", "restore") and not getattr(a, "health", False):
+    lost = ""  # what is said when a command that goes on without the library's missing database comes to need it
+    if a.cmd not in ("validate", "bench", "restore") and not getattr(a, "health", False):
         # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected. V14: no command makes it in that place,
-        # not only the server (`restore` does: to make a library is what it is for)
+        # not only the server (`restore` does: to make a library is what it is for). Nor is a library opened on a disk that cannot be
+        # written, and none is given an empty database in the place of its own that is missing: what needs none goes on without
         from strata.config import HOME_ROOT, get_settings
-        from strata.desktop import data_missing
-        missing = data_missing(get_settings().data_dir, HOME_ROOT)
-        if missing:
+        from strata.desktop import data_missing, unusable
+        data = get_settings().data_dir
+        why = "" if a.data_dir else data_missing(data, HOME_ROOT)
+        told = "To start a new library there, make the folder first." if why and a.cmd == "init" else ""
+        if not why:
+            said = unusable(data)
+            if said.get("state") == "no_database":
+                told = "To go on without it: strata init --new-database"
+                if getattr(a, "new_database", False):
+                    said = {}
+                elif a.cmd not in USES_DATABASE and not getattr(a, "save", False):
+                    lost, said = f"{said['error'].replace('choose Try Again', 'run this again')} {told}", {}
+            why = said.get("error", "")
+        if why:
             if a.cmd != "serve":
-                missing = "NOT RUN. " + missing.replace("choose Try Again", "run this again") + (" To start a new library there, make the folder first." if a.cmd == "init" else "")
-            print(missing, file=sys.stderr, flush=True)  # from the server not "NOT STARTED.": the application reads that as another server
+                why = "NOT RUN. " + why.replace("choose Try Again", "run this again")
+            print(f"{why} {told}".strip(), file=sys.stderr, flush=True)  # from the server not "NOT STARTED.": the application reads that as another server
             sys.exit(3)
     from strata.core import offline
     what = _asks_elsewhere(a)
@@ -812,6 +833,9 @@ def main(argv=None):
         if a.cmd in ("collect", "download"):  # these run for hours: a folder that goes away meanwhile is not made anew
             from strata.config import get_settings
             instance.opened(get_settings().data_dir, back=(lambda: None) if getattr(a, "daemon", False) else None)
+        if lost:
+            from strata.api import db
+            db.missing = lost
         a.fn(a)
     except instance.Busy as e:
         hint = ("Run the command again when it is back." if isinstance(e, instance.Gone) else "Run the command there, or quit Strata there first." if e.holder.get("elsewhere")
@@ -819,7 +843,17 @@ def main(argv=None):
                 else "Run the command where that copy is running (on the computer itself, outside the container).")
         print(f"\nNOT RUN. {e}\n{hint}", file=sys.stderr)
         sys.exit(3)
+    except (OSError, sqlite3.Error) as e:
+        from strata.core import disk
+        words = str(e) if lost and str(e) == lost else disk.said(e)
+        if not words:
+            raise
+        print(f"\nNOT FINISHED. {words}", file=sys.stderr)
+        sys.exit(3)
     finally:
+        if lost:
+            from strata.api import db
+            db.missing = ""
         if a.cmd != "serve":
             instance.release()
 
