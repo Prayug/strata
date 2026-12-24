@@ -105,7 +105,17 @@ costs and a flat time, all editable before the start. The page says how many uns
 
 ## The independent reviews
 
-‹reviews›
+Three rounds. Each reader got the finished code, the instruction to prove an answer wrong, and no account of what had been built or tested. The readers
+were helper sessions of the same model, not people, and none of them had written what it read.
+
+| Round | What was read | Findings | Already in V13 | Brought in by V14 |
+|---|---|---|---|---|
+| 1 | Everything, once the core was built | 98 | 40 | 57 (1 not placed) |
+| 2 | The repaired version: futures and practice, saved results, options and comparison, the whole walk through the app | 67 | about 30 | about 35 |
+| 3 | The newest 1,300 lines | 15 | 1 | 14 |
+
+Every finding was reproduced before it was repaired, and has a test. Those left open are in the next section. Each round still found something that could have
+misled you, so expect that a fourth would too; the rounds got smaller and the consequences milder.
 
 ## What became of V13's open points
 
@@ -134,7 +144,22 @@ costs and a flat time, all editable before the start. The page says how many uns
 
 ## Open, unverified, blocked
 
-‹open›
+**Not verified here, because this Mac cannot:**
+
+- *Your own figures.* The 1,385 of 2,720 days, the 706 trades, the 66 NQ entries with 17 up first, and the −$7,747 were not run again: the data is on the other
+  Mac. **Check the numbers** asks exactly these there.
+- *The real Claude.* Claude Code is not signed in here and signing in is yours to do. Everything around it was tested against a stand-in that answers like it:
+  slow starts, lost connections, stopped turns, wrong plans. No answer of the real one was read, and no time for one was measured.
+- *Your installed application, a real joined futures history, export files of a broker or data vendor, a network disk, pulling out an external disk.*
+
+**Known gaps:**
+
+- Finer futures bars settle the order inside a bar in backtests, not yet in the target-or-stop study.
+- Dividends are not paid to share positions; what was left out is said. A position held across a split is withheld.
+- One off-market IWM price (2 April 2018) is still in the stored data.
+- The check of the assistant's sentences leaves about one right sentence in eight as "not checked". It informs you; it never changes an answer.
+- The draft of an unsent question belongs to the window's address: if Strata has to start on another port, the draft stays behind.
+- An idea on futures cannot be followed forward yet.
 
 ## Your choices
 
@@ -162,4 +187,14 @@ Two rules of the brief were broken by helpers, both on 23 and 24 December, both 
 
 ## The application and the way back
 
-‹app›
+`release/Strata 14.app` in the project folder is a complete application: it carries its own code and pages. From `~/Coding/strata` it uses only the
+Python environment, the `.env` file and the data folder, and it never changes the first two.
+
+- **First opening:** before it opens a library that Strata 13 used, it copies your research (not the prices) to `~/Library/Application Support/Strata 14/Backups/`.
+- **The library is shared** with Strata 13. No table or column is changed, only new files are added, and Strata 13 still opens it. Run one of the two
+  at a time: the second one says that the other is open.
+- **Back to Strata 13:** quit Strata 14, open the old application. **Removing it:** put it in the Trash.
+- **On the Mac with your data:** send the application over by AirDrop. macOS asks once, because it is not signed by a registered developer: Control-click it, then
+  *Open*. If the project folder is somewhere else, it asks for it.
+- **Tried, on copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full disk, a
+  missing data folder, an interrupted update, quitting while something runs. ‹lifecycle›
