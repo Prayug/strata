@@ -136,7 +136,7 @@ test("each end of a range is counted over the days, and a session that is not st
   await says(page, "result-second", "The high of 09:30 to 10:00 was broken on 1 of 5 days (20.0%) and its low on 2 of 5 (40.0%). Without drift it would go on 60.0% of the time.");
   await says(page, "result-why", "These days are too few to say whether the difference is more than chance.");
   await ask(page, "/futures?do=sessions");
-  await says(page, "result-lead", "NQ moves most in the New York morning: 51 points from high to low on an average day, against 2 in the New York afternoon.");   // (61 + 61 + 61 + 70 + 2) / 5
+  await says(page, "result-lead", "On these 5 days NQ moved most in the New York morning: 51 points from high to low on average, against 2 in the New York afternoon.");   // (61 + 61 + 61 + 70 + 2) / 5
   await says(page, "result-why", "These days are too few to say whether the difference is more than chance.");
   await expect(page.getByTestId("result-second")).toContainText("Asia and London could not be compared: no complete session of them is stored.");
 });

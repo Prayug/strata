@@ -187,6 +187,14 @@ def _turn_words(t: dict) -> str:
             + (f", {than} a coin would." if than else "."))
 
 
+def _few_days(r: dict) -> str:
+    """"On these 13 days ", for a first sentence that names no number of days: where they are too few for a range it says what was, on how few days, and
+    not what the price does."""
+    from strata.futures.intervals import LEAST_DATES
+    n = (r.get("trade_dates") or {}).get("used")
+    return "" if not isinstance(n, int) or not 0 < n < LEAST_DATES else "On this one day " if n == 1 else f"On these {n} days "
+
+
 def _ahead(r: dict, part: str, size: str, top: Any) -> dict[Any, bool | None]:
     """Whether the part of the day that moved furthest on average moved further than each other one by more than chance, held against each other day by
     day (strata.futures.intervals.ahead). None: too few days with both. Empty: there is no other, or the record carries no days."""
@@ -229,12 +237,14 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     where = lambda kv: SESSION.get(kv[0], kv[0])  # noqa: E731
     ahead = _ahead(r, "window", "range_points", top)
     close = [kv for kv in rows[1:] if ahead.get(kv[0]) is False]
+    few = _few_days(r)
     if close or len(rows) == 1:  # how far each one moved is what was measured; that one of them moves most is not said
-        lead = f"On an average day {sym} moved {of(rows[0])} points from high to low in {where(rows[0])}"
+        lead = f"{few or 'On an average day '}{sym} moved {of(rows[0])} points from high to low{' on average' if few else ''} in {where(rows[0])}"
         lead += "".join(f"{' and' if i == len(close) - 1 else ','} {of(kv)} in {where(kv)}" for i, kv in enumerate(close))
         lead += f", against {of(low)} in {where(low)}." if ahead.get(low[0]) else "."
     else:
-        lead = f"{sym} moves most in {where(rows[0])}: {of(rows[0])} points from high to low on an average day, against {of(low)} in {where(low)}."
+        lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {where(rows[0])}: {of(rows[0])} points from high to low on {'average' if few else 'an average day'}, "
+                f"against {of(low)} in {where(low)}.")
     ups = [(k, x["up_days_percent"], x.get("dates") or 0) for k, x in rows if x.get("up_days_percent") is not None]
     second, turned = None, turns(r)
     if len(turned) == 1 and len(rows) == 2:  # two sessions held against each other: whether the later one turns round; how often each ended higher is in the chart
@@ -315,7 +325,7 @@ def _excursion(r: dict, f: dict, m: dict) -> dict | None:
     g = f.get("all") or {}
     if g.get("up_mean") is None or g.get("down_mean") is None:
         return None
-    lead = f"{r.get('symbol') or 'It'} went {g['up_mean']:,.0f} points above the entry and {g['down_mean']:,.0f} below it before the end, on average."
+    lead = f"{_few_days(r)}{r.get('symbol') or 'It'} went {g['up_mean']:,.0f} points above the entry and {g['down_mean']:,.0f} below it before the end, on average."
     second = None
     if g.get("up_median") is not None and g.get("ending_above_percent") is not None:
         second = f"In the middle case {g['up_median']:,.0f} above and {g['down_median']:,.0f} below. It ended higher on {_pct(g['ending_above_percent'])} of {_n(int(g['entries']), 'entry', 'entries')}."
@@ -327,7 +337,7 @@ def _time_to_move(r: dict, f: dict, m: dict) -> dict | None:
     if not rows:
         return None
     ways = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
-    lead = f"{r.get('symbol') or 'It'} moved {_num(rows[0][0])} points{ways} within {_minutes(rows[0][1]['median_minutes'])} in the middle case"
+    lead = f"{_few_days(r)}{r.get('symbol') or 'It'} moved {_num(rows[0][0])} points{ways} within {_minutes(rows[0][1]['median_minutes'])} in the middle case"
     lead += "".join(f"{' and' if i == len(rows) - 2 else ','} {_num(x)} within {_minutes(v['median_minutes'])}" for i, (x, v) in enumerate(rows[1:])) + "."
     n = rows[0][1].get("entries") or 0
     if all(v.get("reached") == v.get("entries") for _, v in rows):
@@ -348,18 +358,21 @@ def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
     top, low = max(rows, key=lambda b: b["mean_range"]), min(rows, key=lambda b: b["mean_range"])
     size = m.get("bucket_minutes") or 60
     part = "hour" if size == 60 else f"{size} minutes"
-    far, begins = f"{top['mean_range']:,.0f} points from high to low on an average day", {b["bucket"]: b["start_new_york"] for b in rows}
+    few, begins = _few_days(r), {b["bucket"]: b["start_new_york"] for b in rows}
+    points, the = f"{top['mean_range']:,.0f} points from high to low", f"the {part} from {top['start_new_york']} New York"
+    far = f"{points} on {'average' if few else 'an average day'}"
     ahead = _ahead(r, "bucket", "range", top["bucket"])
     close, sym = [k for k in sorted(begins) if ahead.get(k) is False], r.get("symbol") or "It"
     if close:
         n = len(close)
         others = f"{'one' if n == 1 else n} other {part if size == 60 else 'stretch'}{'' if n == 1 else 's' if size == 60 else 'es'}"
-        lead = f"{sym} moved furthest in the {part} from {top['start_new_york']} New York, {far}, but {others} may move as far."
+        lead = f"{few}{sym} moved furthest in {the}, {far}, but {others} may move as far."
         named = " and ".join(x for x in (", ".join(begins[k] for k in close[:-1]), begins[close[-1]]) if x)
         why = (f"The {'hour' if n == 1 else 'hours'} from {named} {'is' if n == 1 else 'are'} not told apart from it: the difference{'' if n == 1 else 's'} can be chance." if size == 60 and n <= 4 else
                f"{'That one is' if n == 1 else 'Those are'} not told apart from it: the difference{'' if n == 1 else 's'} can be chance.")
     else:
-        lead = f"{sym} moves most in the {part} from {top['start_new_york']} New York: {far}." if low is not top else f"In the {part} from {top['start_new_york']} New York {sym} moved {far}."
+        lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {the}: {far}." if low is not top else
+                f"{few or 'On an average day '}{sym} moved {points}{' on average' if few else ''} in {the}.")
         why = NOT_SAID if None in ahead.values() else None
     second = f"The quietest {'is' if size == 60 else 'are'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top and low["bucket"] not in close else None
     return _said(lead, second, why, None, None)
@@ -371,7 +384,8 @@ def _relationship(r: dict, f: dict, m: dict) -> dict | None:
         return None
     a, b = r.get("symbol") or "It", (m.get("other") or {}).get("symbol") if isinstance(m.get("other"), dict) else m.get("other") or "the other"
     how = "almost exactly" if abs(c) >= 0.98 else "closely" if abs(c) >= 0.8 else "to some degree" if abs(c) >= 0.4 else "only loosely"
-    lead = f"{a} and {b} move {'together' if c >= 0 else 'against each other'} {how}: a correlation of {c:.2f}, where {'1 is exactly together' if c >= 0 else '−1 is exactly opposite'} and 0 is not at all."
+    few = _few_days(r)
+    lead = f"{few}{a} and {b} {'moved' if few else 'move'} {'together' if c >= 0 else 'against each other'} {how}: a correlation of {c:.2f}, where {'1 is exactly together' if c >= 0 else '−1 is exactly opposite'} and 0 is not at all."
     second = f"For each 1% {b} moved, {a} moved {f['beta']:.2f}%." if f.get("beta") is not None else None
     lags = {k: v.get("correlation") for k, v in (f.get("lags") or {}).items() if isinstance(v, dict) and v.get("correlation") is not None}
     why = None

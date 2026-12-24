@@ -574,7 +574,7 @@ def test_one_session_alone_does_not_move_most(tmp_path):
 def test_few_days_are_said_to_be_few_beside_two_sessions(tmp_path):
     r = windows_of(tmp_path, [60, 80], [30, 28], TWO, n=6)
     said = words.conclusion(r)
-    assert said["lead"].startswith("NQ moves most in the New York morning: 71 points") and said["why"] == words.NOT_SAID
+    assert said["lead"] == "On these 6 days NQ moved most in the New York morning: 71 points from high to low on average, against 30 in the New York afternoon." and said["why"] == words.NOT_SAID
 
 
 def test_two_sessions_of_one_size_are_said_to_differ_at_most_five_times_in_a_hundred():
@@ -598,7 +598,7 @@ def test_hours_that_move_alike_are_named_beside_the_one_that_moved_furthest(tmp_
     said = words.conclusion(windows_of(tmp_path / "b", [60, 80], [30, 28], hours))
     assert said["lead"] == "NQ moves most in the hour from 10:00 New York: 71 points from high to low on an average day." and said["why"] is None
     said = words.conclusion(windows_of(tmp_path / "c", [60, 80], [30, 28], hours, n=6))
-    assert said["lead"].startswith("NQ moves most in the hour from 10:00") and said["why"] == words.NOT_SAID
+    assert said["lead"] == "On these 6 days NQ moved most in the hour from 10:00 New York: 71 points from high to low on average." and said["why"] == words.NOT_SAID
 
 
 # ----------------------------------------------------------------------------- luck, when a bar was unclear
@@ -680,3 +680,21 @@ def test_a_file_that_would_now_change_prices_it_was_not_said_to_change_is_not_st
     page.commit_import(read(text(on=later))["token"])
     page.commit_import(again["token"], True)
     assert {c for _, c in held()} == {21000.0} and len(held()) > n
+
+
+def test_a_study_of_thirteen_mondays_says_in_its_first_sentence_how_few_they_are(tmp_path):
+    ds = days("2026-09-08", "2026-12-08")  # the price is 40 points up for five minutes, at 10:00 on every day
+    m = of_bars(tmp_path, (5, drawn(ds, {str(d): {"10:00": (21000.0, 21040.0, 21000.0, 21000.0)} for d in ds})))
+    at, until = {"type": "at_time", "at": "09:30"}, {"until": "16:00"}
+    for measure, few, enough in (
+            ({"type": "sessions", "windows": ["ny_morning"]}, "On these 13 days NQ moved 41 points from high to low on average in the New York morning.",
+             "On an average day NQ moved 41 points from high to low in the New York morning."),
+            ({"type": "excursion", "entries": at, "horizon": until}, "On these 13 days NQ went 40 points above the entry and 1 below it before the end, on average.",
+             "NQ went 40 points above the entry and 1 below it before the end, on average."),
+            ({"type": "time_to_move", "entries": at, "moves": [20], "direction": "either", "horizon": until}, "On these 13 days NQ moved 20 points within 35 minutes in the middle case.",
+             "NQ moved 20 points within 35 minutes in the middle case."),
+            ({"type": "time_profile", "bucket_minutes": 60, "window": {"start": "10:00", "end": "11:00"}}, "On these 13 days NQ moved 41 points from high to low on average in the hour from 10:00 New York.",
+             "On an average day NQ moved 41 points from high to low in the hour from 10:00 New York.")):
+        mondays, every = ran(study(measure, weekdays=["mon"]), m), ran(study(measure), m)
+        assert mondays["trade_dates"]["used"] == 13 and every["trade_dates"]["used"] > 60
+        assert (words.conclusion(mondays)["lead"], words.conclusion(every)["lead"]) == (few, enough)

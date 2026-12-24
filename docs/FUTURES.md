@@ -77,6 +77,7 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   the windows by it (`ranked_by_mean_range_points`; `ranked_by_mean_up_points` is kept). The high above the open is an excursion.
   One window is said to move most only when it beat every other one by more than chance, held against each other day by day. Otherwise
   the sizes are given and it is said that this is not certain. The same holds for the hours of a `time_profile`.
+- Under 15 trade dates no interval can be given. The first sentence of a study then says how few they are ("On these 13 days NQ moved ...").
 - Times on the pages name their zone (the exchange's, New York's). "Your clock" on the Futures page and on a result adds one more
   zone beside them (Pacific by default on a west-coast Mac; kept in the browser). It changes how a moment is written, never a
   window, an entry time or a figure: those are calculated in the zone the plan names. Pacific is 3 hours behind New York all year
