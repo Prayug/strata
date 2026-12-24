@@ -301,3 +301,85 @@ def test_shares_that_were_never_held_overnight_have_no_dividend_to_miss(tmp_path
     assert r["dividends_left_out"]["trades"] == 0 and "unknown" not in r["dividends_left_out"] and not any("ividend" in n for n in r["notes"])
     r = risen(tmp_path / "b", {"type": "contracts", "value": 1})  # nor has a position without shares
     assert r["dividends_left_out"]["trades"] == 0 and "unknown" not in r["dividends_left_out"]
+
+
+# ============================================================================ the lists, the filters and the assistant (library.py, toolkit.py)
+def quoted(root) -> dict:
+    """One put bought and sold at end-of-day quotes (tests/test_v11_backtest.py), at $0.50 a contract, 2% and $0.03 a share."""
+    st = T.make_store(root / "m")
+    T.eod_quotes(st)
+    return B.run(T.plan([{"id": "p", "side": "buy", "right": "put", "strike": {"type": "atm"}, "expiration": {"date": T.EOD_EXP.isoformat()}}], prices="end_of_day",
+                        entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1}, period={"start": "2024-03-25", "end": "2024-03-26"},
+                        costs={"commission_per_contract": 0.5, "slippage_percent": 2, "slippage_dollars": 0.03}), st)
+
+
+def fills(t: dict) -> tuple[float, float]:
+    """(what the trade made at the prices its fills were taken from, the distance of the fills from them) by hand, from the legs of the record: a leg
+    bought at the ask and sold at the bid when quotes were used, at the recorded trades otherwise."""
+    made = slip = 0.0
+    for l in t["legs"]:
+        buy, n = l["side"] == "buy", l["contracts"] * 100
+        into, out = (l["entry_print"], l["exit_print"]) if l["price_source"] == "trade_print" else (l["entry_ask" if buy else "entry_bid"], l["exit_bid" if buy else "exit_ask"])
+        made += (out - into) * n * (1 if buy else -1)
+        slip += (abs(l["entry_price"] - into) + abs(l["exit_price"] - out)) * n
+    return round(made, 2), round(slip, 2)
+
+
+@pytest.mark.parametrize("prices", ["quotes", "recorded trades"])
+def test_what_a_trade_made_before_costs_less_its_costs_is_its_profit(tmp_path, prices):
+    r = quoted(tmp_path) if prices == "quotes" else risen(tmp_path, {"type": "contracts", "value": 2})
+    assert r["_trades"]
+    for t in r["_trades"]:
+        made, slip = fills(t)
+        row, full = L.trade_row(t), K._trade_full(t)
+        assert row["before_costs"] == pytest.approx(made, abs=0.01) and row["costs"] == pytest.approx(slip + t["commissions"], abs=0.01)
+        assert row["before_costs"] - row["costs"] == pytest.approx(row["pnl"], abs=0.01)
+        # what the assistant is given: every cost by itself, and the profit before any of them
+        assert full["before_costs"] == pytest.approx(made, abs=0.01) and full["slippage"] == pytest.approx(slip, abs=0.01)
+        assert full["before_costs"] - full["slippage"] - full["commissions"] == pytest.approx(full["pnl"], abs=0.01)
+        assert full["gross_pnl"] == pytest.approx(full["pnl"] + full["commissions"], abs=0.01)  # after slippage, before commissions
+
+
+def test_the_assistant_is_told_what_each_profit_figure_is():
+    get_trade = next(t for t in K.TOOLS if t["name"] == "get_trade")
+    text = get_trade["description"]
+    assert "`gross_pnl`" in text and "after slippage" in text and "`before_costs`" in text
+
+
+def test_the_assistant_is_told_what_a_reach_that_was_not_recorded_means():
+    assert "reach_not_recorded" in K.exit_kinds_words(SEVEN_AND_THREE)
+
+
+RULES = {  # the plan's exits, where SPY goes on the next day at 11:00, the rule as the pages name it, the minute of the exit
+    "a clock time on a later day": ({"time": "15:00", "sessions_later": 1}, 100.0, "time_exit", "planned closing time", "15:00"),
+    "a rise": ({"time": "15:00", "sessions_later": 1, "underlying_up": 1.0}, 101.5, "underlying_up", "exit on a rise of the underlying", "11:01"),
+    "a fall": ({"time": "15:00", "sessions_later": 1, "underlying_down": 1.0}, 98.5, "underlying_down", "exit on a fall of the underlying", "11:01"),
+    "no rise": ({"time": "15:00", "sessions_later": 1, "underlying_up": 1.0}, 100.0, "time_exit", "planned closing time", "15:00"),
+}
+
+
+@pytest.mark.parametrize("name", RULES)
+def test_an_exit_is_named_by_the_plans_own_rule_and_never_custom(tmp_path, name):
+    exits, goes_to, reason, label, at = RULES[name]
+    st = fx.build(tmp_path, WEEK, lambda d, i: goes_to if d == TUE and i >= 90 else 100.0, [p for d in WEEK for p in every(d, 100.0, "C", WEEK[-1], 2.0, "09:35", "15:55")])
+    r = fx.run(st, fx.plan(period=one_day(MON), legs=[call(days=4)], entry={"at": ["10:00"], "max_open": 1}, exits=exits), real_audit=True)
+    assert r["status"] == "confirmed", [c for c in r["check"]["checks"] if not c["ok"]]
+    (t,) = r["_trades"]
+    row, one, mine = L.trade_row(t), K._trade_row(t), L.exit_reasons([t])
+    # the row, the filter of the page and the assistant say the same rule
+    assert I.exit_words(t).startswith(label) and row["exit_words"].startswith(label) and one["exit_words"].startswith(label)
+    assert [(x["reason"], x["label"], x["count"]) for x in mine] == [(reason, label, 1)]
+    assert row["exit_reason"] == reason and one["exit_reason"] == reason and K._trade_full(t)["exit_reason"] == reason
+    everything = str((row, one, mine, I.exit_detail(t), L._why_exited(r, t), K._trade_full(t)["how_it_was_closed"])).lower()
+    assert "custom" not in everything
+    note = I.exit_detail(t)["note"]
+    assert f"19 Nov 2024 {at}" in note and ("planned time" in note) == (reason == "time_exit")
+    # the plan's own words of the rule stand beside it
+    assert L._exit_rule(r, t).startswith("It was closed by the plan's") and "(" in L._exit_rule(r, t)
+
+
+def test_an_exit_a_number_of_minutes_after_the_entry_is_named_by_the_plans_words(tmp_path):
+    st = fx.build(tmp_path, [D], lambda d, i: 100.0, every(D, 100.0, "C", D, 2.0, "09:35", "15:55"))
+    r = fx.run(st, fx.plan(period=one_day(), legs=[call()], entry={"at": ["10:00"]}, exits={"after_minutes": 60}), real_audit=True)
+    s = L._exit_rule(r, r["_trades"][0])
+    assert "max hold" not in s and s.startswith("It was closed by the plan's") and "60 minutes" in s
