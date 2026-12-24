@@ -106,6 +106,9 @@ export function outcomeOf(measure: string | undefined, r: Raw): string | null {
   return measure === "sessions" ? r.window ?? null : null;
 }
 
+/** Which end of a first-minutes range was passed first. Both in one bar is an answer of its own: the bars do not say which came first. */
+export const passedFirst = (r: Raw): string => (r.first === "high" ? "the high" : r.first === "low" ? "the low" : r.first === "same_bar" ? "not known, both in one bar" : "neither");
+
 /** The number a study's row is ordered by and shows last: what the measure is about. */
 export const VALUE: Record<string, { key: string; label: string }> = {
   first_passage: { key: "minutes", label: "After" }, level_break: { key: "minutes", label: "After" }, opening_range: { key: "range_points", label: "Range" }, sessions: { key: "range_points", label: "Range" },
