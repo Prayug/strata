@@ -2699,6 +2699,8 @@ def _price_exit_unfilled(p: Position) -> dict | None:
 
 def trade_record(p: Position, bt: Backtester) -> dict:
     pnl = p.entry_cash + p.exit_cash - p.commissions
+    if abs(pnl) < 1e-9:  # cash that comes out even is nothing won and nothing lost: 0.00000000000006 made it a winner (V14)
+        pnl = 0.0
     kind, late = exit_kind(p)
     legs = []
     for l in p.legs:

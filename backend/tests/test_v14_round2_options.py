@@ -697,3 +697,15 @@ def test_a_count_of_strikes_past_the_last_one_quoted_is_no_trade(tmp_path, legs,
     assert rec["status"] == ("empty" if bought is None else "confirmed"), [c for c in (rec.get("check") or {"checks": []})["checks"] if not c["ok"]]
     assert [[l["strike"] for l in t["legs"]] for t in rec["_trades"]] == ([] if bought is None else [bought])
     assert [x["reason"] for x in rec["entries"]["skipped"]] == (["the strike the plan asks for is further out than any strike in this session's prices"] if bought is None else [])
+
+
+# ============================================================================ a trade that comes out exactly even
+def test_a_trade_that_comes_out_even_is_neither_a_winner_nor_a_loser(tmp_path):
+    """The 498 put sold and the 495 put bought: on Monday at 4.72 and 3.00, both five cents dearer an hour later; on Tuesday at 4.70 and 3.00, both three cents dearer. Nothing
+    is won and nothing lost. The computer's sums are 0.00000000000006 and -0.00000000000006: one was counted as a winner (50% profitable) and one as a loser."""
+    at = {MON: ((4.72, 3.00), (4.77, 3.05)), TUE: ((4.70, 3.00), (4.73, 3.03))}
+    prints = [(d, fx.hm(m), k, "P", d, px) for d, (first, then) in at.items() for m in range(571, 961) for k, px in zip((498, 495), first if m < 660 else then)]
+    rec = fx.run(fx.build(tmp_path, [MON, TUE], lambda d, i: 497.40, prints), fx.plan(period={"start": MON.isoformat(), "end": TUE.isoformat()}, entry={"at": ["10:00"]}, exits={"time": "11:00"},
+                 legs=[leg({"type": "fixed", "strike": 498}, "put", "sell", id="short"), leg({"type": "fixed", "strike": 495}, "put", "buy", id="long")]), real_audit=True)
+    assert rec["status"] == "confirmed" and [t["pnl"] for t in rec["_trades"]] == [0.0, 0.0]
+    assert [rec["figures"][k] for k in ("trades", "winners", "losers", "win_rate_percent", "net_pnl")] == [2, 0, 0, 0.0, 0.0]
