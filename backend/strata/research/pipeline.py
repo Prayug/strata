@@ -48,9 +48,9 @@ MAX_EXPANSIONS = 3  # adaptive contract discovery: how many times a strike range
 
 
 def offline() -> bool:
-    """STRATA_OFFLINE=1 turns every automatic download off (used by tests and air-gapped installs)."""
-    import os
-    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+    """Offline mode turns every automatic download off (used by tests and air-gapped installs)."""
+    from strata.core import offline as mode
+    return mode.offline()
 
 
 class NeedsDecision(Exception):

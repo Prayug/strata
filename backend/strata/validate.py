@@ -59,11 +59,12 @@ TOTAL = 14
 
 def run_validation(workdir: str | Path | None = None, keep: bool = False, sessions: int = 3, out=print) -> dict:
     """Run the thirteen steps. Returns {ok, steps: [{n, name, ok, seconds, detail, error}], data_dir}."""
+    from strata.core import offline
+    offline.refuse("the validation, which downloads its data,")  # it used to switch offline mode off for itself
     made = workdir is None
     root = Path(workdir).expanduser().resolve() if workdir else Path(tempfile.mkdtemp(prefix="strata-validate-"))
     # hermetic: only keyless free sources, no stored credentials, no model
     os.environ["STRATA_SECRET_STORE"] = "file"
-    os.environ.pop("STRATA_OFFLINE", None)
     for k in ("ALPACA_API_KEY", "ALPACA_API_SECRET", "POLYGON_API_KEY", "DATABENTO_API_KEY", "ORATS_API_KEY"):
         os.environ.pop(k, None)
     from strata.config import override_settings

@@ -40,7 +40,7 @@ CANNOT_LOCK = "[strata] this data folder's file system cannot lock files: the on
 # Not following a link, not inherited by a child, and never blocking on something that is not a file (a FIFO).
 _NO_LINK = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
 
-_held: dict[str, list] = {}  # data folder -> [file descriptor, how many times taken in this process]
+_held: dict[str, list] = {}  # data folder -> [file descriptor, how many times taken in this process, how it was described]
 _guard = threading.Lock()
 
 
@@ -183,8 +183,37 @@ def acquire(root: Path | None = None, port: int | None = None, url: str | None =
         except BaseException:
             os.close(fd)
             raise
-        _held[key] = [fd, 1]
+        _held[key] = [fd, 1, (port, url, host)]
         return True
+
+
+def again(root: Path | None = None) -> None:
+    """The folder was away and is back. On a disk that was connected anew the lock held here is on a file that is no longer that one:
+    take the one that is there now, or raise Taken when another server was quicker."""
+    root = _root(root)
+    with _guard:
+        old = _held.get(str(root))
+    if old is None:
+        return
+    try:
+        a, b = os.fstat(old[0]), os.stat(root / FILE)
+        if (a.st_dev, a.st_ino) == (b.st_dev, b.st_ino):
+            return
+    except OSError:
+        pass
+    with _guard:
+        _held.pop(str(root), None)
+    try:
+        acquire(root, *old[2])
+    finally:
+        with _guard:
+            now = _held.setdefault(str(root), old)  # not taken: it stays known as held here, so that it is tried again
+            if now is not old:
+                now[1] = old[1]
+                try:
+                    os.close(old[0])
+                except OSError:
+                    pass
 
 
 def release(root: Path | None = None) -> None:
@@ -232,7 +261,7 @@ def holder(root: Path | None = None) -> dict | None:
 def forget() -> None:
     """Drop every lock this process holds (tests)."""
     with _guard:
-        for fd, _n in _held.values():
+        for fd, *_ in _held.values():
             try:
                 os.close(fd)
             except OSError:

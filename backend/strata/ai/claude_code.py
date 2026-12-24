@@ -106,7 +106,8 @@ def _setting(key: str, default: Any = None) -> Any:
 
 
 def _offline() -> bool:
-    return os.environ.get("STRATA_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+    from strata.core.offline import offline
+    return offline()
 
 
 def _max_seconds() -> float:
@@ -290,7 +291,7 @@ def otherwise() -> dict:
     """Who reads a typed question when Claude Code is not the chosen assistant (V14: the page says it before anything is
     sent): Strata's own reader, a model on this computer, or a provider that bills the owner's key."""
     built_in = {"kind": "built_in", "name": "Strata's own reader", "paid": False}
-    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules" or _offline():
+    if str(_setting("ai.engine", "auto") or "auto").strip().lower() == "rules":
         return built_in
     from strata.ai import llm
     try:
@@ -410,8 +411,12 @@ def write_mcp_config(data_dir: Path, sid: str) -> Path:
     cfg = {"mcpServers": {"strata": {"type": "stdio", "command": sys.executable,
                                      "args": ["-m", "strata.mcp_server", "--data-dir", str(data_dir), "--conversation", sid,
                                               "--owner-pid", str(os.getpid())]}}}
-    if os.environ.get("STRATA_ENGINE_CODE"):  # V13 (macos-app-1): the tool server compares its code with the engine's (strata.desktop.code_check)
-        cfg["mcpServers"]["strata"]["env"] = {"STRATA_ENGINE_CODE": os.environ["STRATA_ENGINE_CODE"]}
+    # V13 (macos-app-1): the tool server compares its code with the engine's (strata.desktop.code_check). V14: an application that
+    # carries its own code says where that is, or the server would load the installed copy's
+    names = ("STRATA_ENGINE_CODE",) + (("STRATA_HOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE") if os.environ.get("STRATA_HOME") else ())
+    env = {k: os.environ[k] for k in names if os.environ.get(k)}
+    if env:
+        cfg["mcpServers"]["strata"]["env"] = env
     p = work / f"strata-mcp-{sid}.json"
     tmp = work / f".strata-mcp-{sid}.{uuid.uuid4().hex[:8]}.tmp"
     tmp.write_text(json.dumps(cfg, indent=2))

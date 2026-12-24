@@ -204,6 +204,7 @@ def cmd_collect(a):
     from strata.api import db
     from strata.collector import service as CS
     from strata.config import get_settings
+    from strata.core import instance
     if a.health:
         # for a container health check: is the daemon loop alive (collecting, or waiting on standby)? Reads one file's age, nothing else.
         import time as _t
@@ -233,7 +234,15 @@ def cmd_collect(a):
             print("enabled by STRATA_COLLECTOR_ENABLE=1", flush=True)
         for rid in CS.recover_interrupted():
             print(f"cycle {rid} was cut off by a restart; continuing from what it stored", flush=True)
+        away = ""
         while True:
+            if instance.gone():
+                if instance.gone() != away:
+                    away = instance.gone()
+                    print(away, flush=True)
+                _t.sleep(5)
+                continue
+            away = ""
             beat.parent.mkdir(parents=True, exist_ok=True)
             beat.write_text(_dt.now(cal.ET).isoformat())
             try:  # one bad cycle (an outage, a full disk, another process mid-cycle) must not stop the daemon
@@ -244,13 +253,13 @@ def cmd_collect(a):
                 if cfg["enabled"] and nd is not None and nd <= _dt.now(cal.ET) and not failed_recently:
                     rep = CS.run_once(progress=lambda f, m: beat.write_text(_dt.now(cal.ET).isoformat()), trigger="daemon")
                     print(f"{rep['started_at'][:19]}  {rep['status']}  {rep['bars']:,} bars  {rep['requests']} requests" + (f"  recovered {len(rep['recovered'])}" if rep.get("recovered") else "")
-                          + (f"  unrecoverable {len(rep['unrecoverable'])}" if rep.get("unrecoverable") else "") + ("  " + "; ".join(rep["errors"][:1])[:120] if rep.get("errors") else ""), flush=True)
+                          + (f"  unrecoverable {len(rep['unrecoverable'])}" if rep.get("unrecoverable") else "") + ("  " + "; ".join((rep["notes"] if rep["status"] in ("skipped", "error") else [])[:1] + rep["errors"][:1])[:300]), flush=True)
             except Exception as e:  # noqa: BLE001
                 print(f"{_dt.now(cal.ET).isoformat()[:19]}  cycle not run: {type(e).__name__}: {e}"[:300], flush=True)
             _t.sleep(60)
     rep = CS.run_once(progress=lambda f, m: print(f"\r  {f:5.1%} {m[:70]:70s}", end="", flush=True), trigger="cli")
     print(f"\n{rep['status']}: {rep['bars']:,} option bars, {rep['requests']} requests, {rep['seconds']}s")
-    for e in rep["errors"][:8]:
+    for e in (rep["notes"] if rep["status"] in ("skipped", "error") else [])[:1] + rep["errors"][:8]:
         print("  " + e)
 
 
@@ -575,6 +584,22 @@ def cmd_futures(a):
         sys.exit(code)
 
 
+def _asks_elsewhere(a) -> str | None:
+    """What this command would ask another computer for (words for the offline refusal), or None when it works on this computer.
+    `fill-result` and `futures fetch` are not here: they say what is missing first and refuse the download themselves."""
+    from strata.core import offline
+    if a.cmd == "collect":
+        return None if a.status or a.health else offline.JOBS["collector"]
+    if a.cmd == "eval-nl":
+        return offline.MODEL_EVALUATION if a.llm else None
+    if a.cmd == "options-audit":
+        return "the comparison with the provider's own trades" if a.verify else None
+    if (a.cmd == "init" and not a.fetch) or (a.cmd == "usecase" and not a.acquire):
+        return None
+    return {"fetch": "the download", "download": "the download", "ingest": "the download", "init": "the download", "usecase": "the download", "providers": "the live check",
+            "access": "the check of what the key can retrieve", "hires": "the execution check", "validate": "the validation, which downloads its data,"}.get(a.cmd)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in ("mcp", "plan"):
@@ -741,13 +766,22 @@ def main(argv=None):
     if a.data_dir:
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
-    elif a.cmd == "serve":  # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected
-        from strata.config import REPO_ROOT, get_settings
+    elif a.cmd not in ("validate", "bench", "restore") and not getattr(a, "health", False):
+        # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected. V14: no command makes it in that place,
+        # not only the server (`restore` does: to make a library is what it is for)
+        from strata.config import HOME_ROOT, get_settings
         from strata.desktop import data_missing
-        missing = data_missing(get_settings().data_dir, REPO_ROOT)
+        missing = data_missing(get_settings().data_dir, HOME_ROOT)
         if missing:
-            print(missing, file=sys.stderr, flush=True)  # not "NOT STARTED.": the application reads that as another server
+            if a.cmd != "serve":
+                missing = "NOT RUN. " + missing.replace("choose Try Again", "run this again") + (" To start a new library there, make the folder first." if a.cmd == "init" else "")
+            print(missing, file=sys.stderr, flush=True)  # from the server not "NOT STARTED.": the application reads that as another server
             sys.exit(3)
+    from strata.core import offline
+    what = _asks_elsewhere(a)
+    if what and offline.refused():  # before the data folder is touched or a key is looked up
+        print(f"NOT RUN. {offline.sentence(what)}", file=sys.stderr)
+        sys.exit(3)
     from strata.core import instance
     if a.cmd != "serve":
         # a command waits out a lease whose holder may have gone; the server goes on standby instead
@@ -775,9 +809,13 @@ def main(argv=None):
                     time.sleep(5.0)
         elif a.cmd not in ("serve", "validate", "bench") and not health:  # those two work in a directory of their own; the server goes on standby by itself
             instance.ensure()  # before anything is read or written: one machine at a time on a data directory
+        if a.cmd in ("collect", "download"):  # these run for hours: a folder that goes away meanwhile is not made anew
+            from strata.config import get_settings
+            instance.opened(get_settings().data_dir, back=(lambda: None) if getattr(a, "daemon", False) else None)
         a.fn(a)
     except instance.Busy as e:
-        hint = (f"The command can be run inside that copy: docker compose exec strata strata {a.cmd} ..." if "container" in str(e.holder.get("where", ""))
+        hint = ("Run the command again when it is back." if isinstance(e, instance.Gone) else "Run the command there, or quit Strata there first." if e.holder.get("elsewhere")
+                else f"The command can be run inside that copy: docker compose exec strata strata {a.cmd} ..." if "container" in str(e.holder.get("where", ""))
                 else "Run the command where that copy is running (on the computer itself, outside the container).")
         print(f"\nNOT RUN. {e}\n{hint}", file=sys.stderr)
         sys.exit(3)

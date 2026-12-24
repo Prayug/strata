@@ -42,6 +42,7 @@ import polars as pl
 
 from strata.config import get_settings
 from strata.core import calendar as cal
+from strata.core import offline
 from strata.data.store import INTRADAY_RES, KNOWN_SPECS, TRADE_SCHEMA, MarketStore, SymbolMeta
 
 UA = {"User-Agent": "Mozilla/5.0 (compatible; strata-research/3.0)"}
@@ -58,6 +59,11 @@ STRIKE_STEP = {"SPY": 1.0, "QQQ": 1.0, "IWM": 1.0}
 
 class SourceError(Exception):
     pass
+
+
+class Unreachable(SourceError):
+    """No answer came at all: this computer has no connection, or nobody is there. (A provider that answers with an error is a
+    plain SourceError.)"""
 
 
 class Cancelled(Exception):
@@ -100,7 +106,22 @@ def http_get(client: httpx.Client, url: str, params: dict | None = None, headers
         except httpx.HTTPError as e:
             last = e
             time.sleep(1 + attempt)
-    raise SourceError(f"request failed after {retries} attempts: {_redact(last)}")
+    raise (Unreachable if isinstance(last, httpx.TransportError) else SourceError)(f"request failed after {retries} attempts: {_redact(last)}")
+
+
+def reachable(url: str) -> bool:
+    """Does anybody answer at this address? Any answer counts, also a refusal. Two short attempts: a few seconds."""
+    with _client() as client:
+        client.timeout = 8
+        for _ in range(2):
+            try:
+                http_get(client, url, retries=1)
+                return True
+            except Unreachable:
+                continue
+            except SourceError:
+                return True
+    return False
 
 
 class Throttle:
@@ -244,7 +265,7 @@ class Source:
         return []
 
     def info(self) -> dict:
-        ok, msg = self.available()
+        ok, msg = (False, offline.sentence(self.label, "was not asked")) if offline.refused() else self.available()
         caps = [{**c, "first": c["first"].isoformat() if c.get("first") else None, "last": c["last"].isoformat() if c.get("last") else None} for c in self.capabilities()]
         return {"name": self.name, "label": self.label, "tier": self.tier, "license": self.license, "url": self.url, "description": self.description,
                 "datasets": self.datasets, "available": ok, "status": msg, "capabilities": caps}
@@ -338,6 +359,8 @@ class Yahoo(Source):
         return df.with_columns(pl.from_epoch("ts", time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC"))).unique("ts", keep="last").sort("ts")
 
     def health(self) -> dict:
+        if not reachable(self.BASE):
+            raise Unreachable("it did not answer")
         with _client() as client:
             self._chart(client, "SPY", range="5d", interval="1d")
         return {"detail": "chart endpoint reachable"}
@@ -988,6 +1011,11 @@ class YahooOptions(OptionBarSource):
     def bars_window(self, today=None):
         today = today or datetime.now(cal.ET).date()
         return today - timedelta(days=self.WINDOW_DAYS), today
+
+    def health(self) -> dict:  # whether anybody is there: a provider that answers "too many requests" is waited for contract by contract
+        if not reachable(self.BASE):
+            raise Unreachable("it did not answer")
+        return {"detail": "chart endpoint reachable"}
 
     def extra_limits(self):
         return ["Yahoo serves a contract's minute bars only while it is listed and for about a day after it expires; only the last ~30 days are available.",

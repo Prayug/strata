@@ -42,8 +42,27 @@ def saved() -> dict:
         return {}
 
 
+def _good(res: dict | None) -> bool:
+    return bool(res) and bool(res.get("verified") or res.get("status") in ("verified", "partly verified", "parser verified (demo symbol only)"))
+
+
+def day_of(iso: str | None) -> str:
+    """'2026-12-23T03:10:00+00:00' -> '22 December 2026', the day on this computer's clock."""
+    d = datetime.fromisoformat(iso).astimezone() if iso else None
+    return f"{d.day} {d:%B %Y}" if d else "an earlier day"
+
+
 def _save(name: str, res: dict) -> None:
+    """V14: a check that got no answer says nothing about the source, so the last good one stays (with a line about the new
+    try). A check that was refused is news: it replaces the good one and carries it along as `last_verified`."""
     cur = saved()
+    before = cur.get(name)
+    good = before if _good(before) else (before or {}).get("last_verified")
+    if good and res.get("no_answer"):
+        res = {**good, "last_try": {k: res.get(k) for k in ("measured_at", "status", "reason", "steps")},
+               "reason": f"{res.get('label') or 'The source'} did not answer when it was checked again on {day_of(res.get('measured_at'))}. This is still the check of {day_of(good.get('measured_at'))}."}
+    elif good and not _good(res):
+        res = {**res, "last_verified": good}
     cur[name] = res
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -60,12 +79,18 @@ class _Probe:
         self.bytes = 0
         self.seconds = 0.0
         self.bars = 0
+        self.silent = False
 
     def step(self, name: str, fn):
+        from strata.data.providers.sources import SourceError, Unreachable
         t0 = time.time()
         try:
-            info = fn() or {}
-            ok = True
+            info = {"error": "not asked: the source had stopped answering"} if self.silent else fn() or {}
+            ok = not self.silent
+        except Unreachable:
+            self.silent, info, ok = True, {"error": "no answer"}, False
+        except SourceError as e:
+            info, ok = {"error": f"{e}"[:300]}, False
         except Exception as e:  # noqa: BLE001
             info, ok = {"error": f"{type(e).__name__}: {e}"[:300]}, False
         dt = time.time() - t0
@@ -290,8 +315,20 @@ def benchmark_source(name: str, progress=None, should_cancel=None, symbol: str =
     out["status"] = "verified" if out["verified"] and not out["requests_failed"] else "partly verified" if out["verified"] else "failed"
     depth = [s for s in out["steps"] if s.get("first")]
     out["historical_depth"] = [{"dataset": s.get("dataset"), "first": s.get("first"), "last": s.get("last")} for s in depth]
+    return _done(name, out, pr)
+
+
+def _done(name: str, out: dict, pr: _Probe) -> dict:
+    """Say in one sentence why a check failed, and store it."""
+    failed = next((s for s in out["steps"] if not s["ok"]), None)
+    if pr.silent:
+        out.update(no_answer=True, reason=f"{out['label']} did not answer on {day_of(out['measured_at'])}. This computer may have no internet connection.")
+    elif out["status"] == "failed" and failed:
+        good = saved().get(name) or {}
+        good = good if _good(good) else good.get("last_verified")
+        out["reason"] = f"The check of {day_of(out['measured_at'])} failed: {failed['error']}" + (f" The last check that worked was on {day_of(good.get('measured_at'))}." if good else "")
     _save(name, out)
-    return {k: v for k, v in out.items()}
+    return dict(out)
 
 
 def _alphavantage(src, pr: _Probe, has_key: bool, progress=None) -> dict:
@@ -322,8 +359,7 @@ def _alphavantage(src, pr: _Probe, has_key: bool, progress=None) -> dict:
     out["verified"] = bool(full)
     out["historical_depth"] = [{"dataset": s.get("dataset"), "first": s.get("first"), "last": s.get("last")} for s in out["steps"] if s.get("first")]
     out["notes"].append("End-of-day chains only (one snapshot per session). SPY, QQQ and IWM are not confirmed until a key with access is configured and this check is run again.")
-    _save("alphavantage", out)
-    return out
+    return _done("alphavantage", out, pr)
 
 
 def catalog(store=None) -> dict:

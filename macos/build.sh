@@ -5,6 +5,13 @@
 #   macos/build.sh --install      build it and put it in /Applications (replacing an earlier copy of it); when this user
 #                                 cannot write there, in ~/Applications. --install DIR puts it in DIR.
 #
+# To try a version beside the installed one, on this Mac or another, opened by a double click from wherever it is put:
+#   macos/build.sh --candidate "OUT/Strata 14.app" [--installed FOLDER] [--pages DIR]
+#                                 an application with its own name, identity and support folder that carries the code and the
+#                                 built pages (frontend/dist) inside it, for both kinds of Mac. It uses the Python environment
+#                                 and the data of the Strata installed in FOLDER (default ~/Coding/strata) and changes neither
+#                                 that folder nor the installed application.
+#
 # Used by the application itself (Check for Updates, Rebuild the Application):
 #   macos/build.sh --stage                                 build only
 #   macos/build.sh --swap DEST --after-pid PID [--open] [--note FILE]
@@ -14,7 +21,7 @@
 #
 # Used by the lifecycle tests: a copy with another name and identity, which carries the test channel
 #   macos/build.sh --test OUT.app --test-dir DIR --support-name NAME [--ports "P1 P2"] [--env K=V]... [--time K=SECONDS]...
-#                  [--hidden] [--real-data] [--checkout DIR]
+#                  [--hidden] [--real-data] [--checkout DIR] [--carry [--pages DIR]]
 # and, for any of the above:
 #   --out DIR        where the build is made (default macos/build.noindex)
 #   --no-register    the system is not told about the application that was put in place
@@ -27,15 +34,20 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 ROOT="$(cd "$HERE/.." && pwd -P)"
 OUT="$HERE/build.noindex"   # .noindex: Spotlight leaves this folder alone, so a search for Strata finds the installed one only
 APP=""
-VERSION="13.0"
+VERSION="14.0"
 BUNDLE_ID="local.strata-research.Strata"
 NAME="Strata"
 
 MODE=build; DEST=""; AFTER_PID=""; OPEN=0; NOTE=""; REGISTER=1; TEST_DIR=""; SUPPORT_NAME=""; PORTS=""; HIDDEN=0; REAL_DATA=0; CHECKOUT="$ROOT"; ENVS=(); TIMES=()
+CARRY=0; PAGES=""; CODE_STAMP=""; COMMIT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --install) MODE=install; if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then DEST="$2"; shift; fi ;;
     --stage) MODE=build ;;
+    --candidate) MODE=candidate; CARRY=1; CHECKOUT="~/Coding/strata"; APP="$2"; shift ;;
+    --installed) CHECKOUT="$2"; shift ;;
+    --pages) PAGES="$2"; shift ;;
+    --carry) CARRY=1 ;;
     --swap) MODE=swap; DEST="$2"; shift ;;
     --after-pid) AFTER_PID="$2"; shift ;;
     --open) OPEN=1 ;;
@@ -51,12 +63,19 @@ while [ $# -gt 0 ]; do
     --hidden) HIDDEN=1 ;;
     --real-data) REAL_DATA=1 ;;
     --checkout) CHECKOUT="$2"; shift ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "build.sh: unknown option $1" >&2; exit 2 ;;
   esac
   shift
 done
 [ -n "$APP" ] || APP="$OUT/Strata.app"
+if [ "$MODE" = test ]; then
+  if [ -z "$TEST_DIR" ] || [ -z "$SUPPORT_NAME" ]; then echo "build.sh: --test needs --test-dir and --support-name" >&2; exit 2; fi
+  BUNDLE_ID="local.strata-research.StrataLifecycleTest"; NAME="Strata Lifecycle Test"
+  if [ "$CARRY" = 1 ]; then BUNDLE_ID="${BUNDLE_ID}14"; NAME="Strata Lifecycle Test 14"; fi
+elif [ "$MODE" = candidate ]; then
+  BUNDLE_ID="local.strata-research.Strata14"; NAME="Strata 14"; SUPPORT_NAME="Strata 14"
+fi
 
 # The bundle identifier of the application at a path ("" when there is none to read; PlistBuddy answers a missing file
 # with a sentence of its own, so that case is seen first).
@@ -179,6 +198,23 @@ if [ "$MODE" = swap ]; then
   exit 0
 fi
 
+if [ "$MODE" = candidate ] || [ "$MODE" = test ]; then  # what is at the place that was named is replaced: only ever an earlier build of the same application
+  case "$APP" in *.app) ;; *) echo "build.sh: $APP does not end in .app, so it is not the name of an application. Nothing was built." >&2; exit 2 ;; esac
+  if [ -e "$APP" ] && [ "$(bundle_id_of "$APP")" != "$BUNDLE_ID" ]; then
+    echo "build.sh: $APP is there already and is not an earlier build of $NAME. Nothing was built and nothing was replaced." >&2; exit 1
+  fi
+fi
+
+if [ "$CARRY" = 1 ]; then  # the pages are carried as they are: an old build of them must not go out with new code
+  if [ -z "$PAGES" ]; then
+    PAGES="$ROOT/frontend/dist"
+    if [ -f "$PAGES/index.html" ] && [ -n "$(cd "$ROOT/frontend" && find src public index.html package.json pnpm-lock.yaml vite.config.ts tsconfig.json -newer dist/index.html -type f 2>/dev/null | head -1)" ]; then
+      echo "build.sh: the built pages in $PAGES are older than their sources. Build them first (cd frontend && pnpm build)." >&2; exit 1
+    fi
+  fi
+  if [ ! -f "$PAGES/index.html" ]; then echo "build.sh: there are no built pages in $PAGES. Build them first (cd frontend && pnpm build)." >&2; exit 1; fi
+fi
+
 SWIFTC="$(/usr/bin/xcrun --find swiftc 2>/dev/null || true)"
 if [ ! -x "$SWIFTC" ]; then
   echo "build.sh: the Swift compiler was not found. Install Xcode's command line tools once (xcode-select --install), then run this again." >&2
@@ -206,31 +242,47 @@ if [ ! -f "$ICON" ] || [ "$(cat "$OUT/icon.key" 2>/dev/null || true)" != "$ICON_
 fi
 
 SOURCES=("$HERE"/Sources/*.swift); FLAGS=()
-if [ "$MODE" = test ]; then
-  if [ -z "$TEST_DIR" ] || [ -z "$SUPPORT_NAME" ]; then echo "build.sh: --test needs --test-dir and --support-name" >&2; exit 2; fi
-  BUNDLE_ID="local.strata-research.StrataLifecycleTest"; NAME="Strata Lifecycle Test"
-  SOURCES+=("$HERE"/TestSupport/*.swift); FLAGS=(-D STRATA_TEST)
-fi
+if [ "$MODE" = test ]; then SOURCES+=("$HERE"/TestSupport/*.swift); FLAGS=(-D STRATA_TEST); fi
 
 STAGE="$APP.building.$$"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 trap 'rm -rf "$STAGE"' EXIT
-"${COMPILE[@]}" ${FLAGS[@]+"${FLAGS[@]}"} "${SOURCES[@]}" -o "$STAGE/Contents/MacOS/Strata"
+if [ "$MODE" = candidate ]; then  # for both kinds of Mac: the one it is carried to may not be of this one's kind
+  for ARCH in arm64 x86_64; do
+    "$SWIFTC" -O -swift-version 5 -target "$ARCH-apple-macos13.0" ${SDK:+-sdk "$SDK"} "${SOURCES[@]}" -o "$STAGE/Strata.$ARCH"
+  done
+  /usr/bin/lipo -create "$STAGE/Strata.arm64" "$STAGE/Strata.x86_64" -output "$STAGE/Contents/MacOS/Strata"
+  rm -f "$STAGE/Strata.arm64" "$STAGE/Strata.x86_64"
+else
+  "${COMPILE[@]}" ${FLAGS[@]+"${FLAGS[@]}"} "${SOURCES[@]}" -o "$STAGE/Contents/MacOS/Strata"
+fi
 cp "$ICON" "$STAGE/Contents/Resources/Strata.icns"
 
-# What the application was built from: "Check for Updates" compares this with the sources on disk.
-STAMP="$( (cd "$CHECKOUT" 2>/dev/null && "$CHECKOUT/backend/.venv/bin/python" -m strata.desktop stamp 2>/dev/null || true) | /usr/bin/sed -n 's/.*"stamp": *"\([0-9a-f]*\)".*/\1/p' | tail -1)"
-# Where this copy came from, to compare with at "Check for Updates". A name or token written into a web address
-# (https://name:token@host/…) is left out: the application's Info.plist is readable by every program on this Mac.
-REMOTE="$(/usr/bin/git -C "$CHECKOUT" remote get-url origin 2>/dev/null | /usr/bin/sed -E 's#^([Hh][Tt][Tt][Pp][Ss]?://)[^/@]*@#\1#' || true)"
+STAMP=""; REMOTE=""
+if [ "$CARRY" = 1 ]; then
+  CODE="$STAGE/Contents/Resources/strata"
+  mkdir -p "$CODE/backend" "$CODE/frontend"
+  /usr/bin/rsync -a --exclude __pycache__ --exclude .DS_Store "$ROOT/backend/strata" "$ROOT/backend/pyproject.toml" "$CODE/backend/"
+  /usr/bin/rsync -a --exclude .DS_Store "$PAGES/" "$CODE/frontend/dist/"
+  # names the folder this code runs from in the application's support folder: another code is another folder
+  CODE_STAMP="$(cd "$CODE" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 /usr/bin/shasum -a 256 | /usr/bin/shasum -a 256 | cut -c1-16)"
+  COMMIT="$(/usr/bin/git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+  if [ -n "$COMMIT" ] && [ -n "$(/usr/bin/git -C "$ROOT" status --porcelain -- backend/strata frontend/src macos 2>/dev/null)" ]; then COMMIT="$COMMIT, with changes"; fi
+else
+  # What the application was built from: "Check for Updates" compares this with the sources on disk.
+  STAMP="$( (cd "$CHECKOUT" 2>/dev/null && "$CHECKOUT/backend/.venv/bin/python" -m strata.desktop stamp 2>/dev/null || true) | /usr/bin/sed -n 's/.*"stamp": *"\([0-9a-f]*\)".*/\1/p' | tail -1)"
+  # Where this copy came from, to compare with at "Check for Updates". A name or token written into a web address
+  # (https://name:token@host/…) is left out: the application's Info.plist is readable by every program on this Mac.
+  REMOTE="$(/usr/bin/git -C "$CHECKOUT" remote get-url origin 2>/dev/null | /usr/bin/sed -E 's#^([Hh][Tt][Tt][Pp][Ss]?://)[^/@]*@#\1#' || true)"
+fi
 
 "$PY" -I - "$STAGE/Contents/Info.plist" "$NAME" "$BUNDLE_ID" "$VERSION" "$(date +%Y%m%d.%H%M)" "$CHECKOUT" "$STAMP" "$REMOTE" \
-      "$TEST_DIR" "$SUPPORT_NAME" "$PORTS" "$HIDDEN" "$REAL_DATA" "${#ENVS[@]}" ${ENVS[@]+"${ENVS[@]}"} ${TIMES[@]+"${TIMES[@]}"} <<'PY'
+      "$TEST_DIR" "$SUPPORT_NAME" "$PORTS" "$HIDDEN" "$REAL_DATA" "$CARRY" "$CODE_STAMP" "$COMMIT" "${#ENVS[@]}" ${ENVS[@]+"${ENVS[@]}"} ${TIMES[@]+"${TIMES[@]}"} <<'PY'
 import plistlib
 import sys
 
-out, name, bundle_id, version, build, checkout, stamp, remote, test_dir, support, ports, hidden, real, n_env = sys.argv[1:15]
+out, name, bundle_id, version, build, checkout, stamp, remote, test_dir, support, ports, hidden, real, carry, code_stamp, commit, n_env = sys.argv[1:18]
 info = {
     "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": bundle_id, "CFBundleExecutable": "Strata",
     "CFBundleIconFile": "Strata", "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
@@ -240,11 +292,13 @@ info = {
     "NSSupportsAutomaticTermination": False, "NSSupportsSuddenTermination": False,
     "StrataCheckout": checkout, "StrataSourceStamp": stamp, "StrataRemote": remote,
 }
+if carry == "1":
+    info.update({"StrataCarried": True, "StrataCodeStamp": code_stamp, "StrataCommit": commit, "StrataSupportName": support})
 if test_dir:  # a test copy: its own folders, ports and data, and no window in front of the person at the Mac
     info.update({"StrataTestDir": test_dir, "StrataSupportName": support, "StrataTestHidden": hidden == "1", "StrataTestRealData": real == "1"})
     if ports.split():
         info["StrataPorts"] = [int(p) for p in ports.split()]
-    rest = sys.argv[15:]
+    rest = sys.argv[18:]
     env = dict(a.split("=", 1) for a in rest[:int(n_env)])
     if env:
         info["StrataEnv"] = env
@@ -258,11 +312,15 @@ with open(out, "wb") as f:
 PY
 
 /usr/bin/codesign --force --sign - "$STAGE" >/dev/null 2>&1
-/usr/bin/codesign --verify --strict "$STAGE"
+/usr/bin/codesign --verify --strict --deep "$STAGE"
 rm -rf "$APP"
 mv "$STAGE" "$APP"
 trap - EXIT
-echo "build.sh: built $APP (sources ${STAMP:-unknown})"
+if [ "$CARRY" = 1 ]; then
+  echo "build.sh: built $APP (carries ${COMMIT:-code of no commit}, $(/usr/bin/lipo -archs "$APP/Contents/MacOS/Strata"); uses the Strata installed in $CHECKOUT)"
+else
+  echo "build.sh: built $APP (sources ${STAMP:-unknown})"
+fi
 
 if [ "$MODE" = install ]; then
   WHY=""

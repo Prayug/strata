@@ -41,15 +41,16 @@ STOPPED_WAITING = "Stopped. This was waiting for the same calculation, which is 
 WAITING = "Waiting for the same calculation, which is already running"
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
 NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py",
-                             "plan/sidebyside.py", "futures/words.py", "core/machine.py"})  # read-time only
+                             "plan/sidebyside.py", "futures/words.py", "core/machine.py", "core/offline.py", "core/instance.py", "core/single.py"})  # read-time only
 
 
 def calculation_code() -> str:
-    """In a development tree (the package runs from a git checkout, as the installed application does) a hash of the calculation
-    sources AS THEY ARE ON DISK NOW; "" outside a checkout. The toolkit puts the value it worked out when it was imported on
-    every result (strata.plan.toolkit.code_fingerprint); a worker compares that value with this one before each job."""
-    from strata.config import REPO_ROOT
-    if not (REPO_ROOT / ".git").exists():
+    """In a development tree (the package runs from a git checkout, as the installed application does) and in an application that
+    carries its own code, a hash of the calculation sources AS THEY ARE ON DISK NOW; "" elsewhere. The toolkit puts the value it
+    worked out when it was imported on every result (strata.plan.toolkit.code_fingerprint); a worker compares that value with
+    this one before each job."""
+    from strata.config import CARRIED, REPO_ROOT
+    if not CARRIED and not (REPO_ROOT / ".git").exists():
         return ""
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()
@@ -187,6 +188,8 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
     os.environ["STRATA_NO_DOTENV"] = "1"  # set before anything of Strata that reads settings is imported
     os.environ["STRATA_SEALED"] = "1"  # and no stored key can be looked up from here either
     os.environ["STRATA_OFFLINE"] = "1"
+    from strata.core import offline
+    offline.net()
     os.environ["STRATA_INSTANCE_GUARD"] = "0"
     room = (memory_mb or 4096) // 12  # a third of a worker's memory at most for the session files kept between its jobs (engine/tape, plan/audit)
     os.environ.setdefault("STRATA_TAPE_CACHE_MB", str(min(320, 2 * room)))

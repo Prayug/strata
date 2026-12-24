@@ -28,6 +28,7 @@ import time
 import httpx
 
 from strata.api.settings import get_secret, get_setting, redact
+from strata.core import offline
 
 PROVIDERS = {
     "anthropic": {"label": "Anthropic Claude", "secret": "ANTHROPIC_API_KEY", "default_model": "claude-opus-5-5"},
@@ -44,6 +45,27 @@ class LLMError(RuntimeError):
 
     def __init__(self, msg: str = ""):
         super().__init__(redact(str(msg)))
+
+
+class NotAsked(LLMError, offline.Offline):
+    """Offline mode: a model on another computer is not asked. The text is Strata's own, so it is not scrubbed as a provider's
+    is: scrubbing looks up every stored key. (No full stop: other sentences put it in brackets.)"""
+
+    def __init__(self, who: str):
+        RuntimeError.__init__(self, offline.sentence(who, "was not asked").rstrip("."))
+
+
+def _refuse_elsewhere(provider: str, url: str | None = None, model: str = "") -> None:
+    """Offline mode: refused before the provider's key is looked up. A local server is asked, unless it stands on another
+    computer or the model is one it only passes on (Ollama names those "...-cloud" or "...:cloud")."""
+    if not offline.refused():
+        return
+    if provider in HOSTED:
+        raise NotAsked(PROVIDERS[provider]["label"])
+    if url is not None:
+        from urllib.parse import urlsplit
+        if not offline.here(urlsplit(url).hostname) or re.search(r"[:-]cloud$", model or ""):
+            raise NotAsked("a model on another computer")
 
 
 RETRYABLE = (408, 409, 425, 429, 500, 502, 503, 504, 529)
@@ -542,7 +564,8 @@ def local_model_url(url: str) -> str:
 def ollama_models(url: str | None = None, timeout: float = 2.5) -> list[str]:
     try:
         url = local_model_url(url or str(get_setting("llm.ollama_url") or "http://127.0.0.1:11434"))
-    except ValueError:
+        _refuse_elsewhere("ollama", url)
+    except (ValueError, NotAsked):
         return []
     try:
         r = httpx.get(f"{url}/api/tags", timeout=timeout)
@@ -555,6 +578,7 @@ def list_models(provider: str) -> list[str]:
     """Models the configured account can use, asked from the provider itself."""
     if provider not in PROVIDERS:
         raise LLMError(f"unknown provider {provider!r}")
+    _refuse_elsewhere(provider)
     if provider == "ollama":
         return ollama_models()
     key = get_secret(PROVIDERS[provider]["secret"])
@@ -587,14 +611,17 @@ def build(provider: str) -> LLM:
         return Scripted(path)
     if provider not in PROVIDERS:
         raise LLMError(f"unknown provider {provider!r}")
+    _refuse_elsewhere(provider)
     if provider == "ollama":
         url = local_model_url(str(get_setting("llm.ollama_url") or "http://127.0.0.1:11434"))
         model = _model_for("ollama")
+        _refuse_elsewhere(provider, url, model)
         if not model:
             found = ollama_models(url)
             if not found:
                 raise LLMError(f"no Ollama server with a model was found at {url}")
             model = found[0]
+            _refuse_elsewhere(provider, url, model)
         return Ollama(url, model)
     key = get_secret(PROVIDERS[provider]["secret"])
     if not key:
@@ -620,6 +647,8 @@ def active() -> LLM | None:
     if choice == "offline":
         return None
     if choice == "auto":
+        if offline.refused():
+            return None  # no key is looked up to find a model that is not asked anyway: the built-in reader answers
         for p in AUTO_ORDER:
             if get_secret(PROVIDERS[p]["secret"]):
                 return build(p)

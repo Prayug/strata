@@ -43,8 +43,8 @@ OFFLINE_SUMMARY = ("Not checked: Strata was started in offline mode, so it sends
 
 
 def offline() -> bool:
-    import os
-    return os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes")
+    from strata.core import offline as mode
+    return mode.offline()
 
 
 def offline_report(symbol: str = "SPY") -> dict:
