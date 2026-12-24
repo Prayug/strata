@@ -26,10 +26,12 @@ const Compare = page(() => import("@/app/compare/ComparePage"));
 // V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
 const Discover = page(() => import("@/app/lab/LabPage"));
 const Futures = page(() => import("@/app/futures/FuturesPage"));
-const Account = page(() => import("@/pages/v13/Account"));
+const Account = page(() => import("@/app/account/AccountPage"));
 const Notebook = page(() => import("@/pages/v8/NotebookPage"));
 const Explorer = page(() => import("@/pages/Explorer"));
-const Settings = page(() => import("@/pages/Settings"));
+const Settings = page(() => import("@/app/settings/SettingsPage"));
+const Practice = page(() => import("@/app/practice/StartPage"));
+const PracticeSet = page(() => import("@/app/practice/RoundPage"));
 const Status = page(() => import("@/pages/Status"));
 const Builder = page(() => import("@/pages/builder/Builder"));
 const Results = page(() => import("@/pages/results/Results"));
@@ -134,6 +136,9 @@ const router = createBrowserRouter([
       { path: "discover", element: S(Discover) },
       { path: "futures", element: S(Futures) },
       { path: "account", element: S(Account) },
+      { path: "practice", element: S(Practice) },
+      { path: "practice/:id", element: S(PracticeSet) },
+      { path: "practice/:id/:n", element: S(PracticeSet) },
       { path: "ask/:sid", element: S(Notebook) },
       { path: "lab", element: S(Lab) },
       { path: "lab/:sid", element: S(Lab) },

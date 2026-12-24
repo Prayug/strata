@@ -126,7 +126,7 @@ export default function Patterns() {
           <div className="mt-4 flex flex-col gap-3">
             {groups.map(([g, list]) => (
               <div key={g}>
-                <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{g}</div>
+                <div className="mb-1 text-[12px] font-medium text-faint">{g}</div>
                 <div className="flex flex-col gap-0.5">
                   {list.map((e) => (
                     <button key={e.id} onClick={() => setEid(e.id)} data-testid={`event-${e.id}`}

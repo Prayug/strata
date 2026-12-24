@@ -127,7 +127,7 @@ export function SessionsTable({ res, filter = "all", onPick, selected, height = 
   const rows = useMemo(() => (res.sessions || []).filter((r: any) => filter === "all" || (filter === "win" ? r.outcome === "target" : r.outcome !== "target")).slice().reverse(), [res, filter]);
   const cols: Col<any>[] = [
     { key: "date", label: "Session", render: (r) => <span className="num">{r.date}</span>, sort: (r) => r.date },
-    { key: "out", label: "Outcome", render: (r) => <span className={cn("text-2xs font-medium uppercase tracking-wide", OUTCOME[r.outcome]?.[1])}>{OUTCOME[r.outcome]?.[0] || r.outcome}</span>, sort: (r) => r.outcome },
+    { key: "out", label: "Outcome", render: (r) => <span className={cn("text-2xs font-medium", OUTCOME[r.outcome]?.[1])}>{OUTCOME[r.outcome]?.[0] || r.outcome}</span>, sort: (r) => r.outcome },
     { key: "prev", label: "Prev day", align: "r", render: (r) => <span className={cn("num", r.prev_return_pct > 0 ? "text-up" : "text-down")}>{sp(r.prev_return_pct)}</span>, sort: (r) => r.prev_return_pct },
     { key: "gap", label: "Gap", align: "r", render: (r) => <span className="num text-fg-2">{sp(r.gap_pct)}</span>, sort: (r) => r.gap_pct },
     { key: "entry", label: "Start px", align: "r", render: (r) => <span className="num">{num(r.entry_price)}</span> },
@@ -164,7 +164,7 @@ export function SessionReplay({ symbol, row, height = 260 }: { symbol: string; r
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-3 overflow-hidden whitespace-nowrap border-b border-line px-2.5 py-1 text-2xs text-muted">
         <span className="num text-fg">{symbol} {row.date}</span>
-        <span className={cn("font-medium uppercase", OUTCOME[row.outcome]?.[1])}>{OUTCOME[row.outcome]?.[0]}</span>
+        <span className={cn("font-medium ", OUTCOME[row.outcome]?.[1])}>{OUTCOME[row.outcome]?.[0]}</span>
         <span className="truncate" title={(row.why || []).join(" · ")}>{daily ? "daily bars only for this session - the touch is known from the day's range, its timing is not" : `${q.data.resolution} bars, New York time`}</span>
       </div>
       <LWChart height={height} timeVisible={!daily} series={series} />

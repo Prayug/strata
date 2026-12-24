@@ -46,7 +46,7 @@ function Page({ o }: { o: Overview }) {
         </p>
       )}
       <Ask o={o} off={roots.length ? null : o.sample.present ? "Load the sample first; then this can run." : "There are no bars to run it on yet."} />
-      {roots.length > 0 && <><OwnWords o={o} /><Earlier roots={o.instruments.map((i) => i.root)} /></>}
+      {roots.length > 0 && <><OwnWords o={o} /><Practise /><Earlier roots={o.instruments.map((i) => i.root)} /></>}
       <div className="folds">
         <Fold plain q="When Asia, London and New York trade, on your clock" testid="futures-sessions"><Clocks o={o} /></Fold>
         {o.series.length > 0 && <Fold plain q={`What is stored (${plural(o.series.length, "series", "series")}), and what was found in it`} testid="futures-stored"><Stored o={o} /></Fold>}
@@ -70,6 +70,14 @@ function Lead({ o }: { o: Overview }) {
     </p>
   );
 }
+
+/** The way to Blind Replay from the page a futures trader is on. */
+const Practise = () => (
+  <section className="fut-practice" data-testid="futures-practice">
+    <p><b>Practice a hidden session</b><span>See one past day up to a moment, decide, then watch what happened. Afterwards your picks are held against a coin flip.</span></p>
+    <Link className="btn2" to="/practice">Practice</Link>
+  </section>
+);
 
 function NothingStored({ o, load }: { o: Overview; load: ReturnType<typeof useLoadSample> }) {
   const s = o.sample;

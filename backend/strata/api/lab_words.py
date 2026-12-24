@@ -142,6 +142,11 @@ def old_engine(reasons: Any) -> str | None:
     return m.group(1) if m else None
 
 
+def verdict(classification: str | None) -> tuple[str | None, str]:
+    """How an idea ended: its key and its words. An idea that was written down and never tested has no verdict."""
+    return VERDICT.get(classification or "", ("open", str(classification))) if classification else (None, "Written down, not tested")
+
+
 def said(d: dict) -> dict:
     """What a list or a page prints about one finding, from its record alone."""
     key, words = VERDICT.get(d.get("classification"), ("open", str(d.get("classification") or "")))

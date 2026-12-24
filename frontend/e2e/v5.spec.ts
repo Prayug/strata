@@ -23,44 +23,19 @@ const verdictOn = (page: Page, has: RegExp) => {
 test.describe.configure({ mode: "serial" });
 let notebook = "";
 
-test("the application is organised around Explore, Build and Validate, with a simple and an advanced level", async ({ page }) => {
+test("the notebook says what it is, what is stored and which questions that answers, with no level to switch", async ({ page }) => {
   await page.goto("/lab");
-  // V13 (shell, w5-shell, users r1 #342): one top bar on every page; the groups and the simple/advanced toggle moved from the
-  // sidebar into the Tools menu, so the menu is opened first. The lab's question box takes the focus when it appears, and the
-  // menu closes when the focus leaves it, so the page is let settle first, and the menu is opened again whenever it has closed
-  // (seen: it closed after the level changed, as the lab's start points appeared or went)
+  // V14: one list of tools for everybody (All tools); the simple and the advanced level are gone, and the notebook's front page is a
+  // box, what is stored, the questions that answers and the earlier notebooks
   await expect(page.getByTestId("composer")).toBeFocused();
-  const toggle = page.getByTestId("mode-toggle");
-  const menu = async () => { if (!(await toggle.isVisible())) await page.getByTestId("all-tools").click(); await expect(toggle).toBeVisible(); };
-  const level = (m: "simple" | "advanced") => expect(async () => {
-    await menu();
-    await toggle.getByRole("button", { name: m }).click({ timeout: 2_000 });
-  }).toPass({ timeout: 30_000 });
-  await menu();
-  for (const g of ["explore", "build", "validate"]) await expect(page.getByTestId(`nav-${g}`)).toBeVisible();
-  await expect(page.getByTestId("nav-explore")).toContainText("Ask");
-  await expect(page.getByTestId("nav-build")).toContainText("Strategy IDE");
-  await expect(page.getByTestId("nav-validate")).toContainText("Forward validation");
-  // simple mode keeps the specialist tools out of the way; advanced adds them; neither changes any calculation
-  await expect(page.getByTestId("nav-explore")).not.toContainText("ML research");
-  await expect(page.getByTestId("start-points")).toHaveCount(0);
-  await level("advanced");
-  await expect(page.getByTestId("start-points")).toBeVisible();
-  await menu();
-  await expect(page.getByTestId("nav-explore")).toContainText("ML research");
-  await expect(page.getByTestId("nav-validate")).toContainText("Optimization");
-  await level("simple");
-  await expect(page.getByTestId("start-points")).toHaveCount(0);
-  if (await toggle.isVisible()) await page.keyboard.press("Escape"); // the menu is closed, so it covers nothing below
-  await expect(toggle).toHaveCount(0);
-  // a first run is told what it can do with what is stored, and what more data would add
-  const ob = page.getByTestId("onboarding");
-  await expect(ob).toContainText("Free price history");
-  await expect(ob).toContainText("Option prices for backtests");
-  await expect(page.getByTestId("workflows")).toContainText("Find out whether it survives contact with real prices.");
-  await expect(page.getByTestId("unlock")).toContainText("unverified");
-  await ob.getByTestId("onboarding-dismiss").click();
-  await expect(page.getByTestId("onboarding")).toHaveCount(0);
+  await expect(page.getByTestId("mode-toggle")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Notebook" })).toBeVisible();
+  await expect(page.getByTestId("onboarding")).toHaveCount(0); // it is shown only while no history is stored
+  const ready = page.getByTestId("suggestions").getByRole("button");
+  expect(await ready.count()).toBeGreaterThan(1);
+  await page.getByTestId("nav-tools").click();
+  await expect(page).toHaveURL(/\/tools$/);
+  for (const name of ["Strategy code", "Forward tests", "Machine learning", "Optimisation"]) await expect(page.getByRole("main")).toContainText(name);
 });
 
 test("a composed question becomes a typed research graph with a graded finding", async ({ page }) => {

@@ -19,7 +19,7 @@ function Chart({ ch }: { ch: any }) {
   const option = useMemo(() => {
     const thin: boolean[] = ch.thin || [];
     const series: any[] = ch.series.map((s: any, i: number) => i === 0
-      ? { name: s.name, type: "bar", barMaxWidth: 34, data: s.values.map((v: number | null, j: number) => ({ value: v, itemStyle: { color: C.accent, opacity: thin[j] ? 0.35 : 0.9, borderColor: thin[j] ? C.accent : undefined, borderType: thin[j] ? "dashed" : undefined, borderWidth: thin[j] ? 1 : 0, borderRadius: [3, 3, 0, 0] } })) }
+      ? { name: s.name, type: "bar", color: C.accent, barMaxWidth: 34, data: s.values.map((v: number | null, j: number) => ({ value: v, itemStyle: { color: C.accent, opacity: thin[j] ? 0.35 : 0.9, borderColor: thin[j] ? C.accent : undefined, borderType: thin[j] ? "dashed" : undefined, borderWidth: thin[j] ? 1 : 0, borderRadius: [3, 3, 0, 0] } })) }
       : { name: s.name, type: "line", symbol: "diamond", symbolSize: 8, lineStyle: { width: 1, type: "dashed" }, color: C.fg, data: s.values });
     if (ch.ci) series.push({ type: "custom", name: "95% interval", silent: true, data: ch.ci.map((c: any, i: number) => [i, c[0], c[1]]),
       renderItem: (_: any, a: any) => { if (a.value(1) === null || Number.isNaN(a.value(1))) return null; const lo = a.coord([a.value(0), a.value(1)]), hi = a.coord([a.value(0), a.value(2)]);
@@ -27,7 +27,7 @@ function Chart({ ch }: { ch: any }) {
     return {
       title: { text: ch.title }, grid: { left: 44, right: 12, top: 44, bottom: 78 }, legend: { top: 18, data: ch.series.map((s: any) => s.name) }, tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
       xAxis: { type: "category", data: ch.x.map((x: string) => x.split(" : ")[0]), axisLabel: { interval: 0, rotate: ch.x.length > 6 ? 28 : 0, width: 120, overflow: "truncate", fontFamily: "Inter", fontSize: 10.5 } },
-      yAxis: { type: "value", min: 0, axisLabel: { formatter: (v: number) => `${v.toFixed(0)}${ch.unit || ""}` } }, series,
+      yAxis: { type: "value", min: 0, max: (v: { max: number }) => Math.ceil(Math.max(v.max, ...(ch.ci || []).map((c: any) => c[1] ?? 0)) / 10) * 10, axisLabel: { formatter: (v: number) => `${v.toFixed(0)}${ch.unit || ""}` } }, series,
     };
   }, [ch]);
   return <EChart option={option} height={300} />;
@@ -64,7 +64,7 @@ export default function Encyclopedia() {
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-2 pb-4">
           {cats.map((c) => (
-            <div key={c} className="mt-2"><div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wide text-faint">{c}</div>
+            <div key={c} className="mt-2"><div className="px-2 pb-1 text-[12px] font-medium text-faint">{c}</div>
               {shown.filter((e) => e.category === c).map((e) => (
                 <button key={e.id} onClick={() => nav(`/encyclopedia/${e.id}`)} data-testid={`entry-${e.id}`} className={cn("block w-full rounded-lg border px-2.5 py-2 text-left transition-colors", cur?.id === e.id ? "border-accent/60 bg-accent/[0.07]" : "border-transparent hover:bg-bg-2")}>
                   <div className="text-[13px]">{e.title}</div><div className="mt-0.5 text-[11.5px] dim">{e.blurb}</div>

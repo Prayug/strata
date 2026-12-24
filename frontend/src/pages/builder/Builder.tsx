@@ -139,7 +139,7 @@ export default function Builder() {
           <span className="flex-1" /><Button size="sm" variant="outline" onClick={() => nav("/ide")}>Edit them in the Strategy IDE</Button>
         </div>
       )}
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-bg-1 px-3">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-bg-1 px-3 py-1.5">
         <Blocks className="size-4 text-accent" />
         <Input className="h-7 w-64 bg-transparent border-transparent hover:border-line-2 text-sm font-semibold" value={s.name} onChange={(e) => setStrategy((x) => { x.name = e.target.value; })} />
         {b.dirty && <span className="text-2xs text-warn">● unsaved</span>}
@@ -218,7 +218,7 @@ export default function Builder() {
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-3">
               {validation.data?.ok === false && <ErrorBox className="mb-2" error={validation.data.errors.map((e) => `${e.loc}: ${e.msg}`).join("\n")} />}
-              {section === "legs" && <LegsEditor />}
+              {section === "legs" && <div className="min-w-[600px]"><LegsEditor /></div>}
               {section === "entry" && <EntryEditor />}
               {section === "exits" && <ExitsEditor />}
               {section === "risk" && <RiskEditor />}

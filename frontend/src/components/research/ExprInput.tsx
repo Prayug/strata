@@ -29,7 +29,7 @@ export function ExprReference({ onInsert }: { onInsert: (sig: string) => void })
               <div className="label sticky top-0 bg-bg-2 px-2 py-1">{cat}</div>
               {docs.map((d) => (
                 <button key={d.name} onClick={() => onInsert(d.signature)} className="block w-full px-2 py-1 text-left hover:bg-bg-3">
-                  <div className="flex items-center gap-2"><span className="font-mono text-2xs text-accent">{d.signature}</span>{d.needs === "intraday" && <span className="text-[9.5px] uppercase tracking-wider text-info">intraday bars</span>}</div>
+                  <div className="flex items-center gap-2"><span className="font-mono text-2xs text-accent">{d.signature}</span>{d.needs === "intraday" && <span className="text-[12px] text-info">intraday bars</span>}</div>
                   <div className="text-2xs leading-snug text-muted">{d.description}</div>
                 </button>
               ))}

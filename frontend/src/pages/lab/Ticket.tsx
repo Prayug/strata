@@ -35,7 +35,7 @@ export function Ticket({ c, busy, ran, onEdit, onAnswer, onConfirm, rail }: { c:
     <div className="ticket shrink-0" data-testid="ticket">
       <div className="flex items-stretch">
         <div className="flex w-[148px] shrink-0 flex-col justify-center border-r border-line bg-bg-1 px-3.5 py-1.5">
-          <div className="text-[10px] uppercase tracking-[0.08em] text-muted">Read as</div>
+          <div className="text-[12px] text-muted">Read as</div>
           <div className="text-[12.5px] font-medium leading-tight">{(MODE_NAME[c.mode || (c.kind === "study" ? "study" : "auto")] || "Strategy").replace("Options · ", "")}</div>
           <div className="num mt-0.5 truncate text-[10.5px] text-faint" title={`version ${c.version_id}, read by ${c.interpreter}`}>v{c.version_id} · {c.interpreter}</div>
         </div>

@@ -581,6 +581,9 @@ def investigation(lab: I.Lab, inv: str) -> dict:
     st = I.state(lab, inv)
     fams = [{k: f.get(k) for k in ("name", "family", "hypothesis", "mechanism", "refutation", "base", "axes", "configurations", "valid", "invalid", "positive_after_costs",
                                    "family_p", "regions", "stable_configurations", "centre", "seconds", "time")} for f in st["families"].values()]
+    ended = (st["conclusion"] or {}).get("classes") or {}
+    for f in fams:
+        f["verdict"], f["verdict_words"] = W.verdict(ended.get(f["name"]))
     return {"id": inv, "question": st["question"], "title": st["title"], "symbols": st["symbols"], "limits": st["limits"], "started": st["started"],
             "data_fingerprint": st["data_fingerprint"], "synthetic": st["synthetic"], "budget": I.budget(st), "evaluated": _evaluated(lab, inv), "families": fams,
             "candidates": [{k: c.get(k) for k in ("name", "candidate", "spec_hash", "development_id", "validation_id", "stable", "time")} for c in st["candidates"]],

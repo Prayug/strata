@@ -9,7 +9,7 @@ export function Panel({ title, right, children, className, bodyClass, dense }: {
   return (
     <section className={cn("panel flex flex-col min-h-0 min-w-0", className)}>
       {(title || right) && (
-        <header className={cn("flex items-center justify-between gap-2 px-2.5 border-b border-line shrink-0", dense ? "h-7" : "h-8")}>
+        <header className={cn("flex items-center justify-between gap-2 px-3 border-b border-line shrink-0", dense ? "h-8" : "h-9")}>
           <h3 className="label text-fg-2 truncate">{title}</h3>
           <div className="flex items-center gap-1.5">{right}</div>
         </header>
@@ -164,9 +164,9 @@ export function DataTable<T>({ rows, cols, rowKey, onRowClick, height = "100%", 
 
 export function PageHeader({ title, children, sub }: { title: React.ReactNode; children?: React.ReactNode; sub?: React.ReactNode }) {
   return (
-    <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-line bg-bg-1 px-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <h1 className="text-sm font-semibold text-fg truncate">{title}</h1>
+    <div className="tool-top">
+      <div className="flex items-baseline gap-3 min-w-0">
+        <h1>{title}</h1>
         {sub}
       </div>
       <div className="flex items-center gap-1.5">{children}</div>

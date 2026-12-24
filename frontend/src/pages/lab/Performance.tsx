@@ -17,7 +17,7 @@ const tone = (v: number | null | undefined) => (v == null || v === 0 ? "" : v > 
 const EVID: Record<string, [string, string]> = { supported: ["evidence of an edge on this data", "border-up/50 text-up"], mixed: ["mixed evidence", "border-warn/50 text-warn"], none: ["no evidence of an edge", "border-line-2 text-fg-2"], insufficient: ["too few trades to judge", "border-line-2 text-fg-2"] };
 
 function Fig({ k, children, sub }: { k: string; children: React.ReactNode; sub?: React.ReactNode }) {
-  return <div className="min-w-0"><div className="text-[10.5px] uppercase tracking-[0.07em] text-muted">{k}</div><div className="num mt-0.5 text-[15px] leading-5">{children}</div>{sub && <div className="text-[11px] dim">{sub}</div>}</div>;
+  return <div className="min-w-0"><div className="text-[12px] text-muted">{k}</div><div className="num mt-0.5 text-[15px] leading-5">{children}</div>{sub && <div className="text-[11px] dim">{sub}</div>}</div>;
 }
 
 function Row({ n, s, children }: { n: number; s: any; children?: React.ReactNode }) {
@@ -25,7 +25,7 @@ function Row({ n, s, children }: { n: number; s: any; children?: React.ReactNode
     <section className="grid grid-cols-[34px_minmax(0,1fr)] border-b border-line" data-testid={`perf-${s.id}`}>
       <div className="num border-r border-line bg-bg-1 pt-3 text-center text-[11px] text-faint">{String(n).padStart(2, "0")}</div>
       <div className="px-4 py-3">
-        <div className="flex items-baseline gap-3"><h3 className="!text-[13px] !text-fg">{s.title}</h3>{s.warning && <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-down">does not reconcile</span>}</div>
+        <div className="flex items-baseline gap-3"><h3 className="!text-[13px] !text-fg">{s.title}</h3>{s.warning && <span className="text-[12px] font-medium text-down">does not reconcile</span>}</div>
         <p className={cn("mt-1 max-w-[880px] text-[13px] leading-relaxed", s.warning ? "text-down" : "soft")}>{s.text}</p>
         {children && <div className="mt-2.5">{children}</div>}
       </div>
@@ -56,7 +56,7 @@ export function PerformanceView({ runId, sid, trials, onAsk }: { runId: string; 
   return (
     <div data-testid="view-performance">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-bg-1 px-5 py-3">
-        <span className={cn("inline-flex h-7 items-center border px-2.5 text-[11.5px] font-medium uppercase tracking-[0.06em]", ev[1])} data-testid="perf-evidence">{ev[0]}</span>
+        <span className={cn("inline-flex h-7 items-center border px-2.5 text-[11.5px] font-medium", ev[1])} data-testid="perf-evidence">{ev[0]}</span>
         <span className="min-w-0 flex-1 text-[13px] soft">{d.evidence.text}</span>
         <span className="text-[11px] dim">{d.observation} · {d.window?.[0]} → {d.window?.[1]}{d.evidence.configurations_tried > 1 ? ` · ${d.evidence.configurations_tried} configurations tried` : ""}</span>
       </div>

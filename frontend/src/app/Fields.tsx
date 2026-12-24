@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from "react";
 
 export interface Field {
-  key: string; label: string; type: "choice" | "time" | "date" | "percent" | "dollars" | "points" | "int" | "number"; default: any;
+  key: string; label: string; type: "choice" | "time" | "date" | "percent" | "dollars" | "points" | "int" | "number" | "text"; default: any;
   choices?: [string | number, string][]; min?: number; max?: number; hint?: string; unit?: string;
 }
 
@@ -15,9 +15,9 @@ export function pacific(hhmm: string): string | null {
 }
 
 /** One labelled input. `note` is the small line under it; `changed` and `problem` mark it. */
-export function FieldBox({ label, type, value, onChange, choices, before, after, note, disabled, changed, problem, testid, dataPath, placeholder }: {
+export function FieldBox({ label, type, value, onChange, choices, before, after, note, disabled, changed, problem, testid, dataPath, placeholder, onBlur }: {
   label: string; type: Field["type"]; value: string; onChange: (v: string) => void; choices?: [string | number, string][]; before?: string; after?: string; note?: ReactNode;
-  disabled?: boolean; changed?: boolean; problem?: boolean; testid?: string; dataPath?: string; placeholder?: string;
+  disabled?: boolean; changed?: boolean; problem?: boolean; testid?: string; dataPath?: string; placeholder?: string; onBlur?: () => void;
 }) {
   const id = useId();
   return (
@@ -30,8 +30,8 @@ export function FieldBox({ label, type, value, onChange, choices, before, after,
       ) : (
         <span className="in">
           {before && <i>{before}</i>}
-          <input id={id} type={type === "date" ? "date" : "text"} inputMode={type === "int" ? "numeric" : type === "time" || type === "date" ? undefined : "decimal"} value={value} placeholder={placeholder}
-            onChange={(e) => onChange(e.target.value)} disabled={disabled} spellCheck={false} autoComplete="off" aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />
+          <input id={id} type={type === "date" ? "date" : "text"} inputMode={type === "int" ? "numeric" : type === "time" || type === "date" || type === "text" ? undefined : "decimal"} value={value} placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value)} onBlur={onBlur} disabled={disabled} spellCheck={false} autoComplete="off" aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />
           {after && <i>{after}</i>}
         </span>
       )}

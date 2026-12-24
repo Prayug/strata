@@ -60,7 +60,7 @@ def _starts(path: Path, R: _R) -> list[dict]:
 
 def share(k: int, n: int) -> str:
     """k of n in percent, for every sentence here and calculated once, from the counts: one decimal, halves up, as the page writes it (`share` in
-    pages/v13/account/words.ts). It never reads 0.0% when some did or 100.0% when not all did."""
+    app/account/words.ts). It never reads 0.0% when some did or 100.0% when not all did."""
     tenths = (2000 * k + n) // (2 * n)
     return "under 0.1%" if k and not tenths else "over 99.9%" if k < n and tenths == 1000 else f"{tenths // 10}.{tenths % 10}%"
 
@@ -278,7 +278,8 @@ def _failing_day_words(fday_by_start: list[tuple[str, str, float]]) -> dict:
         said = "that day's trading came to " + ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
         words = (lead + ": " + said if lead else said[0].upper() + said[1:]) + "."
     else:
-        words = (lead + "." if lead else "")
+        xs = sorted(v for _s, _d, v in fday_by_start)
+        words = (lead + ". " if lead else "") + (f"That day's trading came to {_money(xs[len(xs) // 2])} in the middle case, from {_money(xs[0])} at the worst to {_money(xs[-1])} at the best.")
     if len(values) > 1:
         words += (" Each start is a different account: it reaches its own highest equity, so its drawdown threshold, and the distance left to it "
                   "on the failing day, differ from start to start. A single start followed day by day, as in the assistant's answer about one account, gives "
@@ -394,7 +395,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     if per_start:
         out["starts_by_day"] = [{"start": x["start"], "decided": x["decided"], "why": x["why"], "ends_differently": x["differs"],
                                  "status": (x["con"] if con_ok else x["opt"])[0],
-                                 "rule": (x["con"] if con_ok else x["opt"])[1], "trading_days": (x["con"] if con_ok else x["opt"])[3],
+                                 "rule": (x["con"] if con_ok else x["opt"])[1], "day": (x["con"] if con_ok else x["opt"])[2], "trading_days": (x["con"] if con_ok else x["opt"])[3],
                                  "calendar_days": (x["con"] if con_ok else x["opt"])[6],
                                  "optimistic_status": x["opt"][0]} for x in rows]
     # the figures the account page leads with, in one sentence, so the assistant quotes the same numbers the page shows (users r1 #9:

@@ -8,9 +8,12 @@ export const queryClient = new QueryClient({
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** the refusal as the route sent it, when it is more than a sentence (a question to ask, a list of fields) */
+  detail: unknown;
+  constructor(status: number, message: string, detail?: unknown) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -40,8 +43,10 @@ async function req<T>(method: string, path: string, body?: unknown, isForm = fal
     // a route's own words, wherever it puts them: {"detail"} (most), {"error": {"message"}} (the plan tools)
     let msg = typeof data === "object" && data ? data.detail ?? data.error?.message ?? res.statusText : typeof data === "string" && data ? data : res.statusText;
     if (Array.isArray(msg)) msg = msg.map((e: any) => `${(e.loc || []).slice(1).join(".")}: ${e.msg}`).join("; ");
+    const detail = msg;
+    if (msg && typeof msg === "object") msg = msg.message ?? msg.words ?? "The engine refused this without saying why.";
     const older = engineIsOlder(path, res.status, msg);
-    throw new ApiError(older ? 426 : res.status, older ? ENGINE_OLDER : String(msg).slice(0, 600));   // 426, so that no page reads it as "there is no such result"
+    throw new ApiError(older ? 426 : res.status, older ? ENGINE_OLDER : String(msg).slice(0, 600), detail);   // 426, so that no page reads it as "there is no such result"
   }
   return data as T;
 }

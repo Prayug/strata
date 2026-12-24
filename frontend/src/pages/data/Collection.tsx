@@ -90,7 +90,7 @@ export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
             {(d.sources || []).map((x: any) => (
               <button type="button" key={x.name} disabled={!x.available} onClick={() => upo({ provider: x.name })} data-testid={`collector-source-${x.name}`}
                 className={cn("rounded-lg border px-3 py-2 text-left text-[12.5px]", cfg.options.provider === x.name ? "border-accent/60 bg-accent/[0.07]" : "border-line-2 bg-bg-2 hover:border-line-3", !x.available && "opacity-50")}>
-                <div className="flex items-center gap-1.5 font-medium"><span className={x.available ? "text-up" : "text-faint"}>{x.available ? "●" : "○"}</span>{x.label}{cfg.options.provider === x.name && <span className="ml-auto text-[10.5px] uppercase tracking-wide text-accent">in use</span>}</div>
+                <div className="flex items-center gap-1.5 font-medium"><span className={x.available ? "text-up" : "text-faint"}>{x.available ? "●" : "○"}</span>{x.label}{cfg.options.provider === x.name && <span className="ml-auto text-[12px] text-accent">in use</span>}</div>
                 <div className="mt-0.5 text-[11.5px] dim">{x.available ? x.after_a_miss : x.detail}</div>
               </button>
             ))}

@@ -94,3 +94,10 @@ def test_the_page_is_told_the_years_of_each_step(monkeypatch, lab):  # noqa: F81
 def test_the_words_live_outside_the_labs_fingerprinted_folder():
     # lab/registry.py stamps every evaluation with a hash over strata/lab/*.py: a change of words must not look like a change of the lab
     assert Path(W.__file__).parent.name == "api"
+
+
+def test_an_ideas_verdict_is_said_in_words_and_an_untested_one_has_none():
+    assert W.verdict("Rejected") == ("failed", "Did not hold up")
+    assert W.verdict("Promising but unvalidated")[0] == "promising"
+    assert W.verdict(None) == (None, "Written down, not tested")
+    assert W.verdict("A class of a later version") == ("open", "A class of a later version")

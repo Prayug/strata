@@ -115,6 +115,7 @@ def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[lis
         for t, src in zip(full, rec.get("_trades") or []):
             if t.get("entry_trade_date") is None and src.get("entry_trade_date") is not None:
                 t["entry_trade_date"] = src["entry_trade_date"]
+            t["source_trade"] = src.get("id")  # the backtest's own number of the trade, as for every other backtest
         path = [t for t in full if t.get("entry_time") and t.get("exit_time") and t.get("pnl") is not None]
         days = sorted({date.fromisoformat(str(t.get("trade_date"))) for t in path})
         src = {"source": f"stored futures backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec), "level_of_detail": DETAIL_OF_FUTURES,

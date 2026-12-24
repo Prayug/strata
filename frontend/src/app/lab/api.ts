@@ -102,10 +102,12 @@ export interface InvestigationRow {
   /** the reason it was refused (nothing could be evaluated), or null */
   refused?: string | null;
 }
+/** How an idea ended: the server's key (backend/strata/api/lab_words.py VERDICT). */
+export type Verdict = "held" | "promising" | "lead" | "open" | "failed";
 export interface InvestigationFull {
   id: string; question: string; title: string; symbols: string[]; started: string; synthetic: boolean; data_fingerprint: string;
   limits: Limits; budget: Record<string, number>; evaluated?: { evaluations: number; configurations: number };
-  families: { name: string; family: string; hypothesis: string; mechanism: string; refutation: string; base: Record<string, any> | null; axes: Record<string, unknown[]> | null; configurations: number; valid: number; invalid: number;
+  families: { name: string; family: string; verdict: Verdict | null; verdict_words: string; hypothesis: string; mechanism: string; refutation: string; base: Record<string, any> | null; axes: Record<string, unknown[]> | null; configurations: number; valid: number; invalid: number;
               positive_after_costs: number; family_p: Record<string, any> | number | null; regions: any; stable_configurations: number | null; centre: Record<string, any> | null; seconds: number }[];
   candidates: { name: string; candidate: string; development_id: string; validation_id: string | null; stable: boolean | null }[];
   conclusion: { summary: string; findings: string[]; classes: Record<string, string>; time: string } | null;

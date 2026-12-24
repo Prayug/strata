@@ -189,12 +189,12 @@ export function ReplayView({ runId, tradeId, symbol, date, onTrade, tradeCount }
         {contract && <span className="num dim">{contract.bars?.length ?? 0} of {n} {sec === 60 ? "minutes" : "candles"} have a print{sec > 60 ? ` · ${sec / 60}-minute candles` : ""}</span>}
       </div>
       <div className="min-h-0 flex-1 overflow-auto" ref={setBox}>
-        <div className="border-b border-line"><div className="px-4 pt-1.5 text-[10.5px] uppercase tracking-[0.07em] text-muted">{sym} · stored {und.stored} bars{grow("und")}</div>
+        <div className="border-b border-line"><div className="px-4 pt-1.5 text-[12px] text-muted">{sym} · stored {und.stored} bars{grow("und")}</div>
           <LWChart series={undSeries} height={hU} timeVisible fit={false} onCrosshair={hover} cursorTime={cursorTime as any} range={range || full} onRange={setRange} extra={AXIS} /></div>
-        <div className="border-b border-line"><div className="px-4 pt-1.5 text-[10.5px] uppercase tracking-[0.07em] text-muted">{contract ? `${contract.strike}${contract.right} expiring ${contract.expiration} · trade prints (no bid/ask) · volume below` : "pick a contract"}{contract && grow("opt")}</div>
+        <div className="border-b border-line"><div className="px-4 pt-1.5 text-[12px] text-muted">{contract ? `${contract.strike}${contract.right} expiring ${contract.expiration} · trade prints (no bid/ask) · volume below` : "pick a contract"}{contract && grow("opt")}</div>
           {occ && cq.isLoading ? <div className="flex items-center justify-center text-xs dim" style={{ height: hO }}><Loader2 className="mr-2 size-4 animate-spin" />Reading this contract's prints…</div>
             : <LWChart series={optSeries} height={hO} timeVisible fit={false} onCrosshair={hover} cursorTime={cursorTime as any} range={range || full} onRange={setRange} extra={AXIS} />}</div>
-        {tradeMode && pnlSeries.length > 0 && <div className="border-b border-line"><div className="px-4 pt-1.5 text-[10.5px] uppercase tracking-[0.07em] text-muted">Position marked on its stored prints (profit before costs)</div>
+        {tradeMode && pnlSeries.length > 0 && <div className="border-b border-line"><div className="px-4 pt-1.5 text-[12px] text-muted">Position marked on its stored prints (profit before costs)</div>
           <LWChart series={pnlSeries} height={hP} timeVisible fit={false} onCrosshair={hover} cursorTime={cursorTime as any} range={range || full} onRange={setRange} extra={AXIS} /></div>}
         <div className={cn("grid grid-cols-1 gap-px bg-line", tradeMode && "lg:grid-cols-2")}>
           {tradeMode && <div className="bg-bg-0 px-4 py-3 text-[12.5px]">
