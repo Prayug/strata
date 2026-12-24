@@ -203,6 +203,8 @@ def parts(node, info: T.SeriesInfo | None, spec, first: str | None = None, last:
     out = [{"part": "instrument", "text": _series(node, info, spec) + _dates(node, first, last)}]
     if node.kind == "futures_study":
         out.append({"part": "measure", "text": _measure(node.measure, node, spec)})
+        if node.weekdays:
+            out.append({"part": "days", "text": _days(node)})
     else:
         out += [{"part": "entry", "text": f"{_days(node)} {_entry(node.entry)}"}, {"part": "direction", "text": _side(node)},
                 {"part": "size", "text": _size(node.size, spec)}, {"part": "exits", "text": _exits(node, spec)},

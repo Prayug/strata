@@ -30,22 +30,6 @@ def _why_not(rec: dict, why: str) -> str:
     return why
 
 
-def turned(rec: dict, percent: float, dollars: float) -> int:
-    """How many trades would have opened the other way round at this slippage: for a debit where the plan's target or stop is a multiple meant
-    for a credit, or the reverse. A run at these costs gives no figure then (strata.plan.backtest withholds it), so none is given here."""
-    x = (rec.get("plan") or {}).get("exits") or {}
-    target, stop = ((x.get(k) or {}).get("multiple") for k in ("profit_target", "stop_loss"))
-    if target is None and stop is None:
-        return 0
-    credit = target < 1 if target is not None else stop > 1
-    n = 0
-    for t in CP._trades(rec):
-        cash = sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100)
-                   * CP.fill(float(l["entry_print"]), 1 if l.get("side") == "buy" else -1, percent, dollars) for l in t.get("legs") or [])
-        n += (cash > 0) != credit
-    return n
-
-
 def rows(rec: dict, costs: dict | None = None, days: set[str] | None = None) -> dict | None:
     """{"asked", "trades": [...], "costs": [...], "why_not"} with every net in dollars after costs, or None without trades. `costs`: the
     rows without the best trades at these costs instead of the run's own, as the page that asks shows its other figures. `days`: only the
@@ -68,7 +52,7 @@ def rows(rec: dict, costs: dict | None = None, days: set[str] | None = None) -> 
     if not ok or c["slippage_percent"] is None:
         return {**out, "why_not": _why_not(rec, why) or "Its costs are not recorded."}
     for s in sorted({*SLIPPAGE, float(c["slippage_percent"])}):
-        if n := turned(rec, s, more):
+        if n := CP.turned(rec, s, more):
             out["why_not"] = out["why_not"] or (f"At {_slip(s, more)}, {n:,} of its trades would have opened for a debit where its target or stop is written for a credit (or the reverse). "
                                                 "A run at that slippage gives no figure either.")
             continue

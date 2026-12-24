@@ -1031,9 +1031,10 @@ def break_even_finding(record: dict) -> dict | None:
             guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the same "
                      f"trades would have {made}.")
     if b["loses_before_costs"]:
-        text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if b['before_costs'] < 0 else 'made nothing'}, "
-                "so there is no break-even cost: it loses before any cost." + guide)
-        return _finding("break_even", "caution", "It loses before any cost", text, num)
+        lost = b["before_costs"] < 0
+        text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if lost else 'made nothing'}, "
+                f"so there is no break-even cost: {'it loses before any cost' if lost else 'any cost at all turns them into a loss'}." + guide)
+        return _finding("break_even", "caution", "It loses before any cost" if lost else "It makes nothing before any cost", text, num)
     held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "")
     cm, sl = b["commission"], b["slippage_percent"]
     if cm.get("value") is not None:

@@ -111,6 +111,9 @@ def recostable(record: dict) -> tuple[bool, str]:
     if record.get("kind") != "backtest":
         return False, "Only a backtest has trades whose costs can be recalculated."
     if _is_future(record):
+        x = (record.get("plan") or {}).get("exits") or {}
+        if not any(x.get(k) for k in ("stop", "targets", "trail")):
+            return False, "Other costs of a futures backtest are not worked out on paper. Change its costs and run it again."
         return False, "The stop and the target of a futures trade are placed from its filled price, which holds the slippage, so other costs need a new run."
     plan = record.get("plan") or {}
     size = (plan.get("size") or {}).get("type", "contracts")
@@ -287,6 +290,22 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
             "before_costs": before, "commissions": comm, "slippage": slip}
 
 
+def turned(rec: dict, percent: float, dollars: float) -> int:
+    """How many trades would have opened the other way round at this slippage: for a debit where the plan's target or stop is a multiple meant
+    for a credit, or the reverse. A run at these costs gives no figure then (strata.plan.backtest withholds it), so none is given here."""
+    x = (rec.get("plan") or {}).get("exits") or {}
+    target, stop = ((x.get(k) or {}).get("multiple") for k in ("profit_target", "stop_loss"))
+    if target is None and stop is None:
+        return 0
+    credit = target < 1 if target is not None else stop > 1
+    n = 0
+    for t in _trades(rec):
+        cash = sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100)
+                   * fill(float(l["entry_print"]), 1 if l.get("side") == "buy" else -1, percent, dollars) for l in t.get("legs") or [])
+        n += (cash > 0) != credit
+    return n
+
+
 def recost(record: dict, commission_per_contract: float, slippage_percent: float, slippage_dollars: float) -> list[dict]:
     """Every trade of a backtest recalculated at other costs from its recorded prices. Raises ValueError when the record is
     not recostable (see `recostable`)."""
@@ -297,6 +316,8 @@ def recost(record: dict, commission_per_contract: float, slippage_percent: float
     ok, why = affordable_at(record, float(commission_per_contract), float(slippage_percent), float(slippage_dollars), [r["pnl"] for r in rows])
     if not ok:
         raise ValueError(why + " It needs a new run.")
+    if n := turned(record, float(slippage_percent), float(slippage_dollars)):
+        raise ValueError(f"At this slippage {n:,} of its trades would have opened for a debit where its target or stop is written for a credit (or the reverse). It needs a new run.")
     return rows
 
 
