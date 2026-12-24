@@ -125,13 +125,19 @@ export function useDeleteRuleSet() {
   });
 }
 
+/** An answer beside the question it answers: what is worked out further below it is asked with these rules and this size, not with those of the address,
+    which are ahead of it while a new question is being answered. */
+export interface Answered { d: PassRate; rules: Rules; size: number }
 /** The answer to the question an address names. The figures before stay on screen, dimmed, until the new ones are there. */
 export function usePassRate(id: string, rules: Rules | null, size: number | null) {
   return useQuery({
-    queryKey: ["account", "pass-rate", id, rules, size], queryFn: () => api.post<PassRate>("/api/account/pass-rate", { result_id: id, rules, size }),
+    queryKey: ["account", "pass-rate", id, rules, size],
+    queryFn: async (): Promise<Answered> => ({ d: await api.post<PassRate>("/api/account/pass-rate", { result_id: id, rules, size }), rules: rules!, size: size! }),
     enabled: !!id && !!rules && size !== null, retry: false, staleTime: 300_000, placeholderData: (before) => before,
   });
 }
+/** Which question an answer belongs to. What was worked out below it is drawn anew when this changes, so that nothing of the question before stays. */
+export const questionKey = (a: Answered): string => JSON.stringify([a.d.backtest?.result_id, a.rules, a.size]);
 
 /** One account followed day by day from one start; `trades` are the backtest's own numbers of the day's trades. */
 export interface OneAccount {
