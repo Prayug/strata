@@ -310,6 +310,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
     kind, dd, cap, target = R.kind, R.dd, R.cap, R.target
     floor, ends_by = R.ends_at(peak)
     limit = -math.inf        # the equity at which the daily loss limit acts on the day being followed
+    limit_before = limit     # and on the day followed before it
     best_day = 0.0
     days_traded = taken = stops = skipped = rejected = unknown = blocked = since_payout = spanned = 0
     stop_day = None          # the last day the daily loss limit stopped
@@ -319,7 +320,7 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
     status = rule = None
     when = _AT_DAYS_END      # the moment of its last day at which the account ended
     still_open: list = []    # trades open when something other than their own prices ended the account
-    end_day = opened or days[i0][0]
+    end_day = followed = opened or days[i0][0]  # the last day of the account so far, and the day followed before it
     last_result = 0.0        # the trading result of the last day followed (before any payout that day): the failing day's, for a failure
 
     def left_on(i: int, night: date) -> list:
@@ -338,7 +339,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             if not trades:
                 continue
         if R.dll is not None:
-            limit = bal - R.dll
+            limit_before, limit = limit, bal - R.dll
+        followed = end_day
         if real and entries is not None:  # a position limit broken on a day nothing was closed, before this one
             x = entries.decide(bal, through=date.fromordinal(int(min(ordinal - 1, last))))
             if x is not None:
@@ -494,6 +496,8 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
         acts.append((end_day, when, rule, "ended_the_account"))
     # an account ended while a trade was open, and not by it, may have been ended or stopped before that by the trade's open loss (measured,
     # under an intraday trailing drawdown, from the highest equity the same trade can have made)
+    if any(o.opened <= followed for o in still_open):  # it was open on that day too, whose limit counts from that day's first balance
+        limit = max(limit, limit_before)
     top = R.ends_at(max(peak, bal + sum(o.hi for o in still_open)))[0] if kind == 3 else floor
     unseen = bool(still_open) and bal + sum(o.lo for o in still_open) <= max(top, limit) + EPS
     if entries is not None:

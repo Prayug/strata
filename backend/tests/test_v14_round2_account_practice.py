@@ -436,3 +436,20 @@ def test_a_practised_account_ended_by_its_own_payout_says_so(use, tmp_path):
     r = c.post(f"{API}/sets/{sid}/account", json={"rules": {"starting_balance": S, "drawdown": {"kind": "trailing_end_of_day", "amount": 500}, "payout": {"profit_split_percent": 80, "threshold": 100}}}).json()
     assert (r["outcome"], r["rule"], r["balance"]) == ("failed", "drawdown", 50_000)
     assert "its own payout left the balance at or under its drawdown limit, which a payout does not lower. It held $50,000." in r["lead"]
+
+
+def test_a_trade_open_at_the_end_is_held_against_the_limit_of_the_day_it_was_entered_on():
+    """Monday closes at -600, and a trade entered that evening runs into Tuesday. The account may live for one day. A loss of 400 or more in the open trade on Monday already made
+    the day's 1,000 full, which nobody can tell; one of 300 never did. (Found with the reviewer's minute-by-minute simulator: the limit of Tuesday, 600 lower, was looked at.)"""
+    rules = {"starting_balance": S, "profit_target": 5000, "max_calendar_days": 1, "daily_loss_limit": {"amount": 1000, "on_breach": "fail"}}
+
+    def held(worst: float, entered: str = "2024-01-08") -> dict:
+        return simulate(rules, [one("2024-01-08", -600), one("2024-01-09", 100, entry_time=f"{entered}T20:00:00+00:00", entry_trade_date=entered, mae=worst)])
+    assert (held(-300)["decided"], held(-300)["rule"], held(-300)["day"]) == (True, "max_calendar_days", "2024-01-08")
+    for worst in (-400, -500):
+        r = held(worst)
+        assert (r["decided"], r["why_codes"], r["conservative"]["day"]) == (False, ["held"], "2024-01-08")
+    # entered on Tuesday, within a limit of two days: that day starts at 49,400, so it takes 1,000 of its own
+    rules["max_calendar_days"] = 2
+    late = [one("2024-01-08", -600), one("2024-01-10", 100, entry_time="2024-01-09T20:00:00+00:00", entry_trade_date="2024-01-09", mae=-900)]
+    assert simulate(rules, late)["decided"] is True and simulate(rules, [late[0], {**late[1], "mae": -1000}])["decided"] is False
