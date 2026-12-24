@@ -146,6 +146,11 @@ export function eveningsOf(v: Values): string | null {
   const other = weeks.some(([sunday]) => instant(sunday, at, v.clock) >= instant(sunday, "18:00", NY)) ? -1 : weeks.some(([, monday, tuesday]) => instant(tuesday, at, v.clock) < instant(monday, "17:00", NY)) ? 1 : 0;
   return other ? `on ${listed(days.map((d) => DAY_NAMES[d + other]))} ${other > 0 ? "mornings" : at < "18:00" ? "afternoons" : "evenings"} (${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} trading day${days.length > 1 ? "s" : ""})` : null;
 }
+/** Where the Asia session of the weekdays chosen lies: a trading day begins with it. Null when every day is asked, or no Asia session. */
+export function asiaOf(form: FormId, v: Values): string | null {
+  const days = dayAt(v), asked = form === "sessions" ? v.windows.split(",").includes("asia") : form === "break" && v.range === "asia";
+  return days.length && asked ? `${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} Asia session${days.length > 1 ? "s begin" : " begins"} on ${listed(days.map((d) => DAY_NAMES[d - 1]))} evening${days.length > 1 ? "s" : ""} in New York` : null;
+}
 /** " on Mondays and Fridays", with the entry's own evenings where it is made before midnight; nothing when every day is asked. */
 const daysOf = (form: FormId, v: Values) => { const days = dayAt(v), eve = form === "first" || form === "test" ? eveningsOf(v) : null; return eve ? ` ${eve}` : days.length ? ` on ${listed(days.map((d) => `${DAY_NAMES[d]}s`))}` : ""; };
 

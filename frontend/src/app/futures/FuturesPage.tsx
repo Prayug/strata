@@ -16,7 +16,7 @@ import { useRun } from "../run";
 import { useLoadSample, useOverview, type Overview } from "./api";
 import { Import } from "./Import";
 import { Running } from "../Running";
-import { BACK, barSizes, CLOCKS, defaultsOf, dollarsOf, eveningsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
+import { asiaOf, BACK, barSizes, CLOCKS, defaultsOf, dollarsOf, eveningsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
 import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
@@ -193,7 +193,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
         {day("from", "From")}
         {day("to", "To")}
         {choice("bars", "Bars", (off ? [1] : barSizes(o, v.symbol)).map((n) => [String(n), n === 60 ? "1 hour" : `${n} min`]))}
-        {several("days", "Weekdays", WEEKDAYS, true, form === "first" || form === "test" ? evenings : null)}
+        {several("days", "Weekdays", WEEKDAYS, true, form === "first" || form === "test" ? evenings : asiaOf(form, v))}
       </div>
 
       <div className="fut-go">

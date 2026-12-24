@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, barSizes, defaultsOf, dollarsOf, elsewhere, eveningsOf, FORMS, inAddress, inSteps, instant, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, unread, valuesOf, type FormId } from "./forms";
+import { add, asiaOf, barSizes, defaultsOf, dollarsOf, elsewhere, eveningsOf, FORMS, inAddress, instant, inSteps, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, type FormId, unread, valuesOf } from "./forms";
 
 const NY = "America/New_York", LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
 const NQ = { root: "NQ", point_value: 20, tick_size: 0.25, tick_value: 5, commission_assumed_per_side: 2.25, mini: null } as any, MNQ = { ...NQ, root: "MNQ", point_value: 2, tick_value: 0.5, mini: "NQ" } as any;
@@ -109,6 +109,15 @@ test("an entry in the evening belongs to the next trading day, and is called by 
   assert.equal(at("22:00", LONDON, "mon"), null);
   assert.equal(sentence("test", values("test", "at=18:30&days=mon")), "What would 1 NQ contract have made, long at 18:30 on Sunday evenings (Monday’s trading day) with a 20-point stop and a 40-point target, flat by 16:00?");
   assert.equal(sentence("test", values("test", "at=18:30")), "What would 1 NQ contract have made, long at 18:30 every day with a 20-point stop and a 40-point target, flat by 16:00?");
+});
+
+test("the Asia session of a weekday is said to begin on the evening before", () => {
+  // 09:00 in Tokyo is 19:00 in New York in winter and 20:00 in summer, of the day before
+  assert.equal(asiaOf("sessions", values("sessions", "windows=asia,london&days=mon")), "Monday’s Asia session begins on Sunday evening in New York");
+  assert.equal(asiaOf("break", values("break", "range=asia&days=tue,fri")), "Tuesday’s and Friday’s Asia sessions begin on Monday and Thursday evenings in New York");
+  assert.equal(asiaOf("break", values("break", "range=london&days=mon")), null);
+  assert.equal(asiaOf("sessions", values("sessions", "windows=asia")), null);   // every day is asked
+  assert.equal(asiaOf("test", values("test", "days=mon")), null);
 });
 
 test("distances are those the contract can have, and a target that pays nothing cannot break even", () => {
