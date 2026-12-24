@@ -210,23 +210,24 @@ test("conversation page plumbing (stand-in events, not the real Claude Code)", a
   await expect(turn.getByTestId("turn-step-state")).toHaveText("2 of 3 backtests finished");
   await expect(turn.getByTestId("turn-usage")).toHaveText("42% of this plan's five-hour allowance used.");
   await expect(turn.getByTestId("turn-stop")).toBeVisible();
-  // one card for a result reported twice (and again on every replay)
-  await expect(turn.getByTestId("result-card")).toHaveCount(1);
-  // answer first: the answer comes before the progress block, the cards after it
+  // one line for a result reported twice (and again on every replay)
+  await expect(turn.getByTestId("turn-result")).toHaveCount(1);
+  // answer first: the answer comes before the progress block, the results after it
   const parts = '[data-testid="turn-answer"],[data-testid="turn-progress"],[data-testid="turn-results"]';
   const order = await turn.evaluate((el, sel) => [...el.querySelectorAll(sel)]
     .map((x) => x.getAttribute("data-testid")), parts);
   expect(order).toEqual(["turn-answer", "turn-progress", "turn-results"]);
-  await expect(page.getByTestId("follow-up-ask")).toBeDisabled();
+  // V14: the next question can be typed meanwhile (it is refused in words, and kept, until this answer is there: zz_v14_conversation)
+  await expect(page.getByTestId("follow-up-ask")).toBeEnabled();
   await shot(page, "conversation-running");
 
-  // ---- the turn ends: the stored text replaces the streamed one, three cards, progress folded away
+  // ---- the turn ends: the stored text replaces the streamed one, three results, progress folded away
   phase = "1-end";
   await expect(turn).toHaveAttribute("data-status", "done");
   await expect(turn.getByTestId("turn-answer")).toContainText("Final answer.");
   await expect(turn.getByTestId("turn-answer")).not.toContainText("Streamed words");
   await expect(turn.getByTestId("turn-progress")).toHaveCount(0);
-  await expect(turn.getByTestId("result-card")).toHaveCount(3);
+  await expect(turn.getByTestId("turn-result")).toHaveCount(3);
   // what to compare is the server's choice (different rules at one cost setting), said in words; the link names those results
   await expect(turn.getByTestId("turn-compare")).toContainText("Compare the 3 strategies tested on XYZ");
   await expect(turn.getByTestId("turn-compare")).toHaveAttribute("data-chosen", "offer");
@@ -245,7 +246,7 @@ test("conversation page plumbing (stand-in events, not the real Claude Code)", a
   await page.getByTestId("follow-up-ask").fill(Q2);
   await page.getByTestId("follow-up-ask").press("Enter");
   await expect.poll(() => posted.length).toBe(1);
-  expect(posted[0]).toEqual({ text: Q2, conversation: SID });
+  expect(posted[0]).toEqual({ text: Q2, conversation: SID, request: expect.stringMatching(/^[0-9a-f]{24}$/) });  // V14: the question's own name, so that a lost reply never asks it twice
   const second = page.getByTestId("turn").nth(1);
   await expect(second.getByTestId("turn-question")).toHaveText(Q2);
   await expect(second.getByTestId("turn-stop")).toBeVisible();
@@ -258,7 +259,7 @@ test("conversation page plumbing (stand-in events, not the real Claude Code)", a
   await expect(second.getByTestId("turn-retry")).toBeVisible();
   await expect(page.getByTestId("follow-up-ask")).toBeEnabled();
   // the first turn is untouched
-  await expect(turn.getByTestId("result-card")).toHaveCount(3);
+  await expect(turn.getByTestId("turn-result")).toHaveCount(3);
   await shot(page, "conversation-stopped");
 });
 

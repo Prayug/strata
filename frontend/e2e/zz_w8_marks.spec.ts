@@ -97,7 +97,8 @@ async function conversationWithOneCard(page: Page, id: string, stale: unknown) {
     }
     return route.fulfill({ status: 404, json: { detail: "not in this stand-in" } });
   });
-  await page.route(`**/api/lib/results/${id}/card`, async (route) => {
+  // V14: a result stands in a conversation as one line with its conclusion, read from the result itself, not from its card
+  await page.route(`**/api/lib/results/${id}`, async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: { ...(await res.json()), stale } });
   });
@@ -108,7 +109,7 @@ test("an older result's card shows one stale line by the server's level, and its
   const reasons = ["(synthetic) It was calculated by engine 7.1.0; the current engine is 7.2.3."];
   await conversationWithOneCard(page, rid!, { engine: "7.1.0", current: "7.2.3", level: "older", reasons, can_rerun: true });
   await page.goto(`/c/${SID}`);
-  const card = page.getByTestId("result-card");
+  const card = page.getByTestId("turn-result");
   await expect(card).toHaveCount(1);
   const line = card.getByTestId("card-stale");
   await expect(line).toHaveCount(1);
@@ -116,7 +117,7 @@ test("an older result's card shows one stale line by the server's level, and its
   await expect(line).toContainText("Made with an earlier engine; no known correction applies");
   await expect(card).not.toContainText("May be out of date");
   await expect(card).not.toContainText("May change: a correction made since applies");
-  await expect(line.getByTestId("card-stale-why")).toContainText("engine 7.1.0");
+  await expect(line).toHaveAttribute("title", /engine 7\.1\.0/);  // V14: the reasons in full stand on the result's own page
 });
 
 test("a card whose result a later correction affects says that one line instead (C-3)", async ({ page }) => {
@@ -124,12 +125,12 @@ test("a card whose result a later correction affects says that one line instead 
   await conversationWithOneCard(page, rid!, { engine: "7.1.0", current: "7.2.3", level: "affected",
     reasons: ["(synthetic) The engine now prices a late exit differently."], can_rerun: true });
   await page.goto(`/c/${SID}`);
-  const line = page.getByTestId("result-card").getByTestId("card-stale");
+  const line = page.getByTestId("turn-result").getByTestId("card-stale");
   await expect(line).toHaveCount(1);
   await expect(line).toHaveAttribute("data-level", "affected");
   await expect(line).toContainText("May change: a correction made since applies to it");
-  await expect(page.getByTestId("result-card")).not.toContainText("Made with an earlier engine");
-  await expect(page.getByTestId("result-card")).not.toContainText("May be out of date");
+  await expect(page.getByTestId("turn-result")).not.toContainText("Made with an earlier engine");
+  await expect(page.getByTestId("turn-result")).not.toContainText("May be out of date");
 });
 
 /* ---------------------------------------------------------------- C-5: a futures account that went through zero */

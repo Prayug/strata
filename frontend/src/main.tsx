@@ -20,7 +20,7 @@ const Lab = page(() => import("@/pages/lab/Lab"));
 const Home = page(() => import("@/app/Home"));
 const Library = page(() => import("@/app/library/Library"));
 const Result = page(() => import("@/app/result/ResultPage"));
-const Conversation = page(() => import("@/pages/v12/Conversation"));
+const Conversation = page(() => import("@/app/conversation/Conversation"));
 const Investigation = page(() => import("@/pages/v12/Investigation"));
 const Compare = page(() => import("@/app/compare/ComparePage"));
 // V13: what the research lab tried, futures on the stored sample, and a strategy's trades checked against account rules
