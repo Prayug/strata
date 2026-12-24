@@ -6,7 +6,7 @@ import type { BacktestView as BV, ResultView } from "@/pages/v12/api";
 import { CalendarSection, CarefulSection, drawdownBasis, ExitsSection, MoneySection, SkippedSection } from "@/pages/v12/BacktestView";
 import { date as fmtDate, int, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
 import { Account } from "./Account";
-import { Fold } from "./Actions";
+import { Fold } from "../Fold";
 import { patch } from "../choice";
 import { TradeDesk } from "./TradeDesk";
 import { WhatIf, type WhatIfView } from "./WhatIf";

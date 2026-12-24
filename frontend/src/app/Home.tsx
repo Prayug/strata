@@ -13,7 +13,7 @@ import { startNotebook } from "@/pages/v8/data";
 import { AskBox, type AskBoxHandle } from "./AskBox";
 import { Fields, type Field } from "./Fields";
 import { useRun } from "./run";
-import { stopWork, useWork } from "./work";
+import { Running } from "./Running";
 import "./home.css";
 
 export interface Starter { id: string; question: string; fields: Field[]; plans: number; ready: boolean; why_not: string | null; from: string | null; to: string | null; sessions: number | null }
@@ -167,18 +167,6 @@ function Ready({ s, run }: { s: Starter; run: ReturnType<typeof useRun> }) {
       )}
       {mine && <Running />}
     </li>
-  );
-}
-
-/** What is being calculated for this page right now, with its Stop. */
-function Running() {
-  const w = (useWork().data?.active ?? []).find((x) => x.by === "page");
-  return (
-    <p className="ready-run" role="status" data-testid="ready-running">
-      <i className="pulse" aria-hidden />
-      {w ? <>{w.total > 1 ? `${w.done} of ${w.total} done. ` : ""}{w.now || "Calculating"}</> : "Starting…"}
-      {w && <button className="lnk" onClick={() => void stopWork(w.id)} disabled={!w.can_stop}>Stop</button>}
-    </p>
   );
 }
 

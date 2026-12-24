@@ -78,7 +78,8 @@ function leftWords(x: any): string {
 const unitOfLeft = (x: any): string => { const c = x?.type === "math" ? x.of?.[0] : x; return c?.type === "change" && (c.unit ?? "percent") === "percent" ? "%" : ""; };
 
 type Spec = Partial<PlanField> & { label: string; section: Section };
-type Rule = [RegExp, (plan: Plan, path: PathKey, value: any) => Spec | null];
+/** null: this value is not offered. undefined: another rule says what it is. */
+type Rule = [RegExp, (plan: Plan, path: PathKey, value: any) => Spec | null | undefined];
 const ZONE = (z: unknown) => String(z || "America/New_York").split("/").pop()!.replace(/_/g, " ");
 const many = (n: number, list: any) => (Array.isArray(list) && list.length > 1 ? ` ${n + 1}` : "");
 
@@ -111,7 +112,7 @@ const RULES: Rule[] = [
   [/^bar_minutes$/, () => ({ label: "Bar size", section: "Study", main: true, after: "min" })],
   [/^measure\.(target|stop)$/, (_p, path) => ({ label: path[1] === "target" ? "Reaches" : "Before it goes the other way", section: "Study", main: true, after: "points" })],
   [/^measure\.side$/, () => ({ label: "Side", section: "Study", main: true, kind: "choice", options: [["long", "long"], ["short", "short"], ["both", "both, apart"], ["random", "random (a coin flip)"]] })],
-  [/^measure\.entries\.at(\.clock)?$/, () => ({ label: "From", section: "When", main: true })],
+  [/^measure\.entries\.at(\.clock)?$/, () => ({ label: "Starting at", section: "When", main: true })],
   [/^measure\.horizon\.until(\.clock)?$/, () => ({ label: "Followed until", section: "When", main: true })],
   [/^measure\.horizon\.minutes$/, () => ({ label: "Followed for", section: "When", main: true, after: "min" })],
   /* size, account, costs */
@@ -146,6 +147,38 @@ const RULES: Rule[] = [
   [/^(positions\[\d+\]\.)?shares$/, (p, path, x) => ({ label: path.length > 1 ? `${getAt(p, path.slice(0, 2))?.label ?? "Position"}: shares` : "Shares", section: "Trade", main: x !== 0 })],
 ];
 
+/* A futures distance as it is stored: { points | ticks | percent | atr, atr_bars }; the bars mean something only beside "atr". */
+const DISTANCE: Record<string, string> = { points: "points", ticks: "ticks", percent: "%", atr: "× the average range" };
+const distance = (p: Plan, path: PathKey, label: string, section: Section): Spec | null => {
+  const k = String(path[path.length - 1]);
+  if (k === "atr_bars") return getAt(p, path.slice(0, -1))?.atr == null ? null : { label: `${label}: bars in the average range`, section };
+  return { label, section, main: true, after: DISTANCE[k] };
+};
+const FUTURES: Rule[] = [
+  [/^exits\.stop\.(points|ticks|percent|atr|atr_bars)$/, (p, path) => distance(p, path, "Stop", "Exits")],
+  [/^exits\.targets\[(\d+)\]\.distance\.(points|ticks|percent|atr|atr_bars)$/, (p, path) => distance(p, path, `Target${many(Number(path[2]), p.exits.targets)}`, "Exits")],
+  [/^measure\.(target|stop|continuation|reversal)\.(points|ticks|percent|atr|atr_bars)$/, (p, path) => distance(p, path,
+    { target: "Reaches", stop: "Before it goes the other way", continuation: "Goes on by", reversal: "Turns back by" }[String(path[1])] ?? "Distance", "Study")],
+  [/^entry\.move\.(points|ticks|percent|atr|atr_bars)$/, (p, path) => distance(p, path, "After a move of", "When")],
+  [/^entry\.within_minutes$/, () => ({ label: "Within", section: "When", main: true, after: "min" })],
+  [/^(entry|measure\.entries)\.minutes$/, () => ({ label: "Enter every", section: "When", main: true, after: "min" })],
+  [/^measure\.moves\[(\d+)\]$/, (p, path) => ({ label: `Move${many(Number(path[2]), p.measure.moves)}`, section: "Study", main: true, after: "points" })],
+  [/^measure\.move\.(points|percent|sigma)$/, (p, path, x) => { const up = p.measure.move.op === ">="; return { label: `First stretch ${(x >= 0) === up ? (up ? "rises at least" : "falls at least") : up ? "falls at most" : "rises at most"}`, section: "Study", main: true, after: path[2] === "percent" ? "%" : path[2] === "sigma" ? "× its usual move" : "points" }; }],
+  [/^measure\.minutes$/, () => ({ label: "Opening range of the first", section: "Study", main: true, after: "min" })],
+  [/^measure\.bucket_minutes$/, () => ({ label: "Each part of the day", section: "Study", main: true, after: "min" })],
+  [/^exits\.max_minutes$/, () => ({ label: "Close after", section: "When", main: true, after: "min" })],
+  [/^measure\.watch\.(start|end)(\.clock)?$/, (_p, path) => ({ label: path[2] === "start" ? "Watched from" : "Watched until", section: "When", main: true })],
+  [/^measure\.of\.(start|end)(\.clock)?$/, (_p, path) => ({ label: path[2] === "start" ? "The range from" : "The range until", section: "When", main: true })],
+  [/^measure\.(given|then)\.(start|end)(\.clock)?$/, (_p, path) => ({ label: `${path[1] === "given" ? "First stretch" : "Second stretch"} ${path[2] === "start" ? "from" : "until"}`, section: "When", main: true })],
+  [/^measure\.side$/, (p) => (p.measure?.type !== "level_break" ? undefined : { label: "Broken at", section: "Study", main: true, kind: "choice", options: [["either", "either end"], ["high", "its high"], ["low", "its low"]] })],
+  [/^seed$/, (p) => (p.direction === "random" || p.measure?.side === "random" ? { label: "Seed of the coin flip", section: "Trade", main: true } : null)],
+  [/^exits\.targets\[(\d+)\]\.fraction$/, (p, path) => (p.exits.targets.length < 2 ? null : { label: `Target ${Number(path[2]) + 1}: share of the contracts`, section: "Exits" })],
+  [/^(account|size)\.equity$/, () => ({ label: "Account", section: "Size and costs", main: true, before: "$" })],
+  [/^(account|entry|size)\.max_open_trades$/, () => ({ label: "Open at the same time", section: "Size and costs" })],
+  [/^costs\.slippage_ticks_target$/, () => ({ label: "Slippage on a target", section: "Size and costs", after: "ticks" })],
+  [/^measure\.(start|until)(\.clock)?$/, (_p, path) => ({ label: path[1] === "start" ? "Starting at" : "Followed until", section: "When", main: true })],
+];
+
 /** The parts of a plan that hold conditions and measures: their thresholds and times of day are fields. */
 const CONDITION = /^(entry\.where|entry\.trigger|where|groups|positions\[\d+\]\.when|measure|more_measures|split_by)/;
 const THRESHOLD = new Set(["value", "percent", "points", "low", "high"]);
@@ -155,18 +188,19 @@ const SECTIONS: Section[] = ["When", "Trade", "Study", "Conditions", "Exits", "S
 
 export function planFields(plan: Plan | null | undefined): PlanField[] {
   if (!plan || typeof plan !== "object") return [];
-  const out: PlanField[] = [], clocks = new Map<string, PlanField>();
+  const out: PlanField[] = [], clocks = new Map<string, PlanField>(), rules = isFutures({ plan }) ? [...FUTURES, ...RULES] : RULES;
   const walk = (x: any, path: PathKey) => {
     if (SKIP.has(String(path[0] ?? ""))) return;
     if (x && typeof x === "object") { (Array.isArray(x) ? x.map((_, i) => i) : Object.keys(x)).forEach((k) => walk(x[k as any], [...path, k])); return; }
     const last = String(path[path.length - 1]);
     const flat = path.map((k) => (typeof k === "number" ? `[${k}]` : `.${k}`)).join("").replace(/^\./, "");
     const kind = isClock(x) ? "clock" as const : "number" as const;
-    for (const [re, make] of RULES) {
+    for (const [re, make] of rules) {
       if (!re.test(flat)) continue;
       const s = make(plan, path, x);
+      if (s === undefined) continue;   // not this rule's case after all: a later one names it
       if (!s || (s.kind !== "choice" && !isClock(x) && typeof x !== "number")) return;
-      out.push({ paths: [path], key: flat, kind, value: x, main: false, ...s });
+      out.push({ paths: [path], key: flat, kind, value: x, main: false, ...(kind === "clock" && last === "clock" ? { zone: getAt(plan, path.slice(0, -1))?.zone } : {}), ...s });
       return;
     }
     if (CONDITION.test(flat)) {
@@ -207,8 +241,9 @@ export interface Period { start: string; end: string }   // "" = as far as the s
 
 export const isFutures = (v: { plan?: any; asset_class?: string | null }) => v.asset_class === "future" || /^futures_/.test(String(v.plan?.kind ?? ""));
 
-export function symbolsFor(futures: boolean, current: string | null | undefined): string[] {
-  const base = futures ? ["NQ", "MNQ", "ES", "MES", "RTY", "M2K", "YM", "MYM"] : ["SPY", "QQQ", "IWM"];
+/** The symbols offered; for futures the ones this Mac has prices for, when that is known. */
+export function symbolsFor(futures: boolean, current: string | null | undefined, stored?: string[]): string[] {
+  const base = !futures ? ["SPY", "QQQ", "IWM"] : stored?.length ? stored : ["NQ", "MNQ", "ES", "MES", "RTY", "M2K", "YM", "MYM"];
   const c = (current ?? "").trim().toUpperCase();
   return c && !base.includes(c) ? [c, ...base] : base;
 }

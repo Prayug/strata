@@ -20,7 +20,7 @@
 .old { margin: 14px 0 0; padding: 9px 14px 10px; border-left: 2px solid var(--amber); background: var(--ink-1); font-size: 13.5px; line-height: 1.5; }
 .old p { margin: 0; }
 .old details { margin-top: 5px; color: var(--mute); }
-.old summary, .more summary { cursor: pointer; color: var(--mute); }
+.old summary { cursor: pointer; color: var(--mute); }
 .old summary:hover, .more summary:hover { color: var(--paper); }
 .lin { margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--mute); }
 .lin p { margin: 0; }
@@ -34,8 +34,6 @@
 .acts-row a.lnk:hover { text-decoration: underline; }
 .acts-open { margin: 10px 0 0; padding: 16px 18px 15px; border-left: 2px solid var(--amber); background: var(--ink-1); }
 .acts-open > .note:first-child, .note.first { margin-top: 0; }
-.note { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--mute); }
-.note.warn { color: var(--amber-2); }
 .find { height: 30px; width: 260px; margin: 0 0 8px; padding: 0 9px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13px; }
 .cmp-list { list-style: none; margin: 0; padding: 0; max-height: 268px; overflow: auto; border-top: 1px solid var(--rule); }
 .cmp-list label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 7px 6px 7px 2px; border-bottom: 1px solid var(--rule); font-size: 13.5px; line-height: 1.4; cursor: pointer; }
@@ -47,9 +45,6 @@
 .chg-what b { font-weight: 500; color: var(--paper); }
 .chg-do { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 13px 0 0; font-size: 13px; color: var(--paper-2); }
 .chg-do .pulse { display: inline-block; margin-right: 6px; }
-.more { margin: 12px 0 0; font-size: 13px; color: var(--mute); }
-.more .flds { margin-top: 12px; }
-.more textarea { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper-2); font: 12px/1.5 var(--font-mono); resize: vertical; }
 
 /* two charts side by side */
 .two { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 0 38px; margin: 26px 0 0; align-items: start; }
@@ -171,20 +166,10 @@
 .open-money .total td.up { color: var(--up); } .open-money .total td.down { color: var(--down); }
 
 /* further down: each part opens in place */
-.folds { margin: 30px 0 0; }
 .res-body + .folds { margin-top: 0; }
-.fold { border-top: 1px solid var(--rule); }
 .checked { border-top: 1px solid var(--rule); padding-top: 12px; }
-.fold > summary { padding: 10px 0; font-size: 14px; color: var(--paper-2); cursor: pointer; }
-.fold > summary:hover { color: var(--paper); }
-.fold > summary::marker { color: var(--mute); }
-.fold[open] > summary { color: var(--paper); font-weight: 600; }
-.fold > :not(summary) { margin: 0 0 18px 18px; }
 .fold-in { background: none; }
 .fold-in .v12-section { margin-top: 0; padding-top: 0; border-top: 0; }
-.fold > .fold-in .v12-section > h2 { display: none; }
-.fold > .fold-in .v12-section + .v12-section { margin-top: 26px; }
-.fold > .fold-in .v12-section + .v12-section > h2 { display: block; }
 .fold-in.shown { margin-top: 26px; }
 .exact { max-width: 860px; font-size: 13.5px; line-height: 1.55; color: var(--paper-2); }
 .exact p { margin: 0 0 10px; }
@@ -217,3 +202,32 @@
   .odds-row .plot { grid-column: 1 / -1; grid-row: 2; height: 26px; }
   .odds-row .dot { top: 8px; } .odds-row .range { top: 12px; }
 }
+
+/* a worked-out share through every row; how days came out; sizes from zero */
+.odds-row .against { position: absolute; top: -1px; bottom: -1px; width: 0; border-left: 1px dashed var(--mute); }
+.odds-ag i { display: inline-block; width: 14px; height: 0; margin-right: 7px; vertical-align: middle; border-top: 1px dashed var(--mute); }
+.res-body > section:first-child:not(.desk) { margin-top: 26px; }
+.pane-t { margin: 0 0 10px; font-size: 14px; font-weight: 600; min-height: 26px; }
+.cnt-row { display: grid; grid-template-columns: 126px minmax(0, 1fr) 34px 46px; align-items: center; column-gap: 12px; width: 100%; min-height: 32px; padding: 0; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--paper-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cnt[data-after] .cnt-row { grid-template-columns: 126px minmax(0, 1fr) 34px 46px 92px; }
+.cnt-row:first-child { border-top: 0; }
+.cnt-row:disabled { cursor: default; opacity: 0.6; }
+.cnt-row:not(:disabled):hover, .cnt-row[aria-pressed="true"] { color: var(--paper); background: var(--ink-1); }
+.cnt-row[aria-pressed="true"] { box-shadow: inset 2px 0 0 var(--amber); }
+.cnt-row .bar, .siz-row .bar { position: relative; height: 10px; }
+.cnt-row .bar i { position: absolute; inset: 0 auto 0 0; min-width: 1px; border-radius: 0 2px 2px 0; background: #59606d; }
+.cnt-row[data-tone="hit"] .bar i { background: color-mix(in srgb, var(--up) 62%, var(--ink-0)); }
+.cnt-row[data-tone="miss"] .bar i { background: color-mix(in srgb, var(--down) 62%, var(--ink-0)); }
+.cnt-row b { font-weight: 500; text-align: right; }
+.cnt-row small { font-size: 12.5px; color: var(--mute); white-space: nowrap; }
+.siz-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 64px; align-items: center; column-gap: 12px; min-height: 34px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--paper-2); }
+.siz-row:first-child { border-top: 0; }
+.siz-row .bar i { position: absolute; top: 0; height: 10px; border-radius: 0 2px 2px 0; background: #59606d; }
+.siz-row[data-top] .bar i { background: var(--amber); }
+.siz-row .bar u { position: absolute; top: 4px; height: 2px; background: var(--paper-2); }
+.siz-row .bar em { position: absolute; top: -11px; width: 1px; height: 33px; background: var(--rule-2); }
+.siz-row b { font-weight: 500; text-align: right; }
+.siz-row[data-top] { color: var(--paper); }
+.open-two.flat { margin-top: 0; padding-top: 0; border-top: 0; }
+.tbl td.up { color: var(--up); } .tbl td.down { color: var(--down); }
+.lst-row .up { color: var(--up); } .lst-row .down { color: var(--down); }

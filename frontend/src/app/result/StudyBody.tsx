@@ -7,7 +7,7 @@ import { int, pct, plural } from "@/pages/v12/format";
 import {
   ByGroup, ByWeekday, GroupTableFromInsight, isFrequency, LeftOut, measureSentence, methodSentence, MoreMeasure, OtherMeasure, shortWording, spreadSentence, StatisticsFigures, TOO_FEW, withStoredGroups,
 } from "@/pages/v12/StudyView";
-import { Fold } from "./Actions";
+import { Fold } from "../Fold";
 import { DayDesk, useMoves } from "./DayDesk";
 import { Key, Odds, YearOdds, type Odd, type YearOdd } from "./Odds";
 

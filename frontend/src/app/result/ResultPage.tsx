@@ -6,9 +6,10 @@ import { useResult, type ResultView } from "@/pages/v12/api";
 import { int, makerWords, when } from "@/pages/v12/format";
 import MissingPrices from "@/pages/v12/MissingPrices";
 import { ResultBoundary } from "@/pages/results/ResultBoundary";
-import FuturesResult from "@/pages/v13/FuturesResult";
+import { FuturesBody } from "../futures/result/Body";
 import { useLabPageOf } from "@/pages/v13/discover/api";
-import { Actions, Fold } from "./Actions";
+import { Fold } from "../Fold";
+import { Actions } from "./Actions";
 import { Answer, entryHref } from "./Answer";
 import { BacktestBody } from "./BacktestBody";
 import { StudyBody } from "./StudyBody";
@@ -46,8 +47,8 @@ export default function ResultPage() {
 }
 
 function Body({ v }: { v: ResultView }) {
-  if (v.status !== "confirmed" && (v as any).asset_class !== "future") return <Withheld v={v} />;
-  if ((v as any).asset_class === "future") return <div className="v8 v12 fold-in shown"><FuturesResult view={v as any} /></div>;
+  if (v.status !== "confirmed" && !v.empty) return <Withheld v={v} />;
+  if ((v as any).asset_class === "future") return <FuturesBody v={v} />;
   return v.kind === "study" ? <StudyBody v={v} /> : <BacktestBody v={v} />;
 }
 
