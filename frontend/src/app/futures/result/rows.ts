@@ -38,6 +38,15 @@ export function onDay(t: Pick<FTrade, "entry_ny" | "exit_ny" | "trade_date">, at
   return ` on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${d}T12:00:00Z`).getUTCDay()]} ${fmtDate(d).replace(/ \d{4}$/, "")}`;
 }
 
+const DIAL = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+/** "18:30 on Sun 6 Dec" for a moment (UTC) of the evening before the trading day it is listed under, New York time; null for one of the day itself. */
+export function enteredOn(time: string | null | undefined, day: string): string | null {
+  if (!time) return null;
+  const p = Object.fromEntries(DIAL.formatToParts(new Date(time)).map((x) => [x.type, x.value])), at = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+  const on = onDay({ entry_ny: at, exit_ny: null, trade_date: day }, at);
+  return on && `${hm(at)}${on}` || null;
+}
+
 /** The end of a trade in a sentence or two; one closed in parts names each part with its own price, because their average is no price anyone was paid. */
 export function ended(t: FTrade, guessed: boolean): string {
   const parts = t.parts ?? [], at = (reason: string | null, ny: string | null) => `${IN_A_BAR.includes(reason ?? "") ? `${onDay(t, ny) ? `${onDay(t, ny)},` : ""} in the bar that ended at ${hm(ny)}` : ` at ${hm(ny)}${onDay(t, ny)}`}`;

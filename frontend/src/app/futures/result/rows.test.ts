@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { casesOf, chooseRows, chooseTrades, ended, onDay, outcomeOf, studyRows, wayOut } from "./rows";
+import { casesOf, chooseRows, chooseTrades, ended, enteredOn, onDay, outcomeOf, studyRows, wayOut } from "./rows";
 import { sortFrom } from "../../result/desk";
 
 const trade = (id: number, pnl: number, more = {}) => ({ id, pnl, trade_date: `2026-10-${String(id).padStart(2, "0")}`, entry_time: `2026-10-${String(id).padStart(2, "0")}T13:30:00Z`, exit_reason: pnl > 0 ? "target" : "stop", session: "ny_morning", ambiguous: false, ...more }) as any;
@@ -35,6 +35,14 @@ test("a trade's times name their own date where that is not the heading's", () =
   assert.deepEqual([onDay(day, day.entry_ny), onDay(day, day.exit_ny)], ["", ""]);
   assert.deepEqual([onDay(night, night.entry_ny), onDay(night, night.exit_ny)], [" on Wed 9 Sep", " on Thu 10 Sep"]);   // opened the evening before the day it is listed under
   assert.deepEqual([onDay(held, held.entry_ny), onDay(held, held.exit_ny)], [" on Thu 10 Sep", " on Fri 11 Sep"]);
+});
+
+test("an entry of a study made on the evening before its trading day names that evening", () => {
+  assert.equal(enteredOn("2026-12-06T23:30:00Z", "2026-12-07"), "18:30 on Sun 6 Dec");   // 18:30 in New York, on a Mac set to Pacific time
+  assert.equal(enteredOn("2026-07-06T22:05:00Z", "2026-07-07"), "18:05 on Mon 6 Jul");   // summer time
+  assert.equal(enteredOn("2026-12-07T14:30:00Z", "2026-12-07"), null);
+  assert.equal(enteredOn("2026-12-07T05:10:00Z", "2026-12-07"), null);                    // ten past midnight, the day itself
+  assert.equal(enteredOn(null, "2026-12-07"), null);
 });
 
 test("a trade closed in parts says each part, never an average as a price", () => {

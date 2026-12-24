@@ -14,7 +14,7 @@ import { List, Step, type Col } from "../../result/List";
 import { Odds, type Odd } from "../../result/Odds";
 import { instant, NY, windowOf } from "../forms";
 import { level, Prices } from "./Prices";
-import { chooseRows, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
+import { chooseRows, enteredOn, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
 import { Sample } from "./Trades";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -245,11 +245,12 @@ function OpenDay({ r, x, word, moving, step }: { r: FResult; x: StudyRow; word: 
   const m = r.measure ?? "", part = (r.plan?.measure as Raw | undefined)?.bucket_minutes ?? 60;
   const from = m === "time_profile" && x.raw.start ? instant(x.date, x.raw.start, NY) / 1000 - (x.raw.start >= "18:00" ? 86_400 : 0) : null;   // the trading day begins the evening before
   const look = lookOf(m, x.raw, m === "sessions" ? windowOf(sessions?.find((s) => s.key === x.raw.window), x.date) : from ? [from, from + part * 60] : null);
+  const eve = enteredOn(x.raw.time ?? x.raw.break_time, x.date), facts: [string, string][] = [...(eve ? [[x.raw.time ? "Entered" : "Broken", eve] as [string, string]] : []), ...look.facts.filter(([, w]) => !w.startsWith("—"))];
   const side = x.raw.side ? `, ${m === "level_break" ? (x.raw.side === "high" ? "its high" : "its low") : x.raw.side}` : "";
   return (
     <article className="open" data-testid="open-day" data-day={x.date} aria-busy={moving || undefined}>
       <header><h3>{weekday(x.date)} {fmtDate(x.date)} <span>{word ? `${word}${side}` : side.slice(2)}</span></h3>{step}</header>
-      {look.facts.length > 0 && <dl className="open-facts">{look.facts.filter(([, w]) => !w.startsWith("—")).map(([k, w]) => <div key={k}><dt>{k}</dt><dd>{w}</dd></div>)}</dl>}
+      {facts.length > 0 && <dl className="open-facts">{facts.map(([k, w]) => <div key={k}><dt>{k}</dt><dd>{w}</dd></div>)}</dl>}
       <Prices id={r.result_id} date={x.date} view={`${r.result_id}:${x.id}`} marks={look.marks} points={look.points} lines={look.lines} around={look.around} />
       {(x.out === "both_in_one_bar" || x.out === "undecided_in_break_bar") && <p className="note" data-testid="open-unclear">One bar held both levels. The bars do not say which came first, so this one is counted as neither.</p>}
     </article>
