@@ -3,11 +3,12 @@
 import { useMemo } from "react";
 import { useStoredGroupFigures, type MeasureView, type MeasureViewGrouped, type ResultView, unitLabelOf } from "@/pages/v12/api";
 import { Histogram } from "@/pages/v12/charts/Histogram";
-import { int, pct, plural } from "@/pages/v12/format";
+import { pct } from "@/pages/v12/format";
 import {
   ByGroup, ByWeekday, GroupTableFromInsight, isFrequency, LeftOut, measureSentence, methodSentence, MoreMeasure, OtherMeasure, shortWording, spreadSentence, StatisticsFigures, TOO_FEW, withStoredGroups,
 } from "@/pages/v12/StudyView";
 import { Fold } from "../Fold";
+import { restsOn } from "./words";
 import { DayDesk, useMoves } from "./DayDesk";
 import { Key, Odds, YearOdds, type Odd, type YearOdd } from "./Odds";
 
@@ -128,14 +129,6 @@ function Spread({ m }: { m: MeasureView }) {
 
 /** Which days are in the count and which are not, in one line under the charts. */
 function Rests({ v, m, grouped }: { v: ResultView; m: MeasureView; grouped: boolean }) {
-  const s = v.study!;
-  const inPeriod = s.sessions?.in_period, conds = s.conditions ?? [], f = m.figure as any;
-  const out: string[] = [];
-  if (ok(inPeriod) && ok(s.selected)) {
-    if (!conds.length) out.push(grouped ? `Every one of the ${int(inPeriod)} trading days in the period was put in the groups it belongs to.` : s.selected === inPeriod ? `Counts every one of the ${int(inPeriod)} trading days in the period.` : `Counts ${int(s.selected)} of the ${int(inPeriod)} trading days in the period.`);
-    else out.push(`Counts ${int(s.selected)} of the ${int(inPeriod)} trading days in the period: ${conds.length === 1 ? `those on which ${conds[0].text}` : `those that met all ${conds.length} conditions`}.`);
-  }
-  if (ok(s.not_evaluable) && s.not_evaluable > 0) out.push(`${plural(s.not_evaluable, "day")} could not be judged for want of a price.`);
-  if (ok(f?.outcome_unknown) && f.outcome_unknown > 0) out.push(`On ${plural(f.outcome_unknown, "day")} the outcome is not known yet.`);
+  const out = restsOn(v, m.figure as { no_outcome?: number; not_yet?: number }, grouped);
   return out.length ? <p className="rests" data-testid="rests">{out.join(" ")}</p> : null;
 }

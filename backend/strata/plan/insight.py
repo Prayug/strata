@@ -1539,6 +1539,58 @@ def _measure_parts(record: dict) -> list[dict]:
     return parts
 
 
+# the words of render.period, in records of every version since Strata 11
+_MINUTES_BEGIN = re.compile(r"one-minute prices (?:\(from|start (?:only )?on) (\d{4}-\d\d-\d\d)")
+
+
+def by_minute(record: dict) -> dict | None:
+    """{"since", "days", "selected", "unjudged"}: the part of its period a study can count, when it needs prices by the minute and these begin later than the period
+    does. With daily prices since 1993 and minutes since 2016, "how often did the opening candle predict the day" rests on the days since 2016, and a page headed
+    "1993 to 2026, 8,521 trading days" says something else. None when it needs no minutes, has them for the whole period, or counts a day before them too."""
+    s = record.get("sessions") if isinstance(record.get("sessions"), dict) else {}
+    m = _MINUTES_BEGIN.search(str(record.get("reading") or "")) if record.get("kind") == "study" else None
+    raw = (record.get("_raw") or {}).get("first") if isinstance(record.get("_raw"), dict) else None
+    if not m or not raw or not str(s.get("first") or "9") < m[1] <= str(s.get("last") or "") or not s.get("with_minute_bars"):
+        return None
+    parts = [raw, *(g for g in raw.get("groups") or [] if isinstance(g, dict))]
+    for more in record.get("more") or []:
+        a = ((more.get("_raw") or {}).get("first") or {}) if isinstance(more, dict) else {}
+        parts += [a, *(g for g in a.get("groups") or [] if isinstance(g, dict))]
+    if any(str(d) < m[1] for p in parts for d in _days_counted(p)):
+        return None
+    return {"since": m[1], "days": s["with_minute_bars"], "selected": sum(str(d) >= m[1] for d in raw.get("selected") or []),
+            "unjudged": sum(str(d) >= m[1] for d in raw.get("not_evaluable") or [])}
+
+
+def _without_outcome(record: dict, index: int, raw: dict, by_min: dict | None) -> dict:
+    """{"no_outcome", "not_yet"}: how many of the days that meet the conditions have nothing to count, and how many of those only because the outcome is still to come
+    (a question about the next day, on the last day stored). The others lack a price for good: the afternoon of an early close, a minute without a trade."""
+    from strata.plan import stats as st
+    chosen = ((record.get("_raw") or {}).get("first") or {}).get("selected")
+    if raw.get("type") not in ("frequency", "statistics", "time_distribution") or not isinstance(chosen, list):
+        return {}
+    counted = {str(d) for d in _days_counted({"measure": raw})}
+    without = [str(d) for d in chosen if str(d) not in counted and str(d) >= (by_min or {}).get("since", "")]
+    plan = record.get("plan") or {}
+    measure = [plan.get("measure"), *(plan.get("more_measures") or [])][index:index + 1]
+    try:
+        ahead = st.looks_ahead(measure)
+    except (KeyError, TypeError, ValueError):  # a plan of another version
+        ahead = 0
+    last = max(counted, default="9")
+    return {"no_outcome": len(without), "not_yet": min(ahead, sum(d > last for d in without))}
+
+
+def _days_counted(part: dict) -> list:
+    """The days a stored measure counts: those it has an outcome or a value for; of a plain count, the days themselves."""
+    m = part.get("measure") or {}
+    if m.get("type") == "frequency":
+        return [*(m.get("hits") or []), *(m.get("misses") or [])]
+    if m.get("type") == "count":
+        return part.get("selected") or []
+    return [v[0] for v in m.get("values") or [] if isinstance(v, (list, tuple)) and v]
+
+
 def split_by_date(hits: list, misses: list) -> tuple[list[dict], list[dict]]:
     """By calendar year and by weekday: {k: hits, n: hits + misses, percent}."""
     ys: dict = defaultdict(lambda: [0, 0])
@@ -1562,10 +1614,11 @@ def study_measures(record: dict) -> list[dict]:
     """The MeasureViews of a confirmed study (CONTRACT C): the plan's measure first, then each of `more`. [] when withheld."""
     if not confirmed(record) or record.get("kind") != "study":
         return []
-    words = _measure_words(record)
+    words, by_min = _measure_words(record), by_minute(record)
     out = []
     for i, p in enumerate(_measure_parts(record)):
         fig, raw = p["figure"], p["raw"]
+        fig = {**fig, **_without_outcome(record, i, raw, by_min)}
         t = fig.get("type") or raw.get("type")
         by_y = by_w = values = None
         if t == "frequency" and ("hits" in raw or "misses" in raw):

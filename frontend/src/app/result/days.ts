@@ -6,9 +6,9 @@ export type Held = Partial<Record<string, readonly [string, string, (number | nu
 interface Series { series_id: string; provider: string; res: string; front_from: string | null; first_trade_date: string | null; last_trade_date: string | null; trade_dates: number }
 
 /** The first and the last day a result was calculated over, "" where it does not say. */
-export function daysRun(v: { backtest?: { period?: { tested?: { start?: string | null; end?: string | null } | null } | null } | null; study?: { sessions?: { first?: string | null; last?: string | null } | null } | null; period?: unknown }): Days {
+export function daysRun(v: { backtest?: { period?: { tested?: { start?: string | null; end?: string | null } | null } | null } | null; study?: { sessions?: { first?: string | null; last?: string | null } | null; by_minute?: { since: string } | null } | null; period?: unknown }): Days {
   const b = v.backtest?.period?.tested, s = v.study?.sessions, f = v.period as { first?: string; last?: string } | null | undefined;
-  return { start: String(b?.start ?? s?.first ?? f?.first ?? ""), end: String(b?.end ?? s?.last ?? f?.last ?? "") };
+  return { start: String(b?.start ?? v.study?.by_minute?.since ?? s?.first ?? f?.first ?? ""), end: String(b?.end ?? s?.last ?? f?.last ?? "") };
 }
 
 /** The stored days of the futures series a result was calculated on. */

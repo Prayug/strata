@@ -1,7 +1,7 @@
 /* The small lines of a result, written from the plan and the stored figures: over which dates, on what size, at what costs, and
    what differs from the result it was changed from. Nothing here works out a result. */
 import type { ResultView } from "@/pages/v12/api";
-import { dateRange, int, moneySigned, pct, plural } from "@/pages/v12/format";
+import { date, dateRange, int, moneySigned, pct, plural } from "@/pages/v12/format";
 import { changesBetween } from "../plan/edit";
 import type { Plan } from "../plan/send";
 
@@ -44,8 +44,25 @@ export function basis(v: ResultView): string[] {
     const t = v.backtest?.period?.tested;
     return some([t && `${dateRange(t.start, t.end)}, ${plural(t.sessions, "trading day")}`, sizeWords(v), costWords(v.plan)]);
   }
-  const s = v.study?.sessions;
-  return some([s && `${dateRange(s.first, s.last)}, ${plural(s.in_period, "trading day")}`]);
+  const s = v.study?.sessions, m = v.study?.by_minute;
+  return some([m ? `${dateRange(m.since, s?.last)}, ${plural(m.days, "trading day")} with prices by the minute` : s && `${dateRange(s.first, s.last)}, ${plural(s.in_period, "trading day")}`]);
+}
+
+/** Which days a study's figure rests on and which it does not, in sentences. */
+export function restsOn(v: ResultView, figure: { no_outcome?: number; not_yet?: number } | null | undefined, grouped: boolean): string[] {
+  const s = v.study!, m = s.by_minute, conds = s.conditions ?? [], all = m ? m.days : s.sessions?.in_period, chosen = m ? Math.min(m.selected, m.days) : s.selected;
+  const unjudged = m ? m.unjudged : s.not_evaluable, days = `trading days ${m ? "with prices by the minute" : "in the period"}`;
+  const yet = figure?.not_yet ?? 0, gone = (figure?.no_outcome ?? 0) - yet, out: string[] = [];
+  if (ok(all) && ok(chosen)) {
+    if (conds.length) out.push(`Counts ${int(chosen)} of the ${int(all)} ${days}: ${conds.length === 1 ? `those on which ${conds[0].text}` : `those that met all ${conds.length} conditions`}.`);
+    else if (grouped) out.push(`Every one of the ${int(all)} ${days} was put in the groups it belongs to.`);
+    else out.push(chosen === all ? `Counts every one of the ${int(all)} ${days}.` : `Counts ${int(chosen)} of the ${int(all)} ${days}.`);
+  }
+  if (m) out.push(`Prices by the minute are stored since ${date(m.since)}, so no day before that is counted.`);
+  if (ok(unjudged) && unjudged > 0) out.push(`${plural(unjudged, "day")} could not be judged for want of a price.`);
+  if (gone > 0) out.push(`${plural(gone, "day")} ${gone === 1 ? "has" : "have"} no outcome: a price it needs is missing, as after an early close.`);
+  if (yet > 0) out.push(`On ${plural(yet, "day")} the outcome is not known yet.`);
+  return out;
 }
 
 /** The figures two results are told apart by: the money and the number of trades, or the share. */

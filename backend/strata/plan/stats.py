@@ -309,6 +309,12 @@ def horizon(node) -> int:
     return min(max(span, 0), UNBOUNDED_SPAN)
 
 
+def looks_ahead(node) -> int:
+    """How many sessions after its own day an outcome reads: on the last that many days of the history it is not known yet."""
+    r = _reach(node.model_dump(mode="json", by_alias=True) if hasattr(node, "model_dump") else node) if node is not None else None
+    return max(0, r[2]) if r else 0
+
+
 def span_words(span: int) -> str:
     """The outcome's span in words, for the reasons a figure is withheld."""
     if span >= UNBOUNDED_SPAN:

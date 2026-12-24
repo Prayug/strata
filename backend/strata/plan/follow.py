@@ -177,6 +177,8 @@ def past(rec: dict) -> dict:
     tested = tested if isinstance(tested, dict) else {}
     span = {"first": tested.get("start") or tested.get("first"), "last": tested.get("end") or tested.get("last"),
             "sessions": tested.get("sessions") or tested.get("in_period")}
+    if by_min := I.by_minute(rec):
+        span |= {"first": by_min["since"], "sessions": by_min["days"]}
     if rec.get("kind") == "backtest":
         pnl = [float(t.get("pnl") or 0) for t in I._trades(rec)]
         return {**span, "of": "trades", "n": len(pnl), "net": round(sum(pnl), 2), "average": round(sum(pnl) / len(pnl), 2) if pnl else None, "won": sum(p > 0 for p in pnl)}

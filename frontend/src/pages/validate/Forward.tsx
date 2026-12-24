@@ -114,7 +114,7 @@ function Detail({ id }: { id: string }) {
   const rep = ex.latest;
   const b = ex.benchmark || {};
   const c = rep?.comparison || {};
-  const refresh = () => { queryClient.invalidateQueries({ queryKey: ["forward"] }); };
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["forward"] });
   const act = async (path: string, ok: string) => {
     setBusy(true);
     try { await api.post(`/api/forward/${id}/${path}`); toast.success(ok); refresh(); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); }

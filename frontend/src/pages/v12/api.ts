@@ -151,6 +151,8 @@ export interface StudyAnswer { figure?: { value: string; caption: string } | nul
 
 export interface FrequencyFigure {
   type: "frequency"; k: number; n: number; percent: number; outcome_unknown?: number;
+  /** days that meet the conditions and have nothing to count, and how many of them only because the outcome is still to come */
+  no_outcome?: number; not_yet?: number;
   baseline?: { k: number; n: number; percent: number } | null;
   interval_95?: [number, number] | null;
   against_other_sessions?: { other_k: number; other_n: number; other_percent: number; difference_points: number; p_value: number } | null;
@@ -175,6 +177,8 @@ export interface MeasureView {
 }
 export interface StudyView {
   sessions: Record<string, any>;
+  /** where the study needs prices by the minute and these begin later than its period: from when, and how many days it could count since */
+  by_minute?: { since: string; days: number; selected: number; unjudged: number } | null;
   conditions: { text: string; true: number; false: number; unknown: number; cumulative_true?: number }[];
   selected: number;
   not_evaluable: number;

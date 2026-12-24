@@ -749,11 +749,12 @@ def _short_of(rec: dict) -> str:
 
 def _tested(rec: dict) -> list[str] | None:
     """The first and the last day that were really calculated, as the record says them."""
+    since = (I.by_minute(rec) or {}).get("since")
     for part, first, last in (("sessions", "first", "last"), ("period", "start", "end"), ("period", "first", "last")):
         d = rec.get(part) if isinstance(rec.get(part), dict) else {}
         d = d["tested"] if isinstance(d.get("tested"), dict) else d
         if ISO_DAY.fullmatch(str(d.get(first))) and ISO_DAY.fullmatch(str(d.get(last))):
-            return [d[first], d[last]]
+            return [since or d[first], d[last]]
     return None
 
 
@@ -1155,7 +1156,7 @@ def _base_view(rec: dict) -> dict:
            "parts": rec.get("parts") or [], "assumptions": rec.get("assumptions") or [], "conventions": rec.get("conventions") or [],
            "notes": rec.get("notes") or [], "check": _check(rec), "answer": I.answer(rec), "study": None, "backtest": None, "unconfirmed": None}
     if rec.get("kind") == "study":
-        out["study"] = {"sessions": rec.get("sessions") or {}, "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
+        out["study"] = {"sessions": rec.get("sessions") or {}, "by_minute": I.by_minute(rec), "conditions": rec.get("conditions") or [], "selected": rec.get("selected"),
                         "not_evaluable": rec.get("not_evaluable"), "measures": I.study_measures(rec), "insight": I.study(rec)}
     else:
         s = I.series(rec) or {}
