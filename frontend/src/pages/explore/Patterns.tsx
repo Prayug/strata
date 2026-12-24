@@ -48,7 +48,7 @@ function HorizonTable({ rows, main }: { rows: any[]; main: number }) {
   return (
     <div className="overflow-auto">
       <table className="t">
-        <thead><tr><th>Measured</th><th className="r">Occurrences</th><th className="r">Average</th><th className="r">Higher</th><th className="r" title="Average and share finishing higher on every other session">Other sessions</th><th className="r">Difference</th><th className="r" title="95% interval of the average, resampling whole calendar weeks">95% interval</th><th className="r" title="Adjusted for the number of horizons shown (Holm)">p (adjusted)</th><th className="r" title="Average best and worst point reached inside the window">Best / worst</th></tr></thead>
+        <thead><tr><th>Measured</th><th className="r">Occurrences</th><th className="r">Average</th><th className="r">Higher</th><th className="r" title="Average and share finishing higher on every other session">Other sessions</th><th className="r">Difference</th><th className="r" title="95% interval of the average, resampling whole calendar weeks">Average, 95% range</th><th className="r" title="Adjusted for the number of horizons shown (Holm)">p (adjusted)</th><th className="r" title="Average best and worst point reached inside the window">Best / worst</th></tr></thead>
         <tbody>
           {rows.map((h) => {
             const clear = h.p_adjusted !== null && h.p_adjusted !== undefined && h.p_adjusted < 0.05 && !h.thin;
@@ -144,8 +144,8 @@ export default function Patterns() {
         <div className="flex flex-col gap-3 border-t border-line px-4 py-3">
           {(ev?.params || []).map((p) => <ParamField key={p.name} p={p} value={params[p.name] ?? p.default} onChange={(v) => setParams((s) => ({ ...s, [p.name]: v }))} />)}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="the first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
-            <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="the last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1"><span className="text-xs dim">Follow for</span>
@@ -185,7 +185,7 @@ export default function Patterns() {
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                     <StatTile label={`Average, ${main.label}`} value={sr(main.mean)} sub={`other sessions ${sr(main.rest_mean)}`} hint="Close-to-close change of the underlying from the anchor. No option prices are involved." />
                     <StatTile label="Finished higher" value={pp(main.positive)} sub={`other sessions ${pp(main.rest_positive)}`} />
-                    <StatTile label="Difference vs other sessions" value={sr(main.difference)} sub={main.mean_ci95 ? `average 95% interval ${sr(main.mean_ci95[0])} to ${sr(main.mean_ci95[1])}` : undefined} />
+                    <StatTile label="Difference vs other sessions" value={sr(main.difference)} sub={main.mean_ci95 ? `95% range ${sr(main.mean_ci95[0] - main.rest_mean)} to ${sr(main.mean_ci95[1] - main.rest_mean)}` : undefined} />
                     <StatTile label="Could this be chance?" value={main.thin ? "too few" : pv(main.p_adjusted)} sub={main.thin ? "fewer than 30 occurrences" : main.p_adjusted < 0.05 ? "● differs after adjustment" : "○ within what chance produces"} hint="Permutation test of the average against other sessions, adjusted for the number of horizons shown." />
                   </div>
 

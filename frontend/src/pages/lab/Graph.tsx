@@ -50,7 +50,7 @@ export function PathChart({ paths, height = 320, onPick, overlays = [] }: { path
     const dates: string[] = (paths.dates || []).slice(-160);
     return {
       grid: { left: 48, right: 18, top: 30, bottom: 28 },
-      legend: { data: ["Median", "Average", ...(paths.baseline ? ["Other sessions (average)"] : []), ...overlays.map((o) => o.name)], top: 0, right: 4 },
+      legend: { data: ["Median", "Average", ...(paths.baseline ? ["Other sessions (average)"] : []), ...overlays.map((o) => o.name)], top: 0, right: 4, icon: "inherit", itemWidth: 24, itemHeight: 8 },   // each name beside its own line: full, dotted or dashed
       tooltip: { trigger: "axis", formatter: (ps: any[]) => {
         const i = ps[0]?.dataIndex ?? 0;
         return `<b>${x[i]}</b> · ${b.n[i]} paths<br/>median ${sr(b.median[i])}<br/>average ${sr(b.mean[i])}<br/>middle half ${sr(b.p25[i])} to ${sr(b.p75[i])}<br/>5th to 95th ${sr(b.p05[i])} to ${sr(b.p95[i])}`
@@ -62,8 +62,8 @@ export function PathChart({ paths, height = 320, onPick, overlays = [] }: { path
       series: [
         ...shown.map((p, i) => ({ id: `p${i}`, name: dates[i], type: "line", data: p, symbol: "none", lineStyle: { width: 0.7, color: C.fg, opacity: 0.07 }, emphasis: { lineStyle: { width: 1.6, opacity: 0.9, color: C.info } }, tooltip: { show: false }, z: 1 })),
         ...band(b.p05, b.p95, "5th to 95th percentile", 0.1), ...band(b.p25, b.p75, "Middle half", 0.2),
-        ...(paths.baseline ? [{ name: "Other sessions (average)", type: "line", data: paths.baseline.mean, symbol: "none", lineStyle: { width: 1.3, type: "dashed", color: C.muted }, z: 4 }] : []),
-        { name: "Average", type: "line", data: b.mean, symbol: "none", lineStyle: { width: 1.4, type: "dotted", color: C.accent }, z: 5 },
+        ...(paths.baseline ? [{ name: "Other sessions (average)", type: "line", data: paths.baseline.mean, symbol: "none", lineStyle: { width: 1.3, type: "dashed", color: C.muted }, itemStyle: { color: C.muted }, z: 4 }] : []),
+        { name: "Average", type: "line", data: b.mean, symbol: "none", lineStyle: { width: 1.4, type: "dotted", color: C.accent }, itemStyle: { color: C.accent }, z: 5 },
         { name: "Median", type: "line", data: b.median, symbol: "circle", symbolSize: 5, lineStyle: { width: 2.2, color: C.accent }, itemStyle: { color: C.accent }, z: 6, markLine: { silent: true, symbol: "none", lineStyle: { color: C.faint, type: "solid", width: 1 }, data: [{ yAxis: 0 }], label: { show: false } } },
         ...overlays.map((o, i) => ({ name: o.name, type: "line", data: x.map((s: string) => { const k = o.steps.indexOf(s); return k < 0 ? null : o.bands.median[k]; }), symbol: "none", lineStyle: { width: 1.8, color: C.palette[(i + 1) % C.palette.length] }, z: 5 })),
       ],

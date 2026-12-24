@@ -45,8 +45,8 @@ export function Queries() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="Symbol"><Select value={sym || ""} onChange={(v) => setP({ ...p, symbol: v })} options={usable.map((c) => ({ value: c.symbol, label: c.meta?.synthetic ? `${c.symbol} (simulated)` : c.symbol }))} /></Field>
             <div />
-            <Field label="From"><DayInput className="field field-sm num" empty="the first stored day" value={p.start} onDay={(x) => setP({ ...p, start: x || undefined })} /></Field>
-            <Field label="To"><DayInput className="field field-sm num" empty="the last stored day" value={p.end} onDay={(x) => setP({ ...p, end: x || undefined })} /></Field>
+            <Field label="From"><DayInput className="field field-sm num" empty="first stored day" value={p.start} onDay={(x) => setP({ ...p, start: x || undefined })} /></Field>
+            <Field label="To"><DayInput className="field field-sm num" empty="last stored day" value={p.end} onDay={(x) => setP({ ...p, end: x || undefined })} /></Field>
             {has("thresholds") && <Field label="Thresholds %" className="col-span-2"><Input sz="sm" className="num" value={thr ?? p.thresholds.join(", ")} onBlur={() => setThr(null)} onChange={(e) => { setThr(e.target.value); setP({ ...p, thresholds: e.target.value.split(",").map((x) => typedNumber(x) ?? 0).filter((x) => x > 0) }); }} /></Field>}
             {has("structure") && <Field label="Structure"><Select value={p.structure} onChange={(v) => setP({ ...p, structure: v })} options={["straddle", "call", "put"]} /></Field>}
             {has("ref_time") && <Field label="Reference time"><Input sz="sm" className="num" value={p.ref_time} onChange={(e) => setP({ ...p, ref_time: e.target.value })} /></Field>}

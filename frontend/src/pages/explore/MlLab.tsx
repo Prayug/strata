@@ -325,8 +325,8 @@ export default function MlLab() {
                 ))}
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="the first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
-                <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="the last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
+                <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
+                <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
               </div>
               <label className="flex flex-col gap-1"><span className="flex justify-between text-xs dim"><span>Signal: act on the top</span><span className="num text-fg">{Math.round((1 - quantile) * 100)}% of predictions</span></span>
                 <input type="range" min={0.5} max={0.95} step={0.05} value={quantile} onChange={(e) => setQuantile(Number(e.target.value))} className="accent-[var(--color-accent)]" aria-label="Signal quantile" /></label>

@@ -172,8 +172,8 @@ export default function Sensitivity() {
         {kind === "underlying" ? (
           <div className="flex flex-col gap-2 border-t border-line pt-3">
             <label className="text-xs dim">Symbol<select className="field mt-1" value={symbol} onChange={(e) => setSymbol(e.target.value)} aria-label="Symbol">{(ency.data?.symbols || [symbol]).filter((s: string) => !/VIX/.test(s)).map((s: string) => <option key={s}>{s}</option>)}</select></label>
-            <label className="text-xs dim">From<DayInput className="field mt-1" empty="the first stored day" value={start} onDay={setStart} aria-label="From" /></label>
-            <label className="text-xs dim">To<DayInput className="field mt-1" empty="the last stored day" value={end} onDay={setEnd} aria-label="To" /></label>
+            <label className="text-xs dim">From<DayInput className="field mt-1" empty="first stored day" value={start} onDay={setStart} aria-label="From" /></label>
+            <label className="text-xs dim">To<DayInput className="field mt-1" empty="last stored day" value={end} onDay={setEnd} aria-label="To" /></label>
           </div>
         ) : (
           <div className="flex flex-col gap-2 border-t border-line pt-3">

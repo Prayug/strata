@@ -48,7 +48,7 @@ export function Fields({ fields, values, onChange, disabled }: { fields: Field[]
       {fields.map((f) => {
         const value = String(values[f.key] ?? f.default ?? "");
         return <FieldBox key={f.key} label={f.label} type={f.type} value={value} onChange={(v) => onChange(f.key, v)} choices={f.choices} disabled={disabled} testid={`field-${f.key}`}
-          placeholder={f.type !== "date" ? undefined : f.key === "end" ? "the last stored day" : "the first stored day"}
+          placeholder={f.type !== "date" ? undefined : f.key === "end" ? "last stored day" : "first stored day"}
           before={f.type === "dollars" ? "$" : undefined} after={f.unit ?? (f.type === "percent" ? "%" : f.type === "points" ? "points" : undefined)} note={f.type === "time" ? pacific(value) : f.hint} />;
       })}
     </div>

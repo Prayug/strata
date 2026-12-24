@@ -107,8 +107,8 @@ function NewPortfolio() {
         <Field label="Shared capital"><NumInput value={capital} step={10000} onChange={(v) => setCapital(v ?? 100000)} /></Field>
         <Field label="Max BP usage %"><NumInput value={maxBp} onChange={(v) => setMaxBp(v ?? 100)} suffix="%" /></Field>
         <Field label="Max concurrent positions"><NumInput value={maxPos} onChange={(v) => setMaxPos(v ?? 50)} /></Field>
-        <Field label="From"><DayInput className="field num" empty="the first stored day" value={start} onDay={setStart} /></Field>
-        <Field label="To"><DayInput className="field num" empty="the last stored day" value={end} onDay={setEnd} /></Field>
+        <Field label="From"><DayInput className="field num" empty="first stored day" value={start} onDay={setStart} /></Field>
+        <Field label="To"><DayInput className="field num" empty="last stored day" value={end} onDay={setEnd} /></Field>
       </div>
       <Button variant="primary" disabled={items.length < 1 || total > 1.0001 || run.isPending} onClick={() => run.mutate()}><Play /> Run combined portfolio</Button>
       <p className="text-2xs text-faint max-w-3xl leading-relaxed">
