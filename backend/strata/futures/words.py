@@ -385,7 +385,7 @@ def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
         lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {the}: {far}." if low is not top else
                 f"{few or 'On an average day '}{sym} moved {points}{' on average' if few else ''} in {the}.")
         why = NOT_SAID if None in ahead.values() else None
-    second = f"The quietest {'is' if size == 60 else 'are'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top and low["bucket"] not in close else None
+    second = f"The quietest {'was' if size == 60 else 'were'} the one{'' if size == 60 else 's'} from {low['start_new_york']}: {low['mean_range']:,.0f} points." if low is not top and low["bucket"] not in close else None
     return _said(lead, second, why, None, None)
 
 
