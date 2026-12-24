@@ -1219,6 +1219,16 @@ def _futures_series(store, f: dict) -> tuple[list[str], str] | None:
             fs.fingerprint(keys, specs.get(symbol, store), FT.Series.model_validate({k: v for k, v in f["series"].items() if v is not None})))
 
 
+def same_series(rec: dict, store) -> bool:
+    """Is every series a futures result read stored as it was (its files, the contract and the roll rule)? Looked at now."""
+    facts = _futures_facts(rec)
+    try:
+        now = [_futures_series(store, f) for f in facts or []]
+    except Exception:  # noqa: BLE001  (a series this code cannot read)
+        return False
+    return bool(now) and all(x is not None and x[1] == f["fingerprint"] for x, f in zip(now, facts))
+
+
 def _futures_now(store, series: list[dict] | None) -> dict | None:
     """{"dates": the trade dates stored now of the series a futures record is about, "same": every series it read is stored as it was},
     looked at again after SESSIONS_KEPT_SECONDS; None when it cannot be said."""

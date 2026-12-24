@@ -4,7 +4,17 @@ changed since it was made.
 Every record here is written by hand or calculated on a SYNTHETIC store built in the test; nothing is a market figure."""
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import queue
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -17,8 +27,10 @@ from strata.data.store import MarketStore, SymbolMeta, minutes_to_daily
 from strata.plan import affected as AF
 from strata.plan import library as L
 from strata.plan import toolkit as T
+from strata.plan import work, worker
 from strata.plan.worker import Inline
 from tests.helpers import UTC, make_store
+from tests.test_v2_research import tmp_settings  # noqa: F401  (a data folder and a database of the test's own)
 
 SYM = "AUDR"
 DAYS = [d for d in (date(2024, 1, 2) + timedelta(days=i) for i in range(200)) if cal.is_trading_day(d)][:100]
@@ -1242,3 +1254,471 @@ def test_a_link_stored_between_a_futures_study_and_a_study_is_not_drawn(tmp_path
     kit.results.create(rid, {**rec, "origin": origin}, {"result_id": rid, "kind": rec["kind"], "asset_class": "future", "created": rec["created"], "status": "confirmed", "origin": origin})
     L.clear_cache()
     assert L.result_view(rid)["neighbours"]["run_again_from"] is None and L.result_view(of_study)["neighbours"]["run_again_as"] == []
+
+
+# ---- what is being calculated: workers, twins, stops and the code that calculates (A16, A17, A19, A20)
+def within(seconds: float, true) -> bool:
+    until = time.monotonic() + seconds
+    while not true():
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+class Gate:
+    """A runner that counts the calculations it is asked for and holds each one until it is let go. As the pool does, it ends the
+    calculation when a stop is asked for. `after`: what happens in the world once a calculation has read its data."""
+
+    def __init__(self, root, after=None):
+        self.inner, self.after, self.calls = Inline(root), after, []
+        self.started, self.go = threading.Event(), threading.Event()
+
+    def run(self, name, payload, seconds):
+        self.calls.append(name)
+        self.started.set()
+        while not self.go.wait(0.02):
+            if work.current().stopping():
+                raise worker.JobError("stopped", worker.STOPPED)
+        out = self.inner.run(name, payload, seconds)
+        if self.after:
+            then, self.after = self.after, None
+            then()
+        return out
+
+
+@contextlib.contextmanager
+def at_once(gate: Gate):
+    """Requests made at the same time; the gate is opened in any case at the end, so that nothing waits for ever."""
+    with ThreadPoolExecutor(3) as ex:
+        try:
+            yield lambda tk, name, **args: ex.submit(tk.call, name, args)
+        finally:
+            gate.go.set()
+
+
+def beside(tk) -> T.Toolkit:
+    """The toolkit of another process (Claude Code's tool server) on the same folders."""
+    root = tk.results.root.parent
+    return T.Toolkit(store=MarketStore(tk.store.root), results=tk.results.root, runner=tk.runner, db_path=root / "app.db", runs_dir=root / "results",
+                     origin={"via": "mcp", "conversation": "aaaaaaaaaaaa"})
+
+
+def listed(tk) -> list[dict]:
+    return work.listing(tk.results.root.parent)
+
+
+def waiting(tk) -> dict | None:
+    return next((w for w in listed(tk) if w["status"] == "running" and w["now"].startswith("Waiting")), None)
+
+
+def stored_ids(tk) -> set[str]:
+    return {p.stem for p in tk.results.root.glob("*.json") if not p.name.endswith(".head.json")}
+
+
+def test_the_same_plan_asked_twice_at_one_moment_is_calculated_once(kit):
+    gate = kit.runner = Gate(kit.store.root)
+    other = beside(kit)
+    with at_once(gate) as ask_now:
+        one = ask_now(kit, "run_study", plan=PLAN, question="from a page")
+        assert gate.started.wait(10)
+        two = ask_now(other, "run_study", plan=PLAN, question="from the assistant")
+        assert within(5, lambda: waiting(kit)), "the second request says that it waits for the same calculation"
+        gate.go.set()
+        one, two = one.result(20), two.result(20)
+    assert gate.calls == ["study"] and len(stored_ids(kit)) == 1
+    assert one["result_id"] == two["result_id"] and one["figures"] == two["figures"] and one["status"] == "confirmed"
+    assert "reused" not in one and "reused" in two
+    assert [n["question"] for n in kit.results.asked_again(one["result_id"])] == ["from the assistant"]
+    assert not list((kit.results.root.parent / "work").glob("run-*")), "nothing is left behind"
+
+
+def test_a_different_plan_does_not_wait(kit):
+    gate = kit.runner = Gate(kit.store.root)
+    with at_once(gate) as ask_now:
+        one, two = ask_now(kit, "run_study", plan=PLAN), ask_now(kit, "run_study", plan=closed(0, 40))
+        assert within(10, lambda: len(gate.calls) == 2)
+        gate.go.set()
+        assert one.result(20)["result_id"] != two.result(20)["result_id"]
+
+
+def test_stopping_the_run_that_calculates_leaves_the_identical_one_to_calculate_for_itself(kit):
+    gate = kit.runner = Gate(kit.store.root)
+    with at_once(gate) as ask_now:
+        one = ask_now(kit, "run_study", plan=PLAN)
+        assert gate.started.wait(10)
+        first = listed(kit)[0]["id"]
+        two = ask_now(beside(kit), "run_study", plan=PLAN)
+        assert within(5, lambda: waiting(kit))
+        assert work.stop(first, kit.results.root.parent)
+        assert one.result(5)["error"]["kind"] == "stopped" and not stored_ids(kit)
+        assert within(5, lambda: len(gate.calls) == 2), "the other one takes its turn"
+        gate.go.set()
+        got = two.result(20)
+    assert got["status"] == "confirmed" and "reused" not in got and stored_ids(kit) == {got["result_id"]}
+
+
+def test_stopping_the_run_that_waits_ends_only_its_waiting(kit):
+    gate = kit.runner = Gate(kit.store.root)
+    with at_once(gate) as ask_now:
+        one = ask_now(kit, "run_study", plan=PLAN)
+        assert gate.started.wait(10)
+        two = ask_now(beside(kit), "run_study", plan=PLAN)
+        assert within(5, lambda: waiting(kit))
+        asked = time.monotonic()
+        assert work.stop(waiting(kit)["id"], kit.results.root.parent)
+        got = two.result(5)
+        assert got["error"]["kind"] == "stopped" and time.monotonic() - asked < 1
+        assert "goes on" in got["error"]["message"], "what it waited for was not stopped"
+        gate.go.set()
+        assert one.result(20)["status"] == "confirmed"
+    assert gate.calls == ["study"]
+
+
+def test_a_run_that_waits_for_a_process_that_was_killed_takes_its_turn(kit):
+    gate = kit.runner = Gate(kit.store.root)
+    root = kit.results.root.parent
+    with at_once(gate) as ask_now:
+        one = ask_now(kit, "run_study", plan=PLAN)
+        assert gate.started.wait(10)
+        [held] = (root / "work").glob("run-*")
+        work.stop(listed(kit)[0]["id"], root)
+        assert one.result(5)["error"]["kind"] == "stopped" and not held.exists()
+        code = "import fcntl, sys, time; f = open(sys.argv[1], 'a+'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); time.sleep(60)"
+        p = subprocess.Popen([sys.executable, "-c", code, str(held)], stdout=subprocess.PIPE, text=True)
+        try:
+            assert p.stdout.readline().strip() == "held"
+            two = ask_now(kit, "run_study", plan=PLAN)
+            assert within(5, lambda: waiting(kit)) and len(gate.calls) == 1
+            gate.go.set()
+            p.kill()
+            p.wait()
+            assert two.result(20)["status"] == "confirmed" and len(gate.calls) == 2
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+
+def test_data_stored_while_two_identical_runs_are_under_way_gives_both_the_result_on_the_new_data(kit):
+    gate = kit.runner = Gate(kit.store.root, after=lambda: put_daily(kit.store, 61))
+    with at_once(gate) as ask_now:
+        one = ask_now(kit, "run_study", plan=PLAN)
+        assert gate.started.wait(10)
+        two = ask_now(beside(kit), "run_study", plan=PLAN)
+        assert within(5, lambda: waiting(kit))
+        gate.go.set()
+        one, two = one.result(20), two.result(20)
+    assert gate.calls == ["study", "study"], "the first is calculated again on the new data; the second is not calculated at all"
+    assert one["result_id"] == two["result_id"] and two["reused"] and one["figures"]["measure"]["n"] == 61
+
+
+def test_the_same_futures_plan_asked_twice_at_one_moment_is_calculated_once(tmp_path):
+    from tests.test_v13_futures_plan_tools import ST
+    tk, put = _futures_kit(tmp_path)
+    gate = tk.runner = Gate(tk.store.root)
+    with at_once(gate) as ask_now:
+        one = ask_now(tk, "run_study", plan=ST)
+        assert gate.started.wait(10)
+        two = ask_now(beside(tk), "run_study", plan=ST)
+        assert within(5, lambda: waiting(tk))
+        gate.go.set()
+        one, two = one.result(20), two.result(20)
+    assert gate.calls == ["futures_study"] and one["result_id"] == two["result_id"]
+    assert "reused" not in one and "reused" in two
+    # bars stored after the first one read them, and before the second took its turn: the second is about the bars as they are now
+    gate = tk.runner = Gate(tk.store.root, after=lambda: put(8))
+    later = {**ST, "bar_minutes": 10}
+    with at_once(gate) as ask_now:
+        one = ask_now(tk, "run_study", plan=later)
+        assert gate.started.wait(10)
+        two = ask_now(beside(tk), "run_study", plan=later)
+        assert within(5, lambda: waiting(tk))
+        gate.go.set()
+        one, two = one.result(20), two.result(20)
+    assert len(gate.calls) == 2 and one["result_id"] != two["result_id"] and "reused" not in two
+
+
+def test_a_folder_that_is_a_record_of_its_own_gets_no_locks(kit, tmp_path):
+    """The lab's options backtests are kept in its own folder, a sealed record: nothing else may be written into it."""
+    lab = T.Toolkit(store=kit.store, results=tmp_path / "lab" / "plan_results", runner=kit.runner, listed=False)
+    assert lab.call("run_study", {"plan": PLAN})["status"] == "confirmed"
+    assert [p.name for p in (tmp_path / "lab").iterdir()] == ["plan_results"]
+
+
+SERVER = """
+import threading, time
+from strata.plan.worker import Pool
+if __name__ == "__main__":
+    pool = Pool(None, workers=1, memory_mb=0)
+    pool.run("sleep", {"seconds": 0}, seconds=60)
+    threading.Thread(target=lambda: pool.run("sleep", {"seconds": 30}, seconds=60), daemon=True).start()
+    time.sleep(0.5)
+    print(pool._procs[0][0].pid, flush=True)
+    time.sleep(60)
+"""
+
+
+def test_a_worker_ends_when_the_server_that_started_it_is_gone(tmp_path):
+    from strata.api.jobs import _alive
+    script = tmp_path / "server.py"
+    script.write_text(SERVER)
+    env = {**os.environ, "STRATA_PLAN_TEST_JOBS": "1", "PYTHONPATH": str(Path(T.__file__).parents[2]), "STRATA_DATA_DIR": str(tmp_path / "data")}
+    server = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True, env=env)
+    pid = int(server.stdout.readline())
+    try:
+        assert _alive(pid)
+        server.kill()  # a crash, or Force Quit: it cannot stop its workers any more
+        server.wait()
+        assert within(3, lambda: not _alive(pid)), "the worker goes on calculating for nobody"
+    finally:
+        if _alive(pid):
+            os.kill(pid, signal.SIGKILL)
+        if server.poll() is None:
+            server.kill()
+
+
+def test_an_in_process_run_is_refused_when_its_files_are_not_those_it_started_with(kit, monkeypatch):
+    from strata.desktop import CODE_CHANGED
+    from strata.plan import jobs
+    calculated, real = [], jobs.run
+    monkeypatch.setattr(jobs, "run", lambda *a: calculated.append(a[0]) or real(*a))
+    started_with = worker.calculation_code()
+    monkeypatch.setattr(worker, "calculation_code", lambda: "edited since")
+    got = kit.call("run_study", {"plan": PLAN})
+    assert (got["error"]["kind"], got["error"]["message"]) == ("code_changed", CODE_CHANGED) and not calculated and not stored_ids(kit)
+    codes = iter([started_with, "edited while it ran"])
+    monkeypatch.setattr(worker, "calculation_code", lambda: next(codes))
+    assert kit.call("run_study", {"plan": PLAN})["error"]["kind"] == "code_changed" and calculated == ["study"] and not stored_ids(kit)
+    monkeypatch.setattr(worker, "calculation_code", lambda: "edited on purpose")
+    kit.runner = Inline(kit.store.root, check_code=False)  # a script that changes the calculation says so
+    assert kit.call("run_study", {"plan": PLAN})["status"] == "confirmed"
+
+
+EDIT_WHILE_IT_RUNS = """
+import json, sys, threading, time
+from pathlib import Path
+import strata
+from strata.plan import toolkit as T
+from strata.plan.worker import JobError, Pool
+if __name__ == "__main__":
+    target = Path(strata.__file__).parent / "engine" / "engine.py"
+    pool, out = Pool(sys.argv[1], workers=1, memory_mb=0), {"package": strata.__file__}
+    out["before"] = pool.run("sleep", {"seconds": 0}, seconds=60)
+    def edit():
+        time.sleep(0.5)
+        target.write_text(target.read_text() + "\\n# an edit saved while a calculation runs\\n")
+    threading.Thread(target=edit).start()
+    try:
+        out["ran"] = pool.run("sleep", {"seconds": 1.5}, seconds=60)
+    except JobError as e:
+        out["refused"] = [e.kind, e.message]
+    pool.close()
+    print(json.dumps(out))
+"""
+
+
+def test_a_calculation_whose_files_were_edited_while_it_ran_is_refused(tmp_path):
+    """On a scratch copy of the package, with a .git folder as a checkout has: the files are compared only there."""
+    from strata.desktop import CODE_CHANGED, CODE_ENV
+    copy = tmp_path / "tree"
+    shutil.copytree(Path(T.__file__).parents[1], copy / "backend" / "strata", ignore=shutil.ignore_patterns("__pycache__"))
+    (copy / ".git").mkdir()
+    (copy / "run.py").write_text(EDIT_WHILE_IT_RUNS)
+    env = {k: v for k, v in os.environ.items() if k != CODE_ENV}
+    env.update(PYTHONPATH=str(copy / "backend"), STRATA_PLAN_TEST_JOBS="1", STRATA_DATA_DIR=str(tmp_path / "data"))
+    done = subprocess.run([sys.executable, str(copy / "run.py"), str(tmp_path / "market")], cwd=copy / "backend", env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr[-2000:]
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["package"].startswith(str(copy)) and out["before"] == {"slept": 0}
+    assert out.get("refused") == ["code_changed", CODE_CHANGED] and "ran" not in out
+
+
+class Asleep:
+    """The real pool, with a calculation that takes as long as it is told."""
+
+    def __init__(self, root, seconds):
+        self.pool, self.seconds, self.workers = worker.Pool(root, workers=1, memory_mb=0), seconds, 1
+
+    def run(self, name, payload, seconds):
+        return self.pool.run("sleep", {"seconds": self.seconds}, seconds)
+
+
+def test_a_slow_run_is_found_in_the_list_and_stopped_from_there(kit, monkeypatch):
+    from strata.api.jobs import _alive
+    monkeypatch.setenv("STRATA_PLAN_TEST_JOBS", "1")
+    slow = Asleep(kit.store.root, 0)
+    slow.pool.run("sleep", {"seconds": 0}, 60)
+    pid, slow.seconds, kit.runner = slow.pool._procs[0][0].pid, 60, slow
+    try:
+        with ThreadPoolExecutor(1) as ex:
+            asked = ex.submit(kit.call, "run_study", {"plan": PLAN})
+            assert within(5, lambda: listed(kit))
+            [w] = listed(kit)
+            assert (w["title"], w["status"]) == (named(PLAN), "running")
+            time.sleep(0.3)
+            at = time.monotonic()
+            assert work.stop(w["id"], kit.results.root.parent)
+            got = asked.result(10)
+        assert got["error"]["kind"] == "stopped" and time.monotonic() - at < 1
+        assert not stored_ids(kit) and not _alive(pid) and listed(kit)[0]["status"] == "stopped"
+    finally:
+        slow.pool.close()
+
+
+def test_a_stop_tells_an_assistant_not_to_run_the_plans_again_unasked(kit):
+    """The sentence a person reads says what happened; what an assistant is to do stands beside it, never in it."""
+    class Stopped:
+        workers = 1
+
+        def run(self, *a):
+            work.stop(work.current().id, kit.results.root.parent)
+            raise worker.JobError("stopped", worker.STOPPED)
+    kit.runner = Stopped()
+    e = kit.call("run_study", {"plan": PLAN})["error"]
+    assert e["kind"] == "stopped" and e["message"] == worker.STOPPED and "assistant" not in e["message"]
+    assert "Do not run it again" in e["hint"] and "unless the user asks" in e["hint"]
+
+
+def test_a_stopped_batch_does_not_ask_for_its_plans_to_be_run_again(tmp_path):
+    tk, store, rid, plan = _backtest_kit(tmp_path)
+
+    class StoppedAfterTheFirst:
+        workers, calls, inner = 1, 0, Inline(store.root)
+
+        def run(self, name, payload, seconds):
+            self.calls += 1
+            if self.calls == 1:
+                return self.inner.run(name, payload, seconds)
+            work.stop(work.current().id, tk.results.root.parent)
+            raise worker.JobError("stopped", worker.STOPPED)
+    tk.runner = StoppedAfterTheFirst()
+    plans = [{**plan, "entry": {"at": [t]}} for t in ("10:05", "10:10", "10:15")]
+    out = tk.call("run_backtests", {"plans": plans})
+    assert [(r["error"] or {}).get("kind") for r in out["results"]] == [None, "stopped", "stopped"] and out["results"][0]["result_id"]
+    assert "2 of the plans were stopped" in out["next"] and "unless the user asks" in out["next"]
+    assert "correct them and run them again" not in out["next"]
+    # a plan that failed for a reason of its own is still to be corrected
+    out = tk.call("run_backtests", {"plans": [plan, {**plan, "symbol": "NONE"}]})
+    assert "correct them and run them again" in out["next"] and "stopped" not in out["next"]
+
+
+class _Job:
+    """The job of one run as its own process does it (api/jobs.py `_worker`), here in a thread."""
+
+    def __init__(self, tmp_settings, monkeypatch, execute, kind="result_fill"):
+        from strata.api import app, db, jobs, tasks
+        self.db, self.rid, self.cancel = db, db.create_run(kind, "Fetch 3 missing contract-days, then run again: a plan", {}), threading.Event()
+        monkeypatch.setattr(tasks, "execute", execute)
+        rid, me = self.rid, self
+
+        class Jobs:
+            def active(self):
+                return [{"id": rid, "kind": kind, "status": "running", "progress": 0.85, "message": "running the plan again"}] if me.thread.is_alive() else []
+        monkeypatch.setattr(app, "jobs", Jobs())
+        self.thread = threading.Thread(target=jobs._worker, args=(rid, kind, {}, str(tmp_settings), queue.Queue(), self.cancel))
+        self.thread.start()
+
+    @property
+    def row(self) -> dict:
+        return self.db.get_run(self.rid)
+
+
+def _work_list() -> dict:
+    from strata.api import work_api
+    return json.loads(work_api.work_list().body)
+
+
+@pytest.fixture
+def filling(tmp_path, tmp_settings, monkeypatch):  # noqa: F811
+    """A fill whose fetch is over and whose plan is being run again: (toolkit, gate, job)."""
+    tk, store, rid, plan = _backtest_kit(tmp_settings)
+    assert tk.results.root.parent == tmp_settings
+    gate = tk.runner = Gate(store.root)
+    again = {"result_id": rid, "plan": {**plan, "entry": {"at": ["10:05"]}}, "question": "q"}
+
+    def execute(run_id, kind, payload, progress, cancelled):
+        got = tk.run_again(again)  # as data/fill.py `run_job` ends
+        if "error" in got:
+            return {"fetched": {}, "result_id": None, "status": "error", "message": "The plan could not be run again: " + got["error"]["message"]}
+        return {"fetched": {}, "result_id": got["result_id"], "status": got["status"]}
+    job = _Job(tmp_settings, monkeypatch, execute)
+    assert gate.started.wait(20)
+    yield tk, gate, job
+    gate.go.set()
+    job.thread.join(20)
+
+
+def test_a_job_that_runs_a_plan_is_one_entry_of_the_list_and_ends_with_the_way_to_its_result(filling):
+    tk, gate, job = filling
+    seen = _work_list()
+    assert [(w["id"], w["kind"]) for w in seen["active"]] == [(f"job:{job.rid}", "result_fill")], "its calculation is part of it, not a second entry"
+    gate.go.set()
+    job.thread.join(20)
+    [ended] = [w for w in _work_list()["recent"] if w["id"].startswith("job:")]
+    new = job.row["summary"]["result_id"]
+    assert (ended["status"], ended["results"], ended["href"], ended["error"]) == ("finished", [new], f"/r/{new}", None) and new in stored_ids(tk)
+    assert _work_list()["active"] == []
+
+
+def test_cancelling_a_job_stops_the_calculation_it_is_doing(filling):
+    tk, gate, job = filling
+    before, at = stored_ids(tk), time.monotonic()
+    job.cancel.set()
+    job.thread.join(10)
+    assert not job.thread.is_alive() and time.monotonic() - at < 1
+    assert job.row["status"] == "cancelled" and stored_ids(tk) == before and len(gate.calls) == 1
+
+
+def test_a_job_whose_plan_could_not_be_run_again_says_so_in_the_list(tmp_settings, monkeypatch):  # noqa: F811
+    why = "The plan could not be run again: the calculation needed more memory than one calculation may use."
+    job = _Job(tmp_settings, monkeypatch, lambda *a: {"fetched": {}, "result_id": None, "status": "error", "message": why})
+    job.thread.join(10)
+    [ended] = _work_list()["recent"]
+    assert (ended["status"], ended["error"], ended["results"], ended["href"]) == ("failed", why, [], None)
+
+
+def test_what_the_lab_calculates_is_listed_and_what_it_reads_is_not(kit, monkeypatch):
+    from strata.lab import tools as LT
+    seen = {}
+
+    def call(lab, name, kw):
+        seen[name] = [(w["kind"], w["title"], w["by"]) for w in listed(kit) if w["status"] == "running"]
+        if kw.get("name") == "refused":
+            return T.ToolError("limit", "This grid is estimated at 900 s of calculation; 300 s are left in this investigation's budget.").body()
+        return {"ok": True}
+    monkeypatch.setattr(LT, "lab_for", lambda tk: None)
+    monkeypatch.setattr(LT, "call", call)
+    kit.origin["via"] = "mcp"
+    kit.call("lab", {"action": "guide"})
+    assert seen["lab_guide"] == [] and listed(kit) == []
+    kit.call("lab", {"action": "run_family", "investigation": "i1", "name": "gap-fade"})
+    assert seen["lab_run_family"] == [("lab", "Lab search: gap-fade", "claude")]
+    kit.call("lab", {"action": "validate", "investigation": "i1", "family": "gap-fade"})
+    assert seen["lab_validate"] == [("lab", "Lab check: gap-fade", "claude")]
+    assert [w["status"] for w in listed(kit)] == ["finished", "finished"]
+    kit.call("lab", {"action": "run_family", "investigation": "i1", "name": "refused"})
+    assert listed(kit)[0]["status"] == "failed" and "300 s are left" in listed(kit)[0]["error"]
+
+
+def test_work_that_cannot_be_stopped_offers_no_stop(tmp_settings):  # noqa: F811
+    """The lab calculates in the tool server's own process, bounded by the investigation's seconds: nothing there looks for a stop."""
+    w = work.begin("lab", "Lab search: gap-fade", by="claude", can_stop=False)
+    [seen] = _work_list()["active"]
+    assert (seen["id"], seen["can_stop"]) == (w.id, False)
+    assert work.stop(w.id) is False and _work_list()["active"][0]["status"] == "running"
+    w.end("finished")
+
+
+def test_a_lock_left_by_a_process_that_died_is_no_obstacle_and_is_cleared_away(kit):
+    from strata.plan import result as RS
+    where = kit.results.root.parent / "work"
+    where.mkdir()
+    node = kit.parse(PLAN)
+    left = where / f"run-{RS.plan_id(node, kit._identity(node))}.lock"
+    left.write_text("0123456789ab")  # it ended between saying what it had stored and removing its file; that id is not stored here
+    old = where / "run-ffffffffffff.lock"
+    old.write_text("")
+    os.utime(old, (time.time() - work.KEEP_SECONDS - 5,) * 2)
+    out = kit.call("run_study", {"plan": PLAN})
+    assert out["status"] == "confirmed" and "reused" not in out
+    assert not left.exists() and not old.exists()

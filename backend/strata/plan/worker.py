@@ -8,14 +8,17 @@ multiplied without bound. So every study and every backtest of the toolkit runs 
   concurrency  at most `workers` calculations at once; a further one waits `wait_seconds` for a free worker, then is refused
   credentials  a worker's environment is cleared of every key, token and secret before it loads anything, and it is told to
                stay offline; it is given the market store's folder and nothing else
-  code         a worker runs a job only when the code on disk is the code of the server that sent it (`code_refusal`), so a
-               result never carries the fingerprint of code that did not calculate it
+  code         a worker runs a job only when the code on disk is the code of the server that sent it, and still is when the job
+               ends (`code_refusal`), so a result never carries the fingerprint of code that did not calculate it
+  server       a worker ends itself when the process that started it has gone, which could no longer stop it
+  twins        the same calculation asked for twice at one moment is done once (`turn`)
 
 A worker keeps what it has loaded, so the second question about an instrument is fast. `Inline` runs the same jobs in the
 calling process, without the limits; it is what the tests of everything else use.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import multiprocessing as mp
 import os
@@ -27,11 +30,13 @@ import threading
 import time
 from pathlib import Path
 
-MEMORY_EXIT = 86
+MEMORY_EXIT, SERVER_GONE_EXIT = 86, 87
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)", re.I)
 KEEP = frozenset({"STRATA_SECRET_STORE"})  # where credentials are KEPT (a word, not a credential): see scrub_environment
 LOOK_SECONDS = 0.1  # how often a waiting caller looks whether it was asked to stop
 STOPPED = "Stopped. The calculation that was running was ended and nothing of it was saved."
+STOPPED_WAITING = "Stopped. This was waiting for the same calculation, which is already running and goes on."
+WAITING = "Waiting for the same calculation, which is already running"
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
 NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py"})  # read-time only
 
@@ -57,13 +62,16 @@ def calculation_code() -> str:
     return h.hexdigest()[:16]
 
 
+CODE_AT_IMPORT = calculation_code()  # what `Inline` compares with: the code this process started with
+
+
 def code_refusal(expected: str | None) -> str:
     """The sentence that refuses a job in a worker whose code is not the code of the server that sent it; "" when it is.
 
     V13 fix7 (R2-2): a worker is a new process (spawn), started when first needed and again after one is killed, and it imports
     what is on disk at that moment; the owner's application runs from a working tree that is edited while it runs. Before each
-    job (a worker imports the calculation modules lazily, so the files at the job's start are what it runs) two checks, both
-    of the contents, never the times: the code the engine started with (STRATA_ENGINE_CODE, `strata.desktop.code_check`, as
+    job and again after it (a worker imports the calculation modules lazily, so a file saved while a job runs can be part of
+    what it ran: V14, A20) two checks, both of the contents, never the times: the code the engine started with (STRATA_ENGINE_CODE, `strata.desktop.code_check`, as
     api/jobs.py does), and the calculation sources against `expected`, the fingerprint the server puts on the result (None: not
     sent, nothing to compare). Either one different refuses with the same CODE_CHANGED sentence: nothing is calculated."""
     from strata.desktop import CODE_CHANGED, code_check
@@ -149,10 +157,16 @@ def memory_used_bytes() -> int:
     return max(peak, _footprint_bytes())
 
 
-def _watch_memory(limit_bytes: int) -> None:
+def _watch(limit_bytes: int) -> None:
+    """Ends this worker when it holds more than its limit (0: no limit), and when the process that started it has gone. The time limit of
+    a calculation and the stop are kept by that process: after a crash or a Force Quit a worker went on for as long as its calculation
+    took, on this machine's memory, with nobody to see it or stop it (V14, A17)."""
+    server = mp.parent_process()
     while True:
-        if memory_used_bytes() > limit_bytes:
+        if limit_bytes and memory_used_bytes() > limit_bytes:
             os._exit(MEMORY_EXIT)
+        if server is not None and not server.is_alive():
+            os._exit(SERVER_GONE_EXIT)
         time.sleep(0.2)
 
 
@@ -167,8 +181,7 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
     os.environ["STRATA_SEALED"] = "1"  # and no stored key can be looked up from here either
     os.environ["STRATA_OFFLINE"] = "1"
     os.environ["STRATA_INSTANCE_GUARD"] = "0"
-    if memory_mb:
-        threading.Thread(target=_watch_memory, args=(memory_mb * 1024 * 1024,), daemon=True).start()
+    threading.Thread(target=_watch, args=(memory_mb * 1024 * 1024,), daemon=True).start()
     from strata.plan import jobs
     while True:
         try:
@@ -180,7 +193,10 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
         name, payload, code = (tuple(msg) + (None,))[:3]  # code: the fingerprint the server puts on the result (R2-2)
         try:
             refusal = code_refusal(code)
-            out = ("error", {"kind": "code_changed", "message": refusal}) if refusal else ("ok", jobs.run(name, payload, root))
+            out = None if refusal else ("ok", jobs.run(name, payload, root))
+            refusal = refusal or code_refusal(code)
+            if refusal:
+                out = ("error", {"kind": "code_changed", "message": refusal})
         except BaseException as e:  # a worker never dies of a job's error; it reports it
             out = ("error", jobs.describe(e))
         try:
@@ -189,21 +205,122 @@ def _serve(conn, root: str | None, memory_mb: int) -> None:
             return
 
 
-class Inline:
-    """Runs a job in the calling process: no time limit, no memory limit. For tests and one-off scripts."""
+class Turn:
+    """What `turn` gives: `before` is what the calculation this one waited for left behind ("" when it waited for none, or that one
+    was stopped or failed). `file`: the file whose lock is held (None: no lock)."""
 
-    def __init__(self, root: Path | str | None = None):
-        self.root = str(root) if root is not None else None
+    def __init__(self, file=None, before: str = ""):
+        self.file, self.before = file, before
+
+    def leave(self, text: str) -> None:
+        """Tell whoever is waiting for this calculation what came of it: the id its result is stored under."""
+        if self.file is not None:
+            with contextlib.suppress(OSError):
+                self.file.write(text)
+
+
+def _hold(f, until: float, task) -> bool | None:
+    """Wait for the lock on an open file. True: another held it first. False: it was free. None: it was still held at `until`."""
+    import fcntl
+    waited, said = False, None
+    try:
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return waited
+            except BlockingIOError:
+                pass
+            if task is not None and not waited:
+                said = task.state["now"]
+                task.step(now=WAITING)
+            waited = True
+            if task is not None and task.stopping():
+                raise JobError("stopped", STOPPED_WAITING)
+            if time.monotonic() >= until:
+                return None
+            time.sleep(LOOK_SECONDS)
+    finally:
+        if said is not None:
+            task.step(now=said)
+
+
+def _is_at(path: Path, f) -> bool:
+    try:
+        return os.path.samestat(os.stat(path), os.fstat(f.fileno()))
+    except FileNotFoundError:
+        return False
+
+
+def _my_turn(path: Path, until: float, task) -> Turn:
+    while True:
+        f = open(path, "a+")
+        try:
+            waited = _hold(f, until, task)
+            if waited is None:
+                break
+            f.seek(0)
+            before = f.read().strip()
+            if waited and before:  # the one that held it has finished: its result is stored
+                f.close()
+                return Turn(before=before)
+            if _is_at(path, f):
+                f.truncate(0)  # what a process left that ended before it could remove the file
+                return Turn(f)
+        except BaseException:
+            f.close()
+            raise
+        f.close()  # the one that held it was stopped or failed, and removed it: there is another round, on a new file
+    f.close()
+    return Turn()
+
+
+@contextlib.contextmanager
+def turn(path: Path | None, seconds: float):
+    """The same calculation asked for twice at one moment is done once (V14, A19): a page and an assistant can ask the same thing together,
+    in two processes. The first holds a lock on `path` while it calculates; one that comes meanwhile waits, at most `seconds`, then
+    has its turn, and finds the result stored. The lock is the operating system's: it ends with the process that holds it, and a
+    calculation that is stopped or fails gives it up, so the one waiting then calculates for itself. Stopping the one that waits ends
+    its waiting and nothing else. `path` None, or a disk without such locks: everyone calculates, as if there were no other."""
+    from strata.plan import work
+    mine = Turn()
+    if path is not None:
+        with contextlib.suppress(ImportError, OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            mine = _my_turn(path, time.monotonic() + seconds, work.current())
+    try:
+        yield mine
+    finally:
+        if mine.file is not None:
+            with contextlib.suppress(OSError):  # removed before it is let go: who waits has this file open, and who comes later makes a new one
+                path.unlink()
+            mine.file.close()
+
+
+class Inline:
+    """Runs a job in the calling process: no time limit, no memory limit. For tests and one-off scripts. Refused, as in a worker, when the
+    calculation's files are not those this process started with, before the job or after it (a module can be loaded in between); a
+    script that changes them on purpose says `check_code=False`."""
+
+    def __init__(self, root: Path | str | None = None, check_code: bool = True):
+        self.root, self.check_code = str(root) if root is not None else None, check_code
 
     def run(self, name: str, payload: dict, seconds: float = 0) -> object:
         from strata.plan import jobs
+        self._same_code()
         try:
-            return jobs.run(name, payload, self.root)
+            out = jobs.run(name, payload, self.root)
         except JobError:
             raise
         except Exception as e:
             d = jobs.describe(e)
             raise JobError(d["kind"], d["message"], d.get("problems")) from e
+        self._same_code()
+        return out
+
+    def _same_code(self) -> None:
+        if self.check_code and calculation_code() != CODE_AT_IMPORT:
+            from strata.desktop import CODE_CHANGED
+            raise JobError("code_changed", CODE_CHANGED)
 
     def close(self) -> None:
         pass

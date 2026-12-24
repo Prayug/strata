@@ -47,7 +47,7 @@ from strata.plan import schema as S
 from strata.plan import stats as ST
 from strata.plan import validate as V
 from strata.plan import words, work
-from strata.plan.worker import CODE_PACKAGES, NOT_CALCULATION, STOPPED, Inline, JobError, calculation_code  # noqa: F401  (the names are this module's too)
+from strata.plan.worker import CODE_AT_IMPORT, CODE_PACKAGES, NOT_CALCULATION, STOPPED, Inline, JobError, calculation_code, turn  # noqa: F401  (the names are this module's too)
 
 PLAN = TypeAdapter(S.Plan)
 RESULT_ID = re.compile(r"^[0-9a-f]{12}$")
@@ -343,6 +343,11 @@ DATA_CHANGED_NOTE = ("The stored data of {symbol} changed while this was being c
 
 
 NOT_BEGUN = "Not begun: the batch was stopped before this one's turn. Nothing of it was calculated or saved."
+# V14 (A16): what an assistant is to do about a stop. Beside the sentence a person reads, never in it. Without it a model takes a
+# stop for a failure and asks for the same calculation again
+STOPPED_NEXT = ("Somebody stopped this on purpose, or Strata was closed: it is not a failure to work around. Do not run it again, nor what was "
+                "still to come, unless the user asks for it. Say what was stopped, and which results are already stored.")
+HINTS = {"invalid_plan": NOTHING_RAN, "stopped": STOPPED_NEXT}  # by the kind of the error
 
 
 def code_fingerprint() -> str:
@@ -356,7 +361,7 @@ def code_fingerprint() -> str:
     return _CODE_AT_IMPORT
 
 
-_CODE_AT_IMPORT = calculation_code()
+_CODE_AT_IMPORT = CODE_AT_IMPORT
 _work_out_code_fingerprint = calculation_code  # the files as they are now (the name the tests and scripts of V13 used)
 
 
@@ -606,7 +611,7 @@ class Toolkit:
             self._by.who = before
 
     @contextlib.contextmanager
-    def working(self, kind: str, title: str, total: int = 1):
+    def working(self, kind: str, title: str, total: int = 1, can_stop: bool = True):
         """One line in the list of what Strata is doing (strata.plan.work), from the start of the block to its end; stopping that
         line stops the calculations of the block. Inside other work (a batch, a job of the application) it is that work's."""
         held = work.current()
@@ -615,7 +620,8 @@ class Toolkit:
             return
         o = self.origin or {}
         by = getattr(self._by, "who", None) or ("claude" if o.get("via") == "mcp" else o.get("via") or "")
-        w = work.begin(kind, title, by=by, total=total, root=self.results.root.parent, listed=self.listed, href=f"/c/{o['conversation']}" if o.get("conversation") else None)
+        w = work.begin(kind, title, by=by, total=total, root=self.results.root.parent, listed=self.listed, can_stop=can_stop,
+                       href=f"/c/{o['conversation']}" if o.get("conversation") else None)
         try:
             with work.doing(w):
                 yield w
@@ -627,6 +633,13 @@ class Toolkit:
             raise
         else:
             w.end("stopped" if w.stopping() else "finished")
+
+    def _turn(self, name: str | None, seconds: float):
+        """Its turn to calculate what `name` stands for: while another request, here or in another process, calculates the same thing, this
+        one waits for it (strata.plan.worker.turn), at most as long as a run can take. No lock for a run that is never shared (None), nor
+        in a folder that is a record of its own (the lab)."""
+        shared = name is not None and self.listed and not _reuse_off()
+        return turn(work.folder(self.results.root.parent) / f"run-{name}.lock" if shared else None, seconds * DATA_CHANGE_TRIES + 60)
 
     # ------------------------------------------------------------------ dispatch
     def call(self, name: str, args: dict | None = None) -> dict:
@@ -653,7 +666,7 @@ class Toolkit:
         except ToolError as e:
             return e.body()
         except JobError as e:
-            return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
+            return ToolError(e.kind, e.message, e.problems, HINTS.get(e.kind, "")).body()
         except V.PlanError as e:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
         except Exception as e:  # noqa: BLE001  (a tool call is answered in words, never as a protocol error carrying a path)
@@ -1261,7 +1274,9 @@ class Toolkit:
         V13 fix9 (contract C-E): `reuse` None reuses only when this is not a run again (the toolkit's run_again after missing prices
         were fetched always calculates); True (a page's "Change and run again" or "Run it again") returns an identical current
         record (same plan, data, engine version and code: `_stored_identical`, `_reusable`) instead of calculating and storing a
-        copy beside it. The rules of R2-1 are unchanged: a record made on data that changed during its run is never reused."""
+        copy beside it. The rules of R2-1 are unchanged: a record made on data that changed during its run is never reused.
+
+        V14 (A19): when the same calculation is under way for another request, this one waits for it and is given its result."""
         not_linked = ""
         if again is not None:
             again, not_linked = self._again_source(again, kind)
@@ -1272,15 +1287,20 @@ class Toolkit:
             if old is not None:
                 return self._linked(self._reused(old, question, uses, batch, again, changes), not_linked)
         self._room_for_a_result()
-        with self.working(kind, words.title(RS.plan_json(node))) as w:
-            rec = self._calculate(node, kind, question, uses, batch, again, reuse, key, changes)
+        seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
+        with self.working(kind, words.title(RS.plan_json(node))) as w, self._turn(RS.plan_id(node, key) if reuse else None, seconds):
+            old = None
+            if reuse:  # stored since the look above: by the request this one waited for
+                key = self._identity(node)
+                old = self._stored_identical(node, key)
+            rec = (self._reused(old, question, uses, batch, again, changes) if old is not None
+                   else self._calculate(node, kind, question, uses, batch, again, reuse, key, changes, seconds))
             w.step(add=0 if batch else 1, result=rec["result_id"])
         return self._linked(rec, not_linked)
 
     def _calculate(self, node, kind: str, question: Any, uses: list[str], batch: dict | None, again: str | None, reuse: bool, key: str,
-                   changes: list[str] | None = None) -> dict:
+                   changes: list[str] | None, seconds: float) -> dict:
         """The calculation of `_run`, from an empty desk: run in a worker, again when the data changed under it, stored."""
-        seconds = self.limits.study_seconds if kind == "study" else self.limits.backtest_seconds
         changed = False
         for tries in range(1, DATA_CHANGE_TRIES + 1):
             start = key
@@ -1355,18 +1375,30 @@ class Toolkit:
         self._room_for_a_result()
         seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
-        with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w:
-            raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
-            raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-            key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
-            rid = RS.plan_id(node, key)
-            # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
-            # one already stored is returned in place of the new calculation (never written over)
-            rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                   "code_fingerprint": code, **self._period_data(raw, node.symbol)}
-            rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
+        by = "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+        # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time (an identical one
+        # already stored is returned in place of the new calculation, never written over), but for a request that waited for the same
+        # plan: it is told which result that made
+        with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w, self._turn(RS.plan_id(node, by), seconds) as mine:
+            old = self._just_made(mine.before)
+            if old is not None:
+                rec = self._reused(old, question, uses, batch, again, changes)
+            else:
+                raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+                raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
+                key = raw["series"]["fingerprint"] + by
+                rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
+                       "code_fingerprint": code, **self._period_data(raw, node.symbol)}
+                rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
+            mine.leave(rec["result_id"])
             w.step(add=0 if batch else 1, result=rec["result_id"])
         return self._linked(rec, not_linked)
+
+    def _just_made(self, rid: str) -> dict | None:
+        """The futures result a request waited for, when it may be returned to it: reusable, and on the bars as they are stored now."""
+        from strata.plan import affected as AF
+        rec = self._reusable(rid) if RESULT_ID.match(rid) else None
+        return rec if rec is not None and AF.same_series(rec, self.store) else None
 
     def run_again(self, record: dict) -> dict:
         """Run a stored backtest's plan again with its stored question, as run_backtest would (used after the prices it was
@@ -1484,13 +1516,15 @@ class Toolkit:
                 if x["result_id"]:
                     label_of.setdefault(x["result_id"], x["label"])
             out["comparison"] = self._comparison(confirmed, label_of)
-        failed = sum(1 for x in items if x["error"])
+        stopped = sum(1 for x in items if (x["error"] or {}).get("kind") == "stopped")
+        failed = sum(1 for x in items if x["error"]) - stopped
         withheld = sum(1 for x in items if x["status"] == "withheld")
         out["next"] = ("Each result is stored under its `result_id`: get_result gives one in full with its `analysis`. "
                        + ("`comparison` sets the confirmed ones side by side (over every session each traded, and over the sessions all of them traded); "
                           "compare_results gives the same for any other set. " if "scopes" in (out.get("comparison") or {}) else "")
                        + (f"There is no comparison: {out['comparison']['note']} compare_results takes at most 12 of these result ids at a time. "
                           if "note" in (out.get("comparison") or {}) else "")
+                       + (f"{stopped} of the plans {'was' if stopped == 1 else 'were'} stopped or not begun. {STOPPED_NEXT} " if stopped else "")
                        + ("Some plans were not run: each says why under `error`; correct them and run them again. " if failed else "")
                        + ("A withheld result is unconfirmed and has no figures to report. " if withheld else "")
                        + "A profitable result over the tested period is not evidence that the rule will make money in future.")
@@ -1503,7 +1537,7 @@ class Toolkit:
         except ToolError as e:
             return e.body()
         except JobError as e:
-            return ToolError(e.kind, e.message, e.problems, NOTHING_RAN if e.kind == "invalid_plan" else "").body()
+            return ToolError(e.kind, e.message, e.problems, HINTS.get(e.kind, "")).body()
         except V.PlanError as e:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
         except Exception as e:  # noqa: BLE001  (a defect in one run is that item's error, not the batch's)
@@ -2055,11 +2089,15 @@ class Toolkit:
         from strata.lab import tools as LT
         if action not in LAB_ACTIONS:
             raise ToolError("invalid_arguments", f"`action` is one of: {', '.join(LAB_ACTIONS)}.")
-        out = LT.call(LT.lab_for(self), f"lab_{action}", kw)
-        if isinstance(out, dict) and "error" in out:
-            e = out["error"]
-            said = str(e.get("message", "the lab refused")).replace(f"`lab_{action}`", f'`lab` (action "{action}")')
-            raise ToolError(e.get("kind", "invalid_arguments"), said, e.get("problems"), e.get("hint", ""))
+        what = LAB_WORK.get(action)  # V14 (A16): what calculates is in the list of what Strata is doing. It runs in this process, bounded by the
+        # investigation's seconds, and nothing in it looks for a stop
+        title = f"Lab {what}: {_text(kw.get('name') or kw.get('family'), 60)}"
+        with self.working("lab", title, can_stop=False) if what else contextlib.nullcontext():
+            out = LT.call(LT.lab_for(self), f"lab_{action}", kw)
+            if isinstance(out, dict) and "error" in out:
+                e = out["error"]
+                said = str(e.get("message", "the lab refused")).replace(f"`lab_{action}`", f'`lab` (action "{action}")')
+                raise ToolError(e.get("kind", "invalid_arguments"), said, e.get("problems"), e.get("hint", ""))
         return out
 
 
@@ -2528,6 +2566,7 @@ TOOLS.extend(_ACCOUNT_TOOLS)
 # V13: the research lab (strata.lab.tools) as one tool; `tool_lab` checks each action's arguments against lab.tools.LAB_TOOLS.
 # The holdout is not a tool: only the user spends it, from the findings page.
 LAB_ACTIONS = ("guide", "start", "run_family", "validate", "conclude", "findings", "finding")
+LAB_WORK = {"run_family": "search", "validate": "check"}  # the actions that calculate for seconds or minutes, and what the owner sees them as
 _S = {"type": "string"}
 TOOLS.append(
     {"name": "lab",
