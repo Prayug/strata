@@ -167,8 +167,13 @@ class FuturesStore:
         files = sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
         return pl.concat([pl.read_parquet(f) for f in files]) if files else pl.DataFrame(schema=T.STORED_SCHEMA)
 
+    def lowest(self, ch: dict) -> float | None:
+        """The lowest price on the trade dates a choice of prices (`choose`) reads."""
+        dates = set(ch["dates"])
+        return min((x for k in ch["parts"] for d, x in self.facts(k)["low"].items() if d in dates and x is not None), default=None)
+
     def facts(self, key: DatasetKey) -> dict:
-        """What a stored dataset holds: its bars, first and last time, its trade dates and the contracts traded on each. Read once for each
+        """What a stored dataset holds: its bars, first and last time, its trade dates, the contracts traded and the lowest price on each. Read once for each
         state of its files: the list of what is stored, the choice of a series and the check of a plan all ask for it."""
         base = self.m.dataset_dir(key) / "data"
         files = [base / "daily.parquet"] if key.res == "1d" else sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
@@ -179,9 +184,9 @@ class FuturesStore:
         df = self._read_stored(key)
         col = "date" if key.res == "1d" else "ts"
         day = pl.col("date") if key.res == "1d" else sessions.trade_date_expr("ts")
-        g = df.select(day.alias("d"), pl.col("volume").alias("v")).group_by("d").agg(pl.col("v").sum()).sort("d")
+        g = df.select(day.alias("d"), pl.col("volume").alias("v"), pl.col("low")).group_by("d").agg(pl.col("v").sum(), pl.col("low").min()).sort("d")
         dates = g["d"].to_list()
-        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list()))}
+        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list())), "low": dict(zip(dates, g["low"].to_list()))}
         if len(_FACTS) > 512:
             _FACTS.clear()
         _FACTS[str(base)] = (state, out)

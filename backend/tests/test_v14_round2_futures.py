@@ -444,3 +444,45 @@ def test_entries_the_stored_finer_bars_would_settle_are_not_said_to_be_unknowabl
     assert coarse["figures"]["all"]["both_in_one_bar"] == len(ds) and coarse["finer_stored"] == "1m"
     assert words._unknown(3, 10, 20.0, 50.0, 30, "1m") == ("In 3 of 10 entries one bar held both levels, and 30-minute bars cannot say which came first, so they are left out of that share. "
                                                            "Counting all of them as stops it is 20.0%, all as targets 50.0%. 1-minute bars are stored: choose them to settle most of these.")
+
+
+# ----------------------------------------------------------------------------- a plan that can never do what it says
+def test_a_distance_as_far_as_the_price_itself_is_refused(tmp_path):
+    """Nothing trades below zero: a stop 50,000 points under 21,000 is no stop, and the target would come first 60 times in 60."""
+    m = MarketStore(tmp_path)
+    df = flat_bars(days("2026-11-02", "2026-11-13"), price=21000.0)
+    low = float(df["low"].min())
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"), price=21000.0)
+    ex = lambda **kw: backtest(exits={"stop": 20, "targets": [{"distance": 40}], "flat_at": "16:00", **kw})  # noqa: E731
+    asked = {"exits.stop": ex(stop=50000), "exits.targets[0].distance": ex(targets=[{"distance": low}]), "exits.trail.distance": ex(trail={"distance": {"ticks": 200000}}),
+             "measure.stop": study({"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "side": "long", "target": 40, "stop": 50000, "horizon": {"until": "16:00"}}),
+             "measure.moves[1]": study({"type": "time_to_move", "entries": {"type": "at_time", "at": "09:30"}, "moves": [20, 30000], "horizon": {"until": "16:00"}})}
+    for path, p in asked.items():
+        why = refused(p, m)
+        assert list(why) == [path], (path, why)
+        assert "as far as the price itself" in why[path] and f"{low:,.2f}" in why[path], why[path]
+    accepted(ex(stop=low - 1), m)                                                           # far, but there is a price that far down
+    accepted(ex(stop={"percent": 49}), m)
+    # the dates asked count, not everything that is stored: 900 points are too far for a week at 800 only
+    put(FuturesStore(m), "import", "ESH2027", days("2026-12-14", "2026-12-18"), price=800.0)
+    assert "exits.stop" in refused(ex(stop=900) | {"symbol": "ES"}, m)
+
+
+def test_a_price_below_zero_makes_no_distance_impossible(tmp_path):
+    """Crude oil traded below zero in April 2020, and a history adjusted by its provider can go there too."""
+    m = MarketStore(tmp_path)
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"), price=-5.0)
+    accepted(backtest(exits={"stop": 30, "flat_at": "16:00"}), m)
+
+
+def test_a_break_watched_before_its_range_is_complete_is_refused_with_the_time_to_write(tmp_path):
+    """The study leaves out every such date, so it could never give a figure: the check says so before anything runs."""
+    m = MarketStore(tmp_path)
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    ask = lambda of, watch: study({"type": "level_break", "of": of, "side": "either", "watch": watch, "continuation": 20})  # noqa: E731
+    ny = {"start": "09:30", "end": "10:00"}
+    why = refused(ask(ny, {"start": "09:45", "end": "16:00"}), m)
+    assert list(why) == ["measure.watch"] and "before the range" in why["measure.watch"] and "10:00" in why["measure.watch"] and "Write a start" in why["measure.watch"]
+    assert "measure.watch" in refused(ask("asia", {"start": "20:00", "end": "23:00"}), m)
+    accepted(ask(ny, {"start": "10:00", "end": "16:00"}), m)
+    accepted(ask(ny, {"start": "11:00", "end": "16:00"}), m)

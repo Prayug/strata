@@ -194,6 +194,9 @@ def _times(node, bar: int, x: dict[str, tuple[T.Moment, int]]) -> Iterator[tuple
     elif m.type == "level_break" and not broken:
         if max(at("measure.of.end"), at("measure.watch.start")) + bar > at("measure.watch.end"):
             yield "measure.watch", "over", True, _over(said, "measure")
+        elif at("measure.watch.start") < at("measure.of.end"):
+            yield "measure.watch", "early", True, (f"the time watched starts, at {said('measure.watch.start')}, before the range whose high and low it watches is complete, at {said('measure.of.end')}: "
+                                                   f"no such date is counted. Write a start at {said('measure.of.end')} or later.")
     elif m.type == "session_conditional" and not broken:
         if at("measure.then.start") < at("measure.given.end"):
             yield "measure.then", "overlap", True, (f"the second window starts, at {said('measure.then.start')}, before the first has ended, at {said('measure.given.end')}: it is not what came after it. "
@@ -313,6 +316,18 @@ def steps(node, spec) -> list[Problem]:
         short = f"shorter than one {bar}-minute bar: it must be a whole number of {bar}-minute bars" if v < bar else f"not a whole number of {bar}-minute bars"
         out.append(Problem(path, f"{what}, {v} minute{'s' if v != 1 else ''}, is {short}. Write {near}, or a smaller bar size"))
     return out
+
+
+def too_far(node, spec, lowest: float | None) -> list[Problem]:
+    """Distances as large as the price itself. Nothing trades below zero, so a stop that far under a price is no stop, and a study with one says that
+    its target came first every time. `lowest`: the lowest price on the dates the plan reads; one at or below zero makes nothing impossible."""
+    if lowest is None or lowest <= 0:
+        return []
+    ways = [(path, what, _points(d, spec)) for path, what, d in distances(node)]
+    if node.kind == "futures_study" and node.measure.type == "time_to_move":
+        ways += [(f"measure.moves[{i}]", "a move", x) for i, x in enumerate(node.measure.moves)]
+    return [Problem(path, f"{what} of {x:,.10g} points is as far as the price itself: on the dates read {node.symbol} trades as low as {lowest:,.2f}, and it would have to fall to zero. "
+                          "Write a smaller distance") for path, what, x in ways if x is not None and lowest <= x <= 1_000_000]
 
 
 def closes(contracts: int, targets: list[T.Target]) -> list[int] | None:
