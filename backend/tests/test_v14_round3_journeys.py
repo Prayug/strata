@@ -383,3 +383,61 @@ def test_the_routes_of_a_page_use_the_pages_words_and_the_tools_keep_theirs(monk
     r = web.post("/api/plan/run", json={"plan": CANDLE})
     assert r.status_code == 422 and [p["message"] for p in r.json()["error"]["problems"]] == want
     assert "`" in said[0]["message"]                                                  # the assistant's own words are as they were
+
+
+# ----------------------------------------------------------------------------- 15: the first question, calculated twice
+def _trade(day, entry, out, reason, pnl, strike, paid, got, fees=1.3):
+    return {"entry_time": f"{day}T{entry}:00", "exit_time": f"{day}T{out}:00" if out else None, "exit_reason": reason, "pnl": pnl, "fees": fees, "entry_spot": 400.0,
+            "legs": [{"right": "C", "strike": strike, "expiration": day, "entry_price": paid, "exit_price": got, "price_source": None}]}
+
+
+def test_a_trade_held_to_the_end_is_one_trade_whatever_each_calculation_calls_that_end():
+    from strata.research import usecase as U
+    day = "2026-10-22"
+    ours = _trade(day, "09:31", "16:00", "time_exit", -176.65, 509.0, 1.76, 0.0, fees=.65)
+    theirs = _trade(day, "09:31", None, "open", -176.65, 509.0, 1.76, None, fees=.65)
+    assert U.same_trade(ours, theirs, day)
+    assert not U.same_trade(ours, {**theirs, "pnl": -170.0}, day)                                                    # other money
+    assert not U.same_trade(ours, _trade(day, "09:32", None, "open", -176.65, 509.0, 1.76, None, fees=.65), day)     # entered at another minute
+    assert not U.same_trade(ours, _trade(day, "09:31", None, "open", -176.65, 510.0, 1.76, None, fees=.65), day)     # another strike
+    # closed before the end: at the same minute and price, or it is another trade
+    a, b = _trade(day, "09:32", "10:39", "underlying_target", 281.7, 378.0, 1.16, 3.99), _trade(day, "09:32", "10:36", "underlying_target", 255.7, 378.0, 1.16, 3.73)
+    assert U.same_trade(a, dict(a), day) and not U.same_trade(a, b, day)
+    # sold at the last moment for what was paid out at the end is not held to the end: the names stay apart only while the money does
+    early = "2026-11-27"                                                                                             # the exchange closes at 13:00
+    assert U.held_to_the_end(_trade(early, "09:31", "13:00", "time_exit", -1.0, 5.0, .1, .1), early) and not U.held_to_the_end(_trade(early, "09:31", "12:55", "time_exit", -1.0, 5.0, .1, .1), early)
+
+
+def test_the_second_calculation_settles_what_it_could_not_sell():
+    from strata.research import usecase as U
+    t = _trade("2026-01-29", "09:31", None, "open", -194.65, 402.0, 1.94, None, fees=.65)
+    got = U._settled_by_hand(t, 405.19)
+    assert got["pnl"] == round((3.19 - 1.94) * 100 - .65, 2) and got["legs"][0]["exit_price"] == 3.19
+    assert U._settled_by_hand(t, 401.0)["pnl"] == -194.65 and U._settled_by_hand(t, None) == {}
+
+
+def test_a_report_stored_earlier_is_read_by_the_same_rule_and_not_rewritten(tmp_path, monkeypatch):
+    from strata import config
+    from strata.research import usecase as U
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(data_dir=tmp_path))
+    day = "2026-10-22"
+    row = {"date": day, "agree": False, "engine": _trade(day, "09:31", "16:00", "time_exit", -176.65, 509.0, 1.76, 0.0, fees=.65), "reference": _trade(day, "09:31", None, "open", -176.65, 509.0, 1.76, None, fees=.65)}
+    f = tmp_path / "reports" / "usecase.json"
+    f.parent.mkdir()
+    f.write_text(json.dumps({"thresholds": [{"threshold_pct": 3.0, "counts": {"agree": 4, "disagree": 1}, "sessions": [row]}],
+                             "notes": ['A session is "priced" only when its entry and exit were both taken from stored option observations. Nothing is modelled.', "Another."]}))
+    was = f.read_text()
+    rep = U.saved()
+    assert rep["thresholds"][0]["counts"] == {"agree": 5, "disagree": 0} and rep["thresholds"][0]["sessions"][0]["agree"] is True
+    assert "held to the close of its last day" in rep["notes"][0] and rep["notes"][1] == "Another." and f.read_text() == was
+
+
+def test_two_presses_are_one_run_of_the_first_question(monkeypatch):
+    from strata.api import v6_api
+    made, sent, state = [], [], {}
+    monkeypatch.setattr(v6_api, "_RUNNING", {})
+    monkeypatch.setattr(v6_api, "db", SimpleNamespace(create_run=lambda *a: made.append(a) or f"run{len(made)}"))
+    monkeypatch.setattr(v6_api, "_jobs", lambda: SimpleNamespace(submit=lambda rid, *a: (sent.append(rid), state.update({rid: {"status": "queued"}})), snapshot=state.get))
+    assert v6_api.usecase_run() == {"run_id": "run1"} and v6_api.usecase_run() == {"run_id": "run1", "running": True}
+    state["run1"]["status"] = "done"
+    assert v6_api.usecase_run() == {"run_id": "run2"} and sent == ["run1", "run2"]

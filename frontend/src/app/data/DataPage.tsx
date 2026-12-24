@@ -92,7 +92,7 @@ function More({ at, empty, busy, onJob }: { at: string; empty: boolean; busy: bo
   );
 }
 
-function Details({ at, rows, onJob }: { at: string; rows: Row[]; onJob: (id: string) => void }) {
+function Details({ at, rows, busy, onJob }: { at: string; rows: Row[]; busy: boolean; onJob: (id: string) => void }) {
   const chains = rows.filter((r) => r.options);
   return (
     <div className="folds" key={at}>
@@ -102,7 +102,7 @@ function Details({ at, rows, onJob }: { at: string; rows: Row[]; onJob: (id: str
       <Fold plain q="Every stored dataset, with its version" open={at === "datasets"} testid="details-datasets"><Datasets /></Fold>
       <Fold plain q="How complete the minute prices are" open={at === "bars"} testid="details-bars"><div className="lab"><Bars /></div></Fold>
       <Fold plain q="Every source of option history that was found, and what was checked here" open={at === "sources"} testid="details-sources"><Marketplace onJob={onJob} /></Fold>
-      <Fold plain q="The first question Strata was built for, priced on what is stored" open={at === "usecase"} testid="details-usecase"><div className="lab"><UseCase onJob={onJob} /></div></Fold>
+      <Fold plain q="The first question Strata was built for, priced on what is stored" open={at === "usecase"} testid="details-usecase"><div className="lab"><UseCase onJob={onJob} busy={busy} /></div></Fold>
       <Fold plain q="Simulated symbols, for testing the software" open={at === "sandbox"} testid="details-sandbox"><DemoForm onJob={onJob} /></Fold>
     </div>
   );
@@ -171,7 +171,7 @@ export default function DataPage() {
             <BulkImportPanel onJob={setJobId} />
           </div>
         )}
-        {part === "details" && <Details at={at} rows={rows} onJob={setJobId} />}
+        {part === "details" && <Details at={at} rows={rows} busy={busy || (!!jobId && !job)} onJob={setJobId} />}
       </div>
     </div>
   );

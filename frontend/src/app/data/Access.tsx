@@ -3,13 +3,16 @@
    Strata was built for, and how complete the minute prices are. */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check, KeyRound, Loader2, Play, RefreshCw, ShieldAlert } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
+import { readNumber } from "@/lib/typed";
 import { Callout, Skeleton } from "@/pages/lab/bits";
 import { CoverageHero } from "@/pages/lab/Coverage";
+import { date } from "@/pages/v12/format";
+import { difference, type Day } from "./first";
 
 const CLASS_TONE: Record<string, string> = { ok: "text-up", authentication: "text-down", entitlement: "text-warn", plan: "text-warn", not_found: "text-warn", rate_limit: "text-warn", empty: "text-warn", bad_request: "text-down", server: "text-down", network: "text-down" };
 
@@ -94,22 +97,27 @@ export function Access({ onJob }: { onJob: (id: string) => void }) {
   );
 }
 
-export function UseCase({ onJob }: { onJob: (id: string) => void }) {
+export function UseCase({ onJob, busy }: { onJob: (id: string) => void; busy: boolean }) {
   const q = useQuery({ queryKey: ["usecase"], queryFn: () => api.get<any>("/api/research/usecase"), refetchInterval: 15000 });
-  const run = useMutation({ mutationFn: () => api.post<{ run_id: string }>("/api/research/usecase"), onSuccess: (r) => { onJob(r.run_id); toast.message("Recomputing from the stored observations"); }, onError: (e: any) => toast.error(e.message) });
+  const run = useMutation({ mutationFn: () => api.post<{ run_id: string }>("/api/research/usecase"), onSuccess: (r) => { setAsked(true); onJob(r.run_id); }, onError: (e: any) => toast.error(e.message) });
+  const [asked, setAsked] = useState(false);     // this part's own run is on its way: said here, where it was pressed
+  useEffect(() => { if (!busy) setAsked(false); }, [busy]);
+  const going = run.isPending || (asked && busy);
   const [pick, setPick] = useState(3);
   if (q.isLoading) return <Skeleton className="h-40" />;
   const u = q.data || {};
   const ths: any[] = u.thresholds || [];
   const cur = ths.find((t) => t.threshold_pct === pick) || ths[0];
   const all = cur?.periods?.[0];
+  const apart: Day[] = (cur?.sessions ?? []).filter((d: Day) => d.agree === false && d.engine && d.reference);
   return (
     <div data-testid="usecase">
       <div className="flex flex-wrap items-start gap-3">
         <blockquote className="min-w-0 flex-1 border-l-2 border-accent/60 pl-3 text-[13.5px] soft">{u.sentence || "Buy ATM SPY 0DTE calls at 6:30 AM Pacific, targeting a 1% increase in SPY, only on days when SPY fell at least 3% the previous trading day."}</blockquote>
-        <button className="btn sm" disabled={run.isPending} onClick={() => run.mutate()} data-testid="run-usecase">{run.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />}{ths.length ? "Recompute" : "Compute it"}</button>
+        <button className="btn sm" disabled={run.isPending || busy} onClick={() => run.mutate()} data-testid="run-usecase">{going ? <Loader2 className="animate-spin" /> : <RefreshCw />}{going ? "Calculating…" : ths.length ? "Calculate it again" : "Calculate it"}</button>
       </div>
-      {!ths.length && <Callout tone="info" className="mt-3" title="Not computed on this installation yet">It reads only what is stored here: the daily record for the signal, stored option observations for the fills.</Callout>}
+      {going && <p className="mt-2 text-xs dim" role="status" data-testid="usecase-running">It is calculated twice, by two programs, from the prices stored here. {ths.length ? "The new figures take the place of these when it is done." : "The figures stand here when it is done."}</p>}
+      {!ths.length && !going && <Callout tone="info" className="mt-3" title="Not computed on this installation yet">It reads only what is stored here: the daily record for the signal, stored option observations for the fills.</Callout>}
       {cur && all && (
         <>
           <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-xs dim">After a fall of at least</span>{ths.map((t) => <button key={t.threshold_pct} className={cn("chip", cur.threshold_pct === t.threshold_pct && "on")} onClick={() => setPick(t.threshold_pct)}>{t.threshold_pct}%</button>)}{u.run_at && <span className="ml-auto text-xs dim">computed {ago(u.run_at)}</span>}</div>
@@ -127,9 +135,15 @@ export function UseCase({ onJob }: { onJob: (id: string) => void }) {
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             <div className="card px-4 py-3"><div className="text-xs dim">Signal: plain arithmetic vs the engine</div><div className={cn("mt-1 text-[15px] font-medium", cur.lists_identical ? "text-up" : "text-down")}>{cur.lists_identical ? "identical lists" : "the lists differ"}</div><div className="mt-0.5 text-xs dim">{cur.qualifying.toLocaleString()} sessions each way</div></div>
-            <div className="card px-4 py-3"><div className="text-xs dim">Fills: engine vs an independent recomputation</div><div className={cn("mt-1 text-[15px] font-medium", cur.counts?.disagree ? "text-down" : "text-up")}>{cur.counts?.agree ?? 0} of {(cur.counts?.agree ?? 0) + (cur.counts?.disagree ?? 0)} agree</div><div className="mt-0.5 text-xs dim">entry, exit, fees and P&amp;L recomputed from raw observations</div></div>
+            <div className="card px-4 py-3" data-testid="usecase-twice"><div className="text-xs dim">Trades: the engine and a second calculation of its own</div><div className={cn("mt-1 text-[15px] font-medium", cur.counts?.disagree ? "text-warn" : "text-up")}>{cur.counts?.disagree ? `${cur.counts.agree ?? 0} of ${(cur.counts.agree ?? 0) + cur.counts.disagree} are the same` : cur.counts?.agree ? "all the same" : "none to compare"}</div><div className="mt-0.5 text-xs dim">{cur.counts?.disagree ? "the others are listed below" : "bought, sold, fees and money, worked out again from the stored prices"}</div></div>
             <div className="card px-4 py-3"><div className="text-xs dim">The sentence vs a hand-written configuration</div><div className={cn("mt-1 text-[15px] font-medium", cur.from_sentence_identical ? "text-up" : "text-down")}>{cur.from_sentence_identical ? "the same configuration" : "they differ"}</div><div className="mt-0.5 text-xs dim">what the built-in reader produced from the words</div></div>
           </div>
+          {apart.length > 0 && (
+            <div className="mt-3 text-[13px]" data-testid="usecase-differences">
+              <p className="soft">On {apart.length === 1 ? "one day" : `${apart.length} days`} the two calculations made different trades. An option does not trade every minute: the second calculation takes its last trade while that is at most five minutes old, Strata waits for the next one. Times are New York time.</p>
+              <ul className="mt-1.5 flex flex-col gap-1.5">{apart.map((d) => <li key={d.date}><b>{date(d.date)}</b> {difference(d)}</li>)}</ul>
+            </div>
+          )}
           <ul className="mt-3 flex flex-col gap-1 text-xs dim">{(u.notes || []).map((n: string, i: number) => <li key={i}>· {n}</li>)}</ul>
         </>
       )}
@@ -179,7 +193,7 @@ export function Bars() {
     without a budget typed here, and never more than it. */
 export function Quotes({ onJob }: { onJob: (id: string) => void }) {
   const q = useQuery({ queryKey: ["databento-access"], queryFn: () => api.get<any>("/api/data/access/databento"), retry: false });
-  const [budget, setBudget] = useState("");
+  const [budget, setBudget] = useState(""), sum = readNumber(budget, { above: 0 });
   const run = useMutation({ mutationFn: (b: number) => api.post<{ id: string }>("/api/data/access/databento", { budget_usd: b, sessions: 20, symbol: "SPY" }), onSuccess: (r) => onJob(r.id), onError: (e: any) => toast.error(e.message) });
   const d = q.data;
   if (!d) return <div className="text-[13px] dim">Loading…</div>;
@@ -203,8 +217,9 @@ export function Quotes({ onJob }: { onJob: (id: string) => void }) {
             <span className="text-xs dim">metadata only: the key, the dataset, its date range and the provider's own price for a small sample</span>
           </div>
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <label className="flex items-center gap-1.5 text-xs dim">Budget for the sample, in dollars<input className="field !h-7 !w-24" inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0" aria-label="Budget in dollars" /></label>
-            <button className="btn sm" disabled={run.isPending || !(Number(budget) > 0)} onClick={() => run.mutate(Number(budget))} data-testid="databento-sample">Download the sample within this budget</button>
+            <label className="flex items-center gap-1.5 text-xs dim">Budget for the sample, in dollars<input className="field !h-7 !w-24" inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} aria-invalid={(budget.trim() !== "" && !sum.ok) || undefined} placeholder="0" aria-label="Budget in dollars" /></label>
+            <button className="btn sm" disabled={run.isPending || !sum.ok} onClick={() => sum.ok && run.mutate(sum.value)} data-testid="databento-sample">Download the sample within this budget</button>
+            {budget.trim() !== "" && !sum.ok && <span className="text-xs text-warn" role="alert">The budget: {sum.why}</span>}
             <span className="text-xs dim">{quote ? `the provider quoted: ${quote.detail}` : "run the free checks first to see the quoted price"}. Nothing is requested unless the budget covers the quote.</span>
           </div>
         </>

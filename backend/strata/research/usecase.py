@@ -156,6 +156,37 @@ def _brief(t: dict) -> dict:
             "legs": [{"right": l["right"], "strike": l["strike"], "expiration": l["expiration"], "entry_price": l["entry_price"], "exit_price": l.get("exit_price"), "price_source": l.get("price_source")} for l in t["legs"]]}
 
 
+def _settled_by_hand(t: dict, close: float | None) -> dict:
+    """A position that found no later trade to be closed at is held until its option ends, at the close of the same day: the option is then worth what
+    the share's closing price is above (a put: below) its strike, and no commission is paid for that. Worked out here from the daily close alone."""
+    if close is None:
+        return {}
+    ends = [max(0.0, (close - l["strike"]) * (1 if l["right"] == "C" else -1)) for l in t["legs"]]
+    left = sum(e - l["entry_price"] for l, e in zip(t["legs"], ends)) * 100 - t["fees"]
+    return {"pnl": round(left, 2), "legs": [{**l, "exit_price": round(e, 4)} for l, e in zip(t["legs"], ends)], "settled": True}
+
+
+def held_to_the_end(t: dict, day: str) -> bool:
+    """Whether a trade ended with its option, at the close of the day it was opened, and was not closed at a price before that."""
+    if t["exit_reason"] == "open" or t.get("settled"):
+        return True
+    ends = cal.session_close_time(date.fromisoformat(day))
+    return bool(t["exit_time"]) and str(t["exit_time"])[11:16] == ends.strftime("%H:%M") and all(str(l["expiration"])[:10] == day for l in t["legs"])
+
+
+def same_trade(e: dict, r: dict, day: str) -> bool:
+    """Whether two calculations made the same trade: bought alike, and either closed alike or both held to the end with the same money. What each
+    calls such an end (a rule that waited for a price, an open position) is a name, not a difference."""
+    if e["entry_time"] != r["entry_time"] or abs(e["pnl"] - r["pnl"]) > 0.01:
+        return False
+    if [(l["right"], l["strike"], round(l["entry_price"], 4)) for l in e["legs"]] != [(l["right"], l["strike"], round(l["entry_price"], 4)) for l in r["legs"]]:
+        return False
+    if held_to_the_end(e, day) and held_to_the_end(r, day):
+        return True
+    return (e["exit_time"] == r["exit_time"] and e["exit_reason"] == r["exit_reason"]
+            and [round(l["exit_price"] or 0, 4) for l in e["legs"]] == [round(l["exit_price"] or 0, 4) for l in r["legs"]])
+
+
 def acquire(store: MarketStore | None = None, symbol: str = "SPY", thresholds=THRESHOLDS, dtes=(0, 1, 7), source: str = "alpaca", progress=None) -> dict:
     """Download the option trade bars THIS strategy needs from a keyed free source, and nothing else.
 
@@ -207,6 +238,7 @@ def run(store: MarketStore | None = None, symbol: str = "SPY", thresholds=THRESH
     if daily.is_empty():
         raise LookupError(f"no daily prices are stored for {symbol}")
     first, last = daily["date"][0], daily["date"][-1]
+    closes = {d.isoformat(): c for d, c in zip(daily["date"].to_list(), daily["close"].to_list()) if c is not None}
     st = _stored(store, symbol)
     dflt = store.option_dataset(symbol, "trade")
     _default_trade["provider"] = dflt.provider if dflt else None  # among trade-print providers, the dataset the engine uses when none is named
@@ -332,8 +364,9 @@ def run(store: MarketStore | None = None, symbol: str = "SPY", thresholds=THRESH
                 s_row["reference_note"] = f"{it['provider']}: {out['skipped']}"
             e_, r_ = s_row["engine"], s_row["reference"]
             if e_ and r_:
-                same = (e_["entry_time"] == r_["entry_time"] and e_["exit_time"] == r_["exit_time"] and e_["exit_reason"] == r_["exit_reason"] and abs(e_["pnl"] - r_["pnl"]) <= 0.01
-                        and [(l["strike"], round(l["entry_price"], 4), round(l["exit_price"] or 0, 4)) for l in e_["legs"]] == [(l["strike"], round(l["entry_price"], 4), round(l["exit_price"] or 0, 4)) for l in r_["legs"]])
+                if r_["exit_reason"] == "open" and all(str(l["expiration"])[:10] == iso for l in r_["legs"]):
+                    r_ = s_row["reference"] = {**r_, **_settled_by_hand(r_, closes.get(iso)), "outcome_observed": True}
+                same = same_trade(e_, r_, iso)
                 s_row["agree"] = same
                 counts["agree" if same else "disagree"] += 1
             if e_:
@@ -377,7 +410,8 @@ def run(store: MarketStore | None = None, symbol: str = "SPY", thresholds=THRESH
         row["sessions_listed"] = len(row["sessions"])
         row["from_sentence_identical"] = all(s.get("same_from_sentence") is not False for s in sessions)
         rep["thresholds"].append(row)
-    rep["notes"] = ["A session is \"priced\" only when its entry and exit were both taken from stored option observations. Nothing is modelled.",
+    rep["compared"] = 2  # how the two calculations are set beside each other (`same_trade`)
+    rep["notes"] = [PRICED_NOTE,
                     "\"Reference only\" means the independent simulator priced the session from raw observations that the engine does not run: a session a vendor sample covers only in part.",
                     "Whether a 0DTE contract was listed is known only for sessions with a stored end-of-day chain; elsewhere it is not established.",
                     "A session two providers hold is priced from each of them separately, and the two trades are compared: neither is used to fill the other.",
@@ -439,10 +473,28 @@ def _period(sessions: list[dict], label: str, a: date, b: date) -> dict:
             "missing": sum(1 for s in inside if s["status"] == "no intraday option prices stored")}
 
 
+PRICED_NOTE = ("A session is \"priced\" when the option was bought at a stored price and then either sold at one, or held to the close of its last day, when it is "
+               "worth what the share's closing price makes it worth. Nothing is modelled.")
+
+
 def saved() -> dict | None:
+    """The stored report. One written before `same_trade` called a trade held to the end two different trades because the two calculations name
+    that end differently: it is read by today's rule, and the file stays as it is."""
     from strata.config import get_settings
     f = get_settings().data_dir / "reports" / "usecase.json"
-    return json.loads(f.read_text()) if f.exists() else None
+    if not f.exists():
+        return None
+    rep = json.loads(f.read_text())
+    if rep.get("compared"):
+        return rep
+    for row in rep.get("thresholds") or []:
+        c = row.get("counts") or {}
+        for x in row.get("sessions") or []:
+            if x.get("agree") is False and x.get("engine") and x.get("reference") and same_trade(x["engine"], x["reference"], x["date"]):
+                x["agree"] = True
+                c["agree"], c["disagree"] = c.get("agree", 0) + 1, max(0, c.get("disagree", 0) - 1)
+    rep["notes"] = [PRICED_NOTE if str(n).startswith('A session is "priced" only when') else n for n in rep.get("notes") or []]
+    return rep
 
 
 def render(rep: dict) -> str:
