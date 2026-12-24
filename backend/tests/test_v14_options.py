@@ -568,6 +568,16 @@ def test_a_thinner_ladder_than_the_exchange_lists_gives_no_trade(tmp_path, name)
     assert r["coverage"]["entries_strike_not_stored"] == 1
 
 
+def test_the_note_on_a_gap_says_which_spacing_refused_the_strike(tmp_path):
+    """With 547 and 550 stored and SPY at 548.69, 550 is 1.31 away: less than half of the 3 between them. What refuses it is the dollar that is
+    known to lie between two strikes there. Of another symbol nothing is known but the stored strikes."""
+    note = lambda r: next(n for n in r["notes"] if "falls in a gap of the strikes stored for that session" in n)  # noqa: E731
+    dollar = "near the price of SPY, in the expirations of the coming week, one dollar, because the exchange lists every whole dollar there"
+    assert dollar in note(on_ladder(tmp_path / "SPY", 548.69, [547, 550]))
+    other = note(on_ladder(tmp_path / "XYZ", 548.69, rng(540, 546) + rng(552, 556), symbol="XYZ"))
+    assert "the median distance between neighbouring stored strikes)" in other and "one dollar" not in other
+
+
 WHOLE = {  # the symbol, the days to the expiration, the underlying, the strikes stored, the leg, the strikes that must be traded
     "every dollar": ("SPY", 0, 548.69, rng(540, 560), ATM, None, [549]),
     "the two strikes around the price": ("SPY", 0, 548.69, [548, 549], ATM, None, [549]),

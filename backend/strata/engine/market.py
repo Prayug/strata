@@ -184,7 +184,7 @@ class DayChain:
         Trade bars are downloaded selectively, and a signal later in the day asks for the strikes around ITS price. Those rows are in
         the store when an earlier entry of the same day is worked out, but nobody could have known then where the price would go. An
         entry is therefore offered the contracts that had been asked for by its own minute and no others, exactly as if the later
-        ones were not stored: (None, -1) when none of the session was known yet (V14, defect E3)."""
+        ones were not stored: (None, -1) when none of the session was known yet (V14, defect A1)."""
         si = self.snapshot_at(t)
         late = asked > t
         if not late.any():

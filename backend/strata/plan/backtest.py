@@ -172,7 +172,7 @@ def _coverage(plan: S.Backtest, store) -> dict:
 @dataclass
 class Stored(P.Stored):
     """strata.plan.prices.Stored, and, for the expirations of a session of which every stored contract was first asked for during it
-    (store.INDEX_SCHEMA `asked_ts`), the first second one was. An entry before that second is not offered them (V14, defect E3)."""
+    (store.INDEX_SCHEMA `asked_ts`), the first second one was. An entry before that second is not offered them (V14, defect A1)."""
     later: dict = field(default_factory=dict)  # date -> {days to expiration: second}
 
     def at(self, d: date, minute: int) -> P.Stored:
@@ -1581,7 +1581,7 @@ def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
     """How many of these positions were entered on an option the store holds without saying when it was asked for, where a download
     of whole sessions would not have asked for it: a strike outside the band around the previous close and the open, or an expiration
     more than a week out. Only a question asked at some moment of the day explains such a row, and that moment may lie after the entry
-    (V14, defect E3; rows written since then hold it: store.INDEX_SCHEMA `asked_ts`). A wider archive explains its own strikes: a strike
+    (V14, defect A1; rows written since then hold it: store.INDEX_SCHEMA `asked_ts`). A wider archive explains its own strikes: a strike
     is not doubted when that expiration's stored strikes reach as far from the previous close on the other side too."""
     import polars as pl
     from strata.data.providers.sources import STRIKE_STEP, SourceError, session_strikes
@@ -1952,8 +1952,11 @@ def run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                      "around an earlier price; fetch those contracts and run again to include them.")
     in_gap = sum(x["count"] for x in skipped if x["reason"] == STRIKE_IN_GAP)
     if in_gap:  # V13 fix 4: inside the stored range, but no stored strike near enough; the rule may refuse a strike that exists
+        from strata.data.providers.sources import STRIKE_STEP
+        known = (f"; near the price of {plan.symbol}, in the expirations of the coming week, one dollar, because the exchange lists every whole dollar there"
+                 if plan.symbol in STRIKE_STEP else "")  # V14
         notes.append(f"On {in_gap} of the {len(mlist)} entry moments the strike the plan asks for falls in a gap of the strikes stored for that "
-                     "session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes), "
+                     f"session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes{known}), "
                      "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
                      "than a different contract. On a ladder that mixes spacings (for example $0.50 and $1 strikes) this rule can also refuse a "
                      "strike that is in fact the listed one; those moments are left out, never traded at another strike.")
