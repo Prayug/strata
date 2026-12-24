@@ -423,6 +423,12 @@ def test_nothing_is_told_when_the_disk_does_not_take_it(use, tmp_path, monkeypat
         assert [(r.status_code, r.json()["detail"]["kind"]) for r in said] == [(500, "not_saved")] * 4
         assert c.get(f"{API}/sets/{sid}/rounds/2").json()["state"] == "deciding" and c.get(f"{API}/sets/{sid}").json()["current"] == 2
     assert decide(c, sid, 2, "short").json()["already"] is False and len(c.get(f"{API}/sets").json()["sets"]) == 1
+    c = use(world(tmp_path / "other", days=weekdays()[:5]))
+    lock = tmp_path / "other" / "practice" / ".sets.lock"
+    lock.mkdir(parents=True)  # something else stands where the lock file goes
+    r = c.post(f"{API}/sets", json=ask())
+    lock.rmdir()
+    assert (r.status_code, r.json()["detail"]["kind"]) == (500, "not_saved") and start(c)["current"] == 1
 
 
 def test_a_note_is_dated_and_never_touches_the_thesis(use, tmp_path):
@@ -761,6 +767,33 @@ def test_a_setting_that_cannot_be_used_says_why_beside_its_field(more, field, wo
     refused = c.post(f"{API}/sets", json=ask(count=1, **more))
     assert refused.status_code == 422 and refused.json()["detail"]["problems"] == r["problems"] and not (tmp_path / "practice").exists()
     assert not re.search(r"[\u2014`_{}]|/api|null", r["problems"][0]["message"])
+
+
+def test_settings_the_engine_does_not_take_are_refused_before_a_day_is_drawn(use, tmp_path, monkeypatch):
+    """A round that could never be calculated must not be drawn. The engine's own words can name the contract, so they are not passed on."""
+    from strata.futures import plan as FP
+    c = use(world(tmp_path, days=weekdays()[:5]))
+
+    def refuses(plan, store):
+        assert plan["entry"] == {"type": "at_time", "at": {"clock": "09:35", "zone": "America/New_York"}} and plan["exits"]["stop"] == 20
+        raise FP.PlanError([FP.Problem("exits.stop", f"{CONTRACT} never moved this far on 2025-10-13"), FP.Problem("somewhere.else", CONTRACT)])
+    monkeypatch.setattr(FP, "parse", refuses)
+    r = c.post(f"{API}/sets", json=ask())
+    assert r.status_code == 422 and [p["field"] for p in r.json()["detail"]["problems"]] == ["stop_points", "settings"] and not (tmp_path / "practice").exists()
+    assert CONTRACT not in r.text and "2025" not in r.text
+
+
+def test_a_time_that_fails_on_most_days_is_practised_on_the_others(use, tmp_path):
+    """07:30 in Tokyo is 18:30 in New York the evening before in summer, and 17:30, when the market rests, in winter. What the count promises, the draw keeps."""
+    days = [d for d in weekdays(date(2025, 10, 6), date(2025, 12, 19)) if d not in (date(2025, 11, 27), date(2025, 11, 28))]
+    c = use(world(tmp_path, "asia", days=days))
+    body = ask("asia", 5, at="07:30", warmup_minutes=30, flat_at="12:00")
+    told = c.post(f"{API}/check", json=body).json()
+    summer = [str(d) for d in days if d < date(2025, 11, 3)]
+    assert told["ok"] and told["dates"]["eligible"] == len(summer) == 20 and 2 * len(summer) < len(days)
+    sid = c.post(f"{API}/sets", json=body).json()["id"]
+    dates = [decide(c, sid, n).json() for n in range(1, 6)]
+    assert all(r["date"] in summer and r["trade"] for r in dates) and c.get(f"{API}/sets/{sid}").json()["state"] == "finished"
 
 
 def test_settings_are_completed_and_said_in_money(use, tmp_path):

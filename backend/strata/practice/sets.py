@@ -301,10 +301,11 @@ def options(symbol: str | None = None) -> dict:
 
 
 # ----------------------------------------------------------------------------- a new set
-def _engine_takes(s: dict, prices: bars.Prices) -> None:
-    """The last gate: the futures engine must accept these settings, or no round of the set could ever be calculated. Its own words can name a contract, so they stay here."""
+def _engine_takes(s: dict, prices: bars.Prices, d: date) -> None:
+    """The last gate: the futures engine must accept these settings, or no round of the set could ever be calculated. Asked for one day that can be practised, as every
+    round is later: over the whole history it refuses a time that fails on most days, and those are left out here anyway. Its own words can name a contract, so they stay here."""
     try:
-        FP.parse(outcome.engine_plan(s, json.loads(prices.series)), bars.state()[0])
+        FP.parse(outcome.engine_plan(s, json.loads(prices.series), d), bars.state()[0])
     except FP.PlanError as e:
         places = {"entry": "at", "exits.flat_at": "flat_at", "exits.stop": "stop_points", "exits.targets": "target_points", "size": "contracts",
                   "costs.commission": "commission_per_side", "costs.slippage": "slippage_ticks", "bar_minutes": "bar_minutes"}
@@ -315,11 +316,13 @@ def _engine_takes(s: dict, prices: bars.Prices) -> None:
 
 def create(body: Any) -> dict:
     s, count, order, repeats, given, problems, prices, _ = _asked(body)
-    if not problems and (missing := _no_clock(_pool(prices, s, repeats), s)):
+    u = None if problems else _pool(prices, s, repeats)
+    if u and (missing := _no_clock(u, s)):
         problems.append(missing)
     if problems:
         raise Refusal(422, "bad_settings", problems[0]["message"], problems=problems)
-    _engine_takes(s, prices)
+    if u.eligible:
+        _engine_takes(s, prices, u.eligible[0])
     with keep.alone(root()):
         u = _pool(prices, s, repeats)
         if (short := _too_few(u, count, order, repeats)):
