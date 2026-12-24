@@ -21,6 +21,7 @@ pattern before a path is made from it.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -35,7 +36,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 from strata.plan import compare as CP
 from strata.plan import insight as I
 from strata.plan import words as W
-from strata.plan.toolkit import RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
+from strata.plan.result import plan_json
+from strata.plan.toolkit import PLAN, RESULT_ID, WITHHELD_SUMMARY, _coverage_of, _method_of, _withheld_brief
 
 NY = I.NY
 GROUP_GAP_SECONDS = 30 * 60
@@ -575,11 +577,27 @@ def _public(e: dict) -> dict:
 
 # ----------------------------------------------------------------------------- subtitles: what sets a result apart from its sibling
 _facts_of_file: dict = {}   # path -> (size, mtime, the few facts of a record a subtitle needs)
-_subs: dict = {}            # "key" -> (signature of every record file, {result id: subtitle})
+_subs: dict = {}            # results folder -> (signature of every record file, {result id: subtitle}, {result id: the newest of its plan})
 SUBTITLE_MOST = 4           # phrases in one subtitle; more are counted ("and 2 more")
 MISSING_PART = {"where": "every session (no condition)", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
                 "exits.stop_loss": "no stop", "exits.profit_target": "no profit target", "exits.trailing_stop": "no trailing stop"}
 NY_TIME = re.compile(r"\b(\d{1,2}:\d{2}) New York time")
+
+
+def _plan_key(plan: dict) -> str:
+    """The same text for two results of one plan: the plan as this version writes it (a field added since has its default in both),
+    without the words that say what was assumed. "" for a record without a plan."""
+    if not plan:
+        return ""
+    try:
+        if str(plan.get("kind") or "").startswith("futures"):
+            from strata.futures import plan as FP
+            plan = FP.plan_json(FP._PLAN.validate_python(plan))
+        else:
+            plan = plan_json(PLAN.validate_python(plan))
+    except Exception:  # noqa: BLE001  (a plan this version no longer reads is compared as it was written)
+        pass
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
 
 
 def _record_facts(p: Path, sig) -> dict | None:
@@ -599,7 +617,9 @@ def _record_facts(p: Path, sig) -> dict | None:
     f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
          "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
-         "random_seed": plan.get("seed") if plan.get("direction") == "random" else None}
+         "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
+         "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
+         "code": rec.get("code_fingerprint"), "stored": sig[1]}
     _facts_of_file[str(p)] = (*sig, f)
     return f
 
@@ -690,29 +710,56 @@ def _sibling(me: dict, pool: list[dict]) -> dict | None:
     return best
 
 
-def subtitles() -> dict[str, str]:
-    """{result id: subtitle} of every stored result, worked out again only when a record file was added, changed or removed."""
+def _newer(old: dict, new: dict) -> dict:
+    """What an older result says of the newest one of the same plan: where it is, and what was different when it was calculated."""
+    ways = [f"by engine {new['engine']}"] if new["engine"] and new["engine"] != old["engine"] else []
+    if old["data"] and new["data"] != old["data"]:
+        ways.append("on the data stored by then")
+    if not ways and new["code"] != old["code"]:
+        ways.append("after the code that calculates it had changed")
+    day = _local(new["created"])
+    text = "The same plan was calculated again" + (f" on {I.day_words(day.date().isoformat())}" if day else "") + (f", {' and '.join(ways)}" if ways else "") + "."
+    if new["status"] not in ("confirmed", "empty"):
+        text += " That result is withheld."
+    return {"id": new["id"], "href": f"/r/{new['id']}", "created": new["created"], "status": new["status"], "text": text}
+
+
+def _beside_others() -> tuple[dict[str, str], dict[str, dict]]:
+    """({result id: subtitle}, {result id: the newest result of the same plan, when it is another one}) of every stored result,
+    worked out again only when a record file was added, changed or removed."""
     root = results_dir()
     if not root.is_dir():
-        return {}
+        return {}, {}
     files = [(p, _stat(p)) for p in sorted(root.glob("*.json")) if not p.name.endswith(".head.json")]
     files = [(p, sig) for p, sig in files if sig is not None]
     sig_all = tuple((p.name, *sig) for p, sig in files)
     hit = _subs.get(str(root))
     if hit is not None and hit[0] == sig_all:
-        return hit[1]
+        return hit[1], hit[2]
     facts = [f for p, sig in files if (f := _record_facts(p, sig)) is not None]
-    out = {f["id"]: subtitle_between(f, _sibling(f, facts)) for f in facts}
-    _subs[str(root)] = (sig_all, out)
-    return out
+    subs = {f["id"]: subtitle_between(f, _sibling(f, facts)) for f in facts}
+    newest: dict[str, dict] = {}
+    for f in facts:
+        held = newest.get(f["same"])
+        if f["same"] and (held is None or (f["created"], f["stored"]) > (held["created"], held["stored"])):
+            newest[f["same"]] = f
+    newer = {f["id"]: _newer(f, n) for f in facts if (n := newest.get(f["same"])) is not None and n is not f}
+    _subs[str(root)] = (sig_all, subs, newer)
+    return subs, newer
+
+
+def subtitles() -> dict[str, str]:
+    """{result id: subtitle} of every stored result."""
+    return _beside_others()[0]
 
 
 def _all() -> tuple[list[dict], list[dict]]:
     _await_warm()  # V13 fix9: while the start-up's warm-up fills the memos, wait for it rather than do the same work beside it
     items = [_result_entry(h) for h in heads()] + _db_entries()
-    subs = subtitles()
+    subs, newer = _beside_others()
     for e in items:
-        e["subtitle"] = subs.get(e["_id"], "") if e["kind"] in ("study", "backtest") else ""
+        result = e["kind"] in ("study", "backtest")
+        e["subtitle"], e["newer"] = (subs.get(e["_id"], ""), newer.get(e["_id"])) if result else ("", None)
     groups = _group_all(items)
     items.sort(key=lambda e: (str(e["created"]), e["_id"]), reverse=True)
     return items, groups
@@ -941,13 +988,14 @@ def _exit_kinds(rec: dict, trades: list[dict]) -> list[dict]:
 
 
 def result_view(rid: str) -> dict:
-    """GET /api/lib/results/{id}: ResultView (CONTRACT C), with `stale` (V13 staleness contract, worked out now) and
-    `asked_again` (each later identical request answered from this stored record; the record itself is unchanged)."""
+    """GET /api/lib/results/{id}: ResultView (CONTRACT C), with `stale` (V13 staleness contract, worked out now), `asked_again`
+    (each later identical request answered from this stored record; the record itself is unchanged) and `newer` (the newest result
+    of the same plan when it is another one: {"id", "href", "created", "status", "text"}, else null; library entries have it too)."""
     rec, derived = _cached(rid)
     if "view" not in derived:
         derived["view"] = _base_view(rec)
     return {**derived["view"], "neighbours": _neighbours(rid), "stale": stale_of(rid, rec), "asked_again": _asked_again(rid),
-            "subtitle": subtitles().get(rid, ""), "batch": batch_view(rec)}
+            "subtitle": subtitles().get(rid, ""), "newer": _beside_others()[1].get(rid), "batch": batch_view(rec)}
 
 
 COMPARE_MOST = 12  # a comparison takes 2 to 12 backtests (plan/compare.py)

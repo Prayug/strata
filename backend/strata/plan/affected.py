@@ -191,6 +191,12 @@ def _spans_sessions(rec: dict) -> bool | None:
         return None
 
 
+def _block_range(rec: dict) -> bool:
+    """review2 E2-7 (engine 7.3.0): a study that gives a range from blocks of weeks as engines 7.2.1 to 7.2.4 worked it out."""
+    import json
+    return "cluster-robust" in json.dumps(rec.get("figures") or {})
+
+
 def _small_counts(rec: dict) -> bool | None:
     m = (rec.get("figures") or {}).get("measure") if isinstance(rec.get("figures"), dict) else None
     if not isinstance(m, dict) or m.get("type") != "frequency":
@@ -771,6 +777,10 @@ FIXES: tuple[Fix, ...] = (
     Fix("review2-E2-3", "7.2.4", ("backtest",), lambda rec: rec.get("status") == "withheld" and _shares(rec) and "was already met at" in _failures(rec),
         "It was withheld because the check of a late target or stop left the position's shares out. They are counted now, so running it again "
         "can confirm it.", changes="recheck"),
+    # 7.3.0 (V14)
+    Fix("review2-E2-7", "7.3.0", ("study",), _block_range,
+        "Its 95% range is 3 to 6% too narrow: an outcome that spans several sessions is shared by the weeks next to each other, and that part was "
+        "left out. Its counts and averages do not change."),
     # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md); these are the only entries a futures record is tested against
     Fix("futures-F1", "7.2.1", ("future",), _futures_loss_limit_overnight,
         "Its daily loss limit now counts a trade carried overnight against the trade date it is in, so trades and figures can differ."),

@@ -1052,3 +1052,139 @@ def test_fetching_what_a_result_is_missing_is_named_by_the_plan(tmp_path, monkey
     standing["stored_since"] = True
     plan_api.plan_result_fill("0123456789ab")
     assert started == ["Fetch 12 missing contract-days, then run again: SPY: Same-day ATM call, 10:00 to 15:55", "Run again with the prices it was missing: SPY: Same-day ATM call, 10:00 to 15:55"]
+
+
+# ----------------------------------------------------------------------------- one plan calculated more than once (A8), and the version that says so
+def test_the_history_of_the_version_starts_with_the_present_one_and_every_correction_names_a_version_in_it():
+    import re
+
+    from strata import config
+    versions = re.findall(r"^# (\d+\.\d+\.\d+): ", Path(config.__file__).read_text(), re.M)
+    number = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
+    assert versions[0] == config.ENGINE_VERSION == "7.3.0" and versions == sorted(versions, key=number, reverse=True)
+    assert {f.fixed_in for f in AF.FIXES} <= set(versions)
+
+
+def stored_at(tk, rid: str, created: str, **more) -> None:
+    """The stored record and its listing entry as if they had been made at that time (the test's own folder only)."""
+    edit_record(tk, rid, created=created, **more)
+    head = tk.results.root / f"{rid}.head.json"
+    head.write_text(json.dumps({**json.loads(head.read_text()), "created": created, **{k: v for k, v in more.items() if k in ("status", "engine_version")}}))
+    L.clear_cache()
+
+
+def newer_of(rid: str) -> dict | None:
+    entry = next(e for e in L.entries(kind="result")["entries"] if e["ref"] == f"result:{rid}")
+    assert L.result_view(rid)["newer"] == entry["newer"], "the list and the page say the same"
+    return entry["newer"]
+
+
+def test_the_older_result_of_a_plan_calculated_again_names_the_newer_one(kit, monkeypatch):
+    old = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    other = kit.call("run_study", {"plan": closed(0, 48)})["result_id"]
+    assert newer_of(old) is None and newer_of(other) is None
+    monkeypatch.setattr(T, "_CODE_AT_IMPORT", "another-code")  # what a change of the calculation's sources does
+    new = kit.call("run_study", {"plan": {**closed(0, 49), "assumptions": ["No period was given."]}})["result_id"]
+    assert new != old
+    stored_at(kit, old, "2026-12-01T15:00:00+00:00")
+    stored_at(kit, new, "2026-12-03T15:00:00+00:00")
+    got = newer_of(old)
+    assert (got["id"], got["href"], got["created"], got["status"]) == (new, f"/r/{new}", "2026-12-03T15:00:00+00:00", "confirmed")
+    assert got["text"] == "The same plan was calculated again on 3 Dec 2026, after the code that calculates it had changed."
+    assert newer_of(new) is None and newer_of(other) is None
+
+
+def test_what_differs_between_two_results_of_one_plan_is_said(kit):
+    old = kit.call("run_study", {"plan": PLAN})["result_id"]
+    put_daily(kit.store, 70)
+    new = kit.call("run_study", {"plan": PLAN})["result_id"]
+    assert new != old
+    stored_at(kit, old, "2026-12-01T15:00:00+00:00")
+    stored_at(kit, new, "2026-12-03T15:00:00+00:00")
+    assert newer_of(old)["text"] == "The same plan was calculated again on 3 Dec 2026, on the data stored by then."
+    stored_at(kit, old, "2026-12-01T15:00:00+00:00", engine_version="7.2.4")
+    assert newer_of(old)["text"] == f"The same plan was calculated again on 3 Dec 2026, by engine {AF.current()} and on the data stored by then."
+    stored_at(kit, new, "2026-12-03T15:00:00+00:00", status="withheld")
+    got = newer_of(old)
+    assert got["status"] == "withheld" and got["text"].endswith("by then. That result is withheld.")
+
+
+def test_of_three_results_of_one_plan_both_older_ones_name_the_newest(kit, monkeypatch):
+    ids = []
+    for i, code in enumerate(("one", "two", "three")):
+        monkeypatch.setattr(T, "_CODE_AT_IMPORT", code)
+        ids.append(kit.call("run_study", {"plan": closed(0, 49)})["result_id"])
+        stored_at(kit, ids[-1], f"2026-12-0{i + 1}T15:00:00+00:00")
+    assert len(set(ids)) == 3
+    assert [newer_of(i) and newer_of(i)["id"] for i in ids] == [ids[2], ids[2], None]
+
+
+def test_an_older_futures_result_names_the_newer_one_of_its_plan(tmp_path, monkeypatch):
+    tk, put = _futures_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    from tests.test_v13_futures_plan_tools import ST
+    old = tk.call("run_study", {"plan": ST})["result_id"]
+    put(12)
+    new = tk.call("run_study", {"plan": ST})["result_id"]
+    assert new != old
+    stored_at(tk, old, "2026-12-08T15:00:00+00:00")
+    stored_at(tk, new, "2026-12-15T15:00:00+00:00")
+    assert newer_of(old)["id"] == new and newer_of(new) is None
+
+
+# ---- the range of an outcome that spans several sessions (E2-7, account A9)
+def test_the_range_from_blocks_of_weeks_has_the_spread_the_average_really_has():
+    """Every session's value is the sum of the next `span` daily moves, so the true spread of their average is known exactly. The
+    expected squared standard error is worked out from the function itself: it is a quadratic form of the values, so its expectation is the
+    sum of what it gives for each principal part of them."""
+    from scipy.stats import t as student
+
+    from strata.plan import stats as PS
+    for span, weeks, blocks in ((2, 2, 30), (5, 3, 30), (10, 6, 20)):
+        assert PS.block_weeks(span) == weeks
+        n = 5 * weeks * blocks
+        days, d = [], date(2000, 1, 3)
+        while len(days) < n:
+            days += [d.isoformat()] if d.weekday() < 5 else []
+            d += timedelta(days=1)
+        lag = np.abs(np.subtract.outer(np.arange(n), np.arange(n)))
+        shared = np.maximum(span - lag, 0).astype(float)  # the moves two sessions' outcomes have in common, each of variance 1
+        true = shared.sum() / n ** 2
+        size, part = np.linalg.eigh(shared)
+        expected = 0.0
+        for k in range(n):
+            if size[k] > 1e-9:
+                r = PS.block_mean_interval([float(x) for x in part[:, k]], days, span)
+                assert r["blocks"] == blocks
+                if r["low"] is not None:
+                    expected += size[k] * ((r["high"] - r["low"]) / 2 / student.ppf(0.975, blocks - 1)) ** 2
+        assert expected / true == pytest.approx(1.0, abs=0.01), (span, expected / true)
+
+
+LATER = {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "close", "day": 5}, "op": ">", "right": "close"}}
+RANGE_SAID = ("Its 95% range is 3 to 6% too narrow: an outcome that spans several sessions is shared by the weeks next to each other, and that part was "
+              "left out. Its counts and averages do not change.")
+
+
+def test_a_stored_range_from_blocks_of_weeks_is_told_that_it_was_too_narrow(tmp_path):
+    s = MarketStore(tmp_path / "market")
+    s.upsert_symbol(SymbolMeta(symbol=SYM, name="synthetic fixture", has_options=False))
+    many = [d for d in (date(2022, 1, 3) + timedelta(days=i) for i in range(560)) if cal.is_trading_day(d)]
+    rng = np.random.default_rng(4)
+    c = 100 + np.cumsum(rng.standard_normal(len(many)) * 0.3)
+    o = np.r_[100.0, c[:-1]]
+    s.write_daily(SYM, pl.DataFrame({"date": many, "open": o, "high": np.maximum(o, c) + 0.1, "low": np.minimum(o, c) - 0.1, "close": c, "volume": np.full(len(many), 1e6)}), provider="import")
+    s.rebuild_manifest(SYM)
+    tk = T.Toolkit(store=s, results=tmp_path / "plan_results", runner=Inline(s.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    five = tk.call("run_study", {"plan": {**PLAN, "measure": LATER}})
+    one = tk.call("run_study", {"plan": PLAN})
+    few = tk.call("run_study", {"plan": {**PLAN, "measure": LATER, "period": {"start": many[0].isoformat(), "end": many[60].isoformat()}}})
+    held = {k: json.dumps(tk.results.load(v["result_id"])["figures"]) for k, v in (("five", five), ("one", one), ("few", few))}
+    assert "interval_method" in held["five"] and "interval_method" not in held["one"] and "interval_method" not in held["few"], "the last has too few weeks for a range"
+    assert all(stale_now(tk, x["result_id"]) is None for x in (five, one, few))
+    for x in (five, one, few):
+        edit_record(tk, x["result_id"], engine_version="7.2.4")
+    got = stale_now(tk, five["result_id"])
+    assert got["level"] == "affected" and RANGE_SAID in got["reasons"]
+    for x in (one, few):
+        assert stale_now(tk, x["result_id"])["level"] == "older" and RANGE_SAID not in stale_now(tk, x["result_id"])["reasons"]
