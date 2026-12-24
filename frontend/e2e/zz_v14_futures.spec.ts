@@ -108,7 +108,7 @@ test("the trades of those levels add up to the cent, and the bar that cannot tel
   await ask(page, "/futures?do=test");
   await says(page, "result-lead", "It lost $447.50 after costs on 5 trades.");
   await says(page, "result-second", "It was already losing $380.00 before any cost; costs added $67.50.");
-  await says(page, "result-why", "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is $757.50, so these bars cannot say whether it makes or loses money.");
+  await says(page, "result-why", "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is $757.50, so these bars cannot say whether it makes or loses money. It covers too few days to tell this from luck.");
   expect(await cells(page, "trade-row")).toEqual(["Fri 4 Dec 2026 closed at 16:00 -$14.50", "Thu 3 Dec 2026 stop 09:36 -$409.50", "Wed 2 Dec 2026 stop 09:50 -$409.50", "Tue 1 Dec 2026 stop 09:50 -$409.50", "Mon 30 Nov 2026 target 10:11 +$795.50"]);
   // 20,000 dollars of nothing: 5 trades, 9 stepped fills of $5 (the target is filled at its price) and 10 commissions of $2.25
   await expect(page.getByTestId("futures-money")).toHaveText("Before costs -$380.00 slippage -$45.00 commissions -$22.50 after costs -$447.50 1 contract a trade, $20 a point.");
@@ -121,7 +121,7 @@ test("a coin flip with its seed, and the micro contract at a tenth of the size",
   await ask(page, "/futures?do=test&side=random&seed=1");
   await says(page, "result-lead", "A coin flip made $757.50 after costs on 5 trades.");
   await says(page, "result-second", "Before costs it made $820.00; costs took $62.50.");
-  await says(page, "result-why", "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is $1,962.50.");
+  await says(page, "result-why", "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is $1,962.50. It covers too few days to tell this from luck.");
   expect((await cells(page, "trade-row")).map((r) => r.split(" ")[4])).toEqual(["long", "long", "short", "long", "long"]);
   // half a cent short of nothing: -$48.50 is one amount on this page, in every place that has no room for the cents
   await ask(page, "/futures?symbol=MNQ&do=test");
@@ -137,6 +137,7 @@ test("each end of a range is counted over the days, and a session that is not st
   await says(page, "result-why", "These days are too few to say whether the difference is more than chance.");
   await ask(page, "/futures?do=sessions");
   await says(page, "result-lead", "NQ moves most in the New York morning: 51 points from high to low on an average day, against 2 in the New York afternoon.");   // (61 + 61 + 61 + 70 + 2) / 5
+  await says(page, "result-why", "These days are too few to say whether the difference is more than chance.");
   await expect(page.getByTestId("result-second")).toContainText("Asia and London could not be compared: no complete session of them is stored.");
 });
 

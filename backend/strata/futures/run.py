@@ -445,6 +445,8 @@ def _headline(rec: dict) -> str:
                             f"below; mean change {_num(v.get('mean_change_points'))} points ({v.get('dates')} dates)")
         rk = f.get("ranked_by_mean_range_points")
         lead = f"Largest mean range first: {', '.join(_WINDOW_WORD.get(x, x) for x in rk)}. " if isinstance(rk, list) and len(rk) > 1 else ""
+        from strata.futures.words import not_told_apart
+        lead += f"{x} " if lead and (x := not_told_apart(rec)) else ""
         return lead + "; ".join(bits) + "." if bits else f"Sessions over {used} trade dates: see figures."
     if m == "session_conditional":
         return (f"On {f.get('dates')} qualifying dates the later window rose on {_pct(f.get('then_up_percent'))}, mean change {_num(f.get('then_mean_change'))} points.")

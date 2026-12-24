@@ -528,3 +528,103 @@ def test_a_range_on_which_the_two_calculations_differ_withholds_the_result(tmp_p
     assert ran(TEN_UP, m)["status"] == "confirmed"
     monkeypatch.setattr(studies_ref, "exact_ranges", lambda rows, plan: {"target_first_percent": [80.0, 100.0]})
     assert ran(TEN_UP, m)["status"] == "withheld"
+
+
+# ----------------------------------------------------------------------------- parts of the day that move alike
+def windows_of(tmp_path, morning: list[int], afternoon: list[int], measure: dict, n=20) -> dict:
+    """On trade date k the price goes `morning[k]` points up and back at 10:00 and `afternoon[k]` at 14:00 (in turn); else a point up and one down, so
+    that the high to low of a window is one more."""
+    ds = days("2026-10-05", "2026-12-04")[:n]
+    up = lambda x: (21000.0, 21000.0 + x, 21000.0, 21000.0)  # noqa: E731
+    r = ran(study(measure), of_bars(tmp_path, (5, drawn(ds, {str(d): {"10:00": up(morning[k % len(morning)]), "14:00": up(afternoon[k % len(afternoon)])} for k, d in enumerate(ds)}))))
+    assert r["status"] == "confirmed"
+    return r
+
+
+TWO = {"type": "sessions", "windows": ["ny_morning", "ny_afternoon"]}
+UNSURE = "Which of the two moves more is not certain: the difference can be chance."
+
+
+def test_two_sessions_that_move_alike_are_not_said_to_differ(tmp_path):
+    from strata.plan import library
+    r = windows_of(tmp_path, [30, 50], [50, 28], TWO)     # 41 points on average against 40, and on every second day the other way round
+    said = words.conclusion(r)
+    assert said["lead"] == "On an average day NQ moved 41 points from high to low in the New York morning and 40 in the New York afternoon."
+    assert said["why"].startswith(UNSURE) and "the size of the move differs" not in said["why"]
+    assert library._lead_of(r) == said["lead"]            # the Library's list leads with the same words
+    assert UNSURE in R.headline(r)                        # and so does the line the assistant reads
+    r = windows_of(tmp_path / "b", [60, 80], [30, 28], TWO)
+    said = words.conclusion(r)
+    assert said["lead"] == "NQ moves most in the New York morning: 71 points from high to low on an average day, against 30 in the New York afternoon."
+    assert "not certain" not in (said["why"] or "") and "not certain" not in R.headline(r)
+
+
+def test_of_three_sessions_the_two_that_move_alike_stand_against_the_one_that_does_not(tmp_path):
+    r = windows_of(tmp_path, [30, 50], [50, 28], {"type": "sessions", "windows": ["london", "ny_afternoon", "ny_morning"]})
+    said = words.conclusion(r)
+    assert said["lead"] == "On an average day NQ moved 41 points from high to low in the New York morning and 40 in the New York afternoon, against 2 in London."
+    assert said["why"].startswith(UNSURE)
+
+
+def test_one_session_alone_does_not_move_most(tmp_path):
+    r = windows_of(tmp_path, [30, 50], [50, 28], {"type": "sessions", "windows": ["ny_morning"]})
+    assert words.conclusion(r)["lead"] == "On an average day NQ moved 41 points from high to low in the New York morning."
+
+
+def test_few_days_are_said_to_be_few_beside_two_sessions(tmp_path):
+    r = windows_of(tmp_path, [60, 80], [30, 28], TWO, n=6)
+    said = words.conclusion(r)
+    assert said["lead"].startswith("NQ moves most in the New York morning: 71 points") and said["why"] == words.NOT_SAID
+
+
+def test_two_sessions_of_one_size_are_said_to_differ_at_most_five_times_in_a_hundred():
+    import numpy as np
+
+    from strata.futures import intervals
+    nr, k = np.random.default_rng(12), 4
+    said = 0
+    for _ in range(300):
+        x = nr.gamma(6, 10, size=(60, 1)) * nr.gamma(20, 1 / 20, size=(60, k))   # four sessions of one size, on wild days and on quiet ones
+        top = int(np.argmax(x.mean(0)))
+        said += any(a[0] > 0 for a in intervals.ahead(x[:, top], np.delete(x, top, 1)))
+    assert said <= 15 + 7   # five in a hundred, and what 300 tries can add to it
+
+
+def test_hours_that_move_alike_are_named_beside_the_one_that_moved_furthest(tmp_path):
+    hours = {"type": "time_profile", "bucket_minutes": 60, "window": {"start": "10:00", "end": "15:00"}}
+    said = words.conclusion(windows_of(tmp_path, [30, 50], [50, 28], hours))
+    assert said["lead"] == "NQ moved furthest in the hour from 10:00 New York, 41 points from high to low on an average day, but one other hour may move as far."
+    assert said["why"] == "The hour from 14:00 is not told apart from it: the difference can be chance."
+    said = words.conclusion(windows_of(tmp_path / "b", [60, 80], [30, 28], hours))
+    assert said["lead"] == "NQ moves most in the hour from 10:00 New York: 71 points from high to low on an average day." and said["why"] is None
+    said = words.conclusion(windows_of(tmp_path / "c", [60, 80], [30, 28], hours, n=6))
+    assert said["lead"].startswith("NQ moves most in the hour from 10:00") and said["why"] == words.NOT_SAID
+
+
+# ----------------------------------------------------------------------------- luck, when a bar was unclear
+def told_of_trades(net, other, unclear, average=None, traded=30, n=30) -> str:
+    """The sentence under a backtest's figures: `net` with the unclear bars counted as stops, `other` with them counted as targets."""
+    return words.conclusion({"status": "confirmed", "kind": "backtest", "symbol": "NQ", "plan": {"direction": "long"}, "intervals": {"average_trade": average} if average else {},
+                             "figures": {"trades": n, "net_pnl": net, "net_pnl_optimistic": other, "ambiguous_trades": unclear, "total_costs": 10.0, "before_costs": net + 10},
+                             "equity": [{"trade_date": f"d{k}", "trades": 1 if k < traded else 0, "realised": 1.0} for k in range(max(traded, 15))]})["why"]
+
+
+LUCK = "The average trade is too close to zero, for how much the trades vary, to tell this from luck."
+
+
+def test_an_unclear_bar_does_not_silence_the_sentence_about_luck():
+    one = "In 1 trade one bar held both the stop and the target. It counts here as a stop; the other way round the result is $3,400."
+    assert told_of_trades(2766.0, 3400.0, 1, [-72.0, 244.0]) == f"{one} {LUCK}"
+    assert told_of_trades(2766.0, 3400.0, 1, None, traded=4) == f"{one} 4 days with a trade are too few to tell this from luck."
+    assert told_of_trades(2766.0, 3400.0, 1, [20.0, 160.0]) == f"{one} The average trade is above zero by more than chance usually gives, in one short stretch of one market."
+    turned = told_of_trades(-500.0, 700.0, 2, [-60.0, 30.0])
+    assert turned.endswith(f"so these bars cannot say whether it makes or loses money. {LUCK}")
+    assert told_of_trades(2766.0, 2766.0, 1, [-72.0, 244.0]) == LUCK     # nothing hangs on the bar: it is not mentioned
+
+
+def test_a_loss_beyond_chance_is_said_with_what_the_unclear_bars_leave_of_it():
+    # 30 trades lose $100 each on average, the range -$150 to -$50; the other way round $90 each, or $20 each
+    assert told_of_trades(-3000.0, -2700.0, 1, [-150.0, -50.0]).endswith("The average trade lost $100.00, further below zero than chance usually gives.")
+    for other in (-600.0, 300.0):
+        said = told_of_trades(-3000.0, other, 5, [-150.0, -50.0])
+        assert said.endswith("As counted here the average trade lost $100.00, further below zero than chance usually gives; the other way round it did not.")

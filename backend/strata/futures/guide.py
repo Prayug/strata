@@ -40,7 +40,8 @@ reversal_to: opposite_extreme|midpoint|distance, reversal:D, start: break_bar (d
 window}; relationship {other, window, lags, rolling_dates}. "entries" is an at_time or every entry. "horizon": {"minutes":n} or
 {"until":M}; neither: the trade date's last bar. Studies include no costs. side "both" gives each side its own figure and interval
 (intervals "target_first_percent:long" and ":short"): report each side first. sessions ranks windows by their range
-("ranked_by_mean_range_points", intervals "mean_range_points:<window>"): a question about which session moves most is the range.
+("ranked_by_mean_range_points", intervals "mean_range_points:<window>"): a question about which session moves most is the range. When
+the headline says which moves more is not certain, do not say that one moves most.
 
 WORKED EXAMPLES (one per kind of question)
 1 Random NQ entries at 06:30 Pacific, 20-point stop, 40-point target:
