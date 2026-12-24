@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { askClaudeCode, useAskStatus, useEntries, useLibraryLive, type Entry } from "@/pages/v12/api";
 import { date, listed } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
@@ -14,6 +15,7 @@ import { AskBox, type AskBoxHandle } from "./AskBox";
 import { useOverview, type Overview } from "./futures/api";
 import { aboutFutures, futuresPlan } from "./futures/read";
 import { Fields, type Field } from "./Fields";
+import { accountOf, accountRow, futuresRow, opens } from "./ready";
 import { useRun } from "./run";
 import { Running } from "./Running";
 import "./home.css";
@@ -47,6 +49,7 @@ export default function Home() {
   const starters = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000 });
   const futures = useOverview();
   const entries = useEntries({ limit: 12, recent: true });
+  const strategies = useEntries({ kind: "backtest", limit: 12, recent: true });      // the newest one can be older than the newest answers of other kinds
   const fresh = useLibraryLive();
   const run = useRun();
   const chosen = useAskStatus().data?.chosen;
@@ -55,12 +58,14 @@ export default function Home() {
   const lines = storedLines(starters.data?.stored, has);
   const none = starters.isSuccess && futures.isFetched && lines.length === 0;
   const recent = (entries.data?.entries ?? []).slice(0, 3);
-  const last = (entries.data?.entries ?? []).find((e) => e.kind === "backtest" && e.status === "confirmed");
+  const tested = (strategies.data?.entries ?? []).filter((e) => e.kind === "backtest" && e.status === "confirmed"), last = tested[0], row = futuresRow(has[0]);
 
   const ask = async (text: string, request: string) => { const r = await askClaudeCode(text, null, request); nav(`/c/${r.conversation}`); };
   // without an assistant a question is read as one of the ready ones, or not at all: where else it could go is the owner's choice
   const read = async (text: string) => {
     setUnread(null);
+    const page = opens(text, tested, has[0]);
+    if (page) { nav(page); return; }
     if (run.running) throw new Error("The question before this one is still being calculated. This one was not started.");
     const b = await api.post<BuiltStarter>("/api/plan/read", { question: text });
     const plan = b.id ? null : futuresPlan(text, futures.data ?? (await futures.refetch()).data);      // or one of the Futures page's own questions
@@ -75,7 +80,7 @@ export default function Home() {
         placeholder="How often did SPY's opening five-minute candle predict the rest of the day?" />
       {run.running === "typed" && <Running />}
       {unread && <p className="who" data-testid="unread">{aboutFutures(unread, futures.data) && (has.length ? <>On <Link to="/futures">Futures</Link> you can ask about {listed(has)} by filling in fields: levels, sessions, breakouts and single trades. </> : <>No futures prices are stored on this Mac yet: <Link to="/futures">Futures</Link> says how to add them. </>)}Others may read it as it is: Claude Code, {chosen ? "once it is signed in and ready" : "if you choose it above"}, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
-      {run.error && <Problem testid="home-run-error">{run.error}</Problem>}
+      {run.at === "typed" && <Problem testid="home-run-error">{run.error}</Problem>}
 
       {none ? <NoData sample={!!futures.data?.sample?.files} /> : lines.length > 0 && (
         <p className="home-data" data-testid="stored-history"><b>Stored on this Mac</b> {lines.join(" · ")}. <Link to="/data">See the data</Link></p>
@@ -103,7 +108,7 @@ export default function Home() {
             <h3>Trade futures history</h3>
             <ul>
               <li className="ready-row">
-                <Link className="q" to="/futures">{has.length ? `Does ${has[0]} go 40 points up before 20 down? Set the levels, the times and the costs yourself.` : "Load a short sample of NQ and ES, then test levels, breakouts and costs on it."}</Link>
+                <Link className="q" to="/futures">{row.question}{row.more && <small>{row.more}</small>}</Link>
                 <Link className="go2" to="/futures">Open Futures</Link>
               </li>
             </ul>
@@ -113,7 +118,7 @@ export default function Home() {
             <ul>
               <li className="ready-row">
                 {last
-                  ? <><Link className="q" to={`/account?backtest=${last.ref.replace("result:", "")}`}>Would “{last.title}” have passed a prop-firm evaluation?</Link><Link className="go2" to={`/account?backtest=${last.ref.replace("result:", "")}`}>Open Account rules</Link></>
+                  ? <><Link className="q" to={accountOf(last)}>{accountRow(last.title)}</Link><Link className="go2" to={accountOf(last)}>Open Account rules</Link></>
                   : <><span className="q off">Test a strategy first; its trades can then be checked against an account's profit target, drawdown and daily limit.</span><span /></>}
               </li>
             </ul>
@@ -142,11 +147,15 @@ function Ready({ s, run }: { s: Starter; run: ReturnType<typeof useRun> }) {
   const [problem, setProblem] = useState<string | null>(null);
   const seq = useRef(0);
   const mine = run.running === s.id;
-  const build = (v: Record<string, any>) => api.post<BuiltStarter>(`/api/plan/starters/${s.id}`, { values: v });
+  const number = (f: Field) => ["percent", "dollars", "points", "int", "number"].includes(f.type);
+  const build = (v: Record<string, any>) => api.post<BuiltStarter>(`/api/plan/starters/${s.id}`, { values: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, s.fields.some((f) => f.key === k && number(f)) ? typedNumber(String(x)) ?? x : x])) });
   const change = async (key: string, value: any) => {
     const v = { ...values, [key]: value };
     setValues(v);
+    if (run.at === s.id) run.clear();
     const n = ++seq.current;       // the answer of an older change never replaces a newer one
+    const off = s.fields.find((f) => number(f) && String(v[f.key] ?? "").trim() && typedNumber(String(v[f.key])) === null);
+    if (off) { setProblem(`${off.label}: ${noNumber(String(v[off.key]))}`); return; }
     try { const b = await build(v); if (n === seq.current) { setQuestion(b.question); setProblem(null); } }
     catch (e) { if (n === seq.current) setProblem((e as Error).message); }
   };
@@ -160,6 +169,7 @@ function Ready({ s, run }: { s: Starter; run: ReturnType<typeof useRun> }) {
           <button className="btn2" onClick={go} disabled={!!run.running || !!problem} data-testid="ready-run">{mine ? "Running…" : s.plans > 1 ? `Run all ${s.plans}` : "Run"}</button>
         </span>
       )}
+      {run.at === s.id && <p className="fld-problem ready-why" role="alert" data-testid="ready-run-error">{run.error}</p>}
       {open && (
         <div className="ready-edit" data-testid="ready-edit">
           <Fields fields={s.fields} values={values} onChange={change} disabled={mine} />
@@ -180,7 +190,7 @@ function NoData({ sample }: { sample: boolean }) {
       <ul>
         {sample && <li><Link className="btn2" to="/futures">Load the futures sample</Link><span>A few months of index futures by the minute, already in your data folder. Nothing is downloaded.</span></li>}
         <li><Link className="btn2" to="/data?tab=free">Get free price history</Link><span>Daily prices, and recent minute bars, of SPY and others from a free source. You see what will be fetched first.</span></li>
-        <li><Link className="btn2" to="/data">Import your own files</Link><span>Files you already have. They stay on this Mac.</span></li>
+        <li><Link className="btn2" to="/data?tab=import">Import your own files</Link><span>Files you already have. They stay on this Mac.</span></li>
       </ul>
     </section>
   );

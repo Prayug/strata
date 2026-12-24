@@ -1,10 +1,10 @@
 /* Knowledge base: every finding recorded by any notebook, searchable. A finding is a statement derived from a
    finished run, with its evidence grade and the reasons for that grade. Nothing here is written by hand or by a
-   language model: an empty knowledge base means no research has finished yet. */
+   language model. Answers given outside the notebooks (Ask, Futures) are results of the Library and leave none here. */
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Library, Loader2, Search, Wrench } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
@@ -54,8 +54,8 @@ export default function Findings() {
     <div className="lab h-full overflow-auto">
       <div className="mx-auto w-full max-w-[980px] px-6 pb-16 pt-8">
         <div className="eyebrow mb-2 flex items-center gap-2"><Library className="size-3.5 text-accent" />Knowledge base</div>
-        <h1 className="!text-[24px]">What your research has established so far</h1>
-        <p className="mt-1.5 max-w-[680px] text-[14px] soft">Every finished analysis leaves a finding here with an evidence grade and the reasons for it. Findings that failed are kept too: knowing what does not hold is half of the record.</p>
+        <h1 className="!text-[24px]">What the notebooks have established so far</h1>
+        <p className="mt-1.5 max-w-[680px] text-[14px] soft">When a notebook has compared a condition with all other days, what it found is kept here, with how strong the evidence is and why. Findings that failed are kept too: knowing what does not hold is half of the record.</p>
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <div className="relative w-72">
@@ -73,7 +73,7 @@ export default function Findings() {
         <div className="mt-5 flex flex-col gap-3" data-testid="findings-list">
           {all.isLoading && <><Skeleton className="h-24" /><Skeleton className="h-24" /></>}
           {all.data && base.length === 0 && (
-            <div className="card"><Empty title={q ? "No finding matches that search" : "No findings yet"} icon={Library}>{q ? "Strata only lists findings that a finished run produced. It does not guess at ones that might exist." : "Ask a market question under Ask, or explore an event under Patterns. When an analysis finishes, its findings are recorded here."}</Empty></div>
+            <div className="card"><Empty title={q ? "No finding matches that search" : "No findings yet"} icon={Library}>{q ? "Strata only lists findings that a finished run produced. It does not guess at ones that might exist." : <>Only the <Link className="lnk" to="/lab">research notebook</Link> writes here. The answers given under Ask and Futures are in the <Link className="lnk" to="/library">Library</Link>.</>}</Empty></div>
           )}
           {rows.map((f) => (
             <article key={f.id} className="card px-4 py-3.5" data-testid="finding">

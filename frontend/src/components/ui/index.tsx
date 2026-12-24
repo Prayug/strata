@@ -9,6 +9,8 @@ import * as TooltipP from "@radix-ui/react-tooltip";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
+import { toast } from "sonner";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { cn } from "@/lib/format";
 
 const button = cva(
@@ -36,16 +38,20 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
   <input ref={ref} className={cn("field", sz === "sm" && "field-sm", p.type === "number" && "num", className)} {...p} />
 ));
 
-/** Number input that tolerates empty / partial edits and commits numbers (or null). */
+/** Number input that tolerates empty / partial edits and commits numbers (or null). A text that is no number changes nothing, not even by the part of it
+    that was one ("1" on the way to "1,5"): it is said when the box is left, and the box shows the value in force again. */
 export function NumInput({ value, onChange, step, min, max, allowNull, className, sz = "md", placeholder, suffix, "aria-label": name }: {
   value: number | null | undefined; onChange: (v: number | null) => void; step?: number; min?: number; max?: number; allowNull?: boolean;
   className?: string; sz?: "sm" | "md"; placeholder?: string; suffix?: string; "aria-label"?: string;
 }) {
   const [text, setText] = React.useState(value === null || value === undefined ? "" : String(value));
+  const [typing, setTyping] = React.useState(false), off = typing && text !== "" && text !== "-" && typedNumber(text) === null;
+  const start = React.useRef(value ?? null);      // what was in force before the box was touched
   React.useEffect(() => {
-    const cur = text === "" ? null : Number(text);
+    if (typing) return;
+    const cur = text === "" ? null : typedNumber(text);
     if (cur !== value) setText(value === null || value === undefined ? "" : String(value));
-  }, [value]); // eslint-disable-line
+  }, [value, typing]); // eslint-disable-line
   return (
     <div className={cn("relative", className)}>
       <input
@@ -56,17 +62,21 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         inputMode="decimal"
         onChange={(e) => {
           const t = e.target.value;
-          setText(t);
-          if (t === "" || t === "-") {
-            if (allowNull && t === "") onChange(null);
+          if (!typing) start.current = value ?? null;
+          setText(t); setTyping(true);
+          const n = t === "" && allowNull ? null : typedNumber(t) ?? start.current;
+          if (n !== null || allowNull) onChange(n);
+        }}
+        aria-invalid={off || undefined}
+        onBlur={() => {
+          setTyping(false);
+          let n = text === "" ? null : typedNumber(text);
+          if (text !== "" && n === null) {      // what is seen is what is used
+            setText(value === null || value === undefined ? "" : String(value));
+            if (typing) toast.error(`${name ? `${name}: ` : ""}${noNumber(text)}${start.current === null ? "" : ` It is still ${start.current.toLocaleString("en-US", { maximumFractionDigits: 6 })}.`}`);
             return;
           }
-          const n = Number(t);
-          if (Number.isFinite(n)) onChange(n);
-        }}
-        onBlur={() => {
-          let n = text === "" ? null : Number(text);
-          if (n !== null && Number.isFinite(n)) {
+          if (n !== null) {
             if (min !== undefined) n = Math.max(min, n);
             if (max !== undefined) n = Math.min(max, n);
             onChange(n);
@@ -77,7 +87,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const s = step ?? 1;
-            const n = (Number(text) || 0) + (e.key === "ArrowUp" ? s : -s);
+            const n = (typedNumber(text) || 0) + (e.key === "ArrowUp" ? s : -s);
             const r = Math.round(n * 1e6) / 1e6;
             setText(String(r));
             onChange(r);
@@ -85,6 +95,7 @@ export function NumInput({ value, onChange, step, min, max, allowNull, className
         }}
       />
       {suffix && <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-2xs text-faint pointer-events-none">{suffix}</span>}
+      {off && <small role="alert" className="absolute left-0 top-full z-20 mt-1 w-max max-w-[260px] border border-warn/50 bg-bg-2 px-2 py-1 text-xs text-warn">{noNumber(text)}</small>}
     </div>
   );
 }

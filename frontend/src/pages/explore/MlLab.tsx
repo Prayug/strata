@@ -9,6 +9,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { JobBar, SyntheticBadge, cancelJob } from "@/components/common";
+import { DayInput } from "@/components/DayInput";
+import { NumInput } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
 import { pp } from "@/lib/lab";
@@ -299,7 +301,7 @@ export default function MlLab() {
                   <select className="field" value={oc.entry} onChange={(e) => setOc((s) => ({ ...s, entry: e.target.value }))} aria-label="Decision time"><option value="close">from the close</option><option value="open">from the open</option></select>
                   <select className="field" value={oc.sessions} onChange={(e) => setOc((s) => ({ ...s, sessions: Number(e.target.value) }))} aria-label="Horizon">{(oc.entry === "open" ? [0, 1, 2, 3, 5, 10] : [1, 2, 3, 5, 10, 20]).map((h) => <option key={h} value={h}>{h === 0 ? "to that close" : `${h} session${h > 1 ? "s" : ""} later`}</option>)}</select>
                   <select className="field" value={oc.direction} onChange={(e) => setOc((s) => ({ ...s, direction: e.target.value }))} aria-label="Direction"><option value="up">price is higher</option><option value="down">price is lower</option></select>
-                  <label className="relative"><input type="number" className="field num" min={0} step={0.25} value={oc.target} onChange={(e) => setOc((s) => ({ ...s, target: Number(e.target.value) }))} aria-label="Target percent" /><span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-faint">% target</span></label>
+                  <label className="relative"><NumInput min={0} step={0.25} value={oc.target} onChange={(v) => setOc((s) => ({ ...s, target: v ?? 0 }))} aria-label="Target percent" /><span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-faint">% target</span></label>
                 </div>
                 <div className="mt-1 text-[11px] dim">{oc.target > 0 ? `Reaches ${oc.target}% ${oc.direction} at any point in the window.` : `Finishes ${oc.direction === "up" ? "above" : "below"} the entry price.`}</div>
               </div>
@@ -323,8 +325,8 @@ export default function MlLab() {
                 ))}
               </div>
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><input type="date" className="field" value={period.start} onChange={(e) => setPeriod((s) => ({ ...s, start: e.target.value }))} /></label>
-                <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><input type="date" className="field" value={period.end} onChange={(e) => setPeriod((s) => ({ ...s, end: e.target.value }))} /></label>
+                <label className="flex flex-col gap-1"><span className="text-xs dim">From</span><DayInput className="field" empty="first stored day" value={period.start} onDay={(x) => setPeriod((s) => ({ ...s, start: x }))} /></label>
+                <label className="flex flex-col gap-1"><span className="text-xs dim">To</span><DayInput className="field" empty="last stored day" value={period.end} onDay={(x) => setPeriod((s) => ({ ...s, end: x }))} /></label>
               </div>
               <label className="flex flex-col gap-1"><span className="flex justify-between text-xs dim"><span>Signal: act on the top</span><span className="num text-fg">{Math.round((1 - quantile) * 100)}% of predictions</span></span>
                 <input type="range" min={0.5} max={0.95} step={0.05} value={quantile} onChange={(e) => setQuantile(Number(e.target.value))} className="accent-[var(--color-accent)]" aria-label="Signal quantile" /></label>

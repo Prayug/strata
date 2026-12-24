@@ -8,6 +8,7 @@ import { LWChart, dailyTime, etChartTime } from "@/components/charts/LWChart";
 import { Empty, ErrorBox, Loading, PageHeader, Panel, SyntheticBadge } from "@/components/common";
 import { ExprInput } from "@/components/research/ExprInput";
 import { SessionReplay, StudyReport } from "@/components/research/StudyReport";
+import { DayInput } from "@/components/DayInput";
 import { Button, Field, Input, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { api, queryClient, useMeta, useRun } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
@@ -82,8 +83,8 @@ function EventStudy() {
           <div className="grid grid-cols-2 gap-2">
             <Field label="Symbol"><Select value={sym} onChange={(v) => setF({ ...f, symbol: v })} options={symbols.length ? symbols : [sym]} /></Field>
             <Field label="Start measuring at" hint="New York time. 'open' and 'close' follow half days."><Input className="num" value={f.entry_time} onChange={(e) => setF({ ...f, entry_time: e.target.value.trim() })} placeholder="open, close or HH:MM" /></Field>
-            <Field label="From"><Input sz="sm" type="date" className="num" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
-            <Field label="To"><Input sz="sm" type="date" className="num" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></Field>
+            <Field label="From"><DayInput className="field field-sm num" empty="first stored day" value={f.start} onDay={(x) => setF({ ...f, start: x })} /></Field>
+            <Field label="To"><DayInput className="field field-sm num" empty="last stored day" value={f.end} onDay={(x) => setF({ ...f, end: x })} /></Field>
           </div>
           {row && <div className="text-2xs leading-relaxed text-muted">Stored: {row.daily ? `daily ${row.daily.first} → ${row.daily.last}` : "no daily bars"}{Object.entries(row.intraday || {}).map(([k, v]: any) => ` · ${k} from ${v.first}`).join("")}. Blank dates use everything.</div>}
           <div>

@@ -1,6 +1,9 @@
 /* The account's rules as they are typed, and the rules object they stand for. Only the fields strata.account.rules knows; the server
    checks them and refuses in its own words. */
+import { typedNumber } from "@/lib/typed";
 import type { Rules } from "./api";
+
+export { typedNumber };
 
 /** The form's state: text as typed, turned into the rules JSON by `toRules`. */
 export interface Form {
@@ -24,10 +27,8 @@ export const DRAWDOWNS: [Exclude<Form["dd_kind"], "">, string, string][] = [
 // The size the page runs: the box read as a number above zero, or null and nothing is run (review 2 S2-2: "1,5" once ran size 1 by
 // a fallback, answered a question nobody asked, and put "1,5" in the address, which then refused to run). The server checks the upper bound.
 export function readSize(text: string): number | null {
-  const t = text.trim();
-  if (t === "") return null;
-  const k = Number(t);
-  return Number.isFinite(k) && k > 0 ? k : null;
+  const k = typedNumber(text);
+  return k !== null && k > 0 ? k : null;
 }
 
 export const EMPTY: Form = {
@@ -36,12 +37,8 @@ export const EMPTY: Form = {
   payout_split: "", payout_threshold: "", payout_between: "", payout_buffer: "", source: "", checked_on: "",
 };
 
-// A number as typed, with or without its dollar sign and with its thousands set apart (50,000) or not. Anything else is sent as typed, so that the
-// server refuses it in its own words: a comma in any other place is no part of a number here ("0,70" once became $70 a contract).
-const n = (s: string): number | string => {
-  const t = s.trim().replace(/^([+-]?)\$\s*|\s*\$$/g, "$1").replace(/^[+-]?[1-9]\d{0,2}(?:[,\s]\d{3})+(?=\.\d*$|$)/, (whole) => whole.replace(/[,\s]/g, ""));
-  return t !== "" && Number.isFinite(Number(t)) ? Number(t) : s.trim();
-};
+// A number as typed (app/typed.ts); anything else is sent as typed, so that the server refuses it in its own words ("0,70" once became $70 a contract).
+const n = (s: string): number | string => typedNumber(s) ?? s.trim();
 const has = (s: string) => s.trim() !== "";
 
 export function toRules(f: Form): Rules {

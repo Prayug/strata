@@ -38,6 +38,17 @@
 .data-free { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; margin: 12px 0 0; }
 .data-import { display: grid; gap: 26px; }
 .data-import .data-h { margin-top: 0; }
+/* what a file was found to hold, before anything of it is stored */
+.pg .data-found { max-width: 860px; margin-top: 18px; padding: 16px 20px 18px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); font-size: 13.5px; line-height: 1.55; color: var(--paper-2); }
+.pg .data-found h3 { margin: 0 0 4px; font-family: var(--serif); font-size: 18px; font-weight: 400; color: var(--paper); }
+.pg .data-found h4 { margin: 14px 0 3px; font-size: 13px; font-weight: 600; color: var(--paper); }
+.pg .data-found p { margin: 0 0 6px; }
+.pg .data-found p.warn { color: var(--amber-2); }
+.pg .data-found-go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.pg .data-found p.data-found-go { margin: 14px 0 0; }
+.pg .data-found-go .btn2 { min-height: 34px; }
+.pg .data-found-tick { display: flex; gap: 9px; align-items: baseline; margin-top: 10px; color: var(--paper); cursor: pointer; }
+.pg .data-found-tick input { accent-color: var(--amber); }
 @media (max-width: 1000px) { .data-two { grid-template-columns: minmax(0, 1fr); row-gap: 22px; } }
 .data .tbl td.warn { color: var(--amber-2); }
 .data .fld[data-type="text"] .in input { width: 118px; }

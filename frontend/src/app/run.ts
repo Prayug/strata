@@ -6,12 +6,13 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { queryClient } from "@/lib/api";
 import { post, runPlan } from "./plan/send";
+import { why } from "./why";
 import { WORK_KEY } from "./work";
 
 export interface RunAsk { plans: any[]; labels?: string[] | null; question: string; from?: string; changes?: string[] }
 export interface RunDone { href: string; ids: string[]; problems: string[]; reused: boolean }
 
-/** Runs one plan, or several at once (then the answer is their comparison). Throws with the server's own words. */
+/** Runs one plan, or several at once (then the answer is their comparison). Throws with the server's own reasons. */
 export async function runPlans({ plans, labels, question, from, changes }: RunAsk): Promise<RunDone> {
   if (plans.length === 1) {
     const r = await runPlan(plans[0], question, from, changes);
@@ -27,7 +28,7 @@ export async function runPlans({ plans, labels, question, from, changes }: RunAs
 export function opened(rows: any[]): RunDone {
   const of = (xs: any[]) => [...new Set(xs.map((x) => x.result_id).filter(Boolean))] as string[];
   const held = rows.filter((x) => x.result_id && x.status === "withheld"), ids = of(rows.filter((x) => x.status !== "withheld"));
-  const problems = [...rows.filter((x) => x.error).map((x) => `${x.label}: ${x.error.message}`),
+  const problems = [...rows.filter((x) => x.error).map((x) => `${x.label}: ${why(x.error)}`),
     ...held.map((x) => `${x.label} has no figures: ${/never downloaded/.test(x.headline ?? "") ? "prices its trades were held through were never downloaded" : "a check of its result failed"}. ${ids.length > 1 ? "The others are compared without it." : ""}`.trim())];
   if (!ids.length && !held.length) throw new Error(problems[0] ?? "None of the backtests could be run.");
   const open = ids.length ? ids : of(held).slice(0, 1);   // its own page says which check failed
@@ -36,17 +37,18 @@ export function opened(rows: any[]): RunDone {
 
 const here = () => window.location.pathname + window.location.search;
 
-/** `start` runs and opens the answer. `running` and `error` belong to the page that started it. */
+/** `start` runs and opens the answer. `running` and `error` belong to the page that started it; `at` is the key of the one that was refused,
+    so that the reason can stand beside the button that was pressed. */
 export function useRun() {
   const nav = useNavigate();
   const busy = useRef(false);
   const [running, setRunning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ at: string; words: string } | null>(null);
   const start = useCallback(async (key: string, ask: () => Promise<RunAsk> | RunAsk): Promise<RunDone | null> => {
     if (busy.current) return null;
     busy.current = true;
     const from = here();
-    setRunning(key); setError(null);
+    setRunning(key); setRefused(null);
     void queryClient.invalidateQueries({ queryKey: WORK_KEY });
     try {
       const done = await runPlans(await ask());
@@ -56,8 +58,8 @@ export function useRun() {
       for (const p of done.problems) toast.error(p, { duration: 12_000 });
       return done;
     } catch (e) {
-      const words = (e as Error)?.message || String(e);
-      setError(words);
+      const words = why(e as Error);
+      setRefused({ at: key, words });
       if (here() !== from) toast.error(`The run you started did not finish. ${words}`, { duration: 12_000 });
       return null;
     } finally {
@@ -66,5 +68,5 @@ export function useRun() {
       void queryClient.invalidateQueries({ queryKey: WORK_KEY });
     }
   }, [nav]);
-  return { start, running, error, clear: () => setError(null) };
+  return { start, running, error: refused?.words ?? null, at: refused?.at ?? null, clear: () => setRefused(null) };
 }

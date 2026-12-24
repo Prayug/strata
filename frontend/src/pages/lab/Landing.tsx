@@ -211,7 +211,7 @@ export function Landing() {
   const start = async (text: string) => {
     setBusy(true);
     try {
-      const s = await api.post<any>("/api/ai/sessions", { title: text.slice(0, 70) });
+      const s = await api.post<any>("/api/ai/sessions", { title: text });
       if (mode !== (meta.data?.exec_mode || "quick")) await api.post(`/api/ai/sessions/${s.id}/mode`, { exec_mode: mode });
       sessionStorage.setItem(`lab-first-${s.id}`, text);
       nav(`/lab/${s.id}`);

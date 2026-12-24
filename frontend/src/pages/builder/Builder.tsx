@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Blocks, Briefcase, ChevronRight, Code2, Copy, FilePlus2, FolderOpen, Play, Save, Sigma } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel as RPanel, Separator } from "react-resizable-panels";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -41,6 +41,8 @@ export default function Builder() {
   const tpl = useQuery({ queryKey: ["templates", s.symbol], queryFn: () => api.get<{ symbol: string; eod: boolean; templates: NonNullable<typeof meta>["templates"] }>(`/api/templates?symbol=${s.symbol}`), staleTime: 60_000 });
   const modeled = (b.pricing?.mode || "historical") === "modeled";
   const entryTimes = (function walk(n: any): string[] { return n.kind === "cond" ? (n.type === "entry_times" && n.enabled !== false ? String(n.params?.times || "").split(/[,;]/).map((x: string) => x.trim()).filter(Boolean) : []) : (n.children || []).flatMap(walk); })(s.entry.conditions);
+  // nothing to run on: the reason stands above, and the button is off
+  const nothing = cov.isSuccess && (!symRow || (!modeled && !symRow.options));
   const dataHint = !symRow ? `No data is stored for ${s.symbol}. Download it under Data - nothing is simulated in its place.`
     : modeled ? null
       : !symRow.options ? `No option quotes are stored for ${s.symbol}: a historical backtest cannot run. Download chains under Data, or switch Option prices to Modeled (estimates).`
@@ -88,11 +90,13 @@ export default function Builder() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const off = useRef(false);
+  off.current = nothing || run.isPending || validation.data?.ok === false;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
         e.preventDefault();
-        run.mutate();
+        if (!off.current) run.mutate();
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
@@ -178,8 +182,8 @@ export default function Builder() {
           </MenuContent>
         </Menu>
         <Tip content={<span>Save strategy <Kbd>⌘S</Kbd></span>}><Button onClick={() => save.mutate(false)} disabled={save.isPending}><Save /> Save</Button></Tip>
-        <Tip content={<span>Run backtest <Kbd>⌘↵</Kbd></span>}>
-          <Button variant="primary" onClick={() => run.mutate()} disabled={run.isPending || validation.data?.ok === false}><Play /> Run backtest</Button>
+        <Tip content={nothing ? <span>{dataHint}</span> : <span>Run backtest <Kbd>⌘↵</Kbd></span>}>
+          <Button variant="primary" onClick={() => run.mutate()} disabled={nothing || run.isPending || validation.data?.ok === false} data-testid="builder-run"><Play /> Run backtest</Button>
         </Tip>
       </div>
       {dataHint && <div className="flex shrink-0 items-center gap-2 border-b border-warn/30 bg-warn/[0.06] px-3 py-1 text-2xs text-warn"><AlertTriangle className="size-3 shrink-0" />{dataHint}<Link to="/data" className="ml-1 underline">Data</Link></div>}

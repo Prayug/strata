@@ -1,11 +1,12 @@
 /* The parts of the Data page that fetch, take in or list prices. Each asks for as little as it can; what a source gives and what it
    does not give stands beside the button, not in a notice afterwards. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Failed } from "@/components/common";
 import { api, queryClient } from "@/lib/api";
 import { bytes, compact, num, pct } from "@/lib/format";
+import { wholeNumber } from "@/lib/typed";
 import { date, dateRange, int, plural, timeNY } from "@/pages/v12/format";
 import { FieldBox } from "../Fields";
 import "./data.css";
@@ -82,7 +83,7 @@ function OneSource({ s, onJob, busy }: { s: any; onJob: (id: string) => void; bu
       <div className="data-free">
         <FieldBox label="What" type="choice" value={f.dataset} onChange={set("dataset")} choices={s.datasets.map((d: any) => [d.id, d.label])} />
         <FieldBox label="Symbols" type="text" value={f.symbols} onChange={set("symbols")} disabled={s.name === "cboe"} />
-        {(chains || s.name === "alpaca") && <><FieldBox label="From" type="date" value={f.start} onChange={set("start")} /><FieldBox label="To (empty: the latest)" type="date" value={f.end} onChange={set("end")} /></>}
+        {(chains || s.name === "alpaca") && <><FieldBox label="From" type="date" value={f.start} onChange={set("start")} /><FieldBox label="To" type="date" placeholder="the latest day" value={f.end} onChange={set("end")} /></>}
         <button className="btn2" disabled={no || plan.isPending} onClick={() => plan.mutate()}>{plan.isPending ? "Asking…" : "How large is it?"}</button>
         <button className="btn2 main" disabled={no || go.isPending || busy} onClick={() => { if (!(p?.est_bytes > 300e6) || confirm(`This takes about ${bytes(p.est_bytes)} on this Mac. Go on?`)) go.mutate(); }}>Download</button>
       </div>
@@ -151,7 +152,8 @@ export function Providers({ onJob }: { onJob: (id: string) => void }) {
   const [check, setCheck] = useState(false), off = useOffline();
   const p = useQuery({ queryKey: ["providers", check], queryFn: () => api.get<any[]>(`/api/data/providers?check=${check}`) });
   const [f, setF] = useState({ provider: "thetadata", symbol: "SPY", start: "2024-01-02", end: "2024-01-31", interval: "15", include_options: true });
-  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/ingest", { ...f, interval: Number(f.interval) || 15 }), onSuccess: (r) => onJob(r.id), onError: failed });
+  const every = wholeNumber(f.interval, 1, 390);
+  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/ingest", { ...f, interval: every.ok ? every.value : 15 }), onSuccess: (r) => onJob(r.id), onError: failed });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   return (
     <div>
@@ -169,9 +171,9 @@ export function Providers({ onJob }: { onJob: (id: string) => void }) {
         <FieldBox label="Symbol" type="text" value={f.symbol} onChange={(v) => set("symbol")(v.toUpperCase())} />
         <FieldBox label="From" type="date" value={f.start} onChange={set("start")} />
         <FieldBox label="To" type="date" value={f.end} onChange={set("end")} />
-        <FieldBox label="A moment every" type="int" after="minutes" value={f.interval} onChange={set("interval")} />
+        <FieldBox label="A moment every" type="int" after="minutes" value={f.interval} onChange={set("interval")} problem={!every.ok} note={every.ok ? undefined : every.why} />
         <label className="nb"><input type="checkbox" checked={f.include_options} onChange={(e) => setF({ ...f, include_options: e.target.checked })} /> with option chains</label>
-        <button className="btn2 main" onClick={() => go.mutate()} disabled={off || go.isPending}>Download</button>
+        <button className="btn2 main" onClick={() => go.mutate()} disabled={off || go.isPending || !every.ok}>Download</button>
         <button className="btn2" onClick={() => setCheck(true)} disabled={off || check}>Test the connections</button>
       </div>
       {off && <p className="note warn">{OFF}</p>}
@@ -179,68 +181,21 @@ export function Providers({ onJob }: { onJob: (id: string) => void }) {
   );
 }
 
-/* ------------------------------------------------------------------------------------------------ one file */
-const KINDS: Record<string, [string, string]> = {
-  option_quotes: ["Option bids and offers", "ts, expiration, strike, right (C or P), bid, ask; also read when there: bid_size, ask_size, volume, open_interest, iv, delta, gamma, theta, vega, underlying_price, quote_ts"],
-  underlying_minutes: ["Prices by the minute", "ts (when the bar starts), open, high, low, close; also volume"],
-  underlying_daily: ["Daily prices", "date, open, high, low, close; also volume"],
-  events: ["Events", "date, event_type; also time, description"],
-  corporate_actions: ["Splits and dividends", "ex_date, action (split or dividend); also ratio, amount"],
-};
-const CLOCKS: [string, string][] = [["America/New_York", "New York"], ["America/Chicago", "Chicago"], ["America/Los_Angeles", "Pacific"], ["UTC", "UTC"], ["Europe/London", "London"]];
-
-export function ImportForm({ onJob }: { onJob: (id: string) => void }) {
-  const file = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ kind: "option_quotes", symbol: "", tz: "America/New_York", settlement: "physical", exercise: "american", multiplier: "100" });
-  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const up = useMutation({
-    mutationFn: () => {
-      const chosen = file.current?.files?.[0];
-      if (!chosen) throw new Error("Choose a file first.");
-      const fd = new FormData();
-      fd.append("file", chosen); fd.append("kind", f.kind); fd.append("symbol", f.symbol); fd.append("tz", f.tz);
-      fd.append("meta", JSON.stringify({ settlement: f.settlement, exercise: f.exercise, multiplier: Number(f.multiplier) || 100 }));
-      return api.form<{ id: string }>("/api/data/import", fd);
-    },
-    onSuccess: (r) => onJob(r.id), onError: failed,
-  });
-  const priced = f.kind.startsWith("option") || f.kind.startsWith("underlying");
-  return (
-    <section>
-      <h2 className="data-h">One file with plain columns</h2>
-      <div className="data-free">
-        <div className="fld" data-type="file"><label htmlFor="data-file">File</label><input id="data-file" ref={file} type="file" accept=".csv,.parquet,.pq" /></div>
-        <FieldBox label="What it holds" type="choice" value={f.kind} onChange={set("kind")} choices={Object.entries(KINDS).map(([k, [l]]) => [k, l])} />
-        <FieldBox label="Symbol" type="text" value={f.symbol} onChange={(v) => set("symbol")(v.toUpperCase())} placeholder="SPY" />
-        <FieldBox label="Its clock" type="choice" value={f.tz} onChange={set("tz")} choices={CLOCKS} />
-        <button className="btn2 main" onClick={() => up.mutate()} disabled={up.isPending}>{up.isPending ? "Reading…" : "Import"}</button>
-      </div>
-      <p className="note">Columns it needs: {KINDS[f.kind][1]}. The usual other names for them are understood. A row with an offer below its bid, a negative price or neither call nor put is left out and counted, never repaired.</p>
-      {priced && <details className="more"><summary>What kind of contract its options are (American, settled in shares, 100 a contract)</summary>
-        <div className="flds">
-          <FieldBox label="Settled in" type="choice" value={f.settlement} onChange={set("settlement")} choices={[["physical", "shares"], ["cash", "cash"]]} />
-          <FieldBox label="Exercise" type="choice" value={f.exercise} onChange={set("exercise")} choices={[["american", "American"], ["european", "European"]]} />
-          <FieldBox label="Shares a contract" type="int" value={f.multiplier} onChange={set("multiplier")} />
-        </div>
-      </details>}
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------------------------------------ simulated symbols */
 export function DemoForm({ onJob }: { onJob: (id: string) => void }) {
   const [f, setF] = useState({ start: "2023-01-03", end: "2024-12-31", seed: "20240101", interval: "15" });
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/demo", { start: f.start, end: f.end, seed: Number(f.seed) || 1, interval: Number(f.interval) || 15 }), onSuccess: (r) => onJob(r.id), onError: failed });
+  const seed = wholeNumber(f.seed, 0), every = wholeNumber(f.interval, 1, 390);
+  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/demo", { start: f.start, end: f.end, seed: seed.ok ? seed.value : 1, interval: every.ok ? every.value : 15 }), onSuccess: (r) => onJob(r.id), onError: failed });
   return (
     <div>
       <p className="note">Makes three invented symbols, DEMO, DEMOX and DEMOVIX, with option chains, by a model. They are no market data: every result on them says SIMULATED, nothing reads them unless it names them, and they never stand in for real prices that are missing. Gaps, stale prices and a missing day are put in on purpose, to test that they are noticed.</p>
       <div className="data-free">
         <FieldBox label="From" type="date" value={f.start} onChange={set("start")} />
         <FieldBox label="To" type="date" value={f.end} onChange={set("end")} />
-        <FieldBox label="Seed" type="int" value={f.seed} onChange={set("seed")} note="the same seed makes the same market" />
-        <FieldBox label="A moment every" type="int" after="minutes" value={f.interval} onChange={set("interval")} />
-        <button className="btn2" onClick={() => confirm("Make the simulated symbols DEMO, DEMOX and DEMOVIX? They are no market data and only for testing the software.") && go.mutate()} disabled={go.isPending}>Make them</button>
+        <FieldBox label="Seed" type="int" value={f.seed} onChange={set("seed")} problem={!seed.ok} note={seed.ok ? "the same seed makes the same market" : seed.why} />
+        <FieldBox label="A moment every" type="int" after="minutes" value={f.interval} onChange={set("interval")} problem={!every.ok} note={every.ok ? undefined : every.why} />
+        <button className="btn2" onClick={() => confirm("Make the simulated symbols DEMO, DEMOX and DEMOVIX? They are no market data and only for testing the software.") && go.mutate()} disabled={go.isPending || !seed.ok || !every.ok}>Make them</button>
       </div>
     </div>
   );

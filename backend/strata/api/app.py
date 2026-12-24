@@ -6,7 +6,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
+import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -597,6 +600,23 @@ def ingest(req: IngestReq):
     return {"id": rid}
 
 
+async def _taken(file: UploadFile, dest: Path) -> None:
+    """The uploaded file on the disk, or 413 when it is larger than an upload may be."""
+    size, limit = 0, MAX_UPLOAD_MB * 2 ** 20
+    with dest.open("wb") as f:
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > limit:
+                raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_MB:,} MB; import a large file with Data > Import from a path instead")
+            f.write(chunk)
+
+
+def _uploads() -> Path:
+    up = get_settings().cache_dir / "uploads"
+    up.mkdir(parents=True, exist_ok=True)
+    return up
+
+
 @app.post("/api/data/import")
 async def import_data(file: UploadFile = File(...), kind: str = Form(...), symbol: str = Form(""), tz: str = Form("America/New_York"), meta: str = Form("{}")):
     # Checked before anything is written, and the upload is removed whenever it is not handed to an import job (which removes it
@@ -607,25 +627,77 @@ async def import_data(file: UploadFile = File(...), kind: str = Form(...), symbo
         raise HTTPException(422, "meta must be a JSON object") from None
     if not isinstance(meta_d, dict):
         raise HTTPException(422, "meta must be a JSON object")
-    limit = MAX_UPLOAD_MB * 2 ** 20
-    up = get_settings().cache_dir / "uploads"
-    up.mkdir(parents=True, exist_ok=True)
-    name = Path(file.filename or "upload").name
-    dest = up / f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{name}"
+    dest = _uploads() / f"{datetime.now().strftime('%Y%m%d%H%M%S')}_{Path(file.filename or 'upload').name}"
     try:
-        size = 0
-        with dest.open("wb") as f:
-            while chunk := await file.read(1 << 20):
-                size += len(chunk)
-                if size > limit:
-                    raise HTTPException(413, f"the file is larger than {MAX_UPLOAD_MB:,} MB; import a large file with Data > Import from a path instead")
-                f.write(chunk)
+        await _taken(file, dest)
         payload = {"path": str(dest), "kind": kind, "symbol": symbol.upper() or None, "tz": tz, "meta": meta_d}
         rid = db.create_run("import", f"import {kind} {symbol}", payload)
         jobs.submit(rid, "import", payload)
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
+    return {"id": rid}
+
+
+_READ_KEEP_S = 6 * 3600  # a file that was read and never stored is kept this long
+
+
+@app.post("/api/data/import/read")
+async def import_read(file: UploadFile = File(...), kind: str = Form(...), symbol: str = Form(""), tz: str = Form("America/New_York"), order: str = Form(""), meta: str = Form("{}")):
+    """V14, the first of two steps: what the file says, which rows cannot be right and what storing it would do. Nothing is stored; the file waits under
+    a token for the second step. `ask` in the answer: its dates can be read two ways, and the page has to ask which (`order`: "mdy" or "dmy")."""
+    from starlette.concurrency import run_in_threadpool
+
+    from strata.data import rows
+    from strata.data.importers import KINDS, look
+    if kind not in KINDS or order not in ("", *rows.WAYS):
+        raise HTTPException(422, "that is no kind of file Strata imports" if kind not in KINDS else "that is no order of day and month")
+    try:
+        extra = json.loads(meta or "{}")
+    except ValueError:
+        extra = None
+    if not isinstance(extra, dict):
+        raise HTTPException(422, "meta must be a JSON object")
+    up = _uploads()
+    for p in up.glob("read-*"):
+        if time.time() - p.stat().st_mtime > _READ_KEEP_S:
+            p.unlink(missing_ok=True)
+    token = uuid.uuid4().hex
+    suffix = Path(file.filename or "").suffix.lower()
+    dest = up / f"read-{token}{suffix if suffix in ('.parquet', '.pq') else '.csv'}"
+    sym = symbol.strip().upper() or None
+    kept = False
+    try:
+        await _taken(file, dest)
+        try:
+            found = await run_in_threadpool(look, str(dest), kind, sym, tz, order or None)
+        except Exception as e:  # noqa: BLE001 - every way a file cannot be read is said in words
+            raise HTTPException(422, f"The file was not read: {rows.why_not(e)}.") from None
+        if found["ask"] is None and found["rows"]:
+            (up / f"read-{token}.json").write_text(json.dumps({"path": str(dest), "kind": kind, "symbol": sym, "tz": tz, "meta": {**extra, "order": order or None}}))
+            kept = True
+    finally:
+        if not kept:
+            dest.unlink(missing_ok=True)
+    return J({"token": token if kept else None, "filename": file.filename, **found})
+
+
+class StoreRead(BaseModel):
+    token: str
+    fresh: bool = False  # what earlier imports of this kind stored for the symbol is removed, so that this file takes its place
+
+
+@app.post("/api/data/import/store")
+def import_store(req: StoreRead):
+    """The second step: the file read under this token is stored, exactly as it was read."""
+    note = _uploads() / f"read-{req.token}.json"
+    if not re.fullmatch(r"[0-9a-f]{32}", req.token) or not note.exists():
+        raise HTTPException(404, "That file is no longer waiting to be stored. Read it again.")
+    payload = json.loads(note.read_text())
+    payload["meta"]["fresh"] = req.fresh
+    rid = db.create_run("import", f"import {payload['kind']} {payload['symbol'] or ''}".strip(), payload)
+    jobs.submit(rid, "import", payload)  # the job removes the file when it ends
+    note.unlink(missing_ok=True)
     return {"id": rid}
 
 
@@ -927,7 +999,8 @@ def ai_sessions():
 @app.post("/api/ai/sessions")
 def ai_session_create(title: str = Body("New research", embed=True)):
     from strata.api.settings import get_setting
-    return J(db.create_session(title[:80] or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
+    from strata.plan.words import _cut
+    return J(db.create_session(_cut(title, 80) or "New research", {"exec_mode": get_setting("ai.exec_mode") or "quick"}))
 
 
 @app.get("/api/ai/sessions/{sid}")
@@ -937,7 +1010,8 @@ def ai_session_get(sid: str):
 
 @app.patch("/api/ai/sessions/{sid}")
 def ai_session_rename(sid: str, title: str = Body(..., embed=True)):
-    db.update_session(sid, title=title[:80])
+    from strata.plan.words import _cut
+    db.update_session(sid, title=_cut(title, 80))
     return {"ok": True}
 
 

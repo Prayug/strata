@@ -177,17 +177,18 @@ test("change and run again: only the period changes, a new result opens, and eac
   test.setTimeout(120_000);
   await change(page, id.study);
   await expect(page.getByTestId("run-again-changes")).toContainText("Nothing is changed yet.");
+  await expect(page.getByTestId("run-again-to")).toHaveValue("2024-04-05");      // no date in the plan: the field holds the last stored day, not today's
   await page.getByTestId("run-again-from").fill("2024-03-27");
-  await page.getByTestId("run-again-to").fill("2024-04-05");
+  await page.getByTestId("run-again-to").fill("2024-04-04");
   await expect(page.getByTestId("run-again-changes")).toContainText("Everything else stays as it was.");
   await page.getByTestId("run-again-run").click();
   await page.waitForURL((u) => newId(u, id.study), { timeout: 90_000 });
   const fresh = page.url().split("/r/")[1].split("?")[0];
-  await expect(page.getByTestId("result-lead")).toHaveText("It happened on 3 of 7 days (42.9%).");
+  await expect(page.getByTestId("result-lead")).toHaveText("It happened about half the time: 3 of 6 days (50.0%).");
   await expect(page.getByTestId("result-title")).toHaveText("XYZ: How often it closes above its open");
   await expect(page.getByTestId("lineage-source")).toBeVisible();
   const now = await view(page, fresh), before = await view(page, id.study);
-  expect(now.plan.period).toEqual({ start: "2024-03-27", end: "2024-04-05" });
+  expect(now.plan.period).toEqual({ start: "2024-03-27", end: "2024-04-04" });
   expect(before.plan.period?.start ?? null).toBeNull();
   expect({ ...now.plan, period: null }).toEqual({ ...before.plan, period: null });
   await page.goto(`/r/${id.study}`);

@@ -31,7 +31,7 @@ export function BacktestBody({ v }: { v: ResultView }) {
     );
   }
   const what = (bt as BV & { what_if?: WhatIfView | null }).what_if ?? null;
-  const careful = carefulOf(bt), cautions = careful.list.filter((f) => f.tone === "caution").length;
+  const careful = carefulOf(bt), points = careful.list.length;
   return (
     <div className="res-body" data-testid="backtest-view">
       <div className={what ? "two" : undefined}>
@@ -42,7 +42,7 @@ export function BacktestBody({ v }: { v: ResultView }) {
       <Skipped bt={bt} />
       <TradeDesk v={v} bt={bt} />
       <div className="folds">
-        {(careful.list.length > 0 || careful.last) && <Fold q={`What to be careful about${cautions ? ` (${cautions})` : ""}`} testid="bt-findings-fold"><CarefulSection bt={bt} /></Fold>}
+        {(careful.list.length > 0 || careful.last) && <Fold q={`What to be careful about${points > 1 ? `, ${points} points` : ""}`} testid="bt-findings-fold"><CarefulSection bt={bt} /></Fold>}
         {bt.costs && moneyShown(bt) && <Fold q="Where the money went, and how targets and stops were checked" testid="bt-costs-fold"><MoneySection bt={bt} /></Fold>}
         {((bt.monthly?.length ?? 0) > 0 || (bt.yearly?.length ?? 0) > 0) && <Fold q="Months and years" testid="bt-calendar-fold"><CalendarSection bt={bt} /></Fold>}
         <Fold q="How the trades were closed" testid="bt-exits-fold"><ExitsSection view={v} bt={bt} onShow={(k) => show({ exit: k })} onShowReason={(r) => show({ rule: r })} /></Fold>

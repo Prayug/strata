@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
-import { Tip } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
+import { NumInput, Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { pp } from "@/lib/lab";
@@ -47,7 +48,7 @@ export default function Encyclopedia() {
   const sym = String(applied.symbol || params.symbol || (list.data?.symbols?.includes("SPY") ? "SPY" : list.data?.symbols?.[0]) || "SPY");
   const run = useQuery({ queryKey: ["ency", cur?.id, JSON.stringify(applied), sym], enabled: !!cur, staleTime: 300_000, queryFn: () => api.post<any>(`/api/encyclopedia/${cur.id}`, { ...applied, symbol: sym }) });
   const toLab = useMutation({
-    mutationFn: async (text: string) => { const s = await api.post<any>("/api/ai/sessions", { title: text.slice(0, 70) }); sessionStorage.setItem(`lab-first-${s.id}`, text); return s.id as string; },
+    mutationFn: async (text: string) => { const s = await api.post<any>("/api/ai/sessions", { title: text }); sessionStorage.setItem(`lab-first-${s.id}`, text); return s.id as string; },
     onSuccess: (sid) => nav(`/lab/${sid}`), onError: (e: any) => toast.error(e.message),
   });
   const shown = entries.filter((e) => !q || `${e.title} ${e.blurb} ${e.category}`.toLowerCase().includes(q.toLowerCase()));
@@ -89,8 +90,8 @@ export default function Encyclopedia() {
                   <label key={p.name} className="text-xs dim">{p.label}
                     {p.kind === "symbol" ? <select className="field mt-1 !w-28" value={p.name === "symbol" ? (params.symbol || sym) : v} onChange={(e) => set(e.target.value)} aria-label={p.label}>{(list.data?.symbols || []).filter((s: string) => p.name !== "symbol" || !/VIX/.test(s)).map((s: string) => <option key={s}>{s}</option>)}</select>
                       : p.kind === "choice" ? <select className="field mt-1 !w-28" value={v} onChange={(e) => set(Number(e.target.value))} aria-label={p.label}>{p.choices.map((c: any) => <option key={c}>{c}</option>)}</select>
-                      : p.kind === "date" ? <input type="date" className="field mt-1 !w-40" value={v || ""} onChange={(e) => set(e.target.value || null)} aria-label={p.label} />
-                      : <input type="number" className="field mt-1 !w-28" value={v} step={p.step} min={p.min} max={p.max} onChange={(e) => set(e.target.value === "" ? "" : Number(e.target.value))} aria-label={p.label} />}
+                      : p.kind === "date" ? <DayInput className="field mt-1 !w-40" empty={/^(end|to)$/i.test(p.name) || /^(to|until|end|last)\b/i.test(p.label) ? "last stored day" : "first stored day"} value={v || ""} onDay={(x) => set(x || null)} aria-label={p.label} />
+                      : <NumInput allowNull className="mt-1 w-28" value={v === "" ? null : Number(v)} step={p.step} min={p.min} max={p.max} onChange={(x) => set(x ?? "")} aria-label={p.label} />}
                   </label>
                 );
               })}

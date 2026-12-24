@@ -8,6 +8,7 @@ import { api, queryClient } from "@/lib/api";
 import { ago, bytes } from "@/lib/format";
 import { date, dateRange, int, plural } from "@/pages/v12/format";
 import { FieldBox } from "../Fields";
+import { NumberBox } from "../NumberBox";
 import { Fold } from "../Fold";
 import { OFF, useOffline } from "./Panels";
 
@@ -20,11 +21,6 @@ function Several<T extends string | number>({ label, all, on, words, onChange }:
     <div className="fld" role="group" aria-label={label}><label>{label}</label>
       <span className="opts data-several">{all.map((x) => <button type="button" key={x} aria-pressed={on.includes(x)} onClick={() => onChange(on.includes(x) ? on.filter((y) => y !== x) : all.filter((y) => y === x || on.includes(y)))}>{words(x)}</button>)}</span></div>
   );
-}
-
-function Number_({ label, value, onChange, after, note }: { label: string; value: number; onChange: (x: number) => void; after?: string; note?: string }) {
-  const [typed, setTyped] = useState<string | null>(null);
-  return <FieldBox label={label} type="number" value={typed ?? String(value)} after={after} note={note} onBlur={() => setTyped(null)} onChange={(v) => { setTyped(v); if (v.trim() && Number.isFinite(Number(v))) onChange(Number(v)); }} />;
 }
 
 const ENDED: Record<string, string> = { done: "finished", partial: "finished in part", skipped: "did not run", error: "failed", cancelled: "stopped" };
@@ -87,20 +83,20 @@ export function CollectorPanel({ onJob }: { onJob: (id: string) => void }) {
         <FieldBox label="Collect after" type="time" value={cfg.run_after} onChange={(v) => up({ run_after: v })} note="New York time" />
         <Several label="Options" all={["C", "P"]} on={cfg.options.enabled ? cfg.options.rights : []} words={(x) => (x === "C" ? "Calls" : "Puts")} onChange={(x) => upo(x.length ? { rights: x, enabled: true } : { enabled: false })} />
         <Several label={lists ? "Expiring within (every listed one)" : "Days to expiration"} all={[0, 1, 3, 7, 14, 30]} on={cfg.options.dte} words={(x) => (x === 0 ? "same day" : String(x))} onChange={(x) => upo({ dte: x })} />
-        <Number_ label="Strikes within" value={cfg.options.strike_pct} onChange={(x) => upo({ strike_pct: x })} after="%" note="of the close before" />
-        {!lists && <Number_ label="Strikes each side, at most" value={cfg.options.max_strikes_each_side} onChange={(x) => upo({ max_strikes_each_side: x })} />}
+        <NumberBox label="Strikes within" value={cfg.options.strike_pct} onChange={(x) => upo({ strike_pct: x })} after="%" note="of the close before" />
+        {!lists && <NumberBox label="Strikes each side, at most" value={cfg.options.max_strikes_each_side} onChange={(x) => upo({ max_strikes_each_side: x })} />}
       </div>
       <p className="note">{d.universe} {lists
         ? "The strikes are set by the close before each day and widened to that day's open after a gap, never by where the day went later. When the limit of requests is reached, whole days wait for the next run, oldest first."
         : "The strikes are set by the close before each day; when the limit of requests is reached, those nearest the money come first."}</p>
       <details className="more"><summary>Limits, and what is deleted</summary>
         <div className="flds">
-          <Number_ label="Requests a run, at most" value={cfg.max_requests_per_cycle} onChange={(x) => up({ max_requests_per_cycle: x })} />
-          <Number_ label="Requests a second" value={cfg.rate_per_second[cfg.options.provider] ?? 4} onChange={(x) => up({ rate_per_second: { ...cfg.rate_per_second, [cfg.options.provider]: x } })} />
-          <Number_ label="Days looked back" value={cfg.lookback_sessions} onChange={(x) => up({ lookback_sessions: x })} />
-          <Number_ label="Space it may use" value={cfg.storage_limit_gb} onChange={(x) => up({ storage_limit_gb: x })} after="GB" />
+          <NumberBox label="Requests a run, at most" value={cfg.max_requests_per_cycle} onChange={(x) => up({ max_requests_per_cycle: x })} />
+          <NumberBox label="Requests a second" value={cfg.rate_per_second[cfg.options.provider] ?? 4} onChange={(x) => up({ rate_per_second: { ...cfg.rate_per_second, [cfg.options.provider]: x } })} />
+          <NumberBox label="Days looked back" value={cfg.lookback_sessions} onChange={(x) => up({ lookback_sessions: x })} />
+          <NumberBox label="Space it may use" value={cfg.storage_limit_gb} onChange={(x) => up({ storage_limit_gb: x })} after="GB" />
           <div className="fld"><label htmlFor="col-clean">Old option trades</label><select id="col-clean" value={cfg.cleanup.enabled ? "on" : "off"} onChange={(e) => up({ cleanup: { ...cfg.cleanup, enabled: e.target.value === "on" } })}><option value="off">are kept</option><option value="on">are deleted after</option></select></div>
-          {cfg.cleanup.enabled && <Number_ label="Days kept" value={cfg.cleanup.keep_option_trade_days} onChange={(x) => up({ cleanup: { ...cfg.cleanup, keep_option_trade_days: x } })} note="0 keeps all" />}
+          {cfg.cleanup.enabled && <NumberBox label="Days kept" value={cfg.cleanup.keep_option_trade_days} onChange={(x) => up({ cleanup: { ...cfg.cleanup, keep_option_trade_days: x } })} note="0 keeps all" />}
         </div>
       </details>
 
@@ -164,36 +160,3 @@ function Waiting({ queue }: { queue: any }) {
   ));
   return <>{lines.length ? lines : <p className="note">No day is waiting to be tried again.</p>}</>;
 }
-
-/* ------------------------------------------------------------------------------------------------ a folder of files */
-export function BulkImportPanel({ onJob }: { onJob: (id: string) => void }) {
-  const [path, setPath] = useState(""), [symbol, setSymbol] = useState(""), [provider, setProvider] = useState("import");
-  const [info, setInfo] = useState<any>(null);
-  const inspect = useMutation({ mutationFn: () => api.post<any>("/api/data/import/inspect", { path }), onSuccess: setInfo, onError: (e: Error) => { setInfo(null); toast.error(e.message); } });
-  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/import/bulk", { path, symbol: symbol || null, provider: provider || "import" }), onSuccess: (r) => { onJob(r.id); toast.success("Import started"); }, onError: (e: Error) => toast.error(e.message) });
-  return (
-    <section data-testid="bulk-import">
-      <h2 className="data-h">A folder, a ZIP archive or a large file</h2>
-      <p className="note">Files from the usual sellers of prices are recognised by their columns. Look first: what would be read is listed, and nothing is stored until you press Import.</p>
-      <div className="data-free">
-        <div className="data-path"><FieldBox label="Where it is on this Mac" type="text" placeholder="/Users/you/Downloads/spy_options.zip" value={path} onChange={(v) => { setPath(v); setInfo(null); }} testid="import-path" /></div>
-        <FieldBox label="Symbol" type="text" value={symbol} onChange={(v) => setSymbol(v.toUpperCase())} note="only if the files do not say" />
-        <FieldBox label="Dataset name" type="text" value={provider} onChange={(v) => setProvider(v.replace(/[^a-z0-9_]/gi, "").toLowerCase())} note="kept apart under this name" />
-        <button className="btn2" disabled={!path || inspect.isPending} onClick={() => inspect.mutate()} data-testid="import-inspect">{inspect.isPending ? "Looking…" : "Look first"}</button>
-        <button className="btn2 main" disabled={!info?.files?.length || go.isPending} onClick={() => go.mutate()} data-testid="import-go">Import</button>
-      </div>
-      {info && <>
-        <p className="note" role="status">{plural(info.files.length, "importable file")}, {bytes(info.bytes)}{info.kinds.length ? `: ${info.kinds.map((k: string) => k.replace(/_/g, " ")).join(", ")}` : ""}. {info.note}</p>
-        <div className="tbl-x"><table className="tbl"><tbody>
-          {info.files.slice(0, 30).map((f: any) => <tr key={f.path}><th scope="row" title={f.path}>{f.path.split("/").slice(-1)[0]}</th><td>{f.label}</td><td>{f.archive ? `${plural(f.members, "file")} inside, ${bytes(f.uncompressed_bytes)}` : ""}</td></tr>)}
-          {info.unrecognised.map((f: any) => <tr key={f.path}><th scope="row" title={f.path}>{f.path.split("/").slice(-1)[0]}</th><td className="warn" colSpan={2}>not recognised; its columns are {f.columns.slice(0, 6).join(", ")}</td></tr>)}
-        </tbody></table></div>
-      </>}
-      <details className="more"><summary>Files that are recognised</summary>
-        <p className="note">{Object.values((info?.formats as Record<string, string>) || FORMATS).join("; ")}. Trades are stored as trades and bids and offers as bids and offers. A row whose bid and offer are crossed or missing is counted and said, never repaired. What is imported never overwrites what was downloaded.</p>
-      </details>
-    </section>
-  );
-}
-const FORMATS = { a: "OptionsDX (calls and puts side by side)", b: "Cboe DataShop option quotes, at the close or at intervals", c: "historicaloptiondata.com", d: "a DoltHub option_chain export", e: "ThetaData end-of-day exports",
-  f: "Polygon or Massive aggregates of options and shares", g: "Databento price bars with OCC symbols", h: "Stooq bars", i: "Yahoo Finance daily files", j: "bars without a header row (Kibot, FirstRate)", k: "any file with expiration, strike, type, bid and ask" };

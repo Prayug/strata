@@ -1,6 +1,7 @@
 /* One symbol on the Data page: which kinds of question its stored days can answer, its daily prices, and what is known about the files. */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { C, EChart } from "@/components/charts/EChart";
 import { dailyTime, LWChart } from "@/components/charts/LWChart";
@@ -102,6 +103,7 @@ export function OneSymbol({ sym, made }: { sym: string; made: boolean }) {
               {x.meta.extra?.price_adjustment && <Fact what="Splits">prices come adjusted from the provider and are shown as they were traded</Fact>}
               {x.iv_history && <Fact what="Implied volatility, worked out">{dateRange(x.iv_history.first, x.iv_history.last)}</Fact>}
             </dl>
+            {x.daily?.closed_days > 0 && <p className="note warn" data-testid="closed-days">{plural(x.daily.closed_days, "daily row")} {x.daily.closed_days === 1 ? "lies on a day" : "lie on days"} the market was closed, {(x.daily.closed_sample ?? []).map((m: string) => date(m)).join(", ")}{x.daily.closed_days > 3 ? " among them" : ""}: day and month were probably exchanged when they were imported. Import the file again and take the earlier import out first: <Link to="/data?tab=import">Import</Link></p>}
             {x.meta.synthetic && <p className="note warn">A simulated market, made by a model. It is not history, and every result on it says so.</p>}
             {o?.resolution === "EOD" && <p className="note">Bids and offers of the close can price an entry or an exit at a close only. A time of day or a same-day option is refused on them.</p>}
           </div>

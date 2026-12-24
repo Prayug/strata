@@ -204,7 +204,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
           : <>A price without any drift would reach the target first {d.even.toFixed(1)}% of the time.</>)}</p>
         {keysOf(form).some((k) => k !== "symbol" && v[k] !== base[k]) && !busy && <button className="lnk quiet" onClick={() => set(Object.fromEntries(keysOf(form).map((k) => [k, null])))} data-testid="futures-run-reset">Start over</button>}
       </div>
-      {refused.length > 0 && <div className="fld-problem" role="alert" data-testid="futures-run-problems">{refused.slice(0, 4).map((p, n) => <p key={n} title={p.path}>{cap(p.message)}</p>)}</div>}
+      {refused.length > 0 && <div className="fld-problem" role="alert" data-testid="futures-run-problems">{refused.slice(0, 4).map((p, n) => <p key={n}>{cap(p.message)}</p>)}</div>}
       {run.error && <p className="fld-problem" role="alert" data-testid="futures-run-failure">{run.error} Nothing was saved.</p>}
       {busy && <Running />}
       {answer?.valid && <details className="more fut-reading" data-testid="futures-run-reading"><summary>What exactly it would calculate</summary><p>{answer.reading}</p></details>}

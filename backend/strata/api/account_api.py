@@ -86,6 +86,28 @@ def _where(path: str) -> str:
     return str(path).removeprefix("rules.").removeprefix("rules").strip(".").replace(".", " ").replace("_", " ") or "the rules"
 
 
+def _plain(text: str) -> str:
+    """How much is known of a stored trade, in the page's words: the calculation says it for whoever reads its figures with their field names.
+    Any other sentence of it is shown as it is."""
+    from strata.account import tools as AT
+    if text == AT.DETAIL_OF_STORED:
+        return ("Of a stored options trade only the best and the worst moment while it was open are known, at prices in the middle of the bid and the offer and after "
+                "the commission to open; not the way between them. A rule that looks at open profit or loss is therefore answered twice, once strictly and once kindly. "
+                "A trade counts on the New York day it was closed. One held overnight spans two days: under a daily loss limit, or a drawdown that trails at the end of "
+                "the day, an account that took one is not settled, because where its open loss stood at the close is not recorded.")
+    if text == AT.DETAIL_OF_FUTURES:
+        return ("Of a stored futures trade every bar is known: its worst, best and last open result, after costs. Where the stop and the target both lie inside one bar, "
+                "the stop counts. Each trade counts on its futures trade date.")
+    text = text.replace("The order of the best and worst unrealised values inside a bar (or, with mae/mfe only, inside a trade) is not known, and the two orders end differently.",
+                        "Whether the best or the worst moment came first is not known: inside one bar, and for an options trade inside the whole trade. The two orders end differently.")
+    m = re.match(r"(\d+) of the trades taken have no marks and no mae/mfe: ", text)
+    if m:
+        of = "Of one of the trades taken" if m[1] == "1" else f"Of {m[1]} of the trades taken"
+        return (f"{of} only the result is stored, not how far {'it' if m[1] == '1' else 'they'} went for or against while open. The drawdown and the daily loss limit look at that, "
+                f"so only the kind answer can be given: it counts {'the trade' if m[1] == '1' else 'each'} as if it never went beyond its own result.")
+    return text
+
+
 def _call(fn, *a, **k) -> dict:
     from strata.account.rules import RulesError
     from strata.plan.toolkit import ToolError
@@ -363,7 +385,7 @@ def pass_rate(body: PassRateBody) -> dict:
     # year and the failure reasons are all read from ONE computation (users r1 #1: they once came from two and disagreed)
     size = float(body.size)
     data_end = src.get("data_end")
-    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end,
+    out = {"input": {**src, "level_of_detail": _plain(src.get("level_of_detail") or "")}, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end,
                                  compare_with=body.second())}
     if out.get("status") == "no_trades":
         return out
@@ -402,7 +424,7 @@ def one_account(body: OneBody) -> dict:
     # an account that is not settled ends differently under its two readings: the day-by-day record is the stricter one's when there is one
     end = sim if sim["decided"] else sim.get("conservative") or sim.get("optimistic") or {}
     r = parse_rules(body.rules)
-    return {"start_day": sim["start_day"], "status": sim["status"], "decided": sim["decided"], "why_not_decided": sim.get("why_not_decided"),
+    return {"start_day": sim["start_day"], "status": sim["status"], "decided": sim["decided"], "why_not_decided": [_plain(w) for w in sim["why_not_decided"]] if sim.get("why_not_decided") else sim.get("why_not_decided"),
             "ended": {k: end.get(k) for k in ("status", "rule", "day", "trading_days", "calendar_days", "trades_taken", "balance", "threshold", "closest_to_threshold",
                                               "daily_limit_stops", "trades_over_position_limit", "target_reached_but_not_counted", "ended_by_its_own_payout")},
             "starting_balance": r.starting_balance, "target_balance": None if r.profit_target is None else r.starting_balance + r.profit_target,

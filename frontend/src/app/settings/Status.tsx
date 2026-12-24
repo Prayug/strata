@@ -20,6 +20,7 @@ import { useAskStatus, useChooseClaudeCode } from "@/pages/v12/api";
 import { when } from "@/pages/v12/format";
 import { SignInClaude } from "@/pages/v12/SignIn";
 import { Problem } from "@/pages/v12/ui";
+import { useWho } from "../who";
 import "./status.css";
 
 interface WhenClosed {
@@ -89,11 +90,28 @@ function Engine({ health, desktop }: { health: ReturnType<typeof useHealth>; des
   );
 }
 
-function ClaudeCode() {
+/** Who answers a typed question, in the words Settings uses. */
+function WhoAnswers() {
+  const { who } = useWho();
+  return (
+    <Topic title="Typed questions" testid="status-who">
+      {who.state === "checking" ? <Quiet>Asking who answers…</Quiet>
+        : who.state === "blocked" ? <Problem what={who.next || undefined}>{who.why}</Problem>
+        : who.state === "unknown" ? <Problem>{who.why}</Problem>
+        : who.state === "claude" ? <Line>{who.name} answers them.</Line>
+        : <><Line>{who.name} answers them{who.kind === "built_in" ? ", on this Mac and without any AI" : who.kind === "local" ? ", a model running on this Mac" : ""}.</Line>
+            {who.kind === "built_in" && <Quiet>It knows the ready questions, also with other numbers in them, and says so when it cannot read one.</Quiet>}</>}
+      <Quiet>Another way to answer can be chosen under <Link to="/settings">Settings</Link>.</Quiet>
+    </Topic>
+  );
+}
+
+function ClaudeCode({ offline }: { offline: boolean }) {
   const status = useAskStatus();
   const choose = useChooseClaudeCode();
   const st = status.data;
   const cc = st?.claude_code;
+  const resting = offline && !!cc?.found && !cc.ready && !st?.chosen;      // nothing is wrong with it: it is neither chosen nor started
   return (
     <Topic title="Claude Code" testid="status-claude-code">
       {status.isLoading && <Quiet>Looking for Claude Code on this computer…</Quiet>}
@@ -103,7 +121,8 @@ function ClaudeCode() {
           {cc.found
             ? <Line>Installed{bare(cc.version) ? <>: version <span className="tab">{bare(cc.version)}</span></> : null}.{cc.ready && cc.signed_in === true ? " Signed in." : ""}</Line>
             : <Problem what={cc.what_to_do || undefined}>{cc.problem || "Strata could not find the Claude Code program on this computer."}</Problem>}
-          {cc.found && cc.problem && <Problem what={cc.what_to_do || undefined}>{cc.problem}</Problem>}
+          {resting && <Quiet>Strata was started in offline mode, so it does not start Claude Code, not even to ask its version.</Quiet>}
+          {!resting && cc.found && cc.problem && <Problem what={cc.what_to_do || undefined}>{cc.problem}</Problem>}
           {cc.found && !cc.problem && cc.what_to_do && <Quiet>{cc.what_to_do}</Quiet>}
           {cc.found && cc.signed_in === false && <SignInClaude status={st} always />}
           {st.chosen ? (
@@ -111,7 +130,7 @@ function ClaudeCode() {
           ) : (
             <p className="note" data-testid="claude-code-offer">
               It is not chosen to answer what you type under Ask.{" "}
-              {cc.found && (
+              {cc.found && !resting && (
                 <>
                   Answers from it use your own login and count toward your Claude plan.{" "}
                   <button className="lnk" onClick={() => choose.mutate(undefined, { onError: (e: any) => toast.error(e?.message ?? String(e)) })} disabled={choose.isPending} data-testid="choose-claude-code">
@@ -298,7 +317,8 @@ export default function Status() {
       <section id="connections" data-testid="status-connections">
         <h2>Connections</h2>
         <Engine health={health} desktop={desktop} />
-        <ClaudeCode />
+        <WhoAnswers />
+        <ClaudeCode offline={health.data?.offline === true} />
         <Keys settings={settings} />
         <Access q={access} />
       </section>

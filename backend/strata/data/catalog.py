@@ -35,6 +35,16 @@ def _missing(days: list[date]) -> list[str]:
     return [d.isoformat() for d in cal.trading_days(days[0], days[-1]) if d not in have]
 
 
+def _closed_days(provider: str, days: list[date]) -> dict:
+    """Rows of the user's own files on days the market was closed: an import before V14 read 01/05/2026 as 1 May where the file meant 5 January."""
+    from strata.data.rows import closed
+    from strata.data.store import DAILY_PRIORITY
+    if provider == "synthetic" or (provider != "import" and provider in DAILY_PRIORITY):  # a source Strata downloads from writes its dates year first
+        return {}
+    shut = [d for d in days if closed(d)]
+    return {"closed_days": len(shut), "closed_sample": [d.isoformat() for d in shut[:3]]} if shut else {}
+
+
 def dataset_coverage(store: MarketStore, key: DatasetKey) -> dict:
     """Coverage of one dataset, straight from its files."""
     desc = store.descriptor(key)
@@ -47,10 +57,10 @@ def dataset_coverage(store: MarketStore, key: DatasetKey) -> dict:
     if key.dtype == "underlying" and key.res == "1d":
         p = base / "data" / "daily.parquet"
         if p.exists():
-            d = pl.read_parquet(p, columns=["date"]).sort("date")
-            days = d["date"].to_list()
-            miss = _missing(days)
-            out.update(first=days[0].isoformat(), last=days[-1].isoformat(), sessions=len(days), rows=len(days), missing_sessions=len(miss), missing_sample=miss[-12:])
+            days = pl.read_parquet(p, columns=["date"])["date"].drop_nulls().sort().to_list()
+            if days:
+                miss = _missing(days)
+                out.update(first=days[0].isoformat(), last=days[-1].isoformat(), sessions=len(days), rows=len(days), missing_sessions=len(miss), missing_sample=miss[-12:], **_closed_days(key.provider, days))
     elif key.dtype == "underlying":
         b = store.read_bars(key.symbol, key.res, provider=key.provider)
         if not b.is_empty():
@@ -122,6 +132,9 @@ def symbol_coverage(store: MarketStore, sym: str) -> dict:
             provs = {r["provider"]: r["n"] for r in d.group_by("provider").agg(pl.len().alias("n")).iter_rows(named=True)}
             out["daily"] = {"first": days[0].isoformat(), "last": days[-1].isoformat(), "sessions": len(days), "missing_sessions": len(miss), "missing_sample": miss[-12:],
                             "provider": max(provs, key=provs.get), "providers": provs}
+            shut = [x for v in by.values() for x in v.get("closed_sample", [])]
+            if shut:
+                out["daily"].update(closed_days=sum(v.get("closed_days", 0) for v in by.values()), closed_sample=sorted(shut)[:3])
     # ---- merged intraday view by resolution
     intr = {}
     for res in store.bar_resolutions(sym):
@@ -177,7 +190,7 @@ def catalog(store: MarketStore | None = None, refresh: bool = False) -> list[dic
     out, changed = [], False
     for s in sorted(store.stored_symbols()):
         ver = store.dataset_version(s)
-        metaver = json.dumps(store.symbol_meta(s).__dict__, sort_keys=True, default=str)
+        metaver = json.dumps(store.symbol_meta(s).__dict__, sort_keys=True, default=str) + " 7.3"  # what is counted changed with V14: a list kept by an earlier version is made again
         c = cache.get(s)
         if c and c.get("dataset_version") == ver and c.get("_meta") == metaver:
             out.append(c)

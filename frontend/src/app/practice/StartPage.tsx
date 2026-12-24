@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { int, moneySigned, plural, whenShort } from "@/pages/v12/format";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { FieldBox, pacific } from "../Fields";
 import { EndSet } from "./EndSet";
 import { useCheck, useJournal, useOptions, useStart, type Ask, type Check, type Options, type Order, type SetRow, type Settings } from "./api";
@@ -16,7 +17,7 @@ const draftOf = (s: Settings, count: number, order: Order): Draft => ({ ...(Obje
 /** What is sent: an empty cost is left to the server (the instrument's own), anything that is no number is sent as typed and refused beside its field. */
 export function askOf(d: Draft): Ask {
   const { count, order, allow_repeats, ...rest } = d;
-  const settings = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "").map(([k, v]) => [k, (HAS_NUMBER as string[]).includes(k) || k === "bar_minutes" ? (v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : v) : v]));
+  const settings = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "").map(([k, v]) => [k, (HAS_NUMBER as string[]).includes(k) || k === "bar_minutes" ? typedNumber(v) ?? v : v]));
   return { settings: settings as Partial<Settings>, count: Number(count) || 0, order, allow_repeats };
 }
 
@@ -45,7 +46,12 @@ function Start({ o }: { o: Options }) {
   useEffect(() => { if (c?.ok) try { localStorage.setItem(LAST, JSON.stringify(d)); } catch { /* not remembered */ } }, [c?.ok, d]);
   const set = (p: Partial<Draft>) => { start.forget(); setD((x) => ({ ...x, ...p })); };
   const session = o.sessions.find((s) => s.id === d.session) ?? o.sessions[0];
-  const wrong = (field: string) => (fresh ? c?.problems.find((p) => p.field === field)?.message : undefined);
+  const unread = (field: string) => { const t = String((d as Record<string, unknown>)[field] ?? ""); return (HAS_NUMBER as string[]).includes(field) && t.trim() && typedNumber(t) === null ? noNumber(t) : undefined; };
+  // a refused number in the fold opens it; put right, it stays open: it is not closed under the hand of the one who types
+  const inRules = !!c && fresh && c.problems.some((p) => !["count", "symbol", "bar_minutes", "session"].includes(p.field));
+  const [rules, setRules] = useState(false);
+  useEffect(() => { if (inRules) setRules(true); }, [inRules]);
+  const wrong = (field: string) => unread(field) ?? (fresh ? c?.problems.find((p) => p.field === field)?.message : undefined);
   // a contract has prices of its own size and a commission of its own: what was set for the last one is not carried over
   const market = (symbol: string) => set({ symbol, bar_minutes: String(o.symbols.find((s) => s.symbol === symbol)!.bar_minutes), commission_per_side: "" });
   const usual = fresh && d.commission_per_side === "" ? c?.settings?.commission_per_side ?? null : null;
@@ -80,7 +86,7 @@ function Start({ o }: { o: Options }) {
         </div>
         <Left c={c} order={d.order} repeats={d.allow_repeats} failed={check.isError ? (check.error as Error).message : null} />
         {start.refused && <p className="note warn" role="alert" data-testid="practice-refused">{start.refused}</p>}
-        <details className="more" open={!!c && fresh && c.problems.some((p) => !["count", "symbol", "bar_minutes", "session"].includes(p.field))} data-testid="practice-rules">
+        <details className="more" open={rules} onToggle={(e) => setRules((e.currentTarget as HTMLDetailsElement).open)} data-testid="practice-rules">
           <summary>Stop, target, clock and costs</summary>
           <div className="flds">
             {box("at", "You decide at", "time", undefined, `${session.zone_name}${session.id === "new_york" ? `, ${pacific(d.at) ?? ""}` : ""}`)}

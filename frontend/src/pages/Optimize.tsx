@@ -7,6 +7,7 @@ import { C, EChart } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, DataTable, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, Stat, StatusDot, SyntheticBadge, Warnings, type Col } from "@/components/common";
 import { Button, Field, NumInput, Segmented, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Tip } from "@/components/ui";
+import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useMeta, useRun } from "@/lib/api";
 import { ago, cn, money, num, pct } from "@/lib/format";
 import { useBuilder, usesSandbox } from "@/lib/store";
@@ -196,7 +197,7 @@ function Study({ id }: { id: string }) {
       </div>
     );
   }
-  if (r.status !== "done") return <ErrorBox className="m-3" error={`${r.status}: ${r.message}\n${r.error || ""}`} />;
+  if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${failureSentence(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
   return <StudyResult run={r} />;
 }
 

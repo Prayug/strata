@@ -2,8 +2,8 @@
    Only what was changed on this page is saved: the whole form would also send back every setting as it was when the page was loaded, and
    so undo a choice made elsewhere in the meantime. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Failed } from "@/components/common";
 import { api, queryClient } from "@/lib/api";
@@ -32,22 +32,30 @@ const WAYS: [string, string, string][] = [
   ["auto", "An AI model you set up yourself", "One you have a key for, or one running on this Mac, chosen under “Other AI models” below. While none is set up, Strata’s own reader answers."],
 ];
 
+/** What was typed here and is not saved yet. It stays while Strata is open and is written nowhere: a look at another page does not lose it. */
+const unsaved: { typed: Record<string, any>; keys: Record<string, string>; minutes: string | null } = { typed: {}, keys: {}, minutes: null };
+
 export default function SettingsPage() {
   const q = useQuery({ queryKey: ["settings"], queryFn: () => api.get<Stored>("/api/settings") });
   const { hash } = useLocation();
   const { who } = useWho();
-  const [draft, setDraft] = useState<Record<string, any>>({});
-  const [keys, setKeys] = useState<Record<string, string>>({});
+  const [typed, setTyped] = useState(unsaved.typed);
+  const draft: Record<string, any> = { ...q.data?.settings, ...typed };
+  const [keys, setKeys] = useState(unsaved.keys);
   // the time limit as typed, so that the field can be emptied and a number typed digit by digit; it is read when the field is left and
   // on Save: anything but a whole number from 1 to 600 puts back the stored value, with a note
-  const [minutes, setMinutes] = useState<string | null>(null);
+  const [minutes, setMinutes] = useState(unsaved.minutes);
   const [minutesNote, setMinutesNote] = useState(false);
-  useEffect(() => { if (q.data) setDraft(q.data.settings); }, [q.data]);
+  useEffect(() => { Object.assign(unsaved, { typed, keys, minutes }); }, [typed, keys, minutes]);
+  const nav = useNavigate(), open = useRef(false);     // something typed is not saved
+  useEffect(() => () => {
+    if (open.current) toast("What you changed under Settings is not saved yet.", { action: { label: "Back to Settings", onClick: () => nav("/settings") } });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (q.isSuccess && hash) setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" }), 60); }, [q.isSuccess, hash]);
   const save = useMutation({
     mutationFn: (body: { settings: Record<string, any>; secrets: Record<string, string> }) => api.put<Stored>("/api/settings", body),
     onSuccess: (d) => {
-      setMinutes(null); setKeys({});
+      setTyped({}); setMinutes(null); setKeys({});
       queryClient.setQueryData(["settings"], d);
       for (const k of ["ai-meta", "sources", "nl-eval"]) void queryClient.invalidateQueries({ queryKey: [k] });
       void askAgainWhoAnswers();
@@ -56,13 +64,14 @@ export default function SettingsPage() {
   });
   if (q.isLoading) return <div className="pg"><p className="find-none" role="status">Reading the settings…</p></div>;
   if (q.error || !q.data) return <Failed what="The settings could not be read." error={q.error} again={() => q.refetch()} />;
-  const d = q.data, set = (k: string, v: any) => setDraft((x) => ({ ...x, [k]: v }));
+  const d = q.data, set = (k: string, v: any) => setTyped((x) => ({ ...x, [k]: v }));
   const engine: string = ["tools", "rules", "claude_code"].includes(draft["ai.engine"]) ? draft["ai.engine"] : "auto";
   const claudeModel: string = typeof draft["claude_code.model"] === "string" ? draft["claude_code.model"] : "opus";
   const shownMinutes = String(draft[MINUTES] ?? 30);
-  const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(d.settings[k])));
+  const changed = Object.fromEntries(Object.entries(typed).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(d.settings[k])));
   const typedKeys = Object.fromEntries(Object.entries(keys).filter(([, v]) => v !== ""));
   const dirty = Object.keys(changed).length > 0 || Object.keys(typedKeys).length > 0 || (minutes !== null && minutes !== shownMinutes);
+  open.current = dirty;
 
   /** What is typed as the time limit: the number, now in the draft; undefined when nothing is typed; null when it is none. */
   const readMinutes = (): number | null | undefined => {
@@ -89,7 +98,8 @@ export default function SettingsPage() {
       <header className="set-top">
         <h1 className="pg-h">Settings</h1>
         {/* the field being edited keeps the focus on a press of Save, so that the press itself reads what is typed in it */}
-        <span>{dirty && !save.isPending && <button className="lnk quiet" onClick={() => { setDraft(d.settings); setKeys({}); setMinutes(null); setMinutesNote(false); }}>Undo</button>}
+        <span>{dirty && !save.isPending && <span className="set-not" role="status" data-testid="settings-unsaved">Not saved yet</span>}
+          {dirty && !save.isPending && <button className="lnk quiet" onClick={() => { setTyped({}); setKeys({}); setMinutes(null); setMinutesNote(false); }}>Undo</button>}
           <button className={dirty ? "btn2 main" : "btn2"} disabled={!dirty || save.isPending} onMouseDown={(e) => e.preventDefault()} onClick={commit}>{save.isPending ? "Saving…" : "Save changes"}</button></span>
       </header>
       {save.error && <p className="note warn" role="alert">Nothing was saved. {(save.error as Error).message}</p>}

@@ -6,7 +6,9 @@ import { toast } from "sonner";
 import { C, EChart, fmtMoneyAxis } from "@/components/charts/EChart";
 import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, StatusDot, SyntheticBadge, Warnings } from "@/components/common";
-import { Button, Field, Input, NumInput, Select } from "@/components/ui";
+import { DayInput } from "@/components/DayInput";
+import { Button, Field, NumInput, Select } from "@/components/ui";
+import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useRun } from "@/lib/api";
 import { ago, cn, money, num, pct } from "@/lib/format";
 import { useBuilder, usesSandbox } from "@/lib/store";
@@ -105,8 +107,8 @@ function NewPortfolio() {
         <Field label="Shared capital"><NumInput value={capital} step={10000} onChange={(v) => setCapital(v ?? 100000)} /></Field>
         <Field label="Max BP usage %"><NumInput value={maxBp} onChange={(v) => setMaxBp(v ?? 100)} suffix="%" /></Field>
         <Field label="Max concurrent positions"><NumInput value={maxPos} onChange={(v) => setMaxPos(v ?? 50)} /></Field>
-        <Field label="From"><Input type="date" className="num" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-        <Field label="To"><Input type="date" className="num" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label="From"><DayInput className="field num" empty="first stored day" value={start} onDay={setStart} /></Field>
+        <Field label="To"><DayInput className="field num" empty="last stored day" value={end} onDay={setEnd} /></Field>
       </div>
       <Button variant="primary" disabled={items.length < 1 || total > 1.0001 || run.isPending} onClick={() => run.mutate()}><Play /> Run combined portfolio</Button>
       <p className="text-2xs text-faint max-w-3xl leading-relaxed">
@@ -124,7 +126,7 @@ function PortfolioRun({ id }: { id: string }) {
   if (run.isLoading) return <Loading />;
   const r = run.data!;
   if (["queued", "running"].includes(r.status)) return <div className="flex h-full items-center justify-center"><JobBar job={job || { id, status: r.status, progress: r.progress, message: r.message }} onCancel={() => cancelJob(id)} /></div>;
-  if (r.status !== "done") return <ErrorBox className="m-3" error={`${r.status}: ${r.message}\n${r.error || ""}`} />;
+  if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${failureSentence(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
   return <PortfolioResult run={r} />;
 }
 

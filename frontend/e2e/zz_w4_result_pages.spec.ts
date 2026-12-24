@@ -178,7 +178,7 @@ test("a fills check names the notebook tab that draws it, or says that no page d
   const failed = { ...STOPPED, id: "e2ew11int001", status: "error", message: "session 2021-12-27 (501/1496)", summary: {} };
   await page.route(`**/api/runs/${failed.id}`, (x) => x.fulfill({ json: failed }));
   await page.goto(`/results/${failed.id}`);
-  await expect(page.getByText("Run error: interrupted: server restarted while the job was running")).toBeVisible();
+  await expect(page.getByText("This run did not finish. Strata was restarted while it was being calculated.")).toBeVisible();
   await expect(page.getByText("Where it stopped: session 2021-12-27 (501/1496)")).toBeVisible();
-  await expect(page.getByText("Run error: session 2021-12-27")).toHaveCount(0);
+  await expect(page.getByText("did not finish. Session 2021-12-27")).toHaveCount(0);
 });

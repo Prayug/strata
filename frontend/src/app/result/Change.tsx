@@ -1,14 +1,20 @@
 /* "Change and run again": the plan's own numbers, each with its present value. Only what is changed is sent changed; the list of
    changes is worked out from the two plans, so it is also the proof that everything else stayed as it was. What the plan now
    says is checked while it is edited; Run saves a new result beside this one and opens it. */
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
 import type { ResultView } from "@/pages/v12/api";
+import { date } from "@/pages/v12/format";
 import { useOverview } from "@/app/futures/api";
+import { noNumber, typedNumber } from "@/lib/typed";
 import { FieldBox, pacific } from "../Fields";
+import type { Starters } from "../Home";
 import { symbolsOf } from "../futures/forms";
-import { changesBetween, groupsWithOwnPeriod, isFutures, periodOf, planFields, sayValue, symbolsFor, typedQuestion, valueOf, withField, withPeriod, withSymbol, type PlanField } from "../plan/edit";
+import { changesBetween, groupsWithOwnPeriod, isFutures, periodOf, planFields, refusals, sayValue, symbolsFor, typedQuestion, valueOf, withField, withPeriod, withSymbol, type PlanField } from "../plan/edit";
 import { checkPlan, type CheckAnswer, type Plan } from "../plan/send";
 import { useRun } from "../run";
+import { daysRun, heldOf, openDays } from "./days";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const canon = (x: unknown) => JSON.stringify(x);
@@ -19,8 +25,7 @@ function read(f: PlanField, raw: string): number | string | null | undefined {
   if (f.kind === "choice") return raw === "" && f.drop ? null : raw;
   if (f.kind === "clock") { const m = /^(\d{1,2}):(\d{2})$/.exec(s); return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : undefined; }
   if (s === "") return f.drop ? null : undefined;
-  const n = Number(s.replace(/,/g, ""));
-  return Number.isFinite(n) ? n : undefined;
+  return typedNumber(s) ?? undefined;
 }
 /** The other coast's clock beside a time of day. */
 function otherClock(f: PlanField, shown: string): string | null {
@@ -38,6 +43,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   const [bad, setBad] = useState<string | null>(null);
   const [check, setCheck] = useState<{ of: string; answer: CheckAnswer } | null>(null);
   const run = useRun(), overview = useOverview(isFutures(v)).data;
+  const held = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000, enabled: !isFutures(v) }).data?.stored;
   const fields = useMemo(() => planFields(stored), [stored]);
   const changes = useMemo(() => (stored ? changesBetween(stored, plan) : []), [stored, plan]);
   const now = canon(plan), running = run.running !== null;
@@ -60,15 +66,17 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   const unread = fields.filter((f) => typed[f.key] !== undefined && read(f, typed[f.key]) === undefined);
   const symbols = symbolsFor(isFutures(v), String(plan.symbol ?? stored.symbol ?? ""), overview && symbolsOf(overview).map((s) => s.root));
   const period = periodOf(plan), own = groupsWithOwnPeriod(plan);
+  const open = openDays(daysRun(v), isFutures(v) ? heldOf((v as { series?: any }).series, overview?.series) : held?.[String(stored.symbol ?? "")]);
   const start = () => void run.start("change", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id, changes }));
+  const said = answer?.valid === false ? refusals(fields, answer.problems.length ? answer.problems : [{ path: "", message: answer.message }]) : null;
   const blocked = !!bad || unread.length > 0 || answer?.valid === false;
   const off = running || !!bad;
   const box = (f: PlanField) => {
     const cur = valueOf(plan, f), shown = typed[f.key] ?? (cur === null ? "" : String(cur)), wrong = unread.includes(f), changed = canon(cur) !== canon(f.value);
     return (
       <FieldBox key={f.key} dataPath={f.key} testid="run-again-field" label={f.label} type={f.kind === "clock" ? "time" : f.kind} value={shown} onChange={(x) => type(f, x)} choices={f.options} before={f.before} after={f.after}
-        placeholder={f.drop ? "none" : undefined} disabled={off} changed={changed} problem={wrong}
-        note={wrong ? (f.kind === "clock" ? "Write a time such as 09:35" : "Write a number") : changed ? `was ${sayValue(f, f.value)}` : otherClock(f, shown)} />
+        placeholder={f.drop ? "none" : undefined} disabled={off} changed={changed} problem={wrong || said?.about.has(f.key)}
+        note={wrong ? (f.kind === "clock" ? "Write a time such as 09:35" : shown.trim() ? cap(noNumber(shown)) : "Write a number") : changed ? `was ${sayValue(f, f.value)}` : otherClock(f, shown)} />
     );
   };
   const more = fields.filter((f) => !f.main);
@@ -76,12 +84,13 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   return (
     <div data-testid="run-again-body">
       <div className="flds" data-testid="run-again-fields">
-        <FieldBox label="Symbol" type="choice" value={String(plan.symbol ?? "")} choices={symbols.map((s) => [s, s])} onChange={(s) => edit(withSymbol(plan, s))} disabled={off} testid="run-again-symbol"
+        <FieldBox label="Symbol" type="choice" value={String(plan.symbol ?? "")} choices={symbols.map((s) => [s, s])} onChange={(s) => edit(withSymbol(plan, s))} disabled={off} testid="run-again-symbol" problem={said?.about.has("symbol")}
           changed={plan.symbol !== stored.symbol} note={plan.symbol !== stored.symbol ? `was ${stored.symbol}` : null} />
         {own === 0 && (["start", "end"] as const).map((k) => {
-          const was = periodOf(stored)[k], changed = period[k] !== was;
-          return <FieldBox key={k} label={k === "start" ? "From" : "To"} type="date" value={period[k]} onChange={(d) => edit(withPeriod(plan, { ...period, [k]: d }))} disabled={off} testid={k === "start" ? "run-again-from" : "run-again-to"}
-            changed={changed} note={changed && was ? `was ${was}` : period[k] ? null : k === "start" ? "the first stored day" : "the last stored day"} />;
+          const was = periodOf(stored)[k], changed = period[k] !== was, words = k === "start" ? "the first stored day" : "the last stored day";
+          const edge = plan.symbol === stored.symbol ? open[k] : "";      // a plan without dates runs over all that is stored: those days are shown
+          return <FieldBox key={k} label={k === "start" ? "From" : "To"} type="date" value={period[k] || edge} placeholder={words.replace("the ", "")} onChange={(d) => edit(withPeriod(plan, { ...period, [k]: d === edge && d !== was ? "" : d }))} disabled={off} testid={k === "start" ? "run-again-from" : "run-again-to"}
+            problem={said?.about.has(`period.${k}`)} changed={changed} note={changed ? `was ${was ? date(was) : words}` : period[k] || !edge ? null : words} />;
         })}
         {fields.filter((f) => f.main).map(box)}
       </div>
@@ -95,11 +104,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
           : "Nothing is changed yet. Run as it is: if the data and the calculation are as they were you get this same result, otherwise a new one is saved beside it."}
       </div>
       {bad && <p className="fld-problem" role="alert" data-testid="run-again-json-error">{bad}</p>}
-      {answer?.valid === false && (
-        <div className="fld-problem" role="alert" data-testid="run-again-problems">
-          {answer.problems.length ? answer.problems.slice(0, 4).map((p, i) => <p key={i} title={p.path}>{cap(p.message)}</p>) : <p>{answer.message}</p>}
-        </div>
-      )}
+      {said && <div className="fld-problem" role="alert" data-testid="run-again-problems">{said.lines.slice(0, 4).map((x) => <p key={x}>{cap(x)}</p>)}</div>}
       {run.error && <p className="fld-problem" role="alert" data-testid="run-again-failure">{run.error} Nothing was saved; this result is unchanged.</p>}
       <div className="chg-do">
         <button className="btn2 main" onClick={start} disabled={running || blocked} data-testid="run-again-run">{running ? "Running…" : changes.length ? "Run it" : "Run it again"}</button>
