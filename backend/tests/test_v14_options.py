@@ -198,7 +198,7 @@ def test_a_moment_noted_without_a_download_is_a_new_version_of_the_store_at_once
         got = w.source.acquire("SPY", {D: [SRC.contract_from_occ(SRC.occ_symbol("SPY", D, "P", float(k)), asked_ts=et_epoch(D, "09:45")) for k in rng(542, 548)]})
     assert got["requests"] == 0 and before[0] == "empty"
     now = w.store.head(key)
-    assert [f for f in now["files"] if now["files"][f]["sha256"] != was["files"][f]["sha256"]] == ["index.parquet"] and now["version"] != was["version"]
+    assert [f for f in now["files"] if now["files"][f]["sha256"] != was["files"][f]["sha256"]] == ["asked.parquet"] and now["version"] != was["version"]
     assert w.store.manifest("SPY")["datasets"][key.id] == now["version"] == w.store.dataset_versions("SPY")[key.id]
     assert w.decide()[0] == "confirmed"
 
@@ -341,8 +341,9 @@ def test_the_independent_check_refuses_a_contract_that_was_only_asked_for_later(
 
 
 def v13_index(st: MarketStore) -> Path:
-    """The store's index as V13 wrote it: the ten columns of that time, by hand, without the one that says when a row was asked for."""
+    """The store's index as V13 wrote it: the ten columns of that time, by hand, without the file that says when a row was asked for."""
     ip = st.dataset_dir(st.option_dataset("SPY", "trade")) / "index.parquet"
+    ip.with_name("asked.parquet").unlink(missing_ok=True)
     pl.read_parquet(ip).select("date", "occ", "expiration", "strike", "right", "bars", "status", "pages", "fetched_at", "window").write_parquet(ip)
     return ip
 

@@ -184,7 +184,7 @@ def _read_coverage(plan: S.Backtest, store) -> dict:
 @dataclass
 class Stored(P.Stored):
     """strata.plan.prices.Stored, and, for the expirations of a session of which every stored contract was first asked for during it
-    (store.INDEX_SCHEMA `asked_ts`), the first second one was. An entry before that second is not offered them (V14, defect A1)."""
+    (store.ASKED_SCHEMA), the first second one was. An entry before that second is not offered them (V14, defect A1)."""
     later: dict = field(default_factory=dict)  # date -> {days to expiration: second}
 
     def at(self, d: date, minute: int) -> P.Stored:
@@ -200,16 +200,19 @@ _STORED: dict = {}
 
 
 def stored_expirations(store, symbol: str, dataset=None) -> Stored:
-    """What the index holds (strata.plan.prices.stored, kept while the index file is unchanged), with the moments of `Stored.later`."""
+    """What the index holds (strata.plan.prices.stored, kept while the index file is unchanged), with the moments of `Stored.later`, which
+    change without it (store.note_asked)."""
     import polars as pl
     st = P.stored(store, symbol, dataset)
+    ds = dataset if dataset is not None else store.option_dataset(symbol, "trade", res="1m")
+    stamp = store.asked_stamp(ds)
     key = (str(store.root), st.dataset)
     hit = _STORED.get(key)
-    if hit is not None and hit[0] is st:
+    if hit is not None and hit[0] is st and hit[2] == stamp:
         return hit[1]
     later: dict = {}
     if st.by_session:
-        idx = store.option_bar_index(symbol, dataset=dataset if dataset is not None else store.option_dataset(symbol, "trade", res="1m"))
+        idx = store.option_bar_index(symbol, dataset=ds)
         if (idx["asked_ts"] > 0).any():
             first = idx.group_by("date", "expiration").agg(pl.col("asked_ts").fill_null(0).min()).filter(pl.col("asked_ts") > 0)
             for d, e, t in first.iter_rows():
@@ -218,7 +221,7 @@ def stored_expirations(store, symbol: str, dataset=None) -> Stored:
     out = Stored(st.symbol, st.dataset, st.by_session, st.traded, later)
     if len(_STORED) > 16:
         _STORED.clear()
-    _STORED[key] = (st, out)
+    _STORED[key] = (st, out, stamp)
     return out
 
 
@@ -1593,7 +1596,7 @@ def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
     """How many of these positions were entered on an option the store holds without saying when it was asked for, where a download
     of whole sessions would not have asked for it: a strike outside the band around the previous close and the open, or an expiration
     more than a week out. Only a question asked at some moment of the day explains such a row, and that moment may lie after the entry
-    (V14, defect A1; rows written since then hold it: store.INDEX_SCHEMA `asked_ts`). A wider archive explains its own strikes: a strike
+    (V14, defect A1; rows written since then hold it: store.ASKED_SCHEMA). A wider archive explains its own strikes: a strike
     is not doubted when that expiration's stored strikes reach as far from the previous close on the other side too."""
     import polars as pl
     from strata.data.providers.sources import STRIKE_STEP, SourceError, session_strikes

@@ -180,7 +180,7 @@ class DayChain:
 
     def known_at(self, t: int, keys: np.ndarray, asked: np.ndarray) -> tuple["DayChain | None", int]:
         """(the chain as it was known at `t`, its latest snapshot). `keys` are the contracts the store holds for the session and
-        `asked` the second each was first asked for (0: by the session's open, or not recorded; store.INDEX_SCHEMA `asked_ts`).
+        `asked` the second each was first asked for (0: by the session's open, or not recorded; store.ASKED_SCHEMA).
 
         Trade bars are downloaded selectively, and a signal later in the day asks for the strikes around ITS price. Those rows are in
         the store when an earlier entry of the same day is worked out, but nobody could have known then where the price would go. An

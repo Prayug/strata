@@ -2,13 +2,14 @@
 expected figure is worked out by hand or by separate code in this file, never taken from the program."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import polars as pl
 import pytest
 
 from strata.core import calendar as cal
+from strata.data.providers import sources as SRC
 from strata.data.store import MarketStore, minutes_to_daily
 from strata.engine import engine as E
 from strata.plan import backtest as B
@@ -168,3 +169,122 @@ def test_an_exit_on_the_share_s_own_move_met_exactly_is_carried_out(tmp_path, ea
     rec = fx.run(st, fx.plan(period={"start": MON.isoformat(), "end": MON.isoformat()}, legs=[leg()], entry={"at": ["10:00"]}, exits={"time": "15:45", rule: 0.5}), real_audit=True)
     assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
     assert one(rec, MON)[1::2] == (at, profit)
+
+
+# ============================================================================ one library, used by Strata 13 and by Strata 14
+TEN = ["date", "occ", "expiration", "strike", "right", "bars", "status", "pages", "fetched_at", "window"]  # Strata 13's list of contracts, by hand
+IN_THE_AFTERNOON = et_epoch(MON, "13:15")
+
+
+def at_noon(k: int) -> datetime:
+    return datetime(2024, 3, 9, 12, k, tzinfo=timezone.utc)
+
+
+def contracts(strikes, fetched: int, **more) -> list[dict]:
+    """Rows of the list of contracts: Monday's same-day calls, fetched at this minute of a later noon."""
+    return [{"date": MON, "occ": SRC.occ_symbol("SPY", MON, "C", float(k)), "expiration": MON, "strike": float(k), "right": "C", "bars": 0, "status": "empty", "pages": 1,
+             "fetched_at": at_noon(fetched), "window": "09:30-16:00 ET", **more} for k in strikes]
+
+
+def strata_13_writes(st: MarketStore, rows: list[dict]) -> None:
+    """What Strata 13 (engine 7.2.9) does to the file, copied from its store.write_option_bars: it adds its ten columns under those that are there."""
+    ip = the_list(st)
+    new = pl.DataFrame(rows).select(TEN).cast({"bars": pl.Int32, "pages": pl.Int32, "fetched_at": pl.Datetime("us", "UTC")})
+    pl.concat([pl.read_parquet(ip), new]).unique(subset=["date", "occ"], keep="last").sort(["date", "expiration", "right", "strike"]).write_parquet(ip, compression="zstd")
+
+
+def the_list(st: MarketStore) -> Path:
+    return st.dataset_dir(st.option_dataset("SPY", "trade")) / "index.parquet"
+
+
+def moments(st: MarketStore) -> dict[float, int | None]:
+    x = st.option_bar_index("SPY")
+    return dict(zip(x["strike"].to_list(), x["asked_ts"].to_list()))
+
+
+@pytest.fixture()
+def library(tmp_path) -> MarketStore:
+    """Strikes 500 and 501 known by the open, 502 asked for at 13:15, 503 stored without its moment."""
+    st = MarketStore(tmp_path / "market")
+    st.write_option_bars("SPY", "testfeed", None, contracts([500, 501], 0, asked_ts=0))
+    st.write_option_bars("SPY", "testfeed", None, contracts([502], 1, asked_ts=IN_THE_AFTERNOON) + contracts([503], 1))
+    return st
+
+
+def test_strata_13_can_go_on_storing_option_trades_in_a_library_strata_14_has_used(library):
+    was = {500.0: 0, 501.0: 0, 502.0: IN_THE_AFTERNOON, 503.0: None}
+    assert pl.read_parquet(the_list(library)).columns == TEN and moments(library) == was
+    strata_13_writes(library, contracts([504], 2))
+    assert moments(library) == {**was, 504.0: None}  # Strata 13 does not say when it asked
+    library.write_option_bars("SPY", "testfeed", None, contracts([505], 3, asked_ts=IN_THE_AFTERNOON))
+    strata_13_writes(library, contracts([506], 4))
+    assert moments(library) == {**was, 504.0: None, 505.0: IN_THE_AFTERNOON, 506.0: None}
+    assert pl.read_parquet(the_list(library)).columns == TEN
+
+
+def test_a_contract_strata_13_has_fetched_again_may_have_been_asked_for_at_any_time(library):
+    """A day imported whole says nothing of the moment, in Strata 14 too: the later second gives way. One known by the open stays known by the open."""
+    strata_13_writes(library, contracts([500, 502], 5))
+    assert moments(library) == {500.0: 0, 501.0: 0, 502.0: None, 503.0: None}
+    library.write_option_bars("SPY", "testfeed", None, contracts([507], 6, asked_ts=IN_THE_AFTERNOON))
+    assert moments(library) == {500.0: 0, 501.0: 0, 502.0: None, 503.0: None, 507.0: IN_THE_AFTERNOON}
+
+
+def test_a_list_with_the_moments_in_it_is_read_and_brought_back_to_ten_columns_at_the_next_write(tmp_path):
+    """Strata 14 kept them in the list itself for a while (24 December 2026)."""
+    for name, write in {"a download": lambda st: st.write_option_bars("SPY", "testfeed", None, contracts([504], 7, asked_ts=IN_THE_AFTERNOON)),
+                        "a moment noted": lambda st: st.note_asked(st.option_dataset("SPY", "trade"), {(MON, SRC.occ_symbol("SPY", MON, "C", 502.0)): et_epoch(MON, "10:00")}),
+                        "old sessions removed": lambda st: st.remove_sessions_before(st.option_dataset("SPY", "trade"), MON)}.items():
+        st = MarketStore(tmp_path / name / "market")
+        st.write_option_bars("SPY", "testfeed", pl.DataFrame([{"ts": at_noon(0).replace(day=1), "occ": "x", "expiration": MON, "strike": 1.0, "right": "C", "close": 1.0}]),
+                             contracts([500, 502, 503], 1) + [{**contracts([500], 1)[0], "date": date(2024, 3, 1)}])
+        own = pl.read_parquet(the_list(st)).with_columns(pl.col("strike").replace_strict({500.0: 0, 502.0: IN_THE_AFTERNOON}, default=None, return_dtype=pl.Int64).alias("asked_ts"))
+        own.write_parquet(the_list(st))
+        assert {k: v for k, v in moments(st).items()} == {500.0: 0, 502.0: IN_THE_AFTERNOON, 503.0: None}, name
+        assert the_list(st).read_bytes() and pl.read_parquet(the_list(st)).columns == [*TEN, "asked_ts"], f"{name}: reading changes nothing"
+        write(st)
+        assert pl.read_parquet(the_list(st)).columns == TEN, name
+        assert moments(st) == {**({504.0: IN_THE_AFTERNOON} if name == "a download" else {}), 500.0: 0, 503.0: None,
+                               502.0: et_epoch(MON, "10:00") if name == "a moment noted" else IN_THE_AFTERNOON}, name
+
+
+def test_a_removed_session_leaves_no_moment_behind(tmp_path):
+    st = MarketStore(tmp_path / "market")
+    old = [{**r, "date": date(2024, 3, 1)} for r in contracts([500], 0, asked_ts=et_epoch(date(2024, 3, 1), "13:15"))]
+    st.write_option_bars("SPY", "testfeed", pl.DataFrame([{"ts": datetime(2024, 3, 1, 15, tzinfo=timezone.utc), "occ": old[0]["occ"], "expiration": MON, "strike": 500.0,
+                                                           "right": "C", "close": 1.0}]), old + contracts([500], 0, asked_ts=IN_THE_AFTERNOON))
+    key = st.option_dataset("SPY", "trade")
+    st.remove_sessions_before(key, MON)
+    assert pl.read_parquet(the_list(st).with_name("asked.parquet"))["date"].to_list() == [MON]
+    st.write_option_bars("SPY", "testfeed", None, [{k: v for k, v in old[0].items() if k != "asked_ts"}])  # fetched again, without a moment
+    assert dict(st.option_bar_index("SPY").select("date", "asked_ts").iter_rows()) == {date(2024, 3, 1): None, MON: IN_THE_AFTERNOON}
+
+
+def test_the_moments_are_part_of_the_version_of_the_data_whoever_wrote_last(library):
+    """Results are kept by the version of the data. Strata 13 lists the files of a dataset without this one, which it does not know: the list it leaves is
+    completed before the version is read, or two states of the moments would have one version."""
+    key = library.option_dataset("SPY", "trade")
+    first = library.dataset_versions("SPY")[key.id]
+    files = library.head(key)["files"]
+    assert "asked.parquet" in files and "index.parquet" in files
+    # Strata 13 writes its own list of the same files
+    import json
+    head = library.dataset_dir(key) / "HEAD"
+    (head.parent / "manifests" / "000009-13.json").write_text(json.dumps({**library.head(key), "seq": 9, "version": "13", "files": {f: v for f, v in files.items() if f != "asked.parquet"}}))
+    head.write_text("000009-13.json")
+    assert library.dataset_versions("SPY")[key.id] == first
+    assert library.note_asked(key, {(MON, SRC.occ_symbol("SPY", MON, "C", 502.0)): et_epoch(MON, "10:00")}) == 1
+    assert library.dataset_versions("SPY")[key.id] not in (first, "13")
+
+
+def test_an_expiration_asked_for_earlier_is_offered_at_once(tmp_path):
+    """The summary of the list is kept while the list is unchanged. A moment noted without a download changes only the moments."""
+    prints = [(MON, "10:00", 500, "C", TUE, 1.0)]
+    st = fx.build(tmp_path, [MON], lambda d, i: 500.0, prints)
+    row = {"date": MON, "occ": SRC.occ_symbol("SPY", TUE, "C", 500.0), "expiration": TUE, "strike": 500.0, "right": "C", "bars": 1, "status": "ok", "pages": 1}
+    the_list(st).unlink()
+    st.write_option_bars("SPY", "testfeed", None, [{**row, "asked_ts": IN_THE_AFTERNOON}])
+    days = lambda: sorted(B.stored_expirations(st, "SPY").at(MON, 600).by_session[MON])  # noqa: E731  (what an entry at 10:00 is offered)
+    assert days() == []
+    assert st.note_asked(st.option_dataset("SPY", "trade"), {(MON, row["occ"]): et_epoch(MON, "09:45")}) == 1
+    assert days() == [1]
