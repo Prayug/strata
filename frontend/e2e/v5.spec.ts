@@ -130,6 +130,7 @@ test("the strategy IDE: describe, edit one section by instruction, and replay a 
 test("forward validation freezes a study and refuses to judge it on sessions it has already seen", async ({ page, request }) => {
   expect(notebook).not.toBe("");
   await page.goto("/forward");
+  await page.getByTestId("forward-older").click();   // runs of the older tools have a page of their own
   await expect(page.getByTestId("forward")).toContainText("No frozen experiment yet");
   const runs = await (await request.get("/api/backtests?kind=graph&limit=20")).json();
   const run = runs.find((r: any) => r.status === "done");

@@ -53,6 +53,10 @@ test("the Library says 'may change (new data)' and its 'not out of date' filter 
       : e.ref === results[1].ref
         ? { ...e, title: `W9AFFECTED ${e.title}`, stale: { engine: null, current: "7.2.4", level: "affected", can_rerun: false, reasons: ["(synthetic) This run may be out of date."] } }
         : { ...e, stale: null }));
+    // the filter is the server's (backend/tests/test_v14_round2_pages.py): the stand-in answers it as the server does
+    const state = new URL(route.request().url()).searchParams.get("state");
+    if (state) body.entries = body.entries.filter((e: any) => (e.stale?.level ?? "current") === state);
+    body.offers = { ...body.offers, states: ["current", "data", "affected"] };
     await route.fulfill({ response: res, json: body });
   });
   await page.goto("/library");
@@ -61,7 +65,7 @@ test("the Library says 'may change (new data)' and its 'not out of date' filter 
   await expect(row.getByTestId("entry-stale")).toHaveAttribute("data-level", "data");
   await expect(row.getByTestId("entry-stale")).toContainText("May change: the stored prices have grown or changed since");
   const filter = page.getByTestId("filter-stale");
-  await expect(filter.locator("option", { hasText: "may change: stored prices grew or changed" })).toHaveCount(1);
+  await expect(filter.locator("option", { hasText: "May change: stored prices grew or changed" })).toHaveCount(1);
   await filter.selectOption({ label: "Up to date" });
   await expect(page.getByTestId("entry").first()).toBeVisible();
   await expect(page.getByTestId("entry").filter({ hasText: "W9DATA" })).toHaveCount(0);

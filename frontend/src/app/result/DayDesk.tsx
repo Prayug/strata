@@ -3,7 +3,7 @@
    prices with those moments marked. A study of several groups is read one group at a time: each may count something else. */
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useBars, useSessions, type BarsResponse, type MeasureView, type ResultView, type SessionsResponse } from "@/pages/v12/api";
 import { date as fmtDate, int, pct, pctSigned, price } from "@/pages/v12/format";
 import { laterSessions, nyUnix, planMoments, shortWording, valueIn } from "@/pages/v12/StudyView";
@@ -98,7 +98,7 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
           <>
             {moves.data?.why && <p className="note" data-testid="moves-why">{moves.data.why}</p>}
             {wanted && wanted !== open && <p className="note" data-testid="day-not-here">{fmtDate(wanted)} is not among the days this counted, so another day is open.</p>}
-            {moves.isError && <p className="note warn">The size of each day's move could not be read, so only its outcome is listed. <button className="lnk" onClick={() => moves.refetch()}>Try again</button></p>}
+            {moves.isError && <p className="note warn">The size of each day's move could not be read, so only its outcome is listed. {moves.error instanceof ApiError && moves.error.status === 409 ? moves.error.message : <button className="lnk" onClick={() => moves.refetch()}>Try again</button>}</p>}
             <div className="desk-two">
               <List rows={rows} cols={cols} id={(r) => r.date} open={open} onOpen={(r) => later({ day: r.date })} sort={worst ? { key: `m${last}`, dir: "down" } : sort}
                 onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })} label="Days. Up and down open the next one." testid="session-list" rowTestid="session-row" height={496}

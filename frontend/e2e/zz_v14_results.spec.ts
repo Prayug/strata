@@ -21,7 +21,9 @@ test("the first page: a box to type in, who answers, what is stored, and the las
   await expect(box).toBeFocused();
   await expect(page.getByTestId("home").locator(".who")).toContainText("Strata's own reader answers");
   await expect(page.getByTestId("stored-history")).toContainText("XYZ by the minute since 22 Mar 2024 and option trades since 25 Mar 2024");
-  await expect(page.getByTestId("recent").getByTestId("entry").first()).toContainText(/(It|It happened|Of|On|After|“).+(trades?|days)/);
+  const [last] = (await (await page.request.get("/api/lib/entries?recent=true&limit=1")).json()).entries;
+  await expect(page.getByTestId("recent").getByTestId("entry").first()).toContainText(last.title);
+  await expect(page.getByTestId("recent").getByTestId("entry").first()).toContainText(last.figure || last.headline);
   // what is typed is kept until it is sent, also over a reload
   await box.fill("How often does XYZ close above its open on a Friday?");
   await page.reload();

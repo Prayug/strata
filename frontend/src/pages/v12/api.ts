@@ -7,7 +7,7 @@
    - subscribeConversation(sid, onEvent)  GET /api/ask/{sid}/stream replays the running turn, then live events. A "start"
      event begins a turn again from nothing: reset that turn's text on it (a reconnect replays the deltas). */
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, queryClient } from "@/lib/api";
 
 /* ------------------------------------------------------------------------------------------------ B. provenance */
@@ -58,6 +58,8 @@ export interface Entry {
   created: string;
   source: Source;
   source_label: string;
+  /** V14: the page a result was made from: "page", "check" (Check the numbers), "follow" (an idea followed forward) */
+  made_by?: string | null;
   href: string;
   group: string;
   seq: number | null;
@@ -602,42 +604,49 @@ export const subscribeLibrary = (onEvent: (e: LibraryEvent) => void, opts?: Subs
 export const subscribeConversation = (sid: string, onEvent: (e: ConversationEvent) => void, opts?: SubscribeOptions) =>
   subscribe<ConversationEvent>(`/api/ask/${sid}/stream`, onEvent, { reconnect: false, ...opts });
 
+/* One library stream for the whole window, however many parts of it listen: a browser keeps six connections to one address open, and a stream
+   holds one for as long as it lasts. */
+const listeners = new Set<(ref: string) => void>();
+let closeLibrary: (() => void) | null = null;
+
+function openLibrary(): () => void {
+  const again = (...keys: unknown[][]) => keys.forEach((k) => void queryClient.invalidateQueries({ queryKey: ["v12", ...k] }));
+  // the server ends the stream after 45 s and the browser connects again a second later; a result saved in that second
+  // is not sent as an event, but the new connection's "hello" counts it: a count that changed refreshes the lists
+  let count: number | null = null;
+  return subscribeLibrary((e) => {
+    if (e.type === "hello") {
+      if (count !== null && e.count !== count) again(["entries"], ["group"]);
+      count = e.count;
+      return;
+    }
+    if (e.type !== "result" || !e.head?.result_id) return;
+    const ref = `result:${e.head.result_id}`;
+    // new only when no list on screen holds it yet (a head that changed is refreshed, not marked)
+    const known = queryClient.getQueriesData<EntriesResponse>({ queryKey: ["v12", "entries"] }).some(([, d]) => d?.entries?.some((x) => x.ref === ref));
+    again(["entries"], ["group"], ["result", e.head.result_id], ["card", e.head.result_id]);
+    if (known) return;
+    if (count !== null) count += 1;
+    listeners.forEach((on) => on(ref));
+  });
+}
+
 /** Keeps the library pages up to date: on every new or changed result, refreshes the v12 queries, and returns the refs
     ("result:<id>") that appeared while the page was open, each for `forMs` (to mark the new line "new" for a moment). */
 export function useLibraryLive(forMs = 8000): Set<string> {
   const [fresh, setFresh] = useState<Set<string>>(() => new Set());
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
-    // the server ends the stream after 45 s and the browser connects again a second later; a result saved in that second
-    // is not sent as an event, but the new connection's "hello" counts it: a count that changed refreshes the lists
-    let count: number | null = null;
-    const stop = subscribeLibrary((e) => {
-      if (e.type === "hello") {
-        if (count !== null && e.count !== count) {
-          queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
-          queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
-        }
-        count = e.count;
-        return;
-      }
-      if (e.type !== "result" || !e.head?.result_id) return;
-      const ref = `result:${e.head.result_id}`;
-      // new only when no list on screen holds it yet (a head that changed is refreshed, not marked)
-      const known = queryClient.getQueriesData<EntriesResponse>({ queryKey: ["v12", "entries"] })
-        .some(([, d]) => d?.entries?.some((x) => x.ref === ref));
-      queryClient.invalidateQueries({ queryKey: ["v12", "entries"] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "group"] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "result", e.head.result_id] });
-      queryClient.invalidateQueries({ queryKey: ["v12", "card", e.head.result_id] });
-      if (count !== null && !known) count += 1;
-      if (known) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const on = (ref: string) => {
       setFresh((s) => new Set(s).add(ref));
-      timers.current.push(setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(ref); return n; }), forMs));
-    });
+      timers.push(setTimeout(() => setFresh((s) => { const n = new Set(s); n.delete(ref); return n; }), forMs));
+    };
+    listeners.add(on);
+    closeLibrary ??= openLibrary();
     return () => {
-      stop();
-      timers.current.forEach(clearTimeout);
-      timers.current = [];
+      timers.forEach(clearTimeout);
+      listeners.delete(on);
+      if (!listeners.size) { closeLibrary?.(); closeLibrary = null; }
     };
   }, [forMs]);
   return fresh;

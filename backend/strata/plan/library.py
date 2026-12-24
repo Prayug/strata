@@ -299,7 +299,7 @@ def _result_entry(h: dict) -> dict:
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
             "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid),
-            "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
+            "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label, "made_by": (origin or {}).get("by") if source == "website" else None,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "check": (origin or {}).get("by") in ("check", "follow"),  # made by a page of Strata's own accord, not asked: left out of the short lists
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
@@ -602,9 +602,10 @@ def _public(e: dict) -> dict:
 _facts_of_file: dict = {}   # path -> (size, mtime, the few facts of a record a subtitle needs)
 _subs: dict = {}            # results folder -> (signature of every record file, {result id: subtitle}, {result id: the newest of its plan})
 SUBTITLE_MOST = 4           # phrases in one subtitle; more are counted ("and 2 more")
-MISSING_PART = {"where": "every session (no condition)", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
+MISSING_PART = {"where": "on every day", "more_measures": "one measure only", "groups": "no groups", "split_by": "no split",
                 "exits.stop_loss": "no stop", "exits.profit_target": "no profit target", "exits.trailing_stop": "no trailing stop"}
 NY_TIME = re.compile(r"\b(\d{1,2}:\d{2}) New York time")
+ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
 def _plan_key(plan: dict) -> str:
@@ -724,7 +725,7 @@ def _phrase(path: str, me: dict, other: dict) -> list[str]:
     if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
         v = float(sz["value"])
         return [f"{v:g} contract{'s' if v != 1 else ''}"]
-    return [_short(text)]
+    return [ISO_DAY.sub(lambda m: I.day_words(m.group()), _short(text))]
 
 
 def subtitle_between(me: dict, other: dict | None) -> str:
@@ -1022,12 +1023,16 @@ def _what_if(rec: dict) -> dict | None:
 def session_moves(rid: str, kit) -> dict:
     """GET /api/lib/results/{id}/moves: how far the price went on each day between the moments the study is about."""
     from strata.plan import moves
+    from strata.plan.worker import JobError
     rec, _ = _cached(rid)
     if not I.confirmed(rec):
         raise LibraryError("withheld", "This result is withheld as unconfirmed, so its days are not shown as results.")
     if rec.get("kind") != "study":
         raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
-    return moves.moves(rec, kit)
+    try:
+        return moves.moves(rec, kit)
+    except JobError as e:   # the engine is older than its files, say: what stands in the way in words, and asking again does not help
+        raise LibraryError("withheld", e.message) from None
 
 
 def drawdown_dates(rec: dict) -> dict | None:

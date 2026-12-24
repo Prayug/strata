@@ -154,7 +154,7 @@ test("data readiness is counted from the stored files, and a blocked provider sa
 });
 
 test("a frozen experiment is dated by the clock, counts from the next session, and keeps a sealed ledger", async ({ page, request }) => {
-  await page.goto("/forward");
+  await page.goto("/forward?older=1");
   const runs = await (await request.get("/api/backtests?kind=backtest,graph&limit=20")).json(); // what the page offers to freeze
   const run = runs.find((x: any) => x.status === "done" && x.summary?.outcome !== "needs_decision"); // a run the data could not cover has nothing to freeze, and the page does not offer it
   expect(run).toBeTruthy();

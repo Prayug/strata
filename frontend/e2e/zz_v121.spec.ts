@@ -111,11 +111,11 @@ test("status page shows the connections and the historical data of the running s
   await expect(conn.getByTestId("status-claude-code")).toContainText("version 0.0.0");
   await expect(conn.getByTestId("status-claude-code")).toContainText("Signed in.");
   await expect(conn.getByTestId("choose-claude-code")).toHaveText("Answer with Claude Code");
-  await expect(conn.getByTestId("claude-code-offer")).toContainText("with your own login and count toward your Claude plan");
+  await expect(conn.getByTestId("claude-code-offer")).toContainText("use your own login and count toward your Claude plan");
   const alpaca = ["ALPACA_API_KEY", "ALPACA_API_SECRET"].some((k) => settings.secrets[k]?.set);
   if (alpaca) await expect(conn.getByTestId("no-alpaca-key")).toHaveCount(0);
   else await expect(conn.getByTestId("no-alpaca-key")).toContainText("No Alpaca key is set");
-  await expect(conn.getByTestId("status-settings-link")).toHaveAttribute("href", "/settings");
+  await expect(conn.getByTestId("status-settings-link")).toHaveAttribute("href", "/settings#data-keys");
   await expect(conn.getByTestId("check-data-access")).toHaveAttribute("href", "/data?tab=alpaca");
   await expect(conn.getByTestId("status-access")).toContainText("Last saved report:");
 
@@ -305,7 +305,9 @@ test("strata:navigate to /status#data scrolls the section to the top once everyt
     return { offset: el.getBoundingClientRect().top - top, scrolled: p ? p.scrollTop : window.scrollY };
   });
   expect(at.scrolled, "the page was scrolled").toBeGreaterThan(0);
-  expect(Math.abs(at.offset), `the section's top edge is ${at.offset}px from the top`).toBeLessThanOrEqual(2);
+  // at the top, with the little air the page leaves above a section it scrolls to
+  expect(at.offset, `the section's top edge is ${at.offset}px from the top`).toBeGreaterThanOrEqual(-2);
+  expect(at.offset).toBeLessThanOrEqual(24);
 });
 
 test("a saved access report made before the key was entered is not repeated as 'no key is stored'", async ({ page }) => {

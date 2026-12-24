@@ -13,6 +13,8 @@ import "./library.css";
 
 const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["practice", "Practice", "practice"], ["conversation", "Conversations", "conversations"]];
 export const KIND: Record<string, string> = { study: "Odds", backtest: "Backtest", practice: "Practice", conversation: "Conversation", notebook: "Notebook", run: "Older run" };
+/** what Strata calculated of its own accord, on a page of its own */
+const BY: Record<string, string> = { check: "by Check the numbers", follow: "for an idea you follow" };
 const MOST = 12, PAGE = 500;
 const ID = /^[0-9a-f]{12}$/;
 
@@ -49,7 +51,7 @@ function Row({ e, asked, twin, fresh, ticked, tick, full }: { e: Entry; asked?: 
         {sim && <span className="lib-mark" data-testid="entry-simulated">Simulated market ({e.symbol}), not history</span>}
         {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
       </Link>
-      <span className="lib-kind">{KIND[e.kind] ?? e.kind}<small data-testid="entry-maker">{makerWords(e.source).replace(/^made /, "")}</small></span>
+      <span className="lib-kind">{KIND[e.kind] ?? e.kind}<small data-testid="entry-maker">{BY[e.made_by ?? ""] ?? makerWords(e.source).replace(/^made /, "")}</small></span>
       <time dateTime={e.created}>{fresh ? "new" : whenShort(e.created)}</time>
     </div>
   );

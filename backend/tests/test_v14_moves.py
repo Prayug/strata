@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import polars as pl
 import pytest
+from fastapi import HTTPException
 
 from strata.plan import moves as M
 from strata.plan.toolkit import Toolkit
@@ -74,3 +75,17 @@ def test_prices_that_changed_since_are_not_shown_beside_the_old_outcomes(ran):
     fresh = M.moves(rec, _kit(folder, store))
     assert fresh["rows"] == {} and fresh["columns"] == [] and "stored prices have changed" in fresh["why"]
     assert fresh["groups"] == old["groups"]     # what was counted stays readable
+
+
+def test_what_stands_in_the_way_is_said_and_not_called_a_failure_of_the_server(ran, monkeypatch):
+    """The engine's files changed after it started: asking again cannot help, so the sentence that says what to do reaches the page."""
+    from strata.api import lib_api, plan_api
+    from strata.plan import library as L
+    from strata.plan.worker import JobError
+    _, _, kit, rec = ran
+    monkeypatch.setattr(L, "_cached", lambda rid: (rec, {}))
+    monkeypatch.setattr(kit, "_evidence", lambda ev: (_ for _ in ()).throw(JobError("code_changed", "Strata's files changed after its engine started. Restart Strata.")))
+    monkeypatch.setattr(plan_api, "_kit", lambda: kit)
+    with pytest.raises(HTTPException) as e:
+        lib_api.lib_moves(rec["result_id"])
+    assert e.value.status_code == 409 and "Restart Strata" in e.value.detail
