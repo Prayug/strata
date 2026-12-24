@@ -57,6 +57,8 @@ const fieldWords = (names: string[]) => names.filter(Boolean).map((n) => n.repla
 
 // the library's server-written phrase saying what differs from the closest sibling result (plan/library.py subtitles); may be empty
 const subtitleOf = (e: Entry) => ((e as Entry & { subtitle?: string }).subtitle ?? "").trim();
+/** A backtest as the list names it: several backtests of one question share its title, and what sets each apart is in the subtitle. */
+const nameOf = (e: Entry) => [e.title, subtitleOf(e)].filter(Boolean).join(" · ");
 
 /** A backtest the list does not hold, named by a link: withheld, a study, not stored at all, or only older than the ones listed (then nothing is said).
     Its own card says which: a withheld one used to be called deleted. */
@@ -100,6 +102,7 @@ export default function Account() {
   const unlisted = !!resultId && !!entries.data && !backtests.some((e) => e.ref === `result:${resultId}`);
   const card = useCard(resultId, unlisted);
   const usable = !unlisted || (card.data?.kind === "backtest" && card.data.status !== "withheld"); // a withheld one, a study or none has no trades to follow
+  const answered = backtests.find((e) => e.ref === `result:${ran?.resultId}`); // the backtest the answer on screen is about
   const all = [...(sets.data?.saved ?? []), ...(sets.data?.examples ?? [])];
 
   // a link from the assistant: fill the form from its rules and size and run that exact question once (the rules object as the link
@@ -201,7 +204,7 @@ export default function Account() {
               <option value="">Choose a backtest…</option>
               {unlisted && <option value={resultId}>{card.data?.kind === "backtest" ? `${card.data.question || resultId}${card.data.status === "withheld" ? " · withheld" : ""} · ${resultId}` : resultId}</option>}
               {/* users r1 #21, #22: many entries share one title; the server's subtitle (what differs from the closest sibling), the date and the id tell them apart */}
-              {backtests.map((e) => <option key={e.ref} value={e.ref.slice(7)}>{e.title}{subtitleOf(e) ? `, ${subtitleOf(e)}` : ""}{e.symbol ? ` · ${e.symbol}` : ""} · {e.created ? e.created.slice(0, 10) : ""} · {e.ref.slice(7)}{e.stale ? ` · ${staleLine3(e.stale)}` : ""}</option>)}
+              {backtests.map((e) => <option key={e.ref} value={e.ref.slice(7)}>{nameOf(e)}{e.symbol ? ` · ${e.symbol}` : ""} · {e.created ? e.created.slice(0, 10) : ""} · {e.ref.slice(7)}{e.stale ? ` · ${staleLine3(e.stale)}` : ""}</option>)}
             </select>
             {unlisted && <Unlisted id={resultId} card={card} />}
             {resultId && entries.data && usable
@@ -293,7 +296,7 @@ export default function Account() {
             <Problem testid="account-changed" what={<button className="acc-button quiet" data-testid="account-rerun" disabled={!resultId || !usable} onClick={go}>Work it out again</button>}>
               These figures are for the settings before your change.</Problem>
           )}
-          {run.data.status === "no_trades" ? <Empty>{run.data.note}</Empty> : <Outcome d={run.data} rules={ran.rules} size={ran.size} />}
+          {run.data.status === "no_trades" ? <Empty>{run.data.note}</Empty> : <Outcome d={run.data} name={answered && nameOf(answered)} rules={ran.rules} size={ran.size} />}
         </div>
       )}
     </Page>

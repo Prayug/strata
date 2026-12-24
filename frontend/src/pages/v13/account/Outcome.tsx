@@ -37,7 +37,7 @@ function byYear(rows: StartRow[]) {
   return [...m.values()];
 }
 
-export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: number }) {
+export function Outcome({ d, name, rules, size }: { d: PassRate; name?: string; rules: Rules; size: number }) {
   const main = d.conservative ?? d.optimistic;
   const q = d.trading_days_to_pass;
   const fails = Object.entries(d.failed_by_rule).sort((a, b) => b[1] - a[1]);
@@ -51,7 +51,7 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
       {d.backtest.stale && <Problem testid="account-stale" what={<><Link to={`/r/${d.backtest.result_id}`}>Its own page</Link> says what changed{d.backtest.stale.can_rerun ? " and can run it again" : ""}.</>}>{staleText(d)}</Problem>}
       <h1 className="v12r-lead" data-testid="account-lead">{lead(d)}</h1>
       <p className="acc-sub" data-testid="account-about">
-        <Link to={`/r/${d.backtest.result_id}`}>{d.backtest.question || `Backtest ${d.backtest.result_id}`}</Link>{d.backtest.symbol ? ` · ${d.backtest.symbol}` : ""} · {aboutText(d)}
+        <Link to={`/r/${d.backtest.result_id}`}>{name || d.backtest.question || `Backtest ${d.backtest.result_id}`}</Link>{d.backtest.symbol ? ` · ${d.backtest.symbol}` : ""} · {aboutText(d)}
       </p>
       {/* users r1 #4: three months of history decided the rate, and the warning sat far below the headline */}
       {short && <Problem testid="account-short-history">{short}</Problem>}
