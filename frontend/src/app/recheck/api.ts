@@ -12,7 +12,8 @@ export type OlderRow = Answer & {
 };
 export type KnownRow = { id: string; group: "odds" | "options" | "futures"; question: string; should: string; is: string | null; state: "same" | "differs" | "withheld" | "open" | "lacking"; lacks: string | null; failed: string | null;
   result: { id: string; href: string; created: string } | null };
-export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; /** out of date, and the same again if run as they stand */ kept?: number; seconds: number };
+export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; /** out of date, and the same again if run as they stand */ kept?: number;
+  /** of can_change: made by a version that did not keep which prices it used */ untold?: number; /** the figures stand, a new run says more about them */ report?: number; seconds: number };
 export type Known = { recorded: string; rows: KnownRow[]; same: number; differs: number; withheld: number; open: number; lacking: number };
 export type Checkup = { running: { id: string; title: string; done: number; total: number; now: string; started: number; stopping: boolean } | null; older: Older; known: Known };
 
@@ -51,9 +52,13 @@ export function olderLead(o: Older): string {
   if (!o.open && o.kept) return [...out, ...kept].join(" ");
   if (!o.open) return [...out, done.length ? "Nothing else is out of date." : `${o.saved === 1 ? "The one saved answer is" : `All ${int(o.saved)} saved answers are`} up to date: calculated by this version, on the prices stored now.`].join(" ");
   const more = done.length ? "more " : "";
-  if (o.can_change) out.push(`${int(o.can_change)} ${more}of your ${plural(o.saved, "saved answer")} can change: a correction applies to ${o.can_change === 1 ? "it" : "them"}, or the stored prices have grown or changed since.`);
-  const old = o.open - o.can_change;
-  if (old) out.push(`${o.can_change ? `Another ${int(old)}` : `${int(old)} ${more}of your ${plural(o.saved, "saved answer")}`} ${old === 1 ? "was" : "were"} made by an earlier version. No known mistake reaches ${old === 1 ? "it" : "them"}.`);
+  const untold = o.untold ?? 0, sure = o.can_change - untold, report = o.report ?? 0, old = o.open - o.can_change - report;
+  let named = false;   // the first count says of how many
+  const some = (k: number) => { const s = named ? `Another ${int(k)}` : `${int(k)} ${more}of your ${plural(o.saved, "saved answer")}`; named = true; return s; };
+  if (sure) out.push(`${some(sure)} can change: a correction applies to ${sure === 1 ? "it" : "them"}, or the stored prices have grown or changed since.`);
+  if (untold) out.push(`${some(untold)} may change: the version that made ${untold === 1 ? "it" : "them"} did not keep which prices it used, so whether they were corrected since cannot be told.`);
+  if (report) out.push(`${some(report)} ${report === 1 ? "keeps its" : "keep their"} figures, and a new run says more about them.`);
+  if (old) out.push(`${some(old)} ${old === 1 ? "was" : "were"} made by an earlier version. No known mistake reaches ${old === 1 ? "it" : "them"}, and ${old === 1 ? "its" : "their"} prices are the ones stored now.`);
   return [...out, ...kept].join(" ");
 }
 

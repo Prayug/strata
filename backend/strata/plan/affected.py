@@ -1353,7 +1353,8 @@ def _all_at_close(plan: dict) -> bool:
 #  from it), "marks": {year: twelve six-character marks, "000000" without data}}]}
 # The part of the recorded option trades also has "entry" and "contracts", see `_contract_marks`.
 # A record without it (stored before) is judged only by what the store's own history of its files can decide: option prices by session,
-# and one-minute prices by whole years.
+# and one-minute prices by whole years. Of its daily prices nothing can be decided, unless nothing at all was stored since: then it is
+# said that this cannot be told (`_untold`), and its `stale` carries "untold".
 NO_DATA = "000000"
 READS_MINUTES = {"open", "high", "low", "highest", "lowest", "touches", "time_of", "first_time", "before", "race", "path", "vwap", "volume_between"}
 PERIOD_SESSIONS = {"week": 5, "month": 23, "quarter": 66, "year": 253}  # the most sessions a calendar period has
@@ -1698,6 +1699,24 @@ def same_data(rec: dict, store) -> bool | None:
     for symbol in {p["symbol"] for p in marks.get("parts") or []}:
         _stored_state(store, symbol, fresh=True)
     return not (_period_reasons(store, marks, _name_of(marks)) or _waited_for(store, marks, rec.get("kind")))
+
+
+def _untold(store, f: dict) -> str | None:
+    """What is said of a result that did not keep which prices it was calculated on (one stored before V14), when anything of its instrument
+    was stored since: a corrected price cannot be told from an added session then. None when it can be told, or nothing was stored since."""
+    if store is None or not f.get("unmarked"):
+        return None
+    try:
+        index = store.symbol_meta(f["symbol"]).vol_index or "VIX"
+
+        def now() -> str:  # as the toolkit marks a result it stores (`Toolkit._fingerprint`)
+            return hashlib.sha256("".join(f"{s}:{store.dataset_version(s)};" for s in (f["symbol"], index)).encode()).hexdigest()[:16]
+        if f["unmarked"] == _once(("all", str(store.root), f["symbol"], index), (_stored_state(store, f["symbol"]), _stored_state(store, index)), now):
+            return None
+    except Exception:  # noqa: BLE001  (an instrument that is no longer stored: nothing can be told of its prices either)
+        pass
+    made = _v(f["engine"])
+    return f"{'Strata 13' if made[:2] == (7, 2) else 'The version that made it'} did not keep which prices it used, so whether they were corrected since cannot be told."
 
 
 def _name_of(marks: dict | None) -> str:
@@ -2149,6 +2168,14 @@ _kept_lock = threading.Lock()
 _kept: dict = {}  # path -> (size, mtime_ns, {"corrections", "span", "symbol", "kind", ...})
 
 
+def _unmarked(rec: dict) -> str | None:
+    """The mark of the whole store a result was calculated on ("none" without one), where it keeps none of the prices of its period; None for
+    one that keeps them, and for futures, whose bars have a mark of their own in every record."""
+    if isinstance(rec.get("period_data"), dict) or rec.get("asset_class") == "future" or rec.get("kind") not in ("study", "backtest") or not rec.get("symbol"):
+        return None
+    return str(rec.get("data_fingerprint") or "none") if _v(rec.get("engine_version")) < (7, 3, 0) else None
+
+
 def _facts(rec: dict, store, folder: Path | None) -> dict:
     said = corrections(rec, store)
     marks = rec.get("period_data") if isinstance(rec.get("period_data"), dict) else None
@@ -2161,7 +2188,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
             "futures": _futures_facts(rec), "bars": _futures_bars(rec), "contract": _terms_used(rec), "instrument": instrument_used(rec), "folder": folder, "period_data": marks,
-            "period_name": _name_of(marks),
+            "period_name": _name_of(marks), "unmarked": _unmarked(rec),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
 
@@ -2201,8 +2228,11 @@ def stale_of_facts(f: dict | None, store=None, seen: frozenset = frozenset()) ->
     said += parent_reasons(f["folder"], f["days_from"], store, seen)
     if not said:
         return None
-    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said], "can_rerun": f["can_rerun"] and own,
-            "level": strongest([x for x, _ in said])}
+    level = strongest([x for x, _ in said])
+    # said only where nothing stronger is: what can change already is calculated again anyway
+    untold = _untold(store, f) if level in ("report", "older") else None
+    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said] + [untold] * bool(untold), "can_rerun": f["can_rerun"] and own,
+            "level": level, **({"untold": True} if untold else {})}
 
 
 def stale_at(path: Path, store=None, rec: dict | None = None) -> dict | None:

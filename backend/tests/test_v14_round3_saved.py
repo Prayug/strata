@@ -2,6 +2,7 @@
 without its trade, two looks at one moment write one record."""
 from __future__ import annotations
 
+import json
 import math
 import threading
 from datetime import date, datetime, timedelta, timezone
@@ -11,6 +12,7 @@ import pytest
 
 from strata.core import calendar as cal
 from strata.plan import affected as AF
+from strata.plan import checkup as C
 from strata.plan import follow as F
 from strata.plan import library as L
 from strata.research import forward as FW
@@ -410,3 +412,42 @@ def test_an_update_of_the_calculation_is_named_with_its_first_day(world, monkeyp
     monkeypatch.setattr("strata.config.ENGINE_VERSION", "9.9.9")
     world.later(AFTER[4])
     assert F.look(made, world.store)["updated"] == AFTER[3].isoformat()
+
+
+# ------------------------------------------------------------------------------------------------ 6: answers of Strata 13
+def _of_13(world, plan: dict, engine: str = "7.2.5") -> str:  # noqa: F811
+    """An answer as an earlier version kept it: without the marks of the prices it was calculated on."""
+    rid = world.ask(plan)
+    p = L.results_dir() / f"{rid}.json"
+    rec = json.loads(p.read_text())
+    del rec["period_data"]
+    p.write_text(json.dumps({**rec, "engine_version": engine}))
+    AF.clear()
+    L.clear_cache()
+    return rid
+
+
+@pytest.mark.parametrize("engine,who", [("7.2.5", "Strata 13"), ("7.1.0", "The version that made it")])
+def test_an_answer_that_did_not_keep_its_prices_is_not_called_safe(world, engine, who):  # noqa: F811
+    """Nothing stored since: known to be the same. A price corrected since: it cannot be told, so it is said, counted and calculated again."""
+    rid = _of_13(world, {**SHARE, "period": {"end": BEFORE[-1].isoformat()}}, engine)
+    o = C.older()
+    assert [(r["id"], r["level"], r["can_change"]) for r in o["rows"]] == [(rid, "older", False)] and (o["can_change"], o["untold"], o["open"]) == (0, 0, 1)
+    add(world.store, BEFORE[40:41], bump={BEFORE[40]: 3.0})
+    AF.clear()
+    o = C.older()
+    assert o["rows"][0]["can_change"] and (o["can_change"], o["untold"], o["report"], o["open"]) == (1, 1, 0, 1)
+    assert o["rows"][0]["stale"]["reasons"][-1] == f"{who} did not keep which prices it used, so whether they were corrected since cannot be told."
+    again = lambda kit, plan, question, source: kit.call("run_study", {"plan": plan, "question": question})  # noqa: E731
+    assert C.start("older", "can_change", {}, lambda: [], lambda: world.kit, again)["started"] == 1
+    C._thread.join(60)
+    [row] = C.older(until=math.inf)["rows"]
+    assert row["state"] == "done" and row["now"]["id"] != rid
+
+
+def test_an_answer_that_kept_its_prices_is_not_called_undecided(world):  # noqa: F811
+    """One made now keeps its prices: a corrected price outside its period changes nothing, and nothing is said."""
+    world.ask({**SHARE, "period": {"start": BEFORE[20].isoformat(), "end": BEFORE[40].isoformat()}})
+    add(world.store, BEFORE[50:51], bump={BEFORE[50]: 3.0})
+    AF.clear()
+    assert C.older()["rows"] == []

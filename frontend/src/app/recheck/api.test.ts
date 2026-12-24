@@ -11,8 +11,17 @@ test("where the saved answers stand is said in counts that add up", () => {
   assert.equal(olderLead(older({ saved: 12 })), "All 12 saved answers are up to date: calculated by this version, on the prices stored now.");
   assert.equal(olderLead(older({ saved: 1 })), "The one saved answer is up to date: calculated by this version, on the prices stored now.");
   assert.equal(olderLead(older({ saved: 24, open: 23, can_change: 18 })),
-    "18 of your 24 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 5 were made by an earlier version. No known mistake reaches them.");
-  assert.equal(olderLead(older({ saved: 3, open: 1, can_change: 0 })), "1 of your 3 saved answers was made by an earlier version. No known mistake reaches it.");
+    "18 of your 24 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 5 were made by an earlier version. No known mistake reaches them, and their prices are the ones stored now.");
+  assert.equal(olderLead(older({ saved: 3, open: 1, can_change: 0 })), "1 of your 3 saved answers was made by an earlier version. No known mistake reaches it, and its prices are the ones stored now.");
+});
+
+test("an answer that did not keep its prices is not called safe, and one whose figures stand is not said to be free of every correction", () => {
+  assert.equal(olderLead(older({ saved: 33, open: 29, can_change: 27, untold: 3, report: 1 })),
+    "24 of your 33 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 3 may change: the version that made them did not keep which prices it used, so whether they were corrected since cannot be told. "
+    + "Another 1 keeps its figures, and a new run says more about them. Another 1 was made by an earlier version. No known mistake reaches it, and its prices are the ones stored now.");
+  assert.equal(olderLead(older({ saved: 4, open: 1, can_change: 1, untold: 1 })),
+    "1 of your 4 saved answers may change: the version that made it did not keep which prices it used, so whether they were corrected since cannot be told.");
+  assert.equal(olderLead(older({ saved: 4, open: 2, report: 2 })), "2 of your 4 saved answers keep their figures, and a new run says more about them.");
 });
 
 test("an answer out of date only by another's days is not promised a new one, and is not called up to date", () => {

@@ -62,6 +62,11 @@ def _level(e: dict) -> str | None:
     return None if not s else s.get("level") if s.get("level") in LEVELS else "unknown"
 
 
+def _may(stale: dict | None, level: str | None) -> bool:
+    """Whether a new run may say something else: a correction or other prices reach it, or it did not keep which prices it used."""
+    return level in CAN_CHANGE or bool((stale or {}).get("untold"))
+
+
 def _row(e: dict) -> dict:
     f = _facts(e["_id"])
     return {"id": e["_id"], "href": e["href"], "title": e["title"], "question": e.get("question") or "", "created": e["created"], "kind": e["kind"],
@@ -108,16 +113,19 @@ def older(until: float | None = None) -> dict:
         last, level = es[-1], _level(es[-1])
         if level is not None:
             stale = last["stale"]
-            rows.append({**_row(last), "state": "open", "level": level, "stale": stale, "can_rerun": bool(stale.get("can_rerun", True)), "failed": _failed.get(last["_id"])})
+            rows.append({**_row(last), "state": "open", "level": level, "stale": stale, "can_change": _may(stale, level), "can_rerun": bool(stale.get("can_rerun", True)),
+                         "failed": _failed.get(last["_id"])})
             continue
         before = next((e for e in reversed(es[:-1]) if _level(e) is not None), None)
         if before is not None:
             d = _difference(before["_id"], last["_id"], until)
             rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words")})
     rows.sort(key=lambda r: str(r["created"]), reverse=True)
-    rows.sort(key=lambda r: LEVELS.index(r["level"]))
+    rows.sort(key=lambda r: (not r.get("can_change", r["level"] in CAN_CHANGE), LEVELS.index(r["level"])))
     todo = [r for r in rows if r["state"] == "open" and r["can_rerun"]]  # one that is out of date only by the days another result gave it would say the same
-    return {"rows": rows, "saved": count, "can_change": sum(r["level"] in CAN_CHANGE for r in todo), "open": len(todo),
+    return {"rows": rows, "saved": count, "can_change": sum(r["can_change"] for r in todo), "open": len(todo),
+            # of those that can change, the ones that did not keep which prices they used; and those whose figures stand while a new run says more
+            "untold": sum(r["can_change"] and r["level"] not in CAN_CHANGE for r in todo), "report": sum(r["level"] == "report" and not r["can_change"] for r in todo),
             "kept": sum(r["state"] == "open" for r in rows) - len(todo), "seconds": round(sum(_took(r["id"]) for r in todo), 1)}
 
 
@@ -242,7 +250,7 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
         if (_thread is not None and _thread.is_alive()) or running() is not None:
             raise L.LibraryError("busy", "A check is already running. It can be stopped here or in the list at the side.")
         if what == "older":
-            jobs = [(r["id"], r["title"]) for r in older()["rows"] if r["state"] == "open" and r["can_rerun"] and (scope == "all" or r["level"] in CAN_CHANGE)]
+            jobs = [(r["id"], r["title"]) for r in older()["rows"] if r["state"] == "open" and r["can_rerun"] and (scope == "all" or r["can_change"])]
             title = "Your earlier answers, calculated again"
         elif what == "known":
             jobs = [(r["id"], r["question"]) for r in known(have, futures)["rows"] if r["state"] == "open"]
