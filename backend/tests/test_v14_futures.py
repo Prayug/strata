@@ -1412,3 +1412,17 @@ def test_a_futures_study_keeps_its_link_and_a_result_of_another_kind_is_not_name
                                 ({**PLAN, "where": []}, first, "is a futures study, not a study")):
         got = run(p, run_again_from=source)
         assert words in got["not_linked"] and page(got["result_id"])["neighbours"]["run_again_from"] is None
+
+
+def test_the_comparison_page_reads_futures_results_by_their_trade_dates(kept_results):
+    """The four dates worked out by hand above, one plan long and one short: 1592, -818, -28, 1172 and -818, 1592, -28, -818."""
+    from strata.plan import library
+    m, _, save = kept_results
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", four_dates(), series_kind="contract", adjustment="none", source_stamp="start")
+    plan = backtest(size={"contracts": 2}, costs={"commission_per_side": 2.0, "slippage_ticks": 1})
+    a, b = (save({**plan, "direction": side})["result_id"] for side in ("long", "short"))
+    v = library.compare_view([a, b], calendar=lambda sym: [str(d)[:10] for d in m.read_daily(sym)["date"].to_list()])  # as the page's route asks it
+    assert {i["id"]: (i["net"], i["trades"], i["tested"]["sessions"]) for i in v["items"]} == {a: (1918, 4, 4), b: (-72, 4, 4)}
+    assert v["days"]["dates"] == [str(d) for d in DAYS[:4]] and v["days"]["pnl"] == {a: [1592, -818, -28, 1172], b: [-818, 1592, -28, -818]}
+    every = v["pairs"][0]["every"]
+    assert (every["days"], every["both"], every["left_out"], every["mean_difference"]) == (4, 4, 0, (2410 - 2410 + 0 + 1990) / 4)
