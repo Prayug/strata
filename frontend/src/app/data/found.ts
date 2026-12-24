@@ -1,5 +1,6 @@
 /* What a file was found to hold before anything of it is stored: one shape and one set of sentences for both forms of the Import part (one file,
    and a folder, an archive or a large file). Every number is the reader's own. */
+import { plainFailure } from "@/lib/failure";
 import { dateRange, int, listed, plural } from "@/pages/v12/format";
 
 export interface Reading { example: string | null; first: string; last: string }
@@ -60,4 +61,4 @@ export function askWords(a: Ask): { question: string; ways: ["mdy" | "dmy", stri
 }
 
 /** An error of a job without the name a program gives it. */
-export const plainly = (m?: string | null) => (m ?? "").replace(/^[A-Za-z_.]*(Error|Exception|Archive|Readings): /, "").trim();
+export const plainly = (m?: string | null) => (m?.trim() ? plainFailure(m) : "");
