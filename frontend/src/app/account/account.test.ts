@@ -4,7 +4,7 @@ import { runs } from "./Answer";
 import { askedOf, differsFrom, dropped, droppedNames, EMPTY, fromRules, questionOf, readSize, toRules } from "./form";
 import { moreWords } from "./RulesForm";
 import { chooseStarts } from "./Starts";
-import { counts, exact, lead, limit, often, share, twoRates } from "./words";
+import { counts, exact, lead, limit, often, overlapText, share, twoRates } from "./words";
 import { sortFrom } from "../result/desk";
 
 const FULL = {
@@ -71,6 +71,22 @@ test("two readings of what happened inside the trades give two rates, and one wh
   assert.equal(lead(said(rate(10, 90), rate(25, 75))), "This account passed between 10.0% and 25.0% of the time.");
   assert.equal(twoRates(said(rate(10, 90))), null);
   assert.equal(lead(said(rate(0, 0, 4))), "No account finished: every one was still open when the data ended.");
+  assert.equal(lead(said(rate(145, 570, 2), rate(147, 568, 2))), "Between 20.3% and 20.6% of the accounts that finished passed; 2 more were still open when the data ended.");
+});
+
+test("how often is said of the accounts that finished when those still open could change it", () => {
+  assert.equal(lead(said(rate(57, 0))), "This account passed every time.");
+  assert.equal(lead(said(rate(1, 0, 204))), "The one account that finished passed; 204 more were still open when the data ended.");
+  assert.equal(lead(said(rate(29, 0, 171))), "All 29 accounts that finished passed; 171 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 12, 67))), "None of the 12 accounts that finished passed; 67 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 1, 1))), "The one account that finished failed; 1 more was still open when the data ended.");
+  assert.equal(lead(said(rate(9, 51, 140))), "9 of the 60 accounts that finished passed, about 1 time in 7; 140 more were still open when the data ended.");
+  assert.equal(lead(said(rate(0, 40))), "This account never passed.");
+});
+
+test("overlapping starts tell as much as those that finished do", () => {
+  const d = { ...said(rate(1, 0, 204)), interval_95: { effective_blocks: 1 } };
+  assert.match(overlapText(d), /these 205 starts are not 205 separate tries: they tell about as much as 1 would\.$/);
 });
 
 test("without a target nobody passes: it survives or it does not", () => {

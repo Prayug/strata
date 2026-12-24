@@ -5,10 +5,11 @@ import math
 import random
 from datetime import date, timedelta
 
+import numpy as np
 import pytest
 
 from strata.account.montecarlo import monte_carlo
-from strata.account.passrate import pass_rate
+from strata.account.passrate import _block_interval, pass_rate
 from strata.account.rules import RulesError, parse_rules
 from strata.account.simulate import simulate
 
@@ -178,3 +179,23 @@ def test_an_account_settled_from_results_alone_really_ended_that_way():
         if o["decided"]:
             assert o["status"] == followed(rules, book, per_day), (rules, book)
     assert met["settled"] > 100 and met["open"] > 100, met
+
+
+# ----------------------------------------------------------------------------- account_practice 10: what never finished tells nothing about the rate
+def test_the_number_of_independent_pieces_counts_the_starts_that_finished():
+    """40 weekdays of +$1 and then one of +$400 under a target of $400: only the starts it closes finish. By hand: every start passes on the last day, then 25 quiet
+    days follow that nobody finishes."""
+    days = [MONDAY + timedelta(days=i + 2 * (i // 5)) for i in range(66)]
+    trades = [one(d, 400 if i == 40 else 1) for i, d in enumerate(days)]
+    iv = pass_rate({"starting_balance": S, "profit_target": 400, "drawdown": static(2000)}, trades, block_days=5, n_boot=50)
+    assert (iv["conservative"]["passed"], iv["conservative"]["failed"], iv["conservative"]["unresolved_censored"]) == (41, 0, 25)
+    assert iv["interval_95"]["effective_blocks"] == 8.2                                       # 41 finished starts / 5 days, not 66 / 5 = 13.2
+    assert iv["interval_95"]["low_percent"] == round(100 * 0.05 ** (1 / 8.2), 2) and "only about 8.2 independent pieces" in iv["interval_is"]
+
+
+def test_the_interval_itself_is_the_one_of_before():
+    """159 passes among the first 715 and among the first 300 starts, the others still open: the limits printed by 6b4c80a. Only the number of pieces said beside them differs."""
+    passed = [float(i % 100 < 20 or i % 143 == 0) for i in range(715)]
+    for finished, open_, was, pieces in ((715, 2, (14.77, 32.06), 11.9), (300, 400, (9.13, 40.32), 5.0)):
+        iv = _block_interval(np.array(passed[:finished] + [0.0] * open_), np.array([1.0] * finished + [0.0] * open_), 60, 400, 7)
+        assert ((iv["low_percent"], iv["high_percent"]), iv["effective_blocks"]) == (was, pieces)

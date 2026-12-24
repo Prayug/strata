@@ -118,7 +118,7 @@ export function Answer({ of, name }: { of: Answered; name?: string }) {
             ...(unsettled ? [{ key: "undecided", label: "Of these not settled", right: true, render: (r: Year) => int(r.undecided) }] : []),
           ]} />
         </Fold>
-        <Fold q="The same days in another order" plain testid="account-mc"><MonteCarlo key={question} d={d} rules={rules} size={size} survival={survival} /></Fold>
+        <Fold q="Days drawn by chance from the same backtest" plain testid="account-mc"><MonteCarlo key={question} d={d} rules={rules} size={size} survival={survival} /></Fold>
         <Fold q="What this rests on, and what limits it" plain testid="account-limits">
           <div className="exact">
             <p>How Strata read the rules, to check against your account’s terms: {d.reading}</p>

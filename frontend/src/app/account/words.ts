@@ -75,7 +75,8 @@ export function often(k: number, n: number): string {
   return k * b === a * n ? words : `about ${words}`;
 }
 
-/** The answer in one short sentence. */
+/** The answer in one short sentence. It is said of all accounts only when it would read the same whatever becomes of those still open; else of those that
+    finished, with the number still open in the same breath ("passed every time" once stood over 29 passed and 171 still open). */
 export function lead(d: PassRate): string {
   const survival = survivalOf(d);
   if (survival) {
@@ -84,8 +85,15 @@ export function lead(d: PassRate): string {
   }
   const main = d.conservative ?? d.optimistic, two = twoRates(d);
   if (!finished(main)) return "No account finished: every one was still open when the data ended.";
+  const k = main.passed, n = finished(main), open = main.unresolved_censored;
+  if (two ? open > 0 : often(k, n + open) !== often(k, n) || often(k + open, n + open) !== often(k, n)) {
+    const more = `${int(open)} more ${open === 1 ? "was" : "were"} still open when the data ended`;
+    if (two) return `Between ${two[0]} and ${two[1]} of the accounts that finished passed; ${more}.`;
+    if (n === 1) return `The one account that finished ${k ? "passed" : "failed"}; ${more}.`;
+    return `${k === n ? `All ${int(n)}` : k === 0 ? `None of the ${int(n)}` : `${int(k)} of the ${int(n)}`} accounts that finished passed${k > 0 && k < n ? `, ${often(k, n)}` : ""}; ${more}.`;
+  }
   if (two) return `This account passed between ${two[0]} and ${two[1]} of the time.`;
-  return `This account ${main.passed === 0 ? "never passed" : `passed ${often(main.passed, finished(main))}`}.`;
+  return `This account ${k === 0 ? "never passed" : `passed ${often(k, n)}`}.`;
 }
 
 /** k of n in percent with two decimals, beside the counts it is made of. */

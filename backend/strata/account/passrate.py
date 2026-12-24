@@ -25,7 +25,8 @@ odds, ln(p / (1 - p)), so it never reaches a rate that the counted starts rule o
 at 0 and 100, once printed 0.0% to 44.9% for a history in which 130 starts had passed (V14 A8).
 Measured on synthetic dependent histories with a known truth, at rates of 18%, 32% and 49% and 250 to 1,500 starts: it covered
 the truth 87% to 95% of the time for a nominal 95%, and the interval cut at 0 and 100 77% to 92%, less often in every one of those
-settings. With few blocks it can still be too narrow: `effective_blocks` says how many there were.
+settings. With few blocks it can still be too narrow: `effective_blocks` says how many the starts that finished make up (a start still
+running when the data ended tells nothing about the rate, so it is no part of that number).
 """
 from __future__ import annotations
 
@@ -178,14 +179,14 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
     rates = rates[~np.isnan(rates)]
     from scipy.stats import t as student
     est = 100.0 * passed.sum() / resolved.sum()
+    pieces = max(1.0, float(resolved.sum()) / block)
     if passed.sum() == 0 or passed.sum() == resolved.sum():
         # every resolved start ended the same way: every resample does too, so the bootstrap spread is 0 and says nothing. The
         # history holds only about resolved / block independent pieces; if the true rate were p, all of them would pass with
         # probability p^pieces, so the one-sided 95% bound is the p at which that is 0.05 (for 6 pieces 0.05^(1/6) = 60.7%)
-        pieces = max(1.0, float(resolved.sum()) / block)
         bound = 100.0 * 0.05 ** (1.0 / pieces)
         low, high = (bound, 100.0) if passed.sum() else (0.0, 100.0 - bound)
-        return {"low_percent": round(low, 2), "high_percent": round(high, 2), "block_days": block, "effective_blocks": round(n / block, 1),
+        return {"low_percent": round(low, 2), "high_percent": round(high, 2), "block_days": block, "effective_blocks": round(pieces, 1),
                 "resamples": 0, "seed": seed,
                 "method": (f"every resolved start {'passed' if passed.sum() else 'failed'}, so the bootstrap has no spread: a one-sided 95% bound from the "
                            f"{round(pieces, 1):g} independent blocks of resolved starts (the rate at which all of them would end this way with probability 0.05)")}
@@ -193,7 +194,7 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
     low, high = _limits(float(est), float(student.ppf(0.975, blocks - 1)) * float(rates.std()) * math.sqrt(blocks / (blocks - 1)))
     # rounded, but never onto the 0 or the 100 that the counted starts rule out
     return {"low_percent": max(0.01, round(low, 2)), "high_percent": min(99.99, round(high, 2)), "block_days": block,
-            "effective_blocks": round(n / block, 1), "resamples": int(n_boot), "seed": seed,
+            "effective_blocks": round(pieces, 1), "resamples": int(n_boot), "seed": seed,
             "method": "estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error, on the scale of the odds"}
 
 
