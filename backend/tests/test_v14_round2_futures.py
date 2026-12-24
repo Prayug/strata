@@ -401,6 +401,10 @@ def test_a_share_is_compared_with_chance_only_when_what_the_bars_leave_open_cann
     # the same on the other side
     assert "less often than" in words.conclusion(make(14, 33, 3, [16.1, 43.0]))["lead"]
     assert "drift" not in words.conclusion(make(14, 33, 47, [16.1, 44.8]))["lead"]
+    # one alone is spoken of as one: 30 in 45 is 66.7%, with the open one lost 30 in 46 (65.2%), and the range moved down by as much begins at 49.1%
+    said = words.conclusion(make(30, 15, 1, [50.5, 80.0]))
+    assert said["benchmark"] is None and said["why"].endswith("It could turn the answer round, so the share cannot be compared with chance: finer bars would settle it.")
+    assert "them" not in said["why"] and "they" not in said["why"]
     # what is open lies inside the 95% range: "about as often" stands, as in the owner's 21 targets, 37 stops and 8 open against 40%
     assert "about as often as" in words.conclusion(make(21, 37, 8, [24.0, 49.0], base=40.0))["lead"]
     # nothing open: as before
@@ -411,8 +415,9 @@ def test_the_record_itself_does_not_hold_an_open_share_against_chance():
     """The assistant reads the headline and the notes of a record, not its page, and is told the driftless share there."""
     none = SimpleNamespace(limitations=())
     open_, clear = ({**make(33, 14, n, iv), "trade_dates": {"used": 60}} for make, n, iv in ((passed, 47, [55.2, 83.9]), (passed, 3, [57.0, 83.9])))
-    assert "those 47 could turn the answer round, so it cannot be called more or less than the 50.0% of a driftless path" in R.headline(open_) and ", against" not in R.headline(open_)
+    assert "those 47 could turn the answer round, so the share cannot be called more or less than the 50.0% of a driftless path" in R.headline(open_) and ", against" not in R.headline(open_)
     assert ", against 50.0% for a driftless path" in R.headline(clear)
+    assert "; that one could turn the answer round, so the share cannot be called more" in R.headline({**passed(30, 15, 1, [50.5, 80.0]), "trade_dates": {"used": 60}})
     said = "What single bars leave open could turn the answer round: this share cannot be called more or less than the 50.0% of a price without drift."
     assert said in R.notes(open_, none, {}) and said in R.notes({**broken(33, 14, 47, [55.2, 83.9]), "trade_dates": {"used": 60}}, none, {})
     assert not [n for n in R.notes(clear, none, {}) + R.notes({**broken(33, 14, 3, [57.0, 83.9]), "trade_dates": {"used": 60}}, none, {}) if "turn the answer round" in n]
@@ -468,7 +473,7 @@ def test_entries_the_stored_finer_bars_would_settle_are_not_said_to_be_unknowabl
                                                            "Counting all of them as stops it is 20.0%, all as targets 50.0%. 1-minute bars are stored: choose them to settle most of these.")
     # what cannot be compared with chance is said before the bars that would settle it, and those are named once
     said = words.conclusion({**passed(30, 40, 30, (30.0, 55.0)), "finer_stored": "1m"})["why"]
-    assert said.endswith("They could turn the answer round, so it cannot be compared with chance. 1-minute bars are stored: choose them to settle most of these.") and "finer bars" not in said
+    assert said.endswith("They could turn the answer round, so the share cannot be compared with chance. 1-minute bars are stored: choose them to settle most of these.") and "finer bars" not in said
 
 
 # ----------------------------------------------------------------------------- a plan that can never do what it says

@@ -76,7 +76,7 @@ const cells = async (page: Page, row: string) => Promise.all((await page.getByTe
 test("+40 before -20 is counted as by hand, and so is +50", async ({ page }) => {
   await ask(page, "/futures");
   await says(page, "result-lead", "The target came first once in 3 (33.3%).");
-  await says(page, "result-why", "In 1 of 5 entries one bar held both levels, and the bars do not say which came first, so it is left out of that share. Counting all of them as stops it is 25.0%, all as targets 50.0%. 1 entry reached neither level in time.");
+  await says(page, "result-why", "In 1 of 5 entries one bar held both levels, and the bars do not say which came first, so it is left out of that share. Counting it as a stop the share is 25.0%, as a target 50.0%. 1 entry reached neither level in time.");
   expect(await cells(page, "day-row")).toEqual(["Fri 4 Dec 2026 neither", "Thu 3 Dec 2026 both in one bar 6 min", "Wed 2 Dec 2026 stop 20 min", "Tue 1 Dec 2026 stop 20 min", "Mon 30 Nov 2026 target 40 min"]);
   // ten points further: the bar that touched both now holds only the stop
   await ask(page, "/futures?target=50");

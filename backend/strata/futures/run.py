@@ -386,7 +386,7 @@ def _headline(rec: dict) -> str:
         base = (rec.get("baseline") or {}).get("break_even_percent")
         from strata.futures.words import not_compared
         if base is not None and not_compared(rec) is not None:
-            s += f"; those {b_} could turn the answer round, so it cannot be called more or less than the {_pct(base)} of a driftless path"
+            s += f"; {'that one' if b_ == 1 else f'those {b_}'} could turn the answer round, so the share cannot be called more or less than the {_pct(base)} of a driftless path"
         elif base is not None:
             s += f", against {_pct(base)} for a driftless path"
         else:

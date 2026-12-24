@@ -38,17 +38,18 @@ def _against(value: float, iv: tuple[float, float], base: float, low: float | No
     what the bars leave open counted one way and the other. A bar that also touched the level behind is left open, one that touched only the level ahead
     is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round."""
     low, high = min(value, value if low is None else low), max(value, value if high is None else high)
+    settled = low == high  # nothing is open: the range alone decides
     if iv[0] <= base <= iv[1]:
-        return None if low <= base <= high and not (iv[0] <= low and high <= iv[1]) else "about as often as"
+        return "about as often as" if settled or not low <= base <= high or (iv[0] <= low and high <= iv[1]) else None
     if value > base:
-        return "more often than" if iv[0] - (value - low) > base else None
-    return "less often than" if iv[1] + (high - value) < base else None
+        return "more often than" if settled or iv[0] - (value - low) > base else None
+    return "less often than" if settled or iv[1] + (high - value) < base else None
 
 
-def _too_open(minutes: Any, finer: str | None = None) -> str:
-    """Why a share is not compared with chance, and what would settle it; finer bars that are stored are named by the sentence after it."""
-    return "They could turn the answer round, so it cannot be compared with chance" + (
-        "." if finer else ": distances wider than a one-minute bar would leave fewer of them open." if minutes == 1 else ": finer bars would settle more of them.")
+def _too_open(n: int, minutes: Any, finer: str | None = None) -> str:
+    """Why a share is not compared with chance while `n` cases are open, and what would settle them; finer bars that are stored are named by the sentence after it."""
+    return f"{'It' if n == 1 else 'They'} could turn the answer round, so the share cannot be compared with chance" + (
+        "." if finer else ": distances wider than a one-minute bar would leave fewer open." if minutes == 1 else f": finer bars would settle {'it' if n == 1 else 'more of them'}.")
 
 
 def _distance(d: Any) -> str:
@@ -124,11 +125,11 @@ def _unknown(both: int, entries: int, low: float | None, high: float | None, min
     which = f"{minutes}-minute bars cannot say" if finer else "the bars do not say"
     out = f"In {both:,} of {entries:,} entries one bar held both levels, and {which} which came first, so {'it is' if both == 1 else 'they are'} left out of that share."
     if low is not None and high is not None:
-        out += f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
+        out += f" Counting it as a stop the share is {_pct(low)}, as a target {_pct(high)}." if both == 1 else f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
     if turns:
-        out += f" {_too_open(minutes, finer)}"
+        out += f" {_too_open(both, minutes, finer)}"
     if finer:
-        out += f" {T.BAR_SIZES[finer] // 60}-minute bars are stored: choose them to settle most of these."
+        out += f" {T.BAR_SIZES[finer] // 60}-minute bars are stored: choose them to settle {'it' if both == 1 else 'most of these'}."
     return out
 
 
@@ -173,7 +174,7 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     why = f"{lost:,} of {_n(broken, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
     than = _against(p, iv, base, g.get("continuation_percent_low"), g.get("continuation_percent_high")) if base is not None and iv else None
     if base is not None and iv and than is None:
-        base, why = None, f"{why} {_too_open(minutes)}"
+        base, why = None, f"{why} {_too_open(lost, minutes)}"
     lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {than} a price without any drift would do it." if than else "."
     # each end by itself: with both watched a day counts twice in "all", and "89% of 130" is no share of days
