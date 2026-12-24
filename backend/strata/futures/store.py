@@ -21,6 +21,7 @@ from strata.futures import types as T
 PROVIDER_ORDER = ("import", "cnbc", "coinbase", "bitstamp", "yahoo", "synthetic")
 _FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the state of its files, what it holds)
 _DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
+_ROLLS: dict[str, tuple] = {}  # FuturesStore.rolls, the same way
 
 
 def _dtype_of(series_id: str) -> str:
@@ -259,11 +260,13 @@ class FuturesStore:
         rolls located (or declared) and `segment` set, over its whole history before the period is cut."""
         key = self._key(ref, res)
         info, version = self.info_of(key), self.m.head(key).get("version", "")  # the version before the bars are read: a write meanwhile is seen
+        state = self._state(key)
         frame = to_frame(self._read_stored(key), info)
         if info.kind == "provider_continuous":
             rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
             declared = pl.read_parquet(rf) if rf.exists() else None
-            frame, _ = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
+            frame, table = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
+            _ROLLS[str(self.m.dataset_dir(key))] = (state, table)
         if start is not None:
             frame = frame.filter(pl.col("trade_date") >= start)
         if end is not None:
@@ -271,11 +274,18 @@ class FuturesStore:
         return frame, T.SeriesInfo(**{**asdict(info), "read": _read(key.id, version, frame)})
 
     def rolls(self, ref: T.SeriesRef, res: str) -> pl.DataFrame:
+        """The roll table of one stored joined series (T.ROLL_SCHEMA), of all its dates."""
         key = self._key(ref, res)
-        info = self.info_of(key)
-        rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
-        frame = to_frame(self._read_stored(key), info)
-        return continuous.locate_rolls(frame, info, specs.get(info.root, self.m), pl.read_parquet(rf) if rf.exists() else None)[1]
+        hit = _ROLLS.get(str(self.m.dataset_dir(key)))
+        if hit is None or hit[0] != self._state(key):
+            if self.info_of(key).kind != "provider_continuous":
+                return pl.DataFrame(schema=T.ROLL_SCHEMA)
+            self.load(ref, res)
+            hit = _ROLLS[str(self.m.dataset_dir(key))]
+        return hit[1]
+
+    def _state(self, key: DatasetKey) -> tuple:
+        return tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted((self.m.dataset_dir(key) / "data").glob("*.parquet")))
 
     def finer(self, info: T.SeriesInfo, start: date, end: date, frame: pl.DataFrame | None = None) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
         """The finest stored bars below info.bar_seconds that divide it, of the same series and source. For a series joined from contracts

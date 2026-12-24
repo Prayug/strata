@@ -157,7 +157,8 @@ def report(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, dupl
         n_w = rolls.height
         say("rolls", n_w, f"{n_w} roll {'window' if n_w == 1 else 'windows'} (dates when the provider may have switched contract months): "
             f"{n_w - un} located by the size of the price jump, {un} not located (each day of "
-            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)")
+            f"{'that window' if un == 1 else 'those windows'} is treated as its own piece, so no move is measured across it)"
+            + ("" if (rolls["how"] == "declared").all() else ". A switch on another date or at another hour is not noticed"))
     if out["negative_volume"]:
         say("negative_volume", out["negative_volume"], f"{out['negative_volume']} {_bars(out['negative_volume'])} with a negative volume")
     if out["off_tick"]["count"]:

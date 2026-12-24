@@ -222,7 +222,11 @@ def conventions(node, info: T.SeriesInfo | None, spec) -> list[str]:
                 "Every trade is calculated twice (an engine and a plain-loop reference) under both conventions; figures only when they agree."]
     else:
         out.append("Both calculations (numpy and a plain-loop reference with its own clock arithmetic) must agree row for row. 95% intervals: " + T.INTERVAL + ".")
-    out.append("Nothing is priced, measured or carried across a roll: a path, window or trade that reaches a contract segment's end is left out and counted.")
+    if info is not None and info.kind == "provider_continuous" and info.rolls == "detected":
+        out.append("Nothing is priced, measured or carried across a change of contract that was found: a path, window or trade that reaches it is left out and counted. "
+                   "In this joined history a change can only be found by the size of a price jump at the start of a trading day.")
+    else:
+        out.append("Nothing is priced, measured or carried across a roll: a path, window or trade that reaches a contract segment's end is left out and counted.")
     if info is not None and info.priced_from:
         out.append(f"{node.symbol}, priced from {info.priced_from} bars: the micro's own prices and liquidity are not stored.")
     return out

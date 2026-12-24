@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 
 import numpy as np
 
-from strata.futures import changed, intervals
+from strata.data.store import DatasetKey
+from strata.futures import changed, continuous, intervals
 from strata.futures import plan as P
 from strata.futures import render as R
 from strata.futures import sessions
@@ -54,13 +55,15 @@ def job(payload: dict, store) -> dict:
     t_load = time.perf_counter() - t0
     first, last = str(frame["trade_date"].min()), str(frame["trade_date"].max())
     quality = _quality(frame, info, spec)
-    said = P.cautions(node, store)
+    said, guessed = P.cautions(node, store), _guessed_rolls(fs, frame, info)
+    if guessed:
+        info = replace(info, limitations=(*info.limitations, guessed))
     series = {"provider": info.provider, "id": info.series_id, "res": info.res, "kind": info.kind, "rolls": info.rolls, "contract": info.contract,
               "priced_from": info.priced_from, "fingerprint": info.fingerprint, "limitations": list(info.limitations), "synthetic": info.synthetic,
               "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique(),
               "contracts": list(info.contracts), "left_out": list(info.left_out)}
     rec: dict = {"kind": "study" if node.kind == "futures_study" else "backtest", "asset_class": "future", "plan": P.plan_json(node), "symbol": node.symbol,
-                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": said,
+                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": [*said, *([guessed] if guessed and node.kind == "futures_backtest" and node.exits.overnight else [])],
                  "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "series": series, "quality": quality,
                  "period": {"first": first, "last": last}}
     if node.kind == "futures_backtest" and start_given(payload) is not None:
@@ -70,6 +73,14 @@ def job(payload: dict, store) -> dict:
     rec["bars_read"] = changed.kept(fs, **read)
     rec["seconds"] = {**(rec.get("seconds") or {}), "load": round(t_load, 4), "total": round(time.perf_counter() - t0, 4)}
     return rec
+
+
+def _guessed_rolls(fs, frame, info) -> str | None:
+    """How the changes of contract of a joined history were found when nobody declared them: what a trade held over one of them rests on."""
+    if info.kind != "provider_continuous" or info.rolls != "detected":
+        return None
+    key = DatasetKey.parse(info.read[0][0])
+    return continuous.how_found(fs.rolls(T.SeriesRef(key.provider, key.symbol), key.res), frame["trade_date"].min(), frame["trade_date"].max())
 
 
 def _quality(frame, info, spec) -> dict:
