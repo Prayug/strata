@@ -35,7 +35,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -1361,7 +1361,8 @@ def period_data(rec: dict, store) -> dict | None:
     with _sessions_lock:
         _sessions.clear()
     if rec.get("asset_class") == "future":
-        parts = _futures_parts(rec)
+        _futures_state(store, fresh=True)
+        parts = _futures_parts(rec, store)
     else:
         plan, daily = _plan(rec), _daily_rows(store, symbol)
         days = daily[0] if daily else []
@@ -1597,14 +1598,25 @@ def _chosen(store, f: dict, series) -> dict:
     return got
 
 
-def _futures_parts(rec: dict) -> list[dict]:
-    """The stored datasets a futures result read, as its engine recorded them (`bars_read`), each with the trade dates read from it. A change of
-    contract that goes by the volumes rests on bars of both contracts around it: those are marked over the whole period."""
+def _futures_parts(rec: dict, store) -> list[dict]:
+    """The stored datasets a futures result read, as its engine recorded them (`bars_read`), each with the trade dates it is read on: also one it had no
+    bars for then comes into the figures once they are stored. The finer bars inside its own: the dates they were read on (`_other_bars` tells the
+    rest). A change of contract that goes by the volumes, and prices shifted at it, rest on bars of every contract over the whole period."""
     from strata.data.store import DatasetKey
-    volumes = ((_plan(rec).get("series") or {}).get("roll") or {}).get("type") == "volume"
-    return [{"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
-             **({} if volumes and x["for"] == "plan" else dict(zip(("from", "to"), _covered(rec))) if x["for"] == "other" else {"from": days[0], "to": days[-1]})}
-            for x in rec.get("bars_read") or [] if (days := _days_read(rec, x))]  # the other instrument's: also a date it had no bars for then puts one more into the figures
+    first, last = _covered(rec)
+    on: dict = {}
+    for what, f in zip(("plan", "other"), _futures_facts(rec) or []):
+        asked = _plan_series(f)
+        whole = asked.adjust != "none" or (asked.roll is not None and asked.roll.type == "volume")
+        for k, lo, hi in _fronts(store, f)[1]:
+            on[(what, k.id)] = (first, last) if whole else (max(lo, first), min(str(date.fromisoformat(hi) - timedelta(days=1)), last))
+    out = []
+    for x in rec.get("bars_read") or []:
+        if days := _days_read(rec, x):
+            a, b = on.get((x["for"], x["dataset"]), (days[0], days[-1]))
+            out.append({"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
+                        "from": min(a, days[0]), "to": max(b, days[-1])})
+    return out
 
 
 def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
@@ -1627,23 +1639,33 @@ def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
     return dates, {fs.fingerprint(keys, spec, series) for keys in (got["parts"], *before)}
 
 
+def _fronts(store, f: dict) -> tuple[dict, list[tuple]]:
+    """(how the plan of one series of `_futures_facts` chooses its bars now, [(stored dataset, the first trade date it is read for, the first one after
+    them)]): one dataset, or the contracts of a joined series, each from the date the series changes to it (`continuous.read_from`)."""
+    from strata.futures import continuous
+    from strata.futures import types as FT
+    from strata.futures.store import FuturesStore
+    fs, asked, froms = FuturesStore(store), _plan_series(f), ["0001-01-01"]
+    got = _chosen(store, f, asked)
+    if got["kind"] == "built_continuous":
+        held = [{**fs.facts(k), "expiration": i.expiration, "front_from": i.front_from} for k in got["parts"] for i in [fs.info_of(k)]]
+        froms = [str(d) for d in continuous.read_from(held, asked.roll or FT.RollRule())]
+    return got, list(zip(got["parts"], froms, [*froms[1:], "9999-12-31"]))
+
+
 def _reads_now(store, series: list[dict], first: str, last: str) -> dict[tuple[str, str], tuple[str, str]]:
     """{(what for, dataset): (first, last trade date)} of the stored bars a futures plan would read now on the trade dates from `first` to `last`, chosen
-    as its run chooses them: its series (`_chosen`), the date from which each contract of a joined one is read (`continuous.read_from`) and the
-    finer bars inside its own (`FuturesStore.finer`)."""
-    from strata.futures import continuous
+    as its run chooses them: its series and the dates each contract of a joined one is read on (`_fronts`), and the finer bars inside its own
+    (`FuturesStore.finer`)."""
     from strata.futures import types as FT
     from strata.futures.store import FuturesStore
     fs, out = FuturesStore(store), {}
     keys = fs.keys()
     for what, f in zip(("plan", "other"), series):
         asked, secs = _plan_series(f), int(f["minutes"]) * 60
-        got = _chosen(store, f, asked)
-        froms, dates = [""], [str(d) for d in got["stored_dates"] if first <= str(d) <= last]
-        if got["kind"] == "built_continuous":
-            held = [{**fs.facts(k), "expiration": i.expiration, "front_from": i.front_from} for k in got["parts"] for i in [fs.info_of(k)]]
-            froms = [str(d) for d in continuous.read_from(held, asked.roll or FT.RollRule())]
-        spans = {k: [d for d in dates if lo <= d < hi] for k, lo, hi in zip(got["parts"], froms, [*froms[1:], "9999"])}
+        got, fronts = _fronts(store, f)
+        dates = [str(d) for d in got["stored_dates"] if first <= str(d) <= last]
+        spans = {k: [d for d in dates if lo <= d < hi] for k, lo, hi in fronts}
         for k, mine in spans.items():
             own = set(_trade_dates(store, k))
             if read := [d for d in (dates if asked.adjust != "none" else mine) if d in own]:  # prices shifted at a change of contract rest on all of every contract

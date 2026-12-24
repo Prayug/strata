@@ -241,6 +241,25 @@ def test_a_joined_result_says_when_it_would_change_contracts_on_another_day(futu
     assert again["result_id"] != got["result_id"] and {x["dataset"].split("/")[1]: min(x["days"]) for x in now["bars_read"]} == {"NQZ2026": "2026-11-30", "NQH2027": "2026-12-10"}
 
 
+@pytest.mark.parametrize("adjust", ["none", "difference"])
+def test_a_joined_result_says_when_the_days_missing_before_its_change_of_contract_were_stored(futures, adjust):
+    """The December contract's bars end on Monday 7 December and the March one takes over on Thursday the 10th: the 8th and the 9th are in the study only
+    once they are stored. March bars of a day before it takes over are not read by a study of the prices as they were traded."""
+    march, between = _bars(24).with_columns(*[(pl.col(c) + 150).alias(c) for c in PRICES]), lambda a, b: pl.col("ts").is_between(pl.datetime(*a, 23, time_zone="UTC"), pl.datetime(*b, 22, time_zone="UTC"))
+    put_bars(futures.store, "NQZ2026", "5m", _bars(24).filter(between((2026, 11, 29), (2026, 12, 7))))
+    put_bars(futures.store, "NQH2027", "5m", march.filter(between((2026, 12, 6), (2026, 12, 14))), expires="2027-03-19")
+    joined = {**ST, "period": {}, "series": {"adjust": adjust}}
+    got, was = ask(futures, joined)
+    assert was["series"]["kind"] == "built_continuous" and was["trade_dates"]["used"] == 6 + 3 and stale_now(futures, got["result_id"]) is None
+    if adjust == "none":
+        put_bars(futures.store, "NQH2027", "5m", march.filter(between((2026, 12, 2), (2026, 12, 14))), expires="2027-03-19")
+        assert stale_now(futures, got["result_id"]) is None and T._said_by(ask(futures, joined)[1]) == T._said_by(was)
+    put_bars(futures.store, "NQZ2026", "5m", _bars(24).filter(between((2026, 11, 29), (2026, 12, 9))))
+    assert stale_now(futures, got["result_id"])["reasons"] == ["The stored bars of NQZ2026 in December 2026 are not what they were when this was calculated."]
+    again, now = ask(futures, joined)
+    assert now["trade_dates"]["used"] == 6 + 2 + 3 and again["result_id"] != got["result_id"] and stale_now(futures, again["result_id"]) is None
+
+
 def test_the_bars_a_plan_is_said_to_read_now_are_those_its_run_reads(futures):
     """The choice is worked out here without a calculation: it must be the run's own, for every kind of series, size and period."""
     fine = minutes_of(_bars(24))
