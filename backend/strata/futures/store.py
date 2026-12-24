@@ -350,7 +350,7 @@ class FuturesStore:
                     parts = parts[:len(froms)]
                     spans = [[d for d in p["dates"] if d >= lo and (hi is None or d < hi)] for p, lo, hi in zip(parts, froms, [*froms[1:], None])]
                     whole = [d for x in spans for d in x]
-                    got = {"provider": source, "id": f"{r}.b", "res": parts[0]["res"], "kind": "built_continuous", "stored_dates": whole, "dates": inside(whole),
+                    got = {"provider": source, "id": f"{r}.b", "res": max((p["res"] for p in parts), key=T.BAR_SIZES.get), "kind": "built_continuous", "stored_dates": whole, "dates": inside(whole),
                            "contracts": [p["series_id"] for p, x in zip(parts, spans) if inside(x)], "parts": [p["key"] for p in parts],
                            "why": f"built from {len(parts)} stored dated contracts by the plan's roll rule"}
                     found.append(((len(got["dates"]), *order(parts[0])), got))

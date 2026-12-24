@@ -136,6 +136,17 @@ def test_two_contracts_of_one_source_are_joined_and_named(tmp_path):
     assert "joined from NQZ2026" in c["reading"] and "NQU2026" not in c["reading"]
 
 
+def test_contracts_stored_at_two_bar_sizes_are_joined_and_the_choice_names_the_size_both_can_give(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    fs = FuturesStore(m)
+    put(fs, "import", "NQU2026", days("2026-09-01", "2026-09-18"), minutes=1)
+    put(fs, "import", "NQZ2026", days("2026-09-01", "2026-09-30"))
+    _, r = same_words(backtest(), m)
+    assert {t["contract"] for t in r["_trades"]} == {"NQU2026", "NQZ2026"}
+    got = fs.choose("NQ", None, 5)  # the size it names is the one at which the whole series can be read (the practice pages ask at it)
+    assert (got["id"], got["res"], got["contracts"]) == ("NQ.b", "5m", ["NQU2026", "NQZ2026"])
+
+
 def test_a_micro_reads_its_mini_when_its_own_bars_do_not_reach_the_dates_asked(tmp_path):
     m = MarketStore(tmp_path / "m")
     put(FuturesStore(m), "import", "MNQZ2026", days("2026-11-02", "2026-11-06"))
