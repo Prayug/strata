@@ -406,12 +406,12 @@ def chart(rec: dict) -> dict:
     return {"result_id": rec.get("result_id"), "type": "table", "rows": (rec.get("_rows") or [])[:500]}
 
 
-def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int = 5) -> dict:
+def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int = 5, series: T.Series | None = None) -> dict:
     from datetime import date as _d
     fs = _fs(store)
     d = _d.fromisoformat(date)
     root = specs.parse_series(symbol)["root"] if "." in symbol or any(c.isdigit() for c in symbol) else symbol.upper()
-    s = T.Series(id=symbol) if root != symbol.upper() else T.Series()
+    s = series or (T.Series(id=symbol) if root != symbol.upper() else T.Series())
     try:
         frame, info, _ = fs.load_plan(root, s, step_minutes, T.Period(start=d, end=d))
     except LookupError as e:

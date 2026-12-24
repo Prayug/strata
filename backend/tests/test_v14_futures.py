@@ -1231,3 +1231,64 @@ def test_a_futures_trade_held_overnight_counts_on_the_date_it_was_entered(kept_r
     longer = {**held, "entry": at("10:00"), "exits": {"overnight": True, "max_minutes": 1500}, "account": {"max_open_trades": 2}}  # to 11:00 the next day
     v = compare.view([save(longer, "longer"), save({**longer, "direction": "short"}, "longer short")])
     assert v["pairs"][0]["n"] == 2 and v["pairs"][0]["lag"] == 1  # the first was open when the second was opened, so the two dates share a move
+
+
+# ----------------------------------------------------------------------------- the page: what can be asked, the day chart, the weekday
+@pytest.fixture
+def page_of(kept_results):
+    from strata.futures import web
+    web._quality_cache.clear()
+    return web, kept_results[0], kept_results[2]
+
+
+def test_a_continuous_intraday_file_can_be_asked_about(page_of):
+    web, m, _ = page_of
+    assert any("no intraday bars of a futures contract are stored" in x for x in web.overview()["cannot"])
+    dates = days("2026-06-01", "2026-11-13")
+    FuturesStore(m).write_bars("import", "NQ.c.mine", "15m", flat_bars(dates, 15), series_kind="provider_continuous", adjustment="none", source_stamp="start")
+    o = web.overview()
+    assert o["longest_front_trade_dates"] == len(dates) == 120
+    assert o["can"][0].startswith("intraday studies and bar-based backtests of NQ over") and "NQ.c.mine, 120 trade dates from 2026-06-01 to 2026-11-13" in o["can"][0]
+    assert not any("any intraday question yet" in x for x in o["cannot"]) and next(i for i in o["instruments"] if i["root"] == "NQ")["own_bars_stored"] is True
+    assert [(r["root"], r["series_id"], r["bar_minutes"], r["trade_dates"]) for r in o["plans_read"]] == [("MNQ", "NQ.c.mine", [15, 30, 60], 120), ("NQ", "NQ.c.mine", [15, 30, 60], 120)]
+    got = accepted(backtest(symbol="MNQ", bar_minutes=30), m)  # and what the page offers is what a plan gets
+    assert got["valid"] is True and "NQ.c.mine" in got["reading"]
+
+
+def test_the_page_offers_the_dates_a_plan_reads_when_contracts_are_joined(page_of):
+    web, m, _ = page_of
+    fs = FuturesStore(m)
+    put(fs, "import", "NQU2026", days("2026-07-01", "2026-09-18"))
+    put(fs, "import", "NQZ2026", days("2026-09-01", "2026-11-13"))
+    fs.write_bars("import", "NQZ2026", "1m", flat_bars(days("2026-11-02", "2026-11-13"), 1), series_kind="contract", adjustment="none", source_stamp="start")
+    rows = {r["bar_minutes"][0]: r for r in web.overview()["plans_read"] if r["root"] == "NQ"}
+    whole = days("2026-07-01", "2026-11-13")
+    assert (rows[1]["series_id"], rows[1]["bar_minutes"], rows[1]["trade_dates"]) == ("NQZ2026", [1, 2, 3], 10)
+    assert (rows[5]["series_id"], rows[5]["contracts"], rows[5]["bar_minutes"]) == ("NQ.b", ["NQU2026", "NQZ2026"], [5, 10, 15, 30, 60])
+    assert (rows[5]["first"], rows[5]["last"], rows[5]["trade_dates"]) == ("2026-07-01", "2026-11-13", len(whole))
+    assert web.overview()["longest_front_trade_dates"] == len(whole)
+
+
+def test_the_day_chart_shows_the_contract_the_result_was_read_from(page_of):
+    """Two sources hold the same contracts at other prices, and the roll comes earlier than by the default rule: the chart follows the result."""
+    web, m, save = page_of
+    fs = FuturesStore(m)
+    for source, price in (("import", 21000.0), ("cnbc", 23000.0)):
+        put(fs, source, "NQU2026", days("2026-08-24", "2026-09-18"), price=price)
+        put(fs, source, "NQZ2026", days("2026-08-24", "2026-09-30"), price=price + 200)
+    rec = save(backtest(series={"provider": "cnbc", "roll": {"type": "calendar", "days": 14}}))
+    assert rec["series"]["id"] == "NQ.b" and {t["contract"] for t in rec["_trades"]} == {"NQU2026", "NQZ2026"}
+    for d, contract, price in (("2026-09-03", "NQU2026", 23000.0), ("2026-09-04", "NQZ2026", 23200.0)):  # 14 days before 18 September is the 4th
+        assert next(t["contract"] for t in rec["_trades"] if t["trade_date"] == d) == contract
+        got = web.bars(rec["result_id"], d)
+        assert got["bars"][0][1] == price and len(got["bars"]) == 23 * 12
+    assert len(web.bars(rec["result_id"], "2026-09-04", 60)["bars"]) == 23
+
+
+def test_a_trade_held_overnight_belongs_to_the_weekday_it_was_entered_on(page_of):
+    web, m, save = page_of
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-20"))
+    rec = save(backtest(entry=at("15:00"), weekdays=["mon"], exits={"overnight": True, "max_minutes": 1200}))
+    assert {date.fromisoformat(t["trade_date"]).strftime("%a") for t in rec["_trades"]} == {"Tue"}  # out at 12:00 the next day
+    shown = web.result_page(rec["result_id"])
+    assert [(g["group"], g["trades"]) for g in shown["by_weekday"]] == [("mon", 3)] and shown["trades"][0]["entry_trade_date"] == "2026-11-02"
