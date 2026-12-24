@@ -9,8 +9,23 @@ import copy
 import numpy as np
 
 from strata.lab import protocol as P
-from strata.lab.registry import spec_hash
+from strata.lab.registry import normal_spec, spec_hash
 from strata.lab.strategy import _set, normalise
+
+
+def _with(spec: dict, path: str, value) -> dict:
+    """The spec with one parameter changed; of a pair, on both legs at once."""
+    if spec.get("kind") == "pair":
+        from strata.lab.evidence15 import pair_with
+        return pair_with(spec, path, value)
+    s = copy.deepcopy(spec)
+    _set(s, path, value)
+    return s
+
+
+def _normal(spec: dict) -> dict:
+    """Reads recorded rows only: a team's custom signal need not be registered here."""
+    return normal_spec(spec) if spec.get("kind") == "pair" else normalise(spec, require_registered=False)
 
 
 def _get(d: dict, path: str):
@@ -32,6 +47,7 @@ def _grid_of(registry, family: str, shash: str) -> dict | None:
 def _normal_values(spec: dict, path: str, values: list) -> list:
     """Axis values as they read in a normalised spec ("15:00" is stored as minute 330)."""
     out = []
+    spec = spec["legs"][0] if spec.get("kind") == "pair" else spec
     for v in values:
         s = copy.deepcopy(spec)
         _set(s, path, v)
@@ -46,16 +62,14 @@ def neighbours(spec: dict, axes: dict[str, list]) -> list[dict]:
     """The immediate neighbours of a spec in a grid: one step along one axis, every other parameter unchanged."""
     out = []
     for path, values in axes.items():
-        cur = _get(spec, path)
+        cur = _get(spec["legs"][0] if spec.get("kind") == "pair" else spec, path)
         try:
             i = _normal_values(spec, path, values).index(cur)
         except ValueError:
             continue
         for j in (i - 1, i + 1):
             if 0 <= j < len(values):
-                s = copy.deepcopy(spec)
-                _set(s, path, values[j])
-                out.append(s)
+                out.append(_with(spec, path, values[j]))
     return out
 
 
@@ -63,7 +77,9 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
     """The protocol's rule, on development: at least 60% of the immediate neighbours positive after costs, and the
     configuration's own mean at most twice the neighbours' median. Neighbours are looked up among recorded evaluations
     (axes from the grid the configuration was found in, unless given)."""
-    s = normalise(spec, require_registered=False)  # reads recorded rows only: a team's custom signal need not be registered here
+    if spec.get("kind") == "options_plan":
+        return {"stable": None, "reason": "an options plan is run one at a time: no grid of its neighbours is recorded, so the neighbourhood rule says nothing about it"}
+    s = _normal(spec)
     h = spec_hash(s)
     if axes is None:
         g = _grid_of(registry, family, h)
@@ -77,7 +93,7 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
     found, missing = [], []
     for nb in neighbours(s, axes):
         try:
-            nh = spec_hash(normalise(nb, require_registered=False))
+            nh = spec_hash(_normal(nb))
         except ValueError:
             continue  # a neighbour that is not a valid spec (an exit before the entry) is not a neighbour
         rows = [r for r in registry.rows(family=family, split="development", spec=nh) if r.get("status") == "ok"]
@@ -99,10 +115,15 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
             "neighbour_median_bp": med, "own_over_median": (own_mean / med) if med and np.isfinite(med) and own_mean is not None else None, "detail": found}
 
 
-def cost_stress(row: dict) -> dict:
+def cost_stress(row: dict, registry=None) -> dict:
     """Mean per trade at 1x, 2x and 4x the protocol's costs (recorded with every evaluation), and whether it stays positive
-    at 2x (needed to be more than exploratory)."""
+    at 2x (needed to be more than exploratory). An options plan's is in dollars: its average trade, and that of its recorded run at
+    twice the slippage (`registry` finds it), None when it was not run."""
     m = row.get("metrics") or {}
+    if (row.get("spec") or {}).get("kind") == "options_plan" and "mean_bp" not in m:
+        avg = lambda r: ((r.get("metrics") or {}).get("figures") or {}).get("average_pnl")
+        x2 = next((r for r in registry.rows(family=row.get("family"), split=row.get("split")) if r.get("variant_of") == row.get("spec_hash") and r.get("status") == "ok"), None) if registry else None
+        return {"unit": "dollars per trade", "1x": avg(row), "2x": avg(x2) if x2 else None, "positive_at_2x": bool(x2 and (avg(x2) or 0) > 0), "stress": "slippage only"}
     out = {"1x": m.get("mean_bp"), "2x": m.get("mean_bp_2x"), "4x": m.get("mean_bp_4x"), "optimistic_same_bar": m.get("mean_bp_optimistic")}
     out["positive_at_2x"] = bool(out["2x"] is not None and out["2x"] > 0)
     return out

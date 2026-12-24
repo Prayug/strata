@@ -78,7 +78,9 @@ def merge(sources: list[Path | str], into: Path | str) -> dict:
     by_spec: dict[str, set[str]] = {}
     for n in names:
         for ln in raw[n]["registry.jsonl"]:
-            by_spec.setdefault(json.loads(ln).get("spec_hash"), set()).add(n)
+            r = json.loads(ln)
+            if not r.get("variant_of"):  # the cost stress of a plan is not another configuration (Registry.trials)
+                by_spec.setdefault(r.get("spec_hash"), set()).add(n)
     dup = {h: sorted(w) for h, w in by_spec.items() if len(w) > 1}
     noncanon = {n: sum(1 for name in CHAINED for ln in raw[n][name] if canonical(json.loads(ln)).encode() != ln) for n in names}
     into.mkdir(parents=True, exist_ok=True)
@@ -121,6 +123,7 @@ RULES = {
     "holdout_trades": f"H5: minimum evidence, at least {P.MIN_TRADES_HOLDOUT} holdout trades",
     "dev_p": f"H5: no bootstrap p-value below {P.MIN_TRADES_FOR_P} trades",
     "dev_excess_p": f"H5: no bootstrap p-value below {P.MIN_TRADES_FOR_P} trades",
+    "lookahead_ok": "V15: a look-ahead check that is not recorded is not a pass (a registered signal without one is not audited)",
     "stable": f"L3: the neighbourhood rule needs a positive own mean and at least {P.STABILITY_MIN_NEIGHBOURS} recorded neighbours",
     "holdout_spent": "H1/H3: a holdout is spent by a recorded holdout of the same configuration or skeleton in any family or team before the candidate was registered, "
                      "or by a candidate of another team with identical development trades",
@@ -154,16 +157,18 @@ def program_checks(reg: Registry) -> dict:
     vecs = {}
     for c in cands:
         try:
-            vecs[c["candidate"]] = np.asarray(reg.vector(c["development_evaluation"]), float) if c.get("development_evaluation") else None
+            vecs[c["candidate"]] = reg.trade_vector(c["development_evaluation"]) if c.get("development_evaluation") else None
         except (KeyError, OSError):
             vecs[c["candidate"]] = None
+    # the same trades are the same results on the same sessions, in one unit
+    where = {c["candidate"]: reg.provenance(reg.get(c["development_evaluation"])) if vecs.get(c["candidate"]) is not None else None for c in cands}
     ids = list(vecs)
     spec_of = {c["candidate"]: c["spec_hash"] for c in cands}
     ho_time = lambda cid: min((r["time"] for r in reg.rows(split="holdout", spec=spec_of[cid]) if r.get("status") == "ok" and r.get("team_registry") == cid.split("/", 1)[0]),
                               default=None)
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
-            if a.split("/", 1)[0] != b.split("/", 1)[0] and vecs[a] is not None and vecs[b] is not None and same_trades(vecs[a], vecs[b]):
+            if a.split("/", 1)[0] != b.split("/", 1)[0] and vecs[a] is not None and vecs[b] is not None and where[a] == where[b] and same_trades(vecs[a], vecs[b]):
                 out[a]["identical_trades_to"].append(b)
                 out[b]["identical_trades_to"].append(a)
                 # one strategy, two teams: a holdout seen by one is spent for the other (unless the other's own came first)
@@ -210,7 +215,8 @@ def reclassify(path: Path | str) -> dict:
             if dev.get("asset") != "underlying":
                 out.append({**item, "new_class": None, "changed": False,
                             "status": "not re-derived: an options plan's registry row carries no per-trade mean or years (review M1), so its class cannot be read from the "
-                                      "record; the stored class stands as its team wrote it"})
+                                      "record; the stored class stands as its team wrote it",
+                            "evidence_15": LB.evidence_15(reg, dev)})
                 continue
             try:
                 st = stability(reg, dev["family"], dev["spec"])
@@ -223,6 +229,7 @@ def reclassify(path: Path | str) -> dict:
             if pc.get("holdout_spent_by_another_team"):
                 ev.holdout_spent = True  # the team could not see the other team's holdout; the program can
             cls, why = LB.classify(ev)
+            item["evidence_15"] = LB.evidence_15(reg, dev)  # beside the class, whose rule stays the one it was written by
             new_ev, old_ev = asdict(ev), d.get("evidence") or {}
             changed_fields = {k: {"old": old_ev.get(k), "new": new_ev.get(k)} for k in new_ev if k in old_ev and _differs(old_ev.get(k), new_ev.get(k))}
             added = {k: new_ev[k] for k in new_ev if k not in old_ev}
