@@ -176,7 +176,8 @@ def gone() -> str:
 
 
 def _wait_for_it(k: _Opened) -> None:
-    from strata.core import single
+    from strata.core import disk, single
+    told = ""
     while not k.closed.wait(LOOK):
         if not gone() or not k.there():
             continue
@@ -191,10 +192,13 @@ def _wait_for_it(k: _Opened) -> None:
         except (Busy, single.Taken) as e:
             k.waiting = str(e)
         except Exception as e:  # noqa: BLE001  (it is tried again at the next look)
-            k.waiting = "Strata's data folder is back and is being opened. If this stays, choose Restart Strata in the Strata menu."
-            print(f"[strata] the data folder is back but could not be opened yet: {type(e).__name__}: {e}", flush=True)
+            why = disk.reason(e) or disk.refuses(k.root)  # a disk that was pulled out can come back so that it can only be read
+            k.waiting = (disk.not_opened(k.root, why, back=True) if why
+                         else "Strata's data folder is back and is being opened. If this stays, choose Restart Strata in the Strata menu.")
+            if told != (told := f"{type(e).__name__}: {e}"):  # once, not at every look
+                print(f"[strata] the data folder is back but could not be opened yet: {told}", flush=True)
         else:
-            k.waiting = ""
+            k.waiting = told = ""
             print("[strata] the data folder is back: Strata continues", flush=True)
 
 

@@ -10,6 +10,7 @@ answers quickly and works while the server is down.
     python -m strata.desktop install-tools  install the research tools Claude Code uses (the extras mcp and ml)
     python -m strata.desktop folder PATH    what a folder chosen for the data holds: a library, nothing, or something else
     python -m strata.desktop new-folder     make the usual data folder, once its owner has said to start with an empty library
+    python -m strata.desktop new-database   make an empty database in a library that lost its own, once its owner has said to go on without it
     python -m strata.desktop first-backup   one copy of a library before an application with a newer Strata inside first opens it
 
 Every command prints one JSON object. The application shows the sentences found in it as they are, so the wording lives
@@ -396,16 +397,62 @@ def where() -> dict:
         if _ran_here(_home()):
             return {**out, "ok": False, "state": "data_unknown", "error": question}
         out.update(new_library=True, question=question)  # an application that has shown a library from there asks it
+    if not out["running"]:  # a server that is running on it is asked, whatever the disk is like
+        out.update(unusable(data))
     return out
+
+
+def unusable(data: Path) -> dict:
+    """What an answer says instead of ok when the library in this folder cannot be opened, or must not be without its owner's word: the
+    disk is full or can only be read, or its database is missing. {} when there is nothing to say. Nothing is written."""
+    from strata.core import disk
+    why = disk.refuses(data)
+    if why:
+        return {"ok": False, "state": "data_refused", "title": disk.TITLE[why], "error": disk.not_opened(data, why)}
+    if without_database(data):
+        return {"ok": False, "state": "no_database", "title": "Your library's database is missing", "error": NO_DATABASE.format(folder=_tilde(data))}
+    return {}
 
 
 NO_LIBRARY = ("Strata's data folder {folder} is not there. Strata has been used from this copy before, so its library may have been moved, or "
               "be on a disk that is not connected. Choose the folder it is in now, or start with an empty library. Nothing has been created.")
 
 
+# what a library holds besides its database and the market files, all of it made by its owner's work
+RESEARCH = ("plan_results", "results", "lab", "practice", "account")
+NO_DATABASE = ("Strata's data folder {folder} holds saved research, but the file app.db is not there. It keeps your conversations, notes, runs and settings. "
+               "If it was moved, or you have a copy of it, put it back in that folder, then choose Try Again. If you go on without it, Strata makes a new, "
+               "empty one: your saved results stay, and what the missing file kept is not there. Nothing has been changed.")
+
+
+def without_database(data: Path) -> bool:
+    """Whether saved research is in this folder and the library's database is not. (Market files alone are no question: a first
+    download makes them before anything else is there.)"""
+    if (data / "app.db").exists():
+        return False
+    return any(f for name in RESEARCH for _, _, files in os.walk(data / name) for f in files if not f.startswith("."))
+
+
+def new_database() -> dict:
+    """An empty database for a library that lost its own, made because its owner said to go on without it."""
+    from strata.config import get_settings
+    data = get_settings().data_dir
+    if without_database(data):
+        said = unusable(data)
+        if said["state"] != "no_database":
+            return said
+        from strata.api import db
+        from strata.core import instance
+        try:
+            db.init_db()
+        finally:
+            instance.release()
+    return {"ok": (data / "app.db").is_file(), "data_dir": str(data), "error": f"There is no library in {_tilde(data)}."}
+
+
 # ----------------------------------------------------------------------------- the data folder its owner chooses (V14)
 def _is_library(p: Path) -> bool:
-    """A folder Strata keeps its library in: its database is there, or stored market data without one."""
+    """A folder Strata keeps its library in: its database is there, or stored market data or saved research without one."""
     import sqlite3
     db = p / "app.db"
     try:
@@ -413,7 +460,7 @@ def _is_library(p: Path) -> bool:
             if f.read(16) != b"SQLite format 3\0":
                 return False
     except FileNotFoundError:
-        return (p / "market" / "LAYOUT").is_file()
+        return (p / "market" / "LAYOUT").is_file() or without_database(p)
     except OSError:
         return False
     try:  # immutable: nothing is written beside a database that another program may be using
@@ -468,9 +515,10 @@ FIRST_BACKUPS = "first-backup.json"  # beside the backups: which libraries this 
 
 def first_backup(into: str) -> dict:
     """An application that carries a newer Strata opens the owner's library for the first time: one copy of the database and the
-    research is made first (not of the market files, which are large and which it only adds to), so that the library as the
-    earlier version left it can be put back. Once for each library: what was done is written down beside the copies."""
-    from strata.backup import backup
+    research is made first (not of the market files, which are large and which the earlier version goes on reading and writing),
+    so that the library as the earlier version left it can be put back. Once for each library: what was done is written down
+    beside the copies. Market files without a database are not settled that way: the database may still be put back."""
+    from strata.backup import _files, backup
     from strata.config import get_settings
     data, place = get_settings().data_dir, Path(into).expanduser()
     book = place / FIRST_BACKUPS
@@ -485,10 +533,11 @@ def first_backup(into: str) -> dict:
     for half in place.glob("strata-backup-*"):  # one that was cut off has no list of its files yet
         if not (half / "MANIFEST.json").exists():
             shutil.rmtree(half, ignore_errors=True)
-    made = backup(place, market=False, data_dir=data)["path"] if (data / "app.db").is_file() else ""
-    tmp = book.with_suffix(".tmp")
-    tmp.write_text(json.dumps({**done, str(data): made}, indent=1))
-    tmp.replace(book)
+    made = backup(place, market=False, data_dir=data)["path"] if (data / "app.db").is_file() or _files(data, market=False) else ""
+    if made or not (data / "market").is_dir():
+        tmp = book.with_suffix(".tmp")
+        tmp.write_text(json.dumps({**done, str(data): made}, indent=1))
+        tmp.replace(book)
     return {"ok": True, "made": bool(made), "backup": made}
 
 
@@ -1359,6 +1408,7 @@ def _importable(module: str) -> bool:
 # ----------------------------------------------------------------------------- diagnostics
 _QUERY = re.compile(r"(\?)[^\s\"'<>]+")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_LOGIN = re.compile(r"""(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@"']+@""")  # an address with a name and a password in it (a proxy's, a git remote's)
 _BEARER = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*")
 _VALUE = r"""("[^"]*"|'[^']*'|[^\s"']+)"""  # a quoted value with its quotes, else everything up to a space or a quote
@@ -1410,6 +1460,7 @@ def _tidy(line: str, secrets: list[str] | None = None) -> str:
 def _tidy_line(t: str) -> str:
     if len(t) > LINE_LIMIT:
         t = t[:LINE_LIMIT] + " …[cut]"
+    t = _LOGIN.sub(r"\1", t)
     t = _QUERY.sub(r"\1…", t)
     t = _JWT.sub("[removed]", t)
     t = _HEADER.sub(_hide, t)
@@ -1527,6 +1578,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("install-tools")
     sub.add_parser("folder").add_argument("path")
     sub.add_parser("new-folder")
+    sub.add_parser("new-database")
     sub.add_parser("first-backup").add_argument("--into", required=True)
     a = ap.parse_args(argv)
     try:
@@ -1546,6 +1598,8 @@ def main(argv: list[str] | None = None) -> int:
             out = folder(a.path)
         elif a.cmd == "new-folder":
             out = new_folder()
+        elif a.cmd == "new-database":
+            out = new_database()
         elif a.cmd == "first-backup":
             out = first_backup(a.into)
         else:
