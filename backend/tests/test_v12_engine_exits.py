@@ -343,9 +343,17 @@ def test_a_listed_strike_with_no_prints_that_session_still_counts_as_at_the_mone
     assert "had not traded in the five minutes before the entry" in s["reason"]
 
 
-def test_a_strike_that_is_not_listed_is_not_counted(tmp_path):
-    # no index row for the 500 call of D1: the listed strikes are 499 and 501, and 501 is the nearer to 500.20
+def test_a_strike_that_is_not_listed_is_not_counted(tmp_path, monkeypatch):
+    # no index row for the 500 call of D1: the strikes of the index are 499 and 501, and 501 is the nearer to 500.20
     st = make_store(tmp_path, unlisted=lambda d, exp, k, right: d == D1 and (exp, k, right) == (D1, 500.0, "C"))
+    # of SPY it is known that every dollar near its price is listed for its next expirations: the 500 call existed and was never
+    # downloaded, so the entry is not taken (V14, A4; until then this bought the 501)
+    res = run(st, [strategy([leg()], time_exit("11:00"))])
+    assert res.trades == []
+    (s,) = skips(res)
+    assert "a nearer strike may exist that is not stored" in s["reason"], s
+    # of a symbol of which that is not known, only what the index names is counted
+    monkeypatch.setattr(SRC, "STRIKE_STEP", {})
     (l,) = one(run(st, [strategy([leg()], time_exit("11:00"))]))["legs"]
     assert l["strike"] == 501.0
 

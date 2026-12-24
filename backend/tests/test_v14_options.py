@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import polars as pl
@@ -499,3 +499,277 @@ def test_only_more_than_three_times_the_median_is_far_larger(units, named):
     if named == 2:
         assert f["text"] == ("2 of the 5 trades were more than three times the usual size of this test (2 units, the median); the largest, entered 21 Nov 2024, had 9 units. "
                              "Together they made $160.00; without them the result would be $60.00.")
+
+
+# ============================================================================ A4: what the exchange is known to list
+IWM_DAY = rng(197, 200, 0.5) + [201, 202, 202.5, 203, 204, 205, 206, 207, 207.5]  # the puts of IWM's own day on 1 March 2024: half dollars up to 200, then dollars and 2.50s
+GAP, BEYOND = B.STRIKE_IN_GAP, B.STRIKE_NOT_STORED
+ATM = {"type": "atm"}
+
+
+def on_ladder(root, spot: float, stored, strike: dict = ATM, symbol: str = "SPY", days: int = 0, calls=(), written_by=None, second: dict | None = None) -> dict:
+    """One entry at 10:00 with the underlying at `spot`. Each put in `stored` trades at 10:00 and at 15:00, so only the ladder itself can stop
+    the entry. `calls` are stored beside them; `written_by` says where the definitions of the contracts come from; `second` is another leg."""
+    exp = D + timedelta(days=days)
+    prints = [(D, end, k, r, exp, 1.0) for r, ks in (("P", stored), ("C", calls)) for k in ks for end in ("10:00", "15:00")]
+    st = fx.build(root, [D], lambda d, i: spot, prints, symbol=symbol)
+    if written_by:
+        ix = st.option_bar_index(symbol)
+        st.write_contracts(st.option_dataset(symbol, "trade"), ix.select("occ", "expiration", "strike", "right").with_columns(
+            pl.lit(100.0).alias("multiplier"), pl.lit(written_by).alias("source")))
+    legs = [leg(strike, days=days)] + ([leg(second, days=days, id_="q")] if second else [])
+    return fx.run(st, fx.plan(symbol=symbol, period=one_day(), legs=legs, entry={"at": ["10:00"]}, exits={"time": "15:00"}), real_audit=True)
+
+
+def taken(r: dict) -> list:
+    """The strikes traded, or why there was no trade."""
+    return [l["strike"] for t in r["_trades"] for l in t["legs"]] or [s["reason"] for s in r["entries"]["skipped"]]
+
+
+THIN = {  # SPY, on the day a contract ends: the underlying, the strikes stored, the leg, why there is no trade; what the median spacing alone let through
+    "only 547 and 550 at 548.69": (548.69, [547, 550], ATM, None, GAP),  # 549 is the money; 550 was sold as it (1.31 is less than half of 3)
+    "every third strike": (548.69, [544, 547, 550, 553], ATM, None, GAP),  # the same
+    "every fifth strike": (552.40, rng(540, 560, 5), ATM, None, GAP),  # 552 is the money; 550 was taken (2.40 is less than half of 5)
+    "a fixed strike between two": (687.0, [685, 690, 695], {"type": "fixed", "strike": 688}, None, GAP),  # 690 was taken for 688
+    "half a percent out": (550.0, [545, 549, 553], {"type": "percent_otm", "percent": 0.5}, None, GAP),  # 547.25: 549 was taken
+    "just above the last strike stored": (551.20, [547, 550], ATM, None, BEYOND),  # 551 is the money; 550 was taken
+    "one strike above the money": (550.0, [546, 548, 550, 552], {"type": "atm", "strikes": 1}, None, GAP),  # that is 551; 552 was taken
+    "one strike above the other leg": (550.0, [546, 548, 550, 552], ATM, {"type": "from_leg", "leg": "p", "strikes": 1}, GAP),  # the same
+}
+
+
+@pytest.mark.parametrize("name", THIN)
+def test_a_thinner_ladder_than_the_exchange_lists_gives_no_trade(tmp_path, name):
+    """SPY lists every whole dollar near the money in the expirations of the coming days. Where the store holds fewer strikes than that, the
+    strike asked for exists and is not stored: nothing else is taken for it."""
+    spot, stored, strike, second, why = THIN[name]
+    r = on_ladder(tmp_path, spot, stored, strike, second=second)
+    assert said(r) == ("empty", [], [(why, 1)])
+    assert r["coverage"]["entries_strike_not_stored"] == 1
+
+
+WHOLE = {  # the symbol, the days to the expiration, the underlying, the strikes stored, the leg, the strikes that must be traded
+    "every dollar": ("SPY", 0, 548.69, rng(540, 560), ATM, None, [549]),
+    "the two strikes around the price": ("SPY", 0, 548.69, [548, 549], ATM, None, [549]),
+    "holes elsewhere": ("SPY", 0, 548.69, [530, 540, 548, 549, 560], ATM, None, [549]),
+    "one strike above, across a dollar": ("SPY", 0, 550.0, [540, 549, 550, 551, 560], {"type": "atm", "strikes": 1}, None, [551]),
+    "a symbol of which nothing is known": ("XYZ", 0, 552.40, rng(540, 560, 5), ATM, None, [550]),  # as before: half of its own spacing, 2.50
+    "a symbol of which nothing is known, counted": ("XYZ", 0, 552.40, rng(540, 560, 5), {"type": "atm", "strikes": 1}, None, [555]),
+    "eight days out": ("SPY", 8, 552.40, rng(540, 560, 5), ATM, None, [550]),  # further out the exchange lists fewer strikes
+    "far from the money": ("SPY", 0, 550.0, [495, 500, 505], {"type": "fixed", "strike": 502}, None, [500]),  # 9% below the price
+}
+
+
+@pytest.mark.parametrize("name", WHOLE)
+def test_a_ladder_that_shows_the_strike_asked_for_still_trades(tmp_path, name):
+    symbol, days, spot, stored, strike, second, want = WHOLE[name]
+    r = on_ladder(tmp_path, spot, stored, strike, symbol, days, second=second)
+    assert (r["status"], taken(r)) == ("confirmed", want)
+
+
+def test_seven_days_out_every_dollar_is_still_known(tmp_path):
+    assert taken(on_ladder(tmp_path, 552.40, rng(540, 560, 5), days=7)) == [GAP]
+
+
+MIXED = {  # IWM: the price, the puts stored, the calls stored, the strike that must be traded or None
+    "no half dollar is listed there": (204.43, IWM_DAY, (), 204),  # 203, 204, 205 and 206 are stored without a half dollar between them
+    "the half dollar is listed": (204.43, IWM_DAY + [204.5], (), 204.5),
+    "nothing stored below 204": (204.43, [k for k in IWM_DAY if k != 203], (), None),
+    "nothing stored above 205": (204.43, [k for k in IWM_DAY if k != 206], (), None),
+    "205 is not stored": (204.43, [k for k in IWM_DAY if k != 205], (), None),
+    "another half dollar is stored beside it": (204.43, IWM_DAY + [203.5], (), None),  # half dollars are listed around there after all
+    "a call says the half dollar is listed": (204.43, IWM_DAY, [204, 204.5, 205], None),  # a strike is listed for calls and puts alike
+    "202.50 is a strike of its own": (202.43, [k for k in IWM_DAY if k != 202.5], (), None),  # listed with no other half dollar near it
+    "202.50 is stored": (202.43, IWM_DAY, (), 202.5),
+    "a quarter from a stored strike": (204.20, [k for k in IWM_DAY if k != 206], (), 204),  # nothing can be nearer: the finest step is a half
+    "dollars only": (204.43, rng(200, 208), (), 204),  # no half dollar stored anywhere: as before
+}
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_a_half_dollar_ladder_is_trusted_only_where_it_shows_what_is_listed(tmp_path, name):
+    """Among half dollars and dollars, the strike nearest the price is taken when the stored strikes show that no half dollar is listed there.
+    A question stores a run of neighbouring strikes just as the exchange lists them, so a half dollar inside a run would be there. Where one may
+    be missing there is no trade, and the words say that a nearer strike may exist."""
+    price, puts, calls, want = MIXED[name]
+    r = on_ladder(tmp_path, price, puts, symbol="IWM", calls=calls, written_by="Alpaca /v2/options/contracts")
+    assert (r["status"], taken(r)) == (("confirmed", [want]) if want else ("empty", [GAP]))
+    assert want or "a nearer strike may exist that is not stored" in GAP
+
+
+@pytest.mark.parametrize("puts,want", [(IWM_DAY, 205), (IWM_DAY + [204.5], 204.5), ([k for k in IWM_DAY if k != 206], None)], ids=["shown", "listed", "not shown"])
+def test_strikes_are_counted_only_where_none_can_be_missing(tmp_path, puts, want):
+    """One strike above the money, which is 204 with IWM at 204.02: 205 where 203 to 206 show that no half dollar lies between."""
+    r = on_ladder(tmp_path, 204.02, puts, {"type": "atm", "strikes": 1}, "IWM")
+    assert (r["status"], taken(r)) == (("confirmed", [want]) if want else ("empty", [GAP]))
+
+
+@pytest.mark.parametrize("puts,want", [([k for k in IWM_DAY if k != 206], False), (IWM_DAY, True)], ids=["not shown", "shown"])
+def test_the_independent_check_counts_strikes_by_itself(tmp_path, monkeypatch, puts, want):
+    from strata.engine import selection as SEL
+    monkeypatch.setattr(SEL, "_gap_between", lambda *a: None)
+    r = on_ladder(tmp_path, 204.02, puts, {"type": "atm", "strikes": 1}, "IWM")
+    assert (r["status"], taken(r)) == ("confirmed" if want else "withheld", [205])
+
+
+def test_symbols_the_application_made_up_show_nothing_of_what_is_listed(tmp_path):
+    """Where a provider no longer lists old contracts, the application asks for whole dollars by names it puts together itself. A run of those
+    holds no half dollar whatever the exchange listed."""
+    made_up = "constructed from the OCC symbol (definition no longer listed)"
+    assert taken(on_ladder(tmp_path / "a", 204.43, IWM_DAY, symbol="IWM", written_by=made_up)) == [GAP]
+    assert taken(on_ladder(tmp_path / "b", 204.20, IWM_DAY, symbol="IWM", written_by=made_up)) == [204]
+
+
+@pytest.mark.parametrize("name", THIN)
+def test_the_independent_check_knows_the_ladder_by_itself(tmp_path, monkeypatch, name):
+    """The engine is made to forget what the exchange lists, and trades the neighbour as it did before: the check must refuse the result."""
+    monkeypatch.setattr(SRC, "STRIKE_STEP", {})
+    spot, stored, strike, second, _why = THIN[name]
+    r = on_ladder(tmp_path, spot, stored, strike, second=second)
+    bad = [c for c in r["check"]["checks"] if not c["ok"]]
+    assert r["status"] == "withheld" and [c["name"] for c in bad] == ["strikes"], bad
+    assert "every whole dollar" in bad[0]["examples"][0]
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_the_independent_check_judges_a_half_dollar_ladder_by_itself(tmp_path, monkeypatch, name):
+    """The engine takes the nearest stored strike whatever the ladder shows: the check must refuse just the trades that needed more."""
+    from strata.engine import selection as SEL
+    monkeypatch.setattr(SEL, "_in_hole", lambda *a: None)
+    price, puts, calls, want = MIXED[name]
+    r = on_ladder(tmp_path, price, puts, symbol="IWM", calls=calls, written_by="Alpaca /v2/options/contracts")
+    bad = [c["name"] for c in r["check"]["checks"] if not c["ok"]]
+    assert (r["status"], bad) == (("confirmed", []) if want else ("withheld", ["strikes"]))
+
+
+# ============================================================================ A2, A5: a leg named by its delta or by its price
+def worth(s: float, k: float, right: str, hours: float = 6.0, vol: float = 0.20) -> tuple[float, float]:
+    """(price, size of the delta) of an option without interest or dividends: Black and Scholes, written here for these tests."""
+    n = lambda x: 0.5 * (1 + math.erf(x / math.sqrt(2)))  # noqa: E731
+    w = vol * math.sqrt(hours / (365 * 24))
+    a = math.log(s / k) / w + w / 2
+    c = s * n(a) - k * n(a - w)
+    return (c, n(a)) if right == "C" else (c - s + k, n(-a))
+
+
+def cents(k: float, right: str = "P", s: float = 550.0) -> float:
+    return max(0.01, round(worth(s, k, right)[0], 2))
+
+
+def test_the_prices_and_deltas_these_tests_rest_on():
+    """SPY at 550.00 at 10:00, six hours before the close, at a volatility of 20%: what each put costs and its delta. Worked out once with
+    separate code and written down here. The calls are the same picture mirrored at 550."""
+    assert {k: (cents(k), round(worth(550, k, "P")[1], 2)) for k in range(544, 552)} == {
+        544: (0.02, 0.02), 545: (0.05, 0.04), 546: (0.11, 0.08), 547: (0.22, 0.15), 548: (0.41, 0.24), 549: (0.72, 0.36), 550: (1.15, 0.5), 551: (1.72, 0.63)}
+
+
+def by_value(root, strike: dict, stored, silent=(), never=(), right: str = "P", symbol: str = "SPY", at: str = "10:00", price=None, **desc) -> dict:
+    """One option sold at 10:00 with the underlying at 550.00. Each strike in `stored` trades at 09:40, at `at` and at 15:00 for what it is worth;
+    those in `silent` do not trade at `at`; those in `never` were downloaded and did not trade all day."""
+    px = price or (lambda k: cents(k, right))
+    prints = [(D, end, k, right, D, px(k)) for k in stored if k not in never for end in ("09:40", at, "15:00") if not (end == at and k in silent)]
+    st = fx.build(root, [D], lambda d, i: 550.0, prints, [(D, k, right, D) for k in never], symbol=symbol)
+    if desc:
+        st.ensure_dataset("testfeed", symbol, "options", "trade", "1m", format="bars", **desc)
+    p = fx.plan(symbol=symbol, period=one_day(), legs=[leg(strike, "put" if right == "P" else "call", "sell")], entry={"at": ["10:00"]}, exits={"time": "15:00"})
+    return fx.run(st, p, real_audit=True)
+
+
+DELTA, PRICE = (lambda x: {"type": "delta", "delta": x}), (lambda x: {"type": "premium", "dollars": x})
+SILENT = "the chosen contract had not traded in the five minutes before the entry"
+FULL = rng(540, 560)
+NAMED = {  # the leg, the right, the strikes stored, those silent since 09:40, those that never traded, what must happen
+    "a delta of 0.05": (DELTA(.05), "P", FULL, (), (), 545),
+    "a delta of 0.05, stored from 547": (DELTA(.05), "P", rng(547, 560), (), (), BEYOND),  # the 547 put (0.15) was sold, and nothing was said
+    "a call's delta of 0.05": (DELTA(.05), "C", FULL, (), (), 555),
+    "a call's delta of 0.05, stored to 553": (DELTA(.05), "C", rng(540, 553), (), (), BEYOND),
+    "a price of 0.05": (PRICE(.05), "P", FULL, (), (), 545),
+    "a price of 0.06, stored from 547": (PRICE(.06), "P", rng(547, 560), (), (), BEYOND),
+    "a delta of 0.22": (DELTA(.22), "P", FULL, (), (), 548),
+    "a delta of 0.22, silent": (DELTA(.22), "P", FULL, (548,), (), SILENT),  # the 547 put (0.15) was sold
+    "a delta of 0.22, never traded": (DELTA(.22), "P", FULL, (), (548,), SILENT),
+    "a call's delta of 0.22, silent": (DELTA(.22), "C", FULL, (552,), (), SILENT),
+    "a price of 0.40, silent": (PRICE(.40), "P", FULL, (548,), (), SILENT),
+    "a price of 0.40, two silent": (PRICE(.40), "P", FULL, (548, 549), (), SILENT),
+    "a delta of 0.40, silent": (DELTA(.40), "P", FULL, (549,), (), SILENT),  # 0.36; the 550 put (0.50) is the nearest that traded
+    "a delta of 0.45, silent": (DELTA(.45), "P", FULL, (550,), (), SILENT),  # 0.50; the 549 put (0.36) is the nearest that traded, on the other side
+    "a delta of 0.22 in a hole": (DELTA(.22), "P", rng(540, 546) + rng(549, 560), (), (), GAP),  # 547 and 548 are listed and not stored
+    "a call's delta of 0.22 in a hole": (DELTA(.22), "C", rng(540, 551) + rng(554, 560), (), (), GAP),
+    "the first strike stored is the right one": (DELTA(.15), "P", rng(547, 560), (), (), 547),
+    "strikes on the other side are silent": (DELTA(.22), "P", FULL, (545, 546, 547, 549, 550), (), 548),
+    "a hole on the other side": (DELTA(.22), "P", rng(540, 545) + rng(548, 560), (), (), 548),
+}
+
+
+@pytest.mark.parametrize("name", NAMED)
+def test_a_delta_or_a_price_never_takes_a_neighbour(tmp_path, name):
+    """The leg asks for the contract nearest a delta or a price. Of a contract that has not traded lately neither is known, and of a strike that
+    is not stored nothing is. Where such a strike would be nearer than the best one that traded, there is no trade, and the reason says which it was."""
+    strike, right, stored, silent, never, want = NAMED[name]
+    r = by_value(tmp_path, strike, stored, silent, never, right)
+    assert (r["status"], taken(r)) == (("empty" if isinstance(want, str) else "confirmed"), [want])
+    assert r["coverage"].get("entries_strike_not_stored", 0) == (want in (GAP, BEYOND))
+
+
+def test_a_ladder_of_which_nothing_more_is_known_and_a_whole_archive_give_what_they_hold(tmp_path):
+    """Of a symbol with $5 strikes the nearest listed strike is the right one, however far its delta is: 545 (0.04) for 0.10. And an archive that
+    says it holds every contract holds the right one, also at its end: 547 (0.15) for 0.05."""
+    r = by_value(tmp_path / "a", DELTA(.10), rng(535, 565, 5), symbol="XYZ")
+    assert (r["status"], taken(r)) == ("confirmed", [545])
+    r = by_value(tmp_path / "b", DELTA(.05), rng(547, 560), complete_chain=True)
+    assert (r["status"], taken(r)) == ("confirmed", [547])
+
+
+@pytest.mark.parametrize("name", [n for n, c in NAMED.items() if isinstance(c[-1], str)])
+def test_the_independent_check_works_out_the_delta_and_the_price_by_itself(tmp_path, monkeypatch, name):
+    """The engine is made to take the nearest contract that traded, as before: the check must find each such trade."""
+    from strata.engine import selection as SEL
+    monkeypatch.setattr(SEL, "_nearer_without_a_price", lambda *a: "")
+    strike, right, stored, silent, never, _want = NAMED[name]
+    r = by_value(tmp_path, strike, stored, silent, never, right)
+    bad = [c["name"] for c in r["check"]["checks"] if not c["ok"]]
+    assert len(r["_trades"]) == 1 and r["status"] == "withheld" and bad == ["strikes"]
+
+
+def test_the_independent_check_recognises_a_wrong_delta(tmp_path):
+    """The 548 put sold at 0.41 has a delta of 0.24. A record that says 0.30, or one checked against a plan that asked for 0.05, is refused."""
+    r = by_value(tmp_path, DELTA(.22), FULL)
+    st, (t,) = MarketStore(tmp_path / "market"), r["_trades"]
+    assert t["legs"][0]["entry_print"] == 0.41 and abs(abs(t["legs"][0]["entry_delta"]) - worth(550, 548, "P")[1]) < 0.002
+
+    def checked(delta: float, trade: dict) -> dict:
+        p = fx.plan(period=one_day(), legs=[leg(DELTA(delta), "put", "sell")], entry={"at": ["10:00"]}, exits={"time": "15:00"})
+        out = AUDIT.audit(p, [trade], [{"position": p.alternatives()[0].label, "date": D.isoformat(), "minute": 600}], store=st, prices="intraday")
+        return next(c for c in out["checks"] if c["name"] == "strikes")
+    right = checked(.22, t)
+    assert right["ok"] and right["checked"] == 1  # it was "cannot be checked" before
+    other = checked(.05, t)
+    assert not other["ok"] and "another listed strike was nearer 0.05" in other["examples"][0]
+    said_ = checked(.22, {**t, "legs": [{**t["legs"][0], "entry_delta": -0.30}]})
+    assert not said_["ok"] and "0.30" in said_["examples"][0] and "0.24" in said_["examples"][0]
+
+
+DOWNLOADED = {  # SPY at 500.20 with the calls from 495 to 504 trading; the 505 call is in the store: what is known of it
+    "never traded": ([], [(D, 505.0, "C", D)]),
+    "first traded at 10:30": ([(D, "10:30", 505.0, "C", D, .02), (D, "15:00", 505.0, "C", D, .01)], []),
+}
+
+
+@pytest.mark.parametrize("strike", [PRICE(.02), DELTA(.02)], ids=["price", "delta"])
+@pytest.mark.parametrize("state", DOWNLOADED)
+def test_a_contract_that_was_downloaded_is_not_called_never_downloaded(tmp_path, strike, state):
+    more, never = DOWNLOADED[state]
+    prints = [(D, end, k, "C", D, px) for k in rng(495, 504) for end, px in (("10:00", max(500.2 - k, 0) + 1 / (1 + abs(500.2 - k))), ("15:00", .5))]
+    st = fx.build(tmp_path, [D], lambda d, i: 500.2, prints + more, never)
+    r = fx.run(st, fx.plan(period=one_day(), legs=[leg(strike, "call")], entry={"at": ["10:00"]}, exits={"time": "15:00"}), real_audit=True)
+    assert taken(r) == [SILENT] and r["coverage"].get("entries_strike_not_stored", 0) == 0
+
+
+@pytest.mark.parametrize("stored,at,why", [(rng(547, 560), "09:55", "no recorded price within five minutes"), ((), "10:00", SILENT)], ids=["all a little too old", "none has traded"])
+def test_the_reason_reads_the_strikes_that_were_downloaded_not_those_that_traded(tmp_path, stored, at, why):
+    """The puts from 540 to 546 were downloaded and never traded. The others last traded in the minute that ended at 09:55, just too long ago,
+    or there are none, and a call is all that trades. The 0.05 delta is the 545 put, which was downloaded."""
+    prints = [(D, end, k, "P", D, cents(k)) for k in stored for end in (at, "15:00")] + [(D, end, 550.0, "C", D, 1.15) for end in ("10:00", "15:00")]
+    st = fx.build(tmp_path, [D], lambda d, i: 550.0, prints, [(D, k, "P", D) for k in rng(540, 546)])
+    r = fx.run(st, fx.plan(period=one_day(), legs=[leg(DELTA(.05), "put", "sell")], entry={"at": ["10:00"]}, exits={"time": "15:00"}), real_audit=True)
+    assert taken(r) == [why] and r["coverage"].get("entries_strike_not_stored", 0) == 0

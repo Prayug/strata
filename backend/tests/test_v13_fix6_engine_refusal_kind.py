@@ -53,6 +53,12 @@ REFUSALS: list[tuple[str, bool]] = [
     ("leg lc: no expiration within 8 days of 30DTE in the stored chain (nearest stored: 7DTE)", NOT_STORED),
     ("leg lc: the chosen contract, the 503 call expiring 2024-03-04, is filtered out (min_bid=1)", NO_RECENT),
     ("leg lc: no C contracts for 2024-03-04", NOT_STORED),
+    # V14: a delta or premium leg on a ladder that is known (_nearer_without_a_price, and none of its contracts has traded)
+    (f"leg lc: the calls expiring 2024-03-04 {SEL.NOT_TRADED}", NO_RECENT),
+    (f"leg lc: the contract nearest |delta| 0.22, the 503 call expiring 2024-03-04, {SEL.NOT_TRADED}", NO_RECENT),
+    ("leg lc: |delta| 0.22 lies in a gap of the stored strike range, between the stored strikes 501 and 504, further apart than the usual spacing "
+     "(1): a nearer strike may exist that is not stored, so no other contract is taken in its place", NOT_STORED),
+    ("leg lc: a premium near 0.05 lies beyond the stored strike range 495-505 for this session", NOT_STORED),
     ("leg lc: all 11 candidates filtered (stale_quote=11)", NO_RECENT),
     ("leg lc: no deltas available", NO_RECENT),
     ("leg lc: no prices available", NO_RECENT),
@@ -81,7 +87,7 @@ REFUSALS: list[tuple[str, bool]] = [
 ]
 
 # the refusal sites in the source; a change in either count means a refusal was added or removed: classify it in REFUSALS
-SELECTION_SITES = 51
+SELECTION_SITES = 53  # 51 until V14: the calls or puts of an expiration that have not traded, and the refusal of _nearer_without_a_price
 INEXACT_SITES = 2
 
 

@@ -403,7 +403,8 @@ class Context:
         # over the strikes LISTED in the store's index for this session, expiration and right, not over those that happen to
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
         listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
-        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed)
+        sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
+                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -423,7 +424,7 @@ class Context:
         sym = sym or self.symbol
         listed = self.bt._listed_strikes(sym, self.today, self.t)
         ch, si = self.chain(sym)
-        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed)
+        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed, self.bt._known_strikes(sym))
 
     def open(self, selected: list[Selected], units: int, explain: list | None = None, tag: str = "", meta: dict | None = None):
         return self.bt.open_position(self.strategy, selected, units, self, explain or [], tag, meta or {})
@@ -618,6 +619,9 @@ class Backtester:
                         dd = defs.filter(pl.col("multiplier").is_not_null() & (pl.col("multiplier") > 0))
                         keys = contract_key(dd["expiration"].cast(pl.Int32).to_numpy(), (dd["right"] == "C").to_numpy(), dd["strike"].to_numpy())
                         self._mults[sym] = dict(zip(keys.tolist(), dd["multiplier"].to_list()))
+                        named = defs.filter(pl.col("source").fill_null("").str.contains("constructed"))
+                        self._named_here = getattr(self, "_named_here", {})
+                        self._named_here[sym] = set(contract_key(named["expiration"].cast(pl.Int32).to_numpy(), (named["right"] == "C").to_numpy(), named["strike"].to_numpy()).tolist())
             self.iv_hist[sym] = IvHistory.load(self.store, sym, None if self.trades else ds)
             ca = self.store.read_corporate_actions(sym)
             for r in ca.iter_rows(named=True):
@@ -1381,6 +1385,13 @@ class Backtester:
                 out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
             day["listed"][n] = out
         return day["listed"][n]
+
+    def _known_strikes(self, sym: str) -> tuple[float, set] | None:
+        """What is known of the strikes the exchange lists beside the stored ones: (their step near the money in short expirations, the
+        contracts whose symbol the application put together itself). None for a symbol whose step is not known."""
+        from strata.data.providers.sources import STRIKE_STEP
+        step = STRIKE_STEP.get(sym)
+        return None if step is None else (step, getattr(self, "_named_here", {}).get(sym) or set())
 
     def _known_by_the_open(self, sym: str, d: date, exact: set, spans: list) -> bool:
         """Whether a contract of these expirations (dates, or first and last of a range) had been asked for by the session's open."""
