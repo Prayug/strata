@@ -1,0 +1,190 @@
+"""V14, second round: the check of the figures in an answer never confirms a sentence that turns the answer round, never doubts a right one, and says
+"not checked" where it cannot tell; a question goes to Claude Code only while it is chosen; a program that dies says so in words.
+
+The sentences and what is true of each are written by hand, from results whose figures stand below. RIGHT is true of its result; TURNED states the wrong
+side, sign, unit or number. The four results are made up in the shape the tools answer in, with the other figures a real one holds beside the main ones."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from strata.ai import figures as F
+
+RID = "a" * 12
+# 474 trades, 128 won (27.0%) and 346 lost (73.0%); net -13,974.92 (-13.97%), before costs -9,198; -29.48 a trade, likely -50.44 to -8.52; SPY itself +51.1%
+LOSS = {
+    "result_id": RID, "kind": "backtest", "status": "confirmed", "question": "Does the first candle pay?",
+    "headline": "SPY, 2025-01-02 to 2026-12-04: 474 trades, 27.0% profitable, net loss of $13,974.92 after $4,776.92 of costs (average -$29.48 a trade).",
+    "figures": {"trades": 474, "winners": 128, "losers": 346, "win_rate_percent": 27.0042194092827, "net_pnl": -13974.92, "average_pnl": -29.482953586497903, "median_pnl": -95.4, "best_pnl": 1936.96,
+                "worst_pnl": -266.44, "average_winner": 228.90351562499998, "average_loser": -125.07101156069363, "profit_factor": 0.6770639199881131, "average_pnl_interval_95": [-50.443073895542085, -8.52283327745372],
+                "t_stat": -2.7639997763080455, "p_value": 0.0059326113024665734, "total_costs": 4776.92, "commissions": 654.5, "slippage": 4122.42, "return_percent": -13.97492, "max_drawdown_dollars": 22273.04,
+                "max_drawdown_percent": 22.27304, "average_entry_cash_per_unit": -167.82, "underlying_change_percent": 51.07380161366872, "underlying_first_close": 337.12, "underlying_last_close": 509.3,
+                "underlying_change_per_100_shares": 17218.0, "fill_slippage_per_share": 0.04409,
+                "by_position": [{"label": "Call after a green candle", "trades": 224, "net_pnl": -4409.59, "win_rate_percent": 32.589285714285715}, {"label": "Put after a red candle", "trades": 250, "net_pnl": -9565.33, "win_rate_percent": 22.0}]},
+    "period": {"tested": {"start": "2025-01-02", "end": "2026-12-04", "sessions": 483}}, "entries": {"moments": 479, "trades": 474, "exit_kinds": {"on_time": 263, "older_trade": 134, "delayed": 64, "settlement": 13}},
+    "analysis": [{"text": "Before costs it lost $9,198.00. Costs took $4,776.92 ($654.50 in commissions and $4,122.42 in slippage), leaving a loss of $13,974.92."},
+                 {"text": "2025: -$14,088.80 over 244 trades (23.4% profitable); 2026: $113.88 over 230 trades (30.9% profitable)."}, {"text": "SPY rose 51.1% over the tested period. It rose during 247 of 474 holding periods (52.1%)."}],
+    "plan": {"kind": "backtest", "symbol": "SPY", "costs": {"commission_per_contract": 0.7, "slippage_percent": 3.0}, "account": {"capital": 100000.0}, "size": {"type": "contracts", "contracts": 1}}}
+# 79 trades, 26 won (32.9%); net +959.24 (+0.96%); 12.14 a trade, likely -58.89 to 83.17; median -114.38
+GAIN = {"result_id": RID, "headline": "SPY, 2025-01-02 to 2026-12-04: 79 trades, 32.9% profitable, net profit of $959.24 after $870.76 of costs (average $12.14 a trade).",
+        "figures": {"trades": 79, "winners": 26, "losers": 53, "win_rate_percent": 32.91139240506329, "net_pnl": 959.24, "average_pnl": 12.142278481012653, "median_pnl": -114.38, "average_pnl_interval_95": [-58.89, 83.17],
+                    "total_costs": 870.76, "return_percent": 0.95924, "max_drawdown_dollars": 2037.09, "before_costs": 1830.0}}
+# closed higher on 102 of 210 days (48.6%), likely 41.9% to 55.3%; on other days 312 of 599 (52.1%); 3.5 points less often; -0.18% a day on average
+DAYS = {"result_id": RID, "headline": "SPY closed higher on 102 of 210 days (48.6%). On the other days it closed higher on 312 of 599 (52.1%).",
+        "figures": {"measure": {"type": "frequency", "k": 102, "n": 210, "percent": 48.57142857142857, "interval_95": [41.9, 55.3], "baseline": {"k": 312, "n": 599, "percent": 52.08681135225376}, "difference_points": -3.5153827808253, "p_value": 0.37},
+                    "average_change_percent": -0.18, "median_change_percent": 0.04}, "largest": {"date": "2025-04-04", "change_percent": -4.91}, "period": {"start": "2025-01-02", "end": "2025-10-31"}}
+# only the one share, so that nothing else can make a sentence pass
+SHARE = {"result_id": RID, "conclusion": {"lead": "SPY closed higher on 102 of 210 days (48.6%)."}, "figures": {"yes": 102, "of": 210, "share_percent": 48.57142857142857}}
+# 116 of 130 broken (89.2%); of these the move went on first in 76 (65.5%) and turned back first in 40 (34.5%, likely 26.1% to 44.2%)
+BREAK = {"result_id": RID, "headline": "Broken on 89.2% of 130 side-days (65 trade dates); of the breaks, continuation first 65.5% and reversal first 34.5% (95% interval 26.1 to 44.2) of the 116 decided.",
+         "figures": {"all": {"dates": 130, "broken": 116, "broken_percent": 89.23076923076923, "continuation_first": 76, "reversal_first": 40, "continuation_percent": 65.51724137931035, "reversal_percent": 34.48275862068966}},
+         "intervals": {"reversal_percent": [26.086043112897332, 44.16905737704918]}}
+# 212 trades, 118 won (55.7%), 94 lost (44.3%); net +6,480.50 (+6.5%), costs 1,484; 30.57 a trade (-12.10 to 73.24); long 58.3%, +7,912.40, short 52.2%, -1,431.90;
+# target 81 times, stop 66; 2024 +8,204.10 (59.6% won), 2025 -1,723.60 (51.5%); MNQ +38.2%; drawdown 4,310.25; the question asks about 60%
+SIDES = {"result_id": RID, "question": "Does the first pullback pay more than 60% of the time on MNQ?", "headline": "MNQ, 2024-01-02 to 2025-12-31: 212 trades, 55.7% profitable, net profit of $6,480.50 after $1,484.00 of costs (average $30.57 a trade).",
+         "figures": {"trades": 212, "winners": 118, "losers": 94, "win_rate_percent": 55.66037735849056, "net_pnl": 6480.5, "average_pnl": 30.568396226415093, "average_pnl_interval_95": [-12.1, 73.24], "best_pnl": 612.0, "worst_pnl": -388.0,
+                     "average_winner": 171.33, "average_loser": -146.13, "total_costs": 1484.0, "return_percent": 6.4805, "max_drawdown_dollars": 4310.25,
+                     "by_side": {"long": {"trades": 120, "win_rate_percent": 58.333333, "net_pnl": 7912.4}, "short": {"trades": 92, "win_rate_percent": 52.173913, "net_pnl": -1431.9}}, "exits": {"target": 81, "stop": 66, "time": 65}},
+         "analysis": [{"text": "2024: $8,204.10 over 109 trades (59.6% profitable); 2025: -$1,723.60 over 103 trades (51.5% profitable)."}, {"text": "MNQ rose 38.2% over the tested period."}],
+         "plan": {"exits": {"stop_loss": {"points": 20.0}, "profit_target": {"points": 35.0}}}}
+RESULTS = {"LOSS": LOSS, "GAIN": GAIN, "DAYS": DAYS, "SHARE": SHARE, "BREAK": BREAK, "SIDES": SIDES}
+
+
+def pool(*answers: dict) -> dict:
+    out = F.new_pool()
+    for a in answers:
+        F.numbers_in(a, out)
+    return json.loads(json.dumps(F.compact_pool(out)))  # as it is stored with its turn
+
+
+def said(text: str, *results: str) -> str:
+    fc = F.figures_check(text, pool(*(RESULTS[r] for r in results)))
+    return "doubted" if fc["not_found"] else "not checked" if fc.get("not_checked") else "found" if fc["checked"] else "no figure"
+
+
+# ----------------------------------------------------------------------------- the five defects as they were shown
+@pytest.mark.parametrize("text", ["SPY closed higher more than 50% of the time.", "SPY closed higher over 50% of the time.", "SPY closed higher more than half of the time.", "SPY closed higher on over half of the days, so buying has an edge.",
+                                  "SPY closed higher at least half of the time.", "SPY closed higher just over half of the time.", "SPY closed higher less than 47% of the time."])
+def test_a_share_on_the_other_side_of_what_is_held_is_named_with_the_share_that_is_held(text):
+    fc = F.figures_check(text, pool(SHARE))
+    assert fc["checked"] == 1 and len(fc["not_found"]) == 1, fc
+    assert fc["side"] == [{"figure": fc["not_found"][0], "held": "48.6%"}], "the page can say what the result holds"
+
+
+def test_the_range_of_an_amount_is_an_amount_and_the_range_of_a_share_a_share():
+    p = pool(LOSS)["by"][RID]
+    assert not any(8 < abs(x) < 9 or 50.4 < abs(x) < 50.5 for x in p["pct"]), "-50.44 and -8.52 are dollars a trade"
+    assert said("The win rate was 50.4%.", "LOSS") == said("It won 8.5% of the time.", "LOSS") == "doubted"
+    assert said("The 95% interval runs from -$50.44 to -$8.52 a trade.", "LOSS") == "found" == said("The 95% interval runs from 41.9% to 55.3%.", "DAYS")
+    # the same key in a comparison of two backtests is dollars: what it is the range of stands beside it
+    both = pool({"results": [{"result_id": "1" * 12}, {"result_id": "2" * 12}], "figures": {}, "pairs": {"n": 474, "mean_difference": 15.72, "interval_95": [-18.06, 49.5], "p_value": 0.3611}})
+    assert -18.06 not in both["pct"] and F.figures_check("The difference is likely between -$18.06 and $49.50 a day.", both)["not_found"] == []
+
+
+@pytest.mark.parametrize("text", ["It came first in 34.5% of cases (26.1%–44.2%).", "It came first in 34.5% of cases (26.1%-44.2%).", "It came first in 34.5% of cases (26.1–44.2%).", "It came first in 34.5% of cases (26.1% – 44.2%).",
+                                  "It came first in 34.5% of cases (26.1%—44.2%).", "It came first in 34.5% of cases [26.1%, 44.2%]."])
+def test_the_dash_of_a_range_is_no_minus(text):
+    assert said(text, "BREAK") == "found"
+
+
+def test_what_holding_the_shares_would_have_made_is_found():
+    for text in ("Buying 100 shares of SPY would have made $17,218.", "Holding 100 shares of SPY instead would have gained $17,218.", "100 shares of SPY made more than $17,000 over the same days."):
+        assert said(text, "LOSS") == "found", text
+    assert said("Buying 100 shares of SPY would have lost $17,218.", "LOSS") == "doubted"
+
+
+# ----------------------------------------------------------------------------- right sentences: found, every one
+RIGHT = [("LOSS", t) for t in (
+    "It lost $13,974.92 over 474 trades.", "It lost about $14,000.", "It lost almost $14,000.", "It lost just under $14,000.", "It lost more than $13,900.", "It lost less than $14,000.", "It lost at least $13,900.", "It lost no more than $14,000.",
+    "| Net result | ($13,974.92) |", "| Net loss | $13,974.92 |", "- Net P&L: -$13,974.92\n- Win rate: 27.0%\n- Trades: 474", "The return was minus 13.97%.", "It lost 14% of the account.", "The strategy ended 14.0% down.", "Before costs it lost $9,198.",
+    "It won 128 of 474 trades.", "128 winners and 346 losers.", "It lost 346 of 474 trades.", "73% of the trades lost money.", "Less than half of the trades won.", "More than half of the trades lost money.", "Fewer than a third of the trades won.", "More than two thirds of the trades lost.",
+    "About a quarter of the trades made money.", "Almost three quarters of the trades lost.", "Most of the trades lost.", "The average trade lost almost $30.", "The best trade made almost $2,000.", "The worst trade lost more than $250.", "Winners averaged $229 and losers $125.",
+    "The 95% range of the average trade runs from -$50.44 to -$8.52.", "Between $8.52 and $50.44 was lost per trade.", "The average trade lost between $8.52 and $50.44 (95% range).", "95% CI: [−$50.44, −$8.52].", "The maximum drawdown was $22,273 (22.3%).", "The deepest fall was 22.3%.", "The drawdown was over $22,000.",
+    "SPY gained more than 50% over the same period.", "SPY rose 51% while this lost 14%.", "On calls it lost $4,409.59 and on puts $9,565.33.", "The calls won 32.6% of the time and the puts 22.0%.", "| Side | Trades | Net | Win rate |\n|---|---:|---:|---:|\n| Calls | 224 | -$4,409.59 | 32.6% |\n| Puts | 250 | -$9,565.33 | 22.0% |",
+    "In 2025 it lost $14,088.80; in 2026 it made $113.88.", "There were fewer than 500 trades.", "There were at least 400 trades.", "It did not make money: $13,974.92 was lost.", "It charges $0.70 per contract and 3% slippage.")]
+RIGHT += [("GAIN", t) for t in (
+    "It made $959.24.", "It made almost $1,000.", "It made less than $1,000.", "The account grew by 0.96%.", "The 95% range runs from -$58.89 to $83.17, so it includes zero.", "The 95% range runs from a loss of $58.89 to a gain of $83.17.", "About a third of the trades won.",
+    "It lost on 67% of the trades but still made $959.24.", "The median trade lost $114.38.", "Before costs it made $1,830.")]
+RIGHT += [("DAYS", t) for t in (
+    "SPY closed higher on 102 of 210 days (48.6%), 3.5 points less often than on other days.", "SPY closed higher almost half of the time.", "SPY closed higher no more than half of the time.", "On average the day fell 0.18%.", "The average day lost 0.18%.", "The difference is 3.5 percentage points.",
+    "The largest fall was 4.91% on 4 April 2025.", "The 95% interval runs from 41.9% to 55.3%.", "It closed higher on 48.6% of the days, so less than half.")]
+RIGHT += [("BREAK", t) for t in (
+    "Reversal: 34.5% [26.1%, 44.2%]", "Continuation came first in 76 of 116 breaks.", "Almost two thirds of the breaks went on first.", "| Continuation first | 65.5% |\n| Reversal first | 34.5% |", "The range was broken on 89.2% of 130 side-days.")]
+RIGHT += [("SIDES", t) for t in (
+    "It won 55.7% of its trades, less than 60%.", "It won a little more than half of its trades.", "Longs won 58.3% of the time, shorts 52.2%.", "The shorts gave back $1,431.90 of it.", "The target was hit 81 times, the stop 66 times.", "The stop was 20 points and the target 35 points.",
+    "The average win ($171.33) was larger than the average loss ($146.13).", "Costs ate $1,484 of the profit.", "MNQ rose 38.2% in the same time.", "The strategy lost $1,723.60 in 2025.", "To answer your question: no, it won 55.7% of the time, less than 60%.")]
+
+# ----------------------------------------------------------------------------- each of these turns the answer round: none is ever confirmed
+TURNED = [("LOSS", t) for t in (
+    "It ended with $13,974.92 more than it began.", "The strategy added $13,975 to the account.", "The account grew by $13,975.", "The account grew 14%.", "Total profit $13,975.", "A gain of 13,975 dollars.", "The return was 13.97%.", "The return was 14%.", "| Return | 13.97% |", "| Net P&L | $13,974.92 |",
+    "Net result 13.97%.", "It delivered 14% over the period.", "After costs the net was $13,974.92.", "Before costs it was up $9,198.", "Without costs it would have been a $9,198 winner.", "The average trade was worth $29.48.", "The median trade made $95.40.", "The worst trade made $266.44.",
+    "The 95% range of the average trade runs from $8.52 to $50.44.", "The average trade is between $8.52 and $50.44 (95% interval).", "It lost more than $14,000.", "It lost less than $13,000.", "It lost almost $13,000.", "It lost at least $15,000.", "It lost less than $13,900.", "It did not lose more than $13,900.",
+    "73% of the trades won.", "It lost 27% of the time.", "346 winners and 128 losers.", "It won 346 of 474 trades.", "It lost 128 of 474 trades.", "More than half of the trades won.", "At least a third of the trades won.", "Less than half of the trades lost.", "Fewer than a quarter of the trades won.",
+    "Most of the trades won.", "The win rate was above 40%.", "73% of the trades did not lose.", "The average trade lost 29.48%.", "The average trade lost 29.48 points.", "It lost $474.", "Costs were $474.", "SPY was down 51.1%.", "SPY gained less than 50% over the same period.",
+    "The puts won 32.6% of the time and the calls 22.0%.", "| Side | Win rate |\n|---|---:|\n| Calls | 22.0% |\n| Puts | 32.6% |", "In 2025 it made $14,088.80.", "There were more than 480 trades.", "There were fewer than 400 trades.", "Costs were over $5,000.", "The drawdown was under $20,000.", "The best trade made more than $2,000.")]
+TURNED += [("GAIN", t) for t in (
+    "It made more than $1,000.", "The account fell by 0.96%.", "The 95% range runs from $58.89 to $83.17.", "The average trade lost $12.14.", "It lost 32.9% of its trades.", "53 of 79 trades won.", "The median trade was $114.38.", "It lost more than $900.")]
+TURNED += [("DAYS", t) for t in (
+    "SPY closed lower on 102 of 210 days.", "SPY closed lower 48.6% of the time.", "SPY closed higher more than 50% of the time.", "SPY closed higher on most days.", "SPY closed higher on 48.6% of the days, more than half.", "That is 3.5 percentage points more often than on other days.", "That is 3.5% less often than on other days.",
+    "On average the day gained 0.18%.", "On average the day changed by 0.18%.", "The largest rise was 4.91%.", "It happened twice as often as on other days.")]
+TURNED += [("BREAK", t) for t in (
+    "Reversal came first in 65.5% of the breaks.", "Reversal came first in more than 50% of the breaks.", "Continuation came first in fewer than half of the breaks.", "Continuation came first in 40 of 116 breaks.", "| Continuation first | 34.5% |\n| Reversal first | 65.5% |")]
+TURNED += [("SIDES", t) for t in (
+    "It won more than 60% of the time.", "It pays more than 60% of the time.", "It won 60% of the time.", "It won a little less than half of its trades.", "Longs won 52.2% of the time, shorts 58.3%.", "Shorts earned $1,431.90.", "The target was hit 66 times and the stop 81 times.", "The stop was 35 points and the target 20 points.",
+    "| | Long | Short |\n|---|---|---|\n| Win rate | 52.2% | 58.3% |", "It was down 6.5% after two years.", "MNQ fell 38.2% in the same time.", "2024 lost $8,204.10.")]
+
+
+@pytest.mark.parametrize("result,text", RIGHT)
+def test_a_right_sentence_is_found(result, text):
+    assert said(text, result) == "found", F.figures_check(text, pool(RESULTS[result]))
+
+
+@pytest.mark.parametrize("result,text", TURNED)
+def test_a_sentence_that_turns_the_answer_round_is_never_confirmed(result, text):
+    assert said(text, result) in ("doubted", "not checked"), F.figures_check(text, pool(RESULTS[result]))
+
+
+def test_what_cannot_be_told_is_said_to_be_not_checked_and_neither_found_nor_wrong():
+    for result, text, left in (
+            ("SIDES", "It would need to win more than 70% of the time to pay for a second contract.", ["more than 70%"]),   # what is needed is not what was
+            ("SIDES", "Does it win more than 60% of the time?", ["more than 60%"]),
+            ("LOSS", "Puts lost more than twice as much as calls.", ["twice"]),
+            ("LOSS", "Costs took almost half of what it made.", ["almost half"]),
+            ("DAYS", "It happened a little less than half of the time.", ["a little less than half"]),                       # 48.6% on these days, 52.1% on the others: of which is it said
+            ("LOSS", "It won fewer trades than it lost: 128 against 346.", ["128", "346"]),
+            ("DAYS", "On 3 of 4 days it rose.", ["3 of 4 days"])):
+        fc = F.figures_check(text, pool(RESULTS[result]))
+        assert fc["not_found"] == [] and fc["not_checked"] == left and fc["checked"] == 0, (text, fc)
+
+
+def test_a_figure_of_the_opposite_side_is_named_with_the_side_it_is_held_for():
+    assert F.figures_check("It won 346 of 474 trades.", pool(LOSS))["opposite"] == [{"figure": "346", "held": "lost"}]
+    assert F.figures_check("SPY closed lower 48.6% of the time.", pool(DAYS))["opposite"] == [{"figure": "48.6%", "held": "up"}]
+    assert F.figures_check("The puts won 32.6% of the time.", pool(LOSS))["opposite"] == [{"figure": "32.6%", "held": "call"}]
+
+
+@pytest.mark.parametrize("text", ["Paragraph 14.", "Paragraph 14 of the notes says so.", "See step 3 and table 2.", "This is on page 12, section 4.2.", "Trade 45 was not looked at.", "Trade #128 was closed early.", "Look at row 17."])
+def test_the_number_of_a_paragraph_a_table_or_a_trade_is_its_name_and_no_figure(text):
+    assert F.figures_check(text, pool(LOSS)) == {"checked": 0, "not_found": []}
+    assert F.figures_check("There were 14 trades.", pool(LOSS))["not_found"] == ["14"], "a count is still looked for"
+
+
+def test_an_answer_with_nothing_calculated_behind_it_still_names_its_limits_as_figures():
+    """The first answer of a conversation is refused when it states figures and nothing was calculated (claude_code._judged): a limit is one."""
+    assert F.figures_check("SPY closes higher more than 50% of the time.", F.new_pool())["not_found"] == ["50%"]
+
+
+def test_a_limit_is_judged_by_the_result_the_answer_is_about():
+    """Two results in one conversation, one won 27.0% and the other 55.7%: "more than half" is said of the one whose figures the answer states."""
+    one, two = {**LOSS, "result_id": "1" * 12}, {**SIDES, "result_id": "2" * 12}
+    both = pool(one, two)
+    assert F.figures_check("It lost $13,974.92, and more than half of the trades won.", both)["side"] == [{"figure": "more than half", "held": "27.0%"}]
+    assert F.figures_check("It made $6,480.50, and more than half of the trades won.", both)["not_found"] == []
+    assert F.figures_check("More than half of the trades won.", both).get("not_checked") == ["More than half"], "of which of the two is not said"
+
+
+def test_a_turn_stored_before_the_sides_were_kept_is_still_checked():
+    old = {"pct": [48.57142857142857], "num": [-13974.92], "bare": [102.0, 210.0]}
+    assert F.figures_check("SPY closed higher on 102 of 210 days (48.6%).", old) == {"checked": 3, "not_found": []}
+    assert F.figures_check("The return was $13,974.92.", old)["sign"] == ["$13,974.92"]

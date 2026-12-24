@@ -561,7 +561,7 @@ def two_runs(talk, tmp_settings):  # noqa: F811
 
 def test_a_turn_keeps_what_its_result_changed_also_what_nobody_asked_for(two_runs):
     one, two = CC.conversation(two_runs)["turns"]
-    assert one["changes"] == [] and one["rests_on"] == [] and one["figures_rule"] == 2
+    assert one["changes"] == [] and one["rests_on"] == [] and one["figures_rule"] == 3
     assert two["changes"] == [{"id": AT_ELEVEN, "from": FIRST, "changes": ["close at 15:30 → 11:00", "commission $0.70 → $0.35 a contract"], "also": []}]
 
 
