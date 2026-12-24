@@ -29,7 +29,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable
@@ -598,6 +598,20 @@ def _group_all(items: list[dict]) -> list[dict]:
     return groups
 
 
+def _earlier_looks(items: list[dict]) -> set[str]:
+    """The results that looks at a followed idea calculated, all but the latest look's: each look calculates the plan up to its day, so a month of
+    looks would be twenty results of one name among what was asked. They stay saved, are found by their id, and the idea's own page has their days."""
+    looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), e["_id"]))
+    last = {e.get("_again") or e["_id"]: e["_id"] for e in looks}
+    return {e["_id"] for e in looks} - set(last.values())
+
+
+def _counted(groups: list[dict], items: list[dict], passed: set[str]) -> list[dict]:
+    """The groups with the number of entries a list shows of them."""
+    less = Counter(e["group"] for e in items if e["_id"] in passed)
+    return [{**g, "count": g["count"] - less[g["id"]]} if less[g["id"]] else g for g in groups if g["count"] > less[g["id"]]]
+
+
 def _public(e: dict) -> dict:
     return {k: v for k, v in e.items() if not k.startswith("_")}
 
@@ -942,13 +956,16 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
     one text or, where no entry holds it so, word by word. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
-    with its full count. `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
+    with its full count. What earlier looks at a followed idea calculated is left out and counted (`earlier_looks`). `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
     if not 1 <= int(limit) <= 10_000 or int(offset) < 0:
         raise LibraryError("invalid", "`limit` is 1 to 10,000 and `offset` is 0 or more.")
     items, groups = _all()
+    passed = _earlier_looks(items) - {(q or "").strip().lower()}   # an id that was typed is found whatever made it
+    groups = _counted(groups, items, passed)
+    items = [e for e in items if e["_id"] not in passed]
     if recent:
         items = [e for e in items if not e.get("check")]
     if kind == "result":
@@ -965,7 +982,7 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
     items = [e for e in items if (not symbol or e["symbol"] == symbol) and (not by or e["source"] == by) and (not state or _state(e) == state)]
     keep = {e["group"] for e in items}
     return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "found": found, "offers": offers,
-            "groups": [g for g in groups if g["id"] in keep]}
+            "groups": [g for g in groups if g["id"] in keep], "earlier_looks": len(passed)}
 
 
 def group(gid: str) -> dict:
@@ -973,7 +990,9 @@ def group(gid: str) -> dict:
     if not isinstance(gid, str) or not GROUP_ID.match(gid):
         raise LibraryError("not_found", "That is not a group of the library.")
     items, groups = _all()
-    g = next((x for x in groups if x["id"] == gid), None)
+    passed = _earlier_looks(items)
+    g = next((x for x in _counted(groups, items, passed) if x["id"] == gid), None)
+    items = [e for e in items if e["_id"] not in passed]
     if g is None:
         raise LibraryError("not_found", "There is no such group in the library.")
     return {"group": g, "entries": _ordered(items, gid)}
@@ -991,8 +1010,9 @@ def _neighbours(rid: str) -> dict:
     me = next((e for e in items if e["_id"] == rid and e["kind"] in ("study", "backtest")), None)
     if me is None:
         return {"group": None, "previous": None, "next": None, "uses": [], "used_by": [], "run_again_from": None, "run_again_as": []}
-    g = next((x for x in groups if x["id"] == me["group"]), None)
-    order = _ordered(items, me["group"])
+    passed = _earlier_looks(items) - {rid}
+    g = next((x for x in _counted(groups, items, passed) if x["id"] == me["group"]), None)
+    order = _ordered([e for e in items if e["_id"] not in passed], me["group"])
     i = next((k for k, e in enumerate(order) if e["ref"] == me["ref"]), None)
     by_id = {e["_id"]: e for e in items if e["kind"] in ("study", "backtest")}
     src = by_id.get(me.get("_again") or "")

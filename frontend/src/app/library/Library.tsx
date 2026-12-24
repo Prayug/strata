@@ -157,6 +157,7 @@ export default function Library() {
                 })}
               </section>;
             })}
+            {!asked && !narrowed && (entries.data?.earlier_looks ?? 0) > 0 && <p className="find-none" data-testid="library-looks">{plural(entries.data!.earlier_looks!, "result")} of earlier looks at ideas you follow {entries.data!.earlier_looks === 1 ? "is" : "are"} not listed. The days they counted are under <Link to="/forward">Forward tests</Link>.</p>}
             {list.length < total && <p className="find-none" data-testid="library-more">The newest {int(list.length)} of {int(total)} are listed. <button className="lnk" onClick={() => set({ pages: String(pages + 1) })}>List {int(Math.min(PAGE, total - list.length))} more</button></p>}
           </div>
         )}

@@ -86,8 +86,9 @@ export interface Group {
   source: Source | string;
   how: "session" | "conversation" | "time";
 }
-/** `total` what the filters leave, `found` what the search found before them; `offers` the values each filter can take, the most frequent first. */
-export interface EntriesResponse { entries: Entry[]; total: number; found?: number; offers?: { symbols: string[]; makers: string[]; states: string[] }; groups: Group[] }
+/** `total` what the filters leave, `found` what the search found before them; `offers` the values each filter can take, the most frequent first;
+    `earlier_looks` how many results that looks at followed ideas calculated are left out, all but each idea's latest. */
+export interface EntriesResponse { entries: Entry[]; total: number; found?: number; offers?: { symbols: string[]; makers: string[]; states: string[] }; groups: Group[]; earlier_looks?: number }
 export interface GroupResponse { group: Group; entries: Entry[] }
 
 /** What an investigation shows of one result (GET /api/lib/groups/{gid}/cards, /api/lib/results/{id}/card). */

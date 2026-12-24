@@ -138,3 +138,21 @@ def test_days_of_a_futures_test_are_dates_in_words():
     other = {"id": "b", "parts": {"instrument": "NQ (E-mini Nasdaq-100, 1-minute bars, trade dates 2026-09-10 to 2026-12-11)"}, "tested": ["2026-09-10", "2026-12-11"], "costs": {}}
     assert L.subtitle_between(other, me) == "10 Sep 2026 to 11 Dec 2026"
     assert L.subtitle_between(me, other) == "26 Nov 2026 only"
+
+
+def test_only_the_latest_look_at_a_followed_idea_is_listed_and_the_earlier_ones_are_counted_and_found_by_id(lib):
+    page = lambda **more: {"via": "website", "conversation": None, "session": None, "seq": None, "consulted": [], "uses": [], "batch": None, **more}  # noqa: E731
+    save(lib, backtest_record("aaaaaaaaaaaa", created="2026-12-01T10:00:00+00:00", origin=page(by="page")))
+    save(lib, backtest_record("bbbbbbbbbbbb", created="2026-12-02T10:00:00+00:00", origin=page(by="page")))
+    for i, (rid, source) in enumerate([("c00000000001", "aaaaaaaaaaaa"), ("c00000000002", "aaaaaaaaaaaa"), ("d00000000001", "bbbbbbbbbbbb"), ("c00000000003", "aaaaaaaaaaaa")]):
+        save(lib, backtest_record(rid, created=f"2026-12-0{3 + i}T10:00:00+00:00", origin=page(by="follow", run_again_from=source)))
+    listed = lambda d: [e["ref"][7:] for e in d["entries"]]  # noqa: E731
+    got = L.entries()
+    assert listed(got) == ["c00000000003", "d00000000001", "bbbbbbbbbbbb", "aaaaaaaaaaaa"] and got["total"] == got["found"] == 4 and got["earlier_looks"] == 2
+    counts = {g["id"]: g["count"] for g in got["groups"]}
+    assert counts == {"raaaaaaaaaaaa": 2, "rbbbbbbbbbbbb": 2}
+    assert listed(L.group("raaaaaaaaaaaa")) == ["aaaaaaaaaaaa", "c00000000003"]
+    assert ids("c00000000001") == ["c00000000001"], "an id that was typed is found whatever made it"
+    assert listed(L.entries(recent=True)) == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
+    # its own page still finds its way: the result before it in the group is the one it was made from
+    assert L._neighbours("c00000000001")["group"]["count"] == 3 and L._neighbours("c00000000001")["run_again_from"]["ref"] == "result:aaaaaaaaaaaa"
