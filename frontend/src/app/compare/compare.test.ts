@@ -4,7 +4,7 @@ import { refId } from "@/pages/v12/api";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { offered } from "./Picker";
-import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, type Days, studyRows, type StudyShow, type Together } from "./api";
+import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, testedOn, type Days, studyRows, type StudyShow, type Together } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -109,4 +109,20 @@ test("several runs open their comparison without the one whose check failed; one
 
 test("whole dollars are rounded as the server's sentences round them", () => {   // what strata/plan/words.py money(x, False) gives for the same amounts
   assert.equal([10948.5, 906.5, 10949.5, 48.50000000001, -10948.5, 0.5, 1.5, 2.5, 1000.5, 999.5].map((x) => moneyWhole(x)).join(" "), "$10,948 $906 $10,950 $48 -$10,948 $0 $2 $2 $1,000 $1,000");
+});
+
+test("a day a strategy was not tested on is neither a trade nor a choice", () => {
+  const d: Days = { dates: D.dates, pnl: { a: [10, 20, null, null], e: [null, 5, null, 7] }, state: { a: "ttnn", e: "otot" } };
+  assert.deepEqual(pairDays(d, "a", "e").map((r) => [r.date, r.sx, r.sy, r.gap]), [["2025-04-07", "t", "o", null], ["2025-04-08", "t", "t", 15], ["2025-04-10", "n", "t", -7]]);
+});
+
+test("strategies tested on different stretches each say their own", () => {
+  const i = (letter: string, start: string | null, end: string | null, sessions: number | null) => ({ letter, tested: { start, end, sessions } }) as never;
+  const range = (a: string, b: string) => `${a} to ${b}`, days = (n: number) => `${n} trading days`;
+  const at = (same: boolean, ...items: never[]) => testedOn({ tested: { start: "2026-06-01", end: "2026-12-04", sessions: 131, same }, items }, range, days);
+  assert.deepEqual(at(true, i("A", "x", "y", 1)), ["2026-06-01 to 2026-12-04, 131 trading days"]);
+  const long = ["2025-01-02", "2026-12-04", 483] as const, short = ["2026-06-01", "2026-12-04", 131] as const;
+  assert.deepEqual(at(false, i("A", ...short), i("B", ...long), i("C", ...short)), ["A and C: 2026-06-01 to 2026-12-04, 131 trading days", "B: 2025-01-02 to 2026-12-04, 483 trading days"]);
+  assert.deepEqual(at(false, i("A", ...short), i("B", ...long), i("C", "a", "b", 1), i("D", "c", "d", 2)), ["tested over different periods"]);
+  assert.deepEqual(at(false, i("A", ...short), i("B", null, null, null)), ["tested over different periods"]);
 });

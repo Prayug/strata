@@ -320,3 +320,61 @@ def test_an_account_is_not_failed_on_a_loss_no_position_could_have():
     # a trade that was closed at a price better than its strikes allow keeps it: it was sold there
     t = {**rec["_trades"][0], "pnl": 80.0, "mfe": 80.0, "mae": -20.0, "legs": [{**rec["_trades"][0]["legs"][0], "exit_mid": 0.0}, {**rec["_trades"][0]["legs"][1], "exit_mid": 0.30}]}
     assert AT._possible(t, 0.0) == (80.0, -20.0, False)
+
+
+# ----------------------------------------------------------------------------- 5: different sizes
+def test_the_comparison_says_first_that_the_sizes_differ_and_gives_no_chance_on_the_dollars():
+    days = weekdays(40)
+    one, ten = ran("a", noise(40, 30, 1), 500.0, days), ran("b", noise(40, -20, 2), 500.0, days, size={"type": "contracts", "value": 10})
+    v = S.page([one, ten], calendar=lambda _: days)
+    c, e = v["conclusion"], v["pairs"][0]["every"]
+    assert c["lead"].startswith("A trades 1 contract, B 10: the dollars are not like for like. A")
+    assert e["p_value"] is None and e["interval_95"] is None and "hance" not in c["second"] and "likely range" not in c["second"]
+    assert c["second"].endswith(" a day ahead of B on average. The two trade different sizes, so that does not say which rule is better.")
+    assert [i["name"].endswith(w) for i, w in zip(v["items"], ("(1 contract)", "(10 contracts)"))] == [True, True]
+    old = v["pairs"][0]
+    assert old["p_value"] is None and old["interval_95"] is None and "chance" not in old["verdict"]
+    alike = S.page([one, ran("b", noise(40, -20, 2), 500.0, days)], calendar=lambda _: days)
+    assert "like for like" not in alike["conclusion"]["lead"] and alike["pairs"][0]["every"]["p_value"] is not None and "contract" not in alike["items"][0]["name"]
+
+
+def test_the_size_in_words():
+    size = lambda s, **acc: CP.sized({"plan": {"size": s, "account": {"capital": 100000.0, **acc}, "legs": [{"quantity": 1}]}})  # noqa: E731
+    pct, dol = {"type": "risk_percent", "value": 1}, {"type": "risk_dollars", "value": 1000}
+    assert size(pct)["key"] != size(pct, capital=25000.0)["key"] and size(pct, reinvest=False)["key"] == size(dol)["key"]
+    rec = lambda i, s, **acc: {"result_id": i, "plan": {"size": s, "account": {"capital": 100000.0, **acc}, "legs": [{"quantity": 1}]}}  # noqa: E731
+    called = {"a": "A", "b": "B", "c": "C"}
+    assert CP.sizes_apart([rec("a", pct), rec("b", pct, capital=25000.0)], called) == "A risks 1% of an account of $100,000, B 1% of an account of $25,000"
+    assert CP.sizes_apart([rec("a", {"type": "contracts", "value": 1}), rec("b", {"type": "contracts", "value": 10}), rec("c", {"type": "contracts", "value": 1})], called) == "A and C trade 1 contract, B 10"
+    assert CP.sizes_apart([rec("a", {"type": "contracts", "value": 2}), rec("b", {"type": "premium_dollars", "value": 500})], called) == "A trades 2 contracts, B spends $500 a trade"
+    assert CP.sizes_apart([rec("a", pct), rec("b", pct)], called) == ""
+    # a plan of one unit with two of its one option trades two contracts
+    two_of = {"result_id": "b", "plan": {"size": {"type": "contracts", "value": 1}, "legs": [{"quantity": 2}]}}
+    assert CP.sizes_apart([rec("a", {"type": "contracts", "value": 1}), two_of], called) == "A trades 1 contract, B 2"
+
+
+def test_of_three_the_pairs_of_one_size_are_still_judged():
+    days = weekdays(60)
+    v = S.page([ran("a", noise(60, 30, 1), 500.0, days), ran("b", noise(60, 0, 2), 500.0, days), ran("c", noise(60, -20, 3), 500.0, days, size={"type": "contracts", "value": 10})], calendar=lambda _: days)
+    c = v["conclusion"]
+    assert c["lead"].startswith("A and B trade 1 contract, C 10: the dollars are not like for like. ")
+    assert "A is ahead of B" in c["second"] and " C" not in c["second"]
+
+
+# ----------------------------------------------------------------------------- 6: different periods
+def test_of_unlike_periods_the_one_that_is_ahead_of_the_best_total_is_named():
+    days = weekdays(120)
+    early, late = noise(60, 120, 1), noise(60, -20, 2)
+    a, b, c = ran("a", early + late, 500.0, days), ran("b", noise(120, -40, 3), 500.0, days), ran("c", noise(60, 60, 4), 500.0, days[60:])
+    v = S.page([a, b, c], calendar=lambda _: days)
+    said = v["conclusion"]["second"]
+    assert said.startswith("Day by day, C is ahead of A") and "A is ahead of B" in said and "not clearly ahead" not in said
+
+
+def test_a_day_a_strategy_was_not_tested_on_is_said_as_that():
+    days = weekdays(60)
+    a, b = ran("a", noise(20, 10, 1), 500.0, days[40:]), ran("b", noise(60, 5, 2), 500.0, days)
+    v = S.page([a, b], calendar=lambda _: days)
+    assert v["days"]["state"]["a"] == "o" * 40 + "t" * 20 and v["days"]["state"]["b"] == "t" * 60 and v["tested"]["same"] is False
+    # without the stored days of the market the stretch each was tested on tells it all the same
+    assert S.page([a, b])["days"]["state"]["a"][:40] == "o" * 40

@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { qs, type CostSetting, type Pair, type Scope } from "@/pages/v12/api";
-import { moneyTrade } from "@/pages/v12/format";
+import { listed, moneyTrade } from "@/pages/v12/format";
 import type { WhatIfView } from "../result/WhatIf";
 
 export interface Everyone { id: string; letter: string; name: string; title: string; on: boolean; symbol: string; asset_class?: string | null; costs_setting: CostSetting; tested: Tested }
@@ -79,9 +79,21 @@ export function colourOf(ids: string[], off: string[], most = 8): Map<string, nu
   return out;
 }
 
+/** What each was tested on, for the line above the answer: one stretch when all share it, else every strategy's own; with more than three
+    stretches the table under it lists them. `range` writes the dates, `days` the number of them. */
+export function testedOn(v: Pick<SideBySide, "tested" | "items">, range: (a: string, b: string) => string, days: (n: number) => string): string[] {
+  const said = (t: Tested) => (t.start && t.end ? `${range(t.start, t.end)}${t.sessions ? `, ${days(t.sessions)}` : ""}` : "");
+  if (v.tested?.same !== false) return v.tested ? [said(v.tested)].filter(Boolean) : [];
+  const by = new Map<string, string[]>();
+  for (const i of v.items) by.set(said(i.tested), [...(by.get(said(i.tested)) ?? []), i.letter]);
+  if (by.size > 3 || by.has("")) return ["tested over different periods"];
+  return [...by].map(([when, who]) => `${listed(who)}: ${when}`);
+}
+
 /* ------------------------------------------------------------------------------------------------ one pair, day by day */
-/** t traded, n its rule did not ask for a trade, l its own limits kept it out, x it asked and there was no price or no market, u not known which. */
-export type State = "t" | "n" | "l" | "x" | "u";
+/** t traded, n its rule did not ask for a trade, l its own limits kept it out, x it asked and there was no price or no market, o it was not tested on
+    that day, u not known which. */
+export type State = "t" | "n" | "l" | "x" | "o" | "u";
 export interface PairDay { date: string; x: number | null; y: number | null; sx: State; sy: State; gap: number | null }
 export type PairShow = "all" | "both" | "x" | "y";
 
@@ -89,10 +101,10 @@ export type PairShow = "all" | "both" | "x" | "y";
     given for a day one of them could not trade or one that is left out with it (`out`). */
 export function pairDays(d: Days, x: string, y: string, out: string[] = []): PairDay[] {
   const px = d.pnl[x] ?? [], py = d.pnl[y] ?? [], sx = d.state[x] ?? "", sy = d.state[y] ?? "";
-  const days: PairDay[] = [], idle = (s: State) => s === "n" || s === "l", gone = new Set(out);
+  const days: PairDay[] = [], idle = (s: State) => s === "n" || s === "l", quiet = (s: State) => idle(s) || s === "o", gone = new Set(out);
   d.dates.forEach((date, i) => {
     const a = (sx[i] ?? "u") as State, b = (sy[i] ?? "u") as State;
-    if (idle(a) && idle(b)) return;
+    if (quiet(a) && quiet(b)) return;
     const vx = px[i] ?? null, vy = py[i] ?? null;
     const known = (s: State) => s === "t" || idle(s);
     days.push({ date, x: vx, y: vy, sx: a, sy: b, gap: known(a) && known(b) && !gone.has(date) ? Math.round(((vx ?? 0) - (vy ?? 0)) * 100) / 100 : null });

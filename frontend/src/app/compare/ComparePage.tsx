@@ -17,7 +17,7 @@ import type { WhatIfView } from "../result/WhatIf";
 import { useRun } from "../run";
 import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
-import { colourOf, isStudies, running, useSideBySide, type Item, type SideBySide } from "./api";
+import { colourOf, isStudies, running, testedOn, useSideBySide, type Item, type SideBySide } from "./api";
 import { PairDesk } from "./PairDesk";
 import { Picker } from "./Picker";
 import { Studies } from "./Studies";
@@ -115,7 +115,7 @@ function Head({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippag
   const symbols = [...new Set(v.all.map((s) => s.symbol))], costs = [...new Set(v.all.map((s) => costWords({ costs: s.costs_setting }) ?? ""))];
   const on = v.items.length;
   const top: (string | null)[] = [
-    v.tested?.start && v.tested.end ? `${dateRange(v.tested.start, v.tested.end)}${v.tested.sessions ? `, ${plural(v.tested.sessions, "trading day")}` : ""}` : null,
+    ...testedOn(v, dateRange, (n) => plural(n, "trading day")),
     slippage !== null ? `${slippage}% slippage` : costs.length === 1 ? costs[0] : "different costs", on < strats.length && on >= 2 ? `${on} of ${strats.length} switched on` : null,
   ];
   return (

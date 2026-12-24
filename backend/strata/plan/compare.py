@@ -105,6 +105,54 @@ def costs_setting(record: dict) -> dict:
             "slippage_dollars": _num(c.get("slippage_dollars"))}
 
 
+# ----------------------------------------------------------------------------- how large each of them trades
+def sized(record: dict) -> dict | None:
+    """How large a strategy trades, from its plan: {"key" (equal for two that trade alike), "does" ("trades"), "size" ("1 contract"), "name" (what tells
+    it apart in a name)}; None when its plan does not say. A budget that is a share of the account is as large as that account."""
+    p = record.get("plan") or {}
+    size, acc = p.get("size") or {}, p.get("account") or {}
+    kind, value = str(size.get("type") or "contracts"), _num(size.get("value"))
+    if _is_future(record):
+        kind, value = next(((k, _num(size.get(k))) for k in ("contracts", "risk_dollars", "risk_percent") if size.get(k) is not None), ("contracts", None))
+    capital = _num(acc.get("capital")) or _num(acc.get("equity")) or 0.0
+    if value is None:
+        return None
+    if kind == "contracts":
+        of = [x for x in p.get("positions") or [] if isinstance(x, dict)] or [p]
+        many = [math.gcd(*(int(l.get("quantity") or 1) for l in x["legs"])) for x in of if x.get("legs")]
+        n = int(value * (many[0] if many and len(set(many)) == 1 else 1))   # two of one option in a plan of one unit are two contracts
+        text = f"{n:,} contract{'' if n == 1 else 's'}"
+        return {"key": (kind, n), "does": "trades", "size": text, "name": text, "short": f"{n:,}"}
+    usd = lambda x: money(x).removesuffix(".00")  # noqa: E731
+    does, what = ("risks", "at risk") if kind.startswith("risk") else ("spends", "of premium")
+    if kind.endswith("dollars"):
+        return {"key": (does, value), "does": does, "size": f"{usd(value)} a trade", "name": f"{usd(value)} {what}", "short": None}
+    fixed = acc.get("reinvest") is False
+    return {"key": (does, value * capital / 100) if fixed else (does, value, capital), "does": does, "name": f"{value:g}% {what}", "short": None,
+            "size": f"{value:g}% of {'the first ' if fixed else 'an account of '}{usd(capital)}"}
+
+
+def sizes_apart(records: list[dict], called: dict[str, str]) -> str:
+    """"A trades 1 contract, B 10" when they do not all trade the same size, else ""."""
+    by: dict[tuple, tuple[dict, list[str]]] = {}
+    for r in records:
+        s = sized(r)
+        if s:
+            by.setdefault(s["key"], (s, []))[1].append(called[r["result_id"]])
+    if len(by) < 2:
+        return ""
+    out, does = [], None
+    for s, who in by.values():
+        verb = s["does"] if len(who) == 1 else s["does"][:-1]
+        out.append(f"{_and(who)} {(s['short'] or s['size']) if s['does'] == does else verb + ' ' + s['size']}")
+        does = s["does"]
+    return ", ".join(out)
+
+
+def _and(xs: list[str]) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
 # ----------------------------------------------------------------------------- can costs be recalculated
 def recostable(record: dict) -> tuple[bool, str]:
     """(True, why) only when other costs cannot change which trades happen or how they are managed; else (False, the reason)."""
@@ -378,9 +426,10 @@ def pair_lag(trades_a: list[dict], trades_b: list[dict]) -> int:
 
 
 def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None,
-           lag: int = 0, first: tuple | None = None, second: tuple | None = None) -> dict:
+           lag: int = 0, first: tuple | None = None, second: tuple | None = None, apart: str = "") -> dict:
     """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used. `first`, `second`: (what each
     trade of that side made on them, the most one can lose, only bought), for `insight.gap_luck`: `luck` says why nothing is said about chance.
+    `apart`: how their sizes differ (`sizes_apart`); then nothing is said about chance either, for the gap is of the sizes as much as of the rules.
     `lag` (see `pair_lag`): when positions stay open across later shared sessions, neighbouring differences are not independent
     and the test is the Hansen-Hodrick one of `stats.session_mean_interval` (none with too few non-overlapping stretches); the
     sign test, which needs independent sessions, is then not given."""
@@ -420,9 +469,14 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
     if withheld:
         out["withheld"] = withheld
     if not fixed and any(rounded):
-        out["luck"] = gap_luck(diffs, (na, *(first or ([], 0.0, False))), (nb, *(second or ([], 0.0, False))), "session")
+        out["luck"] = UNLIKE if apart else gap_luck(diffs, (na, *(first or ([], 0.0, False))), (nb, *(second or ([], 0.0, False))), "session")
+    if apart:
+        out["sizes"] = apart
     out["verdict"] = _pair_verdict(out, na, nb)
     return out
+
+
+UNLIKE = "The two trade different sizes, so that does not say which rule is better."
 
 
 def _alone_words(pr: dict, na: str, nb: str) -> str:
@@ -804,10 +858,13 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
 
     def side(i: str, other: str) -> tuple:   # its trades on the sessions the other traded too
         return ([float(x["pnl"] or 0) for x in rows[i] if str(x["date"]) in ps[other]], limits[i], only_bought(trades[i]))
-    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b]), first=side(a, b), second=side(b, a)) for a, b in combinations(ids, 2)]
+    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b]), first=side(a, b), second=side(b, a),
+                    apart=sizes_apart([r for r in recs if r["result_id"] in (a, b)], names)) for a, b in combinations(ids, 2)]
     for p in pairs:
         if p.get("luck"):   # no chance figure stands where nothing is said about chance, and no range over a few sessions
-            p.update(p_value=None, t=None, sign_p_value=None, **({"interval_95": None} if p["n"] < RANGE_FROM else {}))
+            p.update(p_value=None, t=None, sign_p_value=None, **({"interval_95": None} if p["n"] < RANGE_FROM or p.get("sizes") else {}))
+            if p.get("sizes"):
+                p["verdict"] = _pair_verdict(p, names[p["a"]], names[p["b"]])
     tested = [p for p in pairs if p["p_value"] is not None]
     if len(tested) > 1:  # several pairs on one page: each chance figure allows for all of them (Holm)
         for p, adj in zip(tested, holm([p["p_value"] for p in tested])):

@@ -60,14 +60,12 @@ def _settings(rec: dict) -> dict[str, str]:
     if c.get("slippage_ticks") is not None:  # a futures backtest: strata.plan.compare.costs_setting
         n = c["slippage_ticks"]
         out["slippage"] = f"{n:g} tick{'' if n == 1 else 's'} slippage" if n else "no slippage"
-    if size.get("contracts") is not None:
-        out["size"] = f"{size['contracts']} contract{'' if size['contracts'] == 1 else 's'}"
+    if (size.get("value") is not None or size.get("contracts") is not None) and (s := CP.sized(rec)):
+        out["size"] = s["name"]
     if p.get("direction") == "random":
         out["seed"] = f"draw {p.get('seed', 0)}"
     if p.get("bar_minutes"):
         out["bars"] = f"{p['bar_minutes']}-minute bars"
-    if size.get("value") is not None:
-        out["size"] = f"{size['value']:g} {str(size.get('type') or 'contracts').replace('_', ' ')}"
     if account.get("capital") is not None:
         out["capital"] = f"${account['capital']:,.0f} account"
     if period.get("start") or period.get("end"):
@@ -117,6 +115,10 @@ _KEEP = re.compile(r"\b(shares|sold|bought|buy|sell|short|after|when|on|in|excep
 _COMMON = re.compile(r"Same-day|Next-session|\d+-(day|session)|ATM|OTM|ITM|[\d.]+%|[\d./]+-delta", re.I)
 
 
+def _with(name: str, more: str) -> str:
+    return f"{name[:-1]}, {more})" if name.endswith(")") else f"{name} ({more})"
+
+
 def names(recs: list[dict]) -> dict[str, str]:
     """A short distinct name for each result: the label it was given when several were run together, when its plan bears it out; else what its plan
     does, without the times, strikes and exits all of them share. Costs are not part of what it does: two results of one rule at two prices are told
@@ -164,9 +166,16 @@ def names(recs: list[dict]) -> dict[str, str]:
             tell = ", ".join(s[k] for k in keys if s.get(k))
             alone = len(same) == len(recs) and tell
             out[r["result_id"]] = W._cap(tell) if alone else f"{text} ({tell})" if tell else text
+    sizes = {r["result_id"]: s for r in recs if (s := CP.sized(r))}
+    if len({s["key"] for s in sizes.values()}) > 1:   # dollars of different sizes: each name says its own
+        for r in recs:
+            s, i = sizes.get(r["result_id"]), r["result_id"]
+            if s and s["name"].lower() not in out[i].lower():
+                one = len({x["name"] for x in sizes.values()}) == 1 and "account" in _settings(r).get("capital", "")   # one share of accounts that differ
+                out[i] = _with(out[i], f"{s['name']}, {_settings(r)['capital']}" if one and _settings(r)["capital"] not in out[i] else s["name"])
     for r in recs:  # no name hides that nobody traded at its prices
         if I.modeled(r) and "modeled prices" not in out[r["result_id"]].lower():
-            out[r["result_id"]] += " (modeled prices)"
+            out[r["result_id"]] = _with(out[r["result_id"]], "modeled prices")
     seen: dict[str, int] = {}
     for i in ids:
         seen[out[i]] = seen.get(out[i], 0) + 1
@@ -501,9 +510,10 @@ def _day_words(e: dict | None, na: str, nb: str) -> str | None:
 
 
 # ----------------------------------------------------------------------------- the conclusion
-def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | None, same: bool = True, dropped: bool = False) -> dict:
+def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | None, same: bool = True, dropped: bool = False, sizes: str = "") -> dict:
     """{"lead", "second", "why"}: who made what, whether the gap says anything, and what makes the totals hard to compare. `days`: how many days all
-    were tested on; each item's `inside` counts its own days among them, so a count never stands beside another stretch than its own. Only a strategy
+    were tested on; each item's `inside` counts its own days among them, so a count never stands beside another stretch than its own. `sizes`: how the
+    sizes of those that traded differ (compare.sizes_apart); that is said before any amount. Only a strategy
     that traded is ranked; one that did not is named with the reason."""
     name = {i["id"]: i["letter"] for i in items}
     full = lambda i: f"{i['letter']}, {W._low(i['name'])}," if len(i["name"]) <= 34 else i["letter"]  # noqa: E731
@@ -542,6 +552,8 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
         lead = f"{I.MODELED}: {W._low(lead)}"   # "A, ..." keeps its letter: a capital alone is not lowered
     elif guess:
         lead += " " + _list([i["letter"] for i in guess]) + (" is" if len(guess) == 1 else " are") + " on modeled prices, an estimate."
+    if sizes and n > 1:
+        lead = f"{sizes}: the dollars are not like for like. {lead}"
     second = pairs[0]["every"]["words"] if n == 2 and pairs and pairs[0].get("every") else _gaps(pairs, best["id"], name) if n > 2 else None
 
     why = [none] if none else []
@@ -565,12 +577,12 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
     """Of three or more: which gaps are larger than chance alone often gives, which are not, and which cannot be told from luck, each pair by
     name. The same trades at two costs are left out: what parts them is a price and no draw."""
     every = [p for p in pairs if (p.get("every") or {}).get("mean_difference") is not None]
-    draws = [p for p in every if not p["every"].get("same_trades")]
+    draws = [p for p in every if not p["every"].get("same_trades") and not p["every"].get("sizes")]   # dollars of two sizes are no gap to judge
     told = [p for p in draws if p["every"].get("p_adjusted") is not None]
     clear = [p for p in told if p["every"]["p_adjusted"] < ENOUGH]
     close, thin = [p for p in told if p not in clear], [p for p in draws if p not in told]
     between = lambda ps: ("the gap " if len(ps) == 1 else "the gaps ") + _list(["between " + name[p["a"]] + " and " + name[p["b"]] for p in ps])  # noqa: E731
-    if every and not draws:
+    if every and all(p["every"].get("same_trades") for p in every):
         return "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
     if not draws:
         return None
@@ -586,7 +598,8 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
             return "Day by day, none is ahead of another by more than chance alone often gives."
         return f"Day by day, {between(close) if len(close) <= 3 else f'the {len(close)} gaps that can be judged'} {'is' if len(close) == 1 else 'are'} no larger than chance alone often gives." + rest
     over = [(p["a"], p["b"]) if p["every"]["mean_difference"] >= 0 else (p["b"], p["a"]) for p in clear]
-    beaten, others = [name[b] for a, b in over if a == best], [i for i in name if i != best and any(best in (p["a"], p["b"]) and i in (p["a"], p["b"]) for p in pairs)]
+    over.sort(key=lambda x: (x[1] != best, x[0] != best))   # who is ahead of the one that made most comes first
+    beaten, others = [name[b] for a, b in over if a == best and over[0][1] != best], [i for i in name if i != best and any(best in (p["a"], p["b"]) and i in (p["a"], p["b"]) for p in pairs)]
     if beaten and len(beaten) == len(others):
         return f"Day by day, {name[best]} is ahead of every other by more than chance alone often gives."
     if beaten:
@@ -703,9 +716,12 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
         if p["every"]:
             gaps, gone = p["every"].pop("gaps"), drop | set(p["every"]["left_out_dates"])
             on = lambda i: (called[i], *_made(rows[i], by[i], None if days is None else set(days), gone))  # noqa: E731
-            p["every"]["luck"] = None if p["every"].get("same_trades") else I.gap_luck(gaps, on(a), on(b))
+            apart = CP.sizes_apart([by[a], by[b]], called)
+            p["every"]["luck"] = None if p["every"].get("same_trades") else CP.UNLIKE if apart else I.gap_luck(gaps, on(a), on(b))
             if p["every"]["luck"]:
                 p["every"]["p_value"] = None
+            if apart and not p["every"].get("same_trades"):
+                p["every"].update(sizes=apart, interval_95=None)
     told = [p["every"] for p in v["pairs"] if p["every"] and p["every"]["p_value"] is not None]
     for e, adjusted in zip(told, CP.holm([e["p_value"] for e in told])):
         e["p_adjusted"] = adjusted
@@ -723,7 +739,10 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
             v["scopes"][scope]["items"][i]["what_if"] = it["what_if"] if on is None else whatif.rows(r, costs, on)
     could = {i: kept[i]["could"] - drop for i in ids}
     union = sorted(set().union(*[set(pnl[i]) | could[i] for i in act]))
-    mark = lambda i, d: "t" if d in pnl[i] else "x" if d in could[i] else "l" if d in kept[i]["own"] else "n" if kept[i]["known"] or (kept[i]["unsure"] and d not in kept[i]["unsure"]) else "u"  # noqa: E731
+    on = {i: (_span([by[i]], calendar, drop)[0], _tested(by[i])) for i in ids}   # the days each was tested on: listed, or from and to
+    off_test = lambda i, d: d not in on[i][0] if on[i][0] is not None else not (on[i][1]["start"] or d) <= d <= (on[i][1]["end"] or d)  # noqa: E731
+    on = {i: (None if x is None else set(x), t) for i, (x, t) in on.items()}
+    mark = lambda i, d: "t" if d in pnl[i] else "o" if off_test(i, d) else "x" if d in could[i] else "l" if d in kept[i]["own"] else "n" if kept[i]["known"] or (kept[i]["unsure"] and d not in kept[i]["unsure"]) else "u"  # noqa: E731
     v["days"] = {"dates": union, "pnl": {i: [None if d not in pnl[i] else round(pnl[i][d], 2) for d in union] for i in ids}, "state": {i: "".join(mark(i, d) for d in union) for i in ids}}
     of = [by[i] for i in act or ids]
     days, count = _span(of, calendar, drop)
@@ -735,7 +754,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     counted = lambda ds: len(ds) if in_all is None else len(set(ds) & in_all)  # noqa: E731
     v["conclusion"] = conclusion([{**it, "sessions": len(pnl[it["id"]]), "inside": counted(pnl[it["id"]]), "tested_on": _span([by[it["id"]]], calendar, drop)[1],
                                    "kept_out": {"days": counted(set(kept[it["id"]]["own"]) - drop), "words": [r["words"] for r in it["held"]["reasons"]]}} for it in v["items"]],
-                                 v["pairs"], v["scopes"]["common"], count, v["tested"]["same"], bool(drop))
+                                 v["pairs"], v["scopes"]["common"], count, v["tested"]["same"], bool(drop), CP.sizes_apart([by[i] for i in act], called))
     v["notes"] = _notes(v, len(told))
     return v
 
