@@ -84,6 +84,7 @@ def test_what_stands_in_the_way_is_said_and_not_called_a_failure_of_the_server(r
     from strata.plan.worker import JobError
     _, _, kit, rec = ran
     monkeypatch.setattr(L, "_cached", lambda rid: (rec, {}))
+    monkeypatch.setattr(M.AF, "same_data", lambda rec, store: True)   # (an earlier test has changed a stored price)
     monkeypatch.setattr(kit, "_evidence", lambda ev: (_ for _ in ()).throw(JobError("code_changed", "Strata's files changed after its engine started. Restart Strata.")))
     monkeypatch.setattr(plan_api, "_kit", lambda: kit)
     with pytest.raises(HTTPException) as e:
