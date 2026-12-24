@@ -41,14 +41,21 @@ NOT_SAID = "These days are too few to say whether the difference is more than ch
 def _against(value: float, iv: tuple[float, float], base: float, low: float | None = None, high: float | None = None) -> str | None:
     """"more often than", "less often than" or "about as often as": what the 95% range allows to be said of a share. `low` and `high` are the share with
     what the bars leave open counted one way and the other. A bar that also touched the level behind is left open, one that touched only the level ahead
-    is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round."""
+    is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round, "about" into "more" or "less" too.
+    The answer has to be the same for the range as measured and for the range either count would have: it moves with the share, more cases make it
+    narrower, and a share nearer to 50% makes it wider."""
     low, high = min(value, value if low is None else low), max(value, value if high is None else high)
-    settled = low == high  # nothing is open: the range alone decides
-    if iv[0] <= base <= iv[1]:
-        return "about as often as" if settled or not low <= base <= high or (iv[0] <= low and high <= iv[1]) else None
-    if value > base:
-        return "more often than" if settled or iv[0] - (value - low) > base else None
-    return "less often than" if settled or iv[1] + (high - value) < base else None
+    told = low / value if value else (100.0 - high) / (100.0 - value)  # the part of all cases that the bars could tell
+
+    def ends(share: float) -> tuple[float, float]:
+        k = (told * share * (100.0 - share) / (value * (100.0 - value))) ** .5 if 0.0 < value < 100.0 else 1.0
+        return share - (value - iv[0]) * k, share + (iv[1] - value) * k
+    ranges = [iv, ends(low), ends(high)]
+    if all(a > base for a, _ in ranges):
+        return "more often than"
+    if all(z < base for _, z in ranges):
+        return "less often than"
+    return "about as often as" if all(a <= base <= z for a, z in ranges) else None
 
 
 def _too_open(n: int, minutes: Any, finer: str | None = None) -> str:

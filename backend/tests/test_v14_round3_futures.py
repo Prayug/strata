@@ -16,6 +16,7 @@ from strata.futures import words
 from strata.futures.store import FuturesStore
 from strata.plan import affected
 from tests.test_v14_futures import accepted, backtest, days, ran, refused, study
+from tests.test_v14_round2_futures import passed
 
 NY, UTC = ZoneInfo("America/New_York"), timezone.utc
 
@@ -421,3 +422,39 @@ def test_the_page_hands_on_the_files_name(tmp_path):
         assert "joined_name" in {x["kind"] for x in p["quality"]["findings"]}
     finally:
         config.override_settings(data_dir=before)
+
+
+# ----------------------------------------------------------------------------- what single bars leave open, and the word "about"
+def told_of(hit: int, stopped: int, both: int, iv, base: float) -> str:
+    return words.conclusion(passed(hit, stopped, both, iv, base=base))["lead"]
+
+
+def test_about_as_often_is_not_said_when_the_open_bars_could_make_it_more_or_less(tmp_path):
+    # 35 targets, 46 stops and 19 bars that held both, against 33.3%: with all 19 as targets it is 54 in 100, and the range moved up by as much begins at 43%
+    assert told_of(35, 46, 19, [32.2, 54.2], 100 / 3) == "The target came first 35 times in 81 (43.2%)."
+    # the other way: all of them stops makes it 35 in 100, and a range that ends below 50%
+    assert told_of(35, 46, 19, [32.2, 54.2], 50.0) == "The target came first 35 times in 81 (43.2%)."
+    # one open bar in 82 can turn nothing here: 43.2% becomes 42.7% or 43.9%
+    assert "about as often as" in told_of(35, 46, 1, [32.2, 54.2], 50.0) and "about as often as" in told_of(35, 46, 1, [32.2, 54.2], 100 / 3)
+    # and where the answer is "more" or "less" the rule is what it was
+    assert "more often than" in told_of(33, 14, 3, [57.0, 83.9], 50.0) and "less often than" in told_of(14, 33, 3, [16.1, 43.0], 50.0)
+
+
+def test_no_word_against_chance_can_be_turned_round_by_the_open_bars():
+    """Every split of 100 entries into targets, stops and open bars: what is said of the share holds however the open ones fall."""
+    def verdict(k, n):
+        p = 100 * k / n
+        w = 1.96 * (p * (100 - p) / n) ** .5
+        return p, (p - w, p + w)
+    wrong = []
+    for both in range(0, 41, 4):
+        for hit in range(5, 96 - both, 3):
+            p, iv = verdict(hit, 100 - both)
+            for base in (100 / 3, 50.0):
+                than = words._against(p, iv, base, float(hit), float(hit + both))
+                for k in range(hit, hit + both + 1):  # so many of the open ones were targets
+                    q, (a, z) = verdict(k, 100)
+                    true = "more often than" if a > base + 1e-9 else "less often than" if z < base - 1e-9 else "about as often as"
+                    if than is not None and than != true and min(abs(a - base), abs(z - base)) > .25:  # a quarter of a point: a share of its own has a width of its own
+                        wrong.append((hit, both, base, k, than, true))
+    assert not wrong, wrong[:5]
