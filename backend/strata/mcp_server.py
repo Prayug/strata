@@ -19,7 +19,9 @@ What this process can and cannot do, by construction:
                    result, and a short entry for listings), named by a 12-character id the server makes itself. Nothing
                    deletes old results. The folder has a size limit (--results-mb, default 2048): once its .json files hold that
                    much, run_study, run_backtest and run_backtests are refused before calculating anything, and stored results stay readable.
-                   The `lab` tool also appends to the lab registry <data>/lab (every evaluation, append-only) and keeps a cache of
+                   What is being calculated is listed in <data>/work, one small file per call, removed when it ends.
+                   The `lab` tool also appends to the lab registry <data>/lab (every evaluation, append-only; where that is a
+                   closed archive it is only read, and <data>/lab-own beside it is written) and keeps a cache of
                    the lab's arrays under <data>/cache/lab; its calculations run in this process, not in the workers. The
                    account_* tools only read stored results.
   credentials      every environment variable that looks like a key, token or secret is removed before any part of Strata is
