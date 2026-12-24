@@ -1655,7 +1655,7 @@ class Toolkit:
         elif diff:
             how = " No p-value is given for the difference: `p_value_withheld` says why."
         elif out.get("comparison"):
-            how = " The tests in `comparison` pair the results session by session, over the sessions all of them traded."
+            how = " The tests in `comparison` pair two results at a time, session by session, each pair over the sessions both of that pair traded (its `n`)."
         else:
             how = ""
         out["note"] = ("`plans_differ_in` lists every part in which the plans differ. A difference between the figures can come from any of them." + how)
@@ -2518,8 +2518,9 @@ TOOLS: list[dict] = [
      "description": "Set 2 to 12 stored results of the same kind side by side: their figures, the difference between two studies with a significance test where one applies, and every part in which their plans differ. For \"is A better than B\" after running both. "
                     "For confirmed backtests `comparison` adds, without new runs: each result's figures over every session it traded (`scopes.full`) and over only the sessions all of them traded (`scopes.common`, the like-for-like one); "
                     "for each pair, the average difference a session with its 95% range, a paired t-test and a sign test; and a `cost_grid`: the net result at other commissions and slippage. "
-                    "Other costs are recalculated only for a backtest whose trades costs cannot change (fixed contracts, no target, stop or daily limit, recorded prices); "
-                    "others need a new run. Futures backtests are compared with futures backtests only (over the trade dates all of them traded; no cost grid).",
+                    "Other costs are recalculated only where they cannot change which trades are made or when they close: a fixed number of contracts priced from recorded option trades, closed by time, "
+                    "at expiration, or at a target or stop checked on the recorded prices. Each result says whether that holds and why (`costs_can_be_recalculated`, `why`); the others need a new run "
+                    "(for example a size worked out from a budget, an exit on a move of the underlying, a daily loss limit, exits in stages, shares). Futures backtests are compared with futures backtests only (over the trade dates all of them traded; no cost grid).",
      "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
     {"name": "get_rows",
      "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable (each row carries `why`: what could not be checked). `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",

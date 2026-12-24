@@ -1989,3 +1989,28 @@ def test_the_files_of_the_older_runs_say_dollars_and_new_york_time(tmp_settings,
     body = csv_text(["date", "outcome", "entry_minute", "end_return_pct", "contract", "pnl"], [{"date": "2024-03-25", "outcome": "target", "entry_minute": 570, "end_return_pct": -0.4,
                                                                                              "contract": "+1 C500", "pnl": -5.0}])
     assert body[1:].split("\r\n")[:2] == ["date,outcome,entry_minute (New York),end_return_pct (%),contract,pnl ($)", "2024-03-25,target,09:30,-0.4,'+1 C500,-5.0"]
+
+
+# ----------------------------------------------------------------------------- what the assistant is told of a comparison (account A12)
+def test_the_note_on_a_comparison_says_over_which_sessions_each_pair_is_tested(tmp_path):
+    """Every session (six), Mondays and Tuesdays (four of them), Tuesdays and Wednesdays (three of them): 26 March and 2 April are in all three."""
+    tk, _, first, plan = _backtest_kit(tmp_path)
+    ids = [first]
+    for days in (["mon", "tue"], ["tue", "wed"]):
+        ids.append(tk.call("run_backtest", {"plan": {**plan, "entry": {**plan["entry"], "where": [{"type": "weekday", "days": days}]}}})["result_id"])
+    out = tk.call("compare_results", {"result_ids": ids})
+    assert out["comparison"]["scopes"]["common"]["sessions"] == 2
+    assert {(p["a"], p["b"]): p["n"] for p in out["comparison"]["pairs"]} == {(ids[0], ids[1]): 4, (ids[0], ids[2]): 3, (ids[1], ids[2]): 2}
+    assert "each pair over the sessions both of that pair traded" in out["note"] and "all of them traded" not in out["note"]
+
+
+def test_the_tool_that_compares_says_when_other_costs_need_no_new_run(tmp_path):
+    from strata.plan import compare as CP
+    tk, _, first, plan = _backtest_kit(tmp_path)
+    exits = {"time": "15:55", "stop_loss": {"percent": 90}, "profit_target": {"percent": 300}}
+    stopped = tk.call("run_backtest", {"plan": {**plan, "exits": exits}})["result_id"]
+    budget = tk.call("run_backtest", {"plan": {**plan, "size": {"type": "premium_dollars", "value": 500}}})["result_id"]
+    got = {r["result_id"]: r["costs_can_be_recalculated"] for r in tk.call("compare_results", {"result_ids": [first, stopped, budget]})["comparison"]["results"]}
+    assert got == {first: True, stopped: True, budget: False} and CP.recostable(tk.results.load(stopped))[0] is True
+    said = next(t for t in T.TOOLS if t["name"] == "compare_results")["description"]
+    assert "at a target or stop checked on the recorded prices" in said and "no target, stop" not in said and "budget" in said
