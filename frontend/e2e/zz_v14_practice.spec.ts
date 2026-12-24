@@ -199,7 +199,7 @@ test("a skipped day counts as nothing and is shown all the same; then the set an
   await expect(page.getByTestId("review-skipping")).toContainText(r.skipping.lead);
   await expect(page.getByTestId("review-day")).toHaveCount(5);
   await page.getByTestId("practice-account-run").click();
-  await expect(page.getByTestId("practice-account-answer")).toContainText("stands alone".replace("stands", "stand"));
+  await expect(page.getByTestId("practice-account-answer")).toContainText("stand alone");
 });
 
 test("the set is found again, any day of it opens, and the next five are one press away", async ({ page }) => {

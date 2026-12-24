@@ -63,7 +63,7 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
         <p>{k.lead} {k.second}</p>
         {k.limits && k.skipped > 0 && <p className="note">{k.limits}</p>}
         {k.skipped > 0 && (
-          <table className="prac-sums wide">
+          <table className="prac-sums four">
             <thead><tr><th>If every trade were</th><th className="r">All {int(k.offered)} days</th><th className="r">Only the days you traded</th><th className="r">Skipping did</th></tr></thead>
             <tbody>{k.policies.map((p) => <tr key={p.id}><th scope="row">{p.id === "coin" ? "a coin flip" : p.id}</th><td className="r">{moneySigned(p.every_date)}</td><td className="r">{moneySigned(p.chosen_dates)}</td><td className="r" data-tone={tone(p.effect)}>{moneySigned(p.effect)}</td></tr>)}</tbody>
           </table>
