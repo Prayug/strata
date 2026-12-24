@@ -382,8 +382,11 @@ test("an answer that is being written can be stopped; stopped and failed ones sa
   await expect(two.getByTestId("turn-step")).not.toBeVisible();
   await box(page).fill("The next question");
   s.events = [];
+  let listed = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/api/work")) listed++; });
   await two.getByTestId("turn-stop").click();
   await expect(two).toHaveAttribute("data-status", "stopped");
+  await expect.poll(() => listed, { message: "the sidebar's list of what is running is asked for again at once", timeout: 1000 }).toBeGreaterThan(0);
   await expect(two.getByTestId("turn-stopped")).toHaveText("You stopped this answer before it was finished. Ask again when you are ready.");
   expect(s.stops).toBe(1);
   await expect(two.getByTestId("turn-progress")).toHaveCount(0);

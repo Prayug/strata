@@ -6,6 +6,7 @@ import { ApiError, queryClient, UNREACHABLE } from "@/lib/api";
 import {
   askClaudeCode, stopConversation, subscribeConversation, useConversation, type Conversation, type ConversationEvent, type Step, type Turn,
 } from "@/pages/v12/api";
+import { WORK_KEY } from "../work";
 
 export type ShownStep = Step & { said?: string | null };
 /** `now`: what is being done, in words; only while the answer is written. */
@@ -111,6 +112,7 @@ export function useTalk(sid: string | undefined): Talk {
   // the engine may have finished, or been started again, without the stream saying so
   useEffect(() => { if (live?.n != null && stored.some((t) => t.n === live.n && t.status !== "running")) setLive(null); }, [stored, live]);
   useEffect(() => { if (!written) setStopping(false); }, [written]);
+  useEffect(() => { void queryClient.invalidateQueries({ queryKey: WORK_KEY }); }, [written]);   // the sidebar's list says so at the same moment
 
   const hear = useCallback((e: ConversationEvent) => {
     tries.current = 0;
