@@ -541,7 +541,8 @@ def test_a_confirmed_backtest_says_how_many_trades_had_their_prices_read(store, 
     assert "(legs, expirations," not in desc and "every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss)" in desc
     assert ("The listed expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on "
             "theoretical prices (an exact date is checked on every trade)") in desc and "for the sample otherwise" not in desc
-    assert "a delta strike on recorded intraday prices cannot be checked" in desc and "`strikes_checked`, `expirations_checked`" in desc
+    assert "a delta strike on recorded intraday prices is checked against the delta worked out from its recorded price" in desc  # V14: it was not checked at all
+    assert "`strikes_checked`, `expirations_checked`" in desc
 
 
 def test_the_tools_say_where_a_withheld_results_values_are():

@@ -2038,8 +2038,8 @@ def _coverage_of(rec: dict) -> dict:
 
     V11, after the evaluation: also on how many trades the strikes, and the expirations, were checked, each its check's own
     `checked`. The audit counts a trade there (never a leg) only when it checked every leg of it. Strikes that need the
-    listed chain are checked on the sample only, and a delta strike on recorded intraday prices on none (no delta is
-    stored), while a strike set in dollars from another leg is checked on every trade without reading prices. The listed
+    listed chain are checked on the sample only (a delta strike on recorded intraday prices by the delta its price gives, V14),
+    while a strike set in dollars from another leg is checked on every trade without reading prices. The listed
     expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on
     theoretical prices (an exact date is checked on every trade). None for a check the record does not hold."""
     chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
@@ -2335,8 +2335,8 @@ TOOLS: list[dict] = [
      "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by its exit rules, on the recorded "
                     "option prices, after costs; also a futures_backtest plan. Entry moments are worked out twice (if they disagree nothing is run); the compiled settings "
                     "are read back; every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). Stored option prices and listed-chain strikes "
-                    "are re-read for a sample of at most 200 trades (none on theoretical prices; a delta strike on recorded intraday prices cannot be checked: no delta is "
-                    "stored; a strike set in dollars from another leg is checked on every trade). The listed expirations are read for every trade on recorded intraday "
+                    "are re-read for a sample of at most 200 trades (none on theoretical prices; a delta strike on recorded intraday prices is checked against the delta "
+                    "worked out from its recorded price; a strike set in dollars from another leg is checked on every trade). The listed expirations are read for every trade on recorded intraday "
                     "prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). `check.coverage` says how "
                     "many trades there are, for how many the prices were read (`prices_read_for`), and on how many every leg's strike and expiration were checked "
                     "(`strikes_checked`, `expirations_checked`). If a check fails the result is `withheld`. Returns "
