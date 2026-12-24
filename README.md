@@ -11,7 +11,7 @@ started when you quit.
 
 | In the sidebar | What it is for |
 |---|---|
-| **Ask** | Type a question, or pick a ready one and change its numbers. The ready ones need no assistant |
+| **Ask** | Type a question, or pick a ready one and change its numbers. The ready ones, and plain futures questions such as "always short NQ at 9:30, 40 point target, 20 point stop", need no assistant |
 | **Library** | Everything calculated before: studies, backtests, conversations, practice sets |
 | **Futures** | Which level came first, how the sessions differ, breakouts, and one trade a day on index futures |
 | **Practice** | Decide on a hidden past session, watch it unfold, then see whether your picks beat a coin flip |

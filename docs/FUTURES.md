@@ -1,8 +1,10 @@
 # Strata Futures: asking questions of NQ, ES, RTY and YM
 
 Strata answers futures questions with two kinds of plan: `futures_study` (what the price did along paths and sessions) and
-`futures_backtest` (a rule tested as simulated trades with stops, targets, size and costs). You ask in words in the
-Conversation page; Claude writes the plan, Strata calculates it twice (a fast calculation and an independent plain-loop
+`futures_backtest` (a rule tested as simulated trades with stops, targets, size and costs). The **Futures** page has four forms that need no
+assistant; a question typed in **Ask** that says what one of those forms asks ("always short NQ at 9:30, 40 point target, 20 point stop")
+is read by Strata itself into the same form, and anything it does not fully understand is not guessed at. Any other question goes to Claude
+Code, when it is signed in, which writes the plan. Strata calculates every plan twice (a fast calculation and an independent plain-loop
 reference) and gives figures only when the two agree. The language is in `plan_guide` topic `futures`
 (`backend/strata/futures/guide.py`); the design is `docs/FUTURES_DESIGN.md`.
 

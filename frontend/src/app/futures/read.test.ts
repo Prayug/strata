@@ -20,6 +20,7 @@ test("the questions of the brief, word for word", () => {
   assert.deepEqual(read("Show Asia versus London for NQ. Which session moves more, and how often do they reverse?"), ["sessions", { windows: "asia,london" }]);
   assert.deepEqual(read("Test a break of the first 30 minutes on ES without looking inside a bar to pick the winning side."), ["break", { symbol: "ES" }]);
   assert.deepEqual(read("How often does NQ go +40 before −20 from 09:30 to 16:00 New York?"), ["first", {}]);
+  assert.deepEqual(read("always short NQ at 9:30, 40 point target, 20 point stop"), ["test", { side: "short" }]);   // the README's example
 });
 
 test("the same thing said in other ways is the same plan", () => {
