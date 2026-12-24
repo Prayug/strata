@@ -484,8 +484,8 @@ def configure(role: str | None = None, url: str | None = None, root: Path | None
 def status(root: Path | None = None) -> dict:
     """{"standby": False} when this process holds the lease (or the guard is off), else who holds it, or that the folder is away."""
     away = gone()
-    if away:  # `back`: it is there again and could not be opened yet
-        return {"standby": True, "gone": True, "back": bool(_opened and _opened.there()), "holder": {}, "message": away}
+    if away:
+        return {"standby": True, "gone": True, "holder": {}, "message": away}
     if not enabled():
         return {"standby": False}
     try:

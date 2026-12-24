@@ -63,7 +63,7 @@ def test_a_folder_that_comes_back_and_cannot_be_written_is_said_for_what_it_is_u
     """It used to say "is being opened. If this stays, choose Restart Strata" for as long as it lasted."""
     server.get("/api/backtests").raise_for_status()
     disk_again = _on_a_new_disk(library)
-    assert _until(lambda: GONE in server.get("/api/backtests").json().get("detail", ""), 10) and server.get("/api/health").json()["standby"]["back"] is False
+    assert _until(lambda: GONE in server.get("/api/backtests").json().get("detail", ""), 10)
     locked(disk_again, how)
     library.symlink_to(disk_again)  # (a folder that is locked cannot be moved back)
     what, way = CANNOT[how]
@@ -72,8 +72,7 @@ def test_a_folder_that_comes_back_and_cannot_be_written_is_said_for_what_it_is_u
     said = r.json()["detail"]
     assert r.status_code == 503 and "is there again, but it cannot be opened" in said and str(library) in said and way in said
     assert "or choose another data folder in the Strata menu" in said and "continues by itself as soon as it can write there" in said and "Restart Strata" not in said
-    state = server.get("/api/health").json()["standby"]
-    assert state["gone"] is True and state["back"] is True, "the window goes on offering another folder, and a page can tell the two apart"
+    assert server.get("/api/health").json()["standby"]["gone"] is True, "the window goes on offering another folder"
     locked(disk_again, "")
     assert _until(lambda: server.get("/api/backtests").status_code == 200, 10), "it goes on by itself"
 
