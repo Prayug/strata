@@ -66,6 +66,8 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   how few runs there are; none is given under 15 trade dates or when fewer than 10 of them hold a trade, and the notes and the page say which), and the notes say when that interval includes
   zero and when the sides were drawn at random. A run whose direction (or side) is a
   seeded draw starts its headline "Random direction (seed N), a baseline, not a rule:" (also on the page of an older record).
+- The 95% interval of a share is never narrower than the exact one for its number of cases. Redrawing dates is too sure near 0 or 100%:
+  39 of 40 gave 91.1% to 100%, and it is 86.8% to 100% now. Cases of one day that move together count for fewer.
 - A share is held against chance only when that is safe: where one bar held both levels too often, the page says how many it could not
   tell apart, gives the share with all of them counted the one way and the other, and names finer bars when they are stored.
 - A `first_passage` study of `side: "both"` gives each side its own headline figure and 95% interval

@@ -458,3 +458,73 @@ def test_no_word_against_chance_can_be_turned_round_by_the_open_bars():
                     if than is not None and than != true and min(abs(a - base), abs(z - base)) > .25:  # a quarter of a point: a share of its own has a width of its own
                         wrong.append((hit, both, base, k, than, true))
     assert not wrong, wrong[:5]
+
+
+# ----------------------------------------------------------------------------- a share near 0 or 100%, from few days
+def outcomes(per_day: list[str]) -> list[dict]:
+    """Rows of a target-or-stop study: one string a trade date, "T" a target, "S" a stop."""
+    return [{"trade_date": str(date(2026, 1, 1) + timedelta(days=k)), "outcome": {"T": "target", "S": "stop"}[x], "side": "long"} for k, day in enumerate(per_day) for x in day]
+
+
+def spread(hits: int, n: int) -> list[str]:
+    """`n` days, `hits` of them targets, spread evenly."""
+    return ["T" if (k + 1) * hits // n > k * hits // n else "S" for k in range(n)]
+
+
+TEN_UP = study({"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "target": 10, "stop": 100, "horizon": {"until": "16:00"}, "side": "long"})
+OF_SHARE = T.FuturesStudy.model_validate(TEN_UP)
+
+
+def test_a_share_near_all_of_few_days_is_not_said_to_beat_chance(tmp_path):
+    # forty days: on 39 the target 10 points up comes first, on one the stop 100 points down. A price without drift does as much 11 times in 100
+    ds = days("2026-09-14", "2026-11-06")
+    m = of_bars(tmp_path, (5, drawn(ds, {str(d): {"09:40": (21000.0, 21011.0, 20999.0, 21000.0) if k != 20 else (21000.0, 21001.0, 20899.0, 21000.0)} for k, d in enumerate(ds)})))
+    r = ran(TEN_UP, m)
+    assert r["status"] == "confirmed" and (r["figures"]["all"]["target_first"], r["figures"]["all"]["stop_first"]) == (39, 1)
+    # the exact 95% range of 39 in 40 is 86.84% to 99.94%; redrawing the dates gave 91.1% to 100%, and the wider end of each is taken
+    assert r["intervals"]["target_first_percent"] == [pytest.approx(86.84, abs=.01), 100.0]
+    said = words.conclusion(r)
+    assert said["lead"] == "The target came first 39 times in 40 (97.5%), about as often as a price without any drift would do it."
+
+
+def test_what_chance_alone_gives_is_called_more_or_less_at_most_five_times_in_a_hundred():
+    from math import comb
+
+    from strata.futures import studies
+    for n, base in ((40, 1000 / 11), (67, 5.0), (25, 50.0)):
+        q, wrong = base / 100, 0.0
+        for k in range(n + 1):
+            chance = comb(n, k) * q ** k * (1 - q) ** (n - k)
+            if chance > 1e-4:
+                than = words._against(100 * k / n, tuple(studies.interval(outcomes(spread(k, n)), "target_first_percent", OF_SHARE)), base)
+                wrong += chance * (than != "about as often as")
+        assert wrong <= .05, (n, base, wrong)
+
+
+def test_the_exact_range_counts_what_the_cases_of_a_day_amount_to():
+    from strata.futures import studies, studies_ref
+    ranges = lambda per_day: (studies.exact_ranges(outcomes(per_day), OF_SHARE), studies_ref.exact_ranges(outcomes(per_day), OF_SHARE))  # noqa: E731
+    one = ranges(spread(39, 40))[0]["target_first_percent"]
+    # ten entries a day that all come out as the day does are no more than one a day
+    assert ranges([x * 10 for x in spread(39, 40)])[0]["target_first_percent"] == pytest.approx(one, abs=1e-6)
+    # ten entries a day of which one is a stop, whatever the day: as good as 400 cases, 360 of them targets
+    many = ranges(["TTTTSTTTTT"] * 20 + ["TTTTTTTTTT", "TTTTSTTTTS"] * 10)[0]["target_first_percent"]
+    assert many == pytest.approx([86.63, 92.76], abs=.01)
+    # all alike: the bound for so many days, as before
+    assert ranges(["TTT"] * 20)[0]["target_first_percent"] == pytest.approx([83.157, 100.0], abs=.001)
+    # each calculation works it out its own way: a beta quantile, and the sum of the binomial chances
+    import random
+    r = random.Random(4)
+    for _ in range(60):
+        p, n = r.choice((.03, .2, .5, .8, .97)), r.randint(15, 90)
+        a, b = ranges(["".join("T" if r.random() < p else "S" for _ in range(r.choice((1, 1, 2, 7)))) for _ in range(n)])
+        assert a["target_first_percent"] == pytest.approx(b["target_first_percent"], abs=1e-7)
+
+
+def test_a_range_on_which_the_two_calculations_differ_withholds_the_result(tmp_path, monkeypatch):
+    from strata.futures import studies_ref
+    ds = days("2026-10-12", "2026-11-06")
+    m = of_bars(tmp_path, (5, drawn(ds, {str(d): {"09:40": (21000.0, 21011.0, 20999.0, 21000.0)} for d in ds})))
+    assert ran(TEN_UP, m)["status"] == "confirmed"
+    monkeypatch.setattr(studies_ref, "exact_ranges", lambda rows, plan: {"target_first_percent": [80.0, 100.0]})
+    assert ran(TEN_UP, m)["status"] == "withheld"

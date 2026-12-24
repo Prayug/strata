@@ -917,7 +917,7 @@ def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
     rows, figures, baseline = _relationship(C, m, other) if m.type == "relationship" else MEASURES[m.type](C, m)
     return {"type": m.type, "trade_dates": {"in_period": len(A.in_period), "used": len(C.used)},
             "left_out": dict(sorted(C.left.items())), "left_out_examples": {k: C.examples[k] for k in sorted(C.examples)},
-            "rows": rows, "figures": figures, "baseline": baseline, "notes": notes(plan, info)}
+            "rows": rows, "figures": figures, "baseline": baseline, "exact_ranges": exact_ranges(rows, plan), "notes": notes(plan, info)}
 
 
 def notes(plan, info) -> list[str]:
@@ -973,53 +973,76 @@ def compare(a: dict, b: dict) -> dict:
             diffs.append({"path": path, "first": x, "second": y})
     for key in ("type", "trade_dates", "left_out", "left_out_examples", "rows", "figures", "baseline"):
         walk(a.get(key), b.get(key), key)
+    p, q = a.get("exact_ranges") or {}, b.get("exact_ranges") or {}  # two ways to solve for the same share: equal to a hundred-thousandth of a point
+    diffs += [{"path": f"exact_ranges.{k}", "first": p.get(k), "second": q.get(k)} for k in sorted(set(p) | set(q))
+              if (p.get(k) is None) != (q.get(k) is None) or any(abs(x - y) > 1e-5 for x, y in zip(p.get(k) or (), q.get(k) or ()))]
     return {"agree": not diffs, "differences": diffs[:12], "differences_total": len(diffs)}
+
+
+def _share(measure: str, figure: str):
+    """What a share in percent is made of: (is the row a case, is it a hit). `name` or `name:key` (a move, a side)."""
+    name, _, key = figure.partition(":")
+    of = lambda r: not key or r["side"] == key  # noqa: E731
+    if measure == "first_passage" and name == "target_first_percent":
+        return lambda r: of(r) and r["outcome"] in ("target", "stop"), lambda r: r["outcome"] == "target"
+    if measure == "time_to_move" and name == "reached_percent":
+        return lambda r: r["move"] == float(key), lambda r: r["reached"]
+    if measure == "session_conditional" and name == "then_up_percent":
+        return lambda r: r["qualifies"], lambda r: r["then_up"]
+    if measure == "level_break" and name in ("reversal_percent", "continuation_percent"):
+        return lambda r: of(r) and r["outcome"] in ("continuation", "reversal"), lambda r: r["outcome"] == name.split("_")[0]
+    if measure == "level_break" and name == "broken_percent":
+        return of, lambda r: r["broken"]
+    if measure == "opening_range" and name == "both_percent":
+        return lambda r: True, lambda r: r["up_break_time"] and r["down_break_time"]
+    raise ValueError(f"no interval is defined for {measure} {figure}")
 
 
 def _stat(measure: str, figure: str):
     """rows -> the figure, for the interval. `name` or `name:key` (a move, a window, a side)."""
     name, _, key = figure.partition(":")
+    if name.endswith("_percent"):
+        case, hit = _share(measure, figure)
+        return lambda rs: _pct(sum(1 for r in rs if case(r) and hit(r)), sum(1 for r in rs if case(r)))
 
     def mean(field, sel=lambda r: True):
         return lambda rs: _mean([r[field] for r in rs if sel(r) and r[field] is not None])
-    if measure == "first_passage" and name == "target_first_percent":
-        return lambda rs: _pct(sum(r["outcome"] == "target" for r in rs if not key or r["side"] == key),
-                               sum(r["outcome"] in ("target", "stop") for r in rs if not key or r["side"] == key))
     if measure == "excursion" and name in ("up_mean", "down_mean"):
         return mean("up_points" if name == "up_mean" else "down_points")
-    if measure == "time_to_move" and name == "reached_percent":
-        mv = float(key)
-        return lambda rs: _pct(sum(r["reached"] for r in rs if r["move"] == mv), sum(r["move"] == mv for r in rs))
     if measure == "sessions" and name in ("mean_change_points", "mean_up_points", "mean_range_points"):
         return mean(name[5:], lambda r: r["window"] == key)
     if measure == "session_conditional" and name == "then_mean_change":
         return mean("then_change_points", lambda r: r["qualifies"])
-    if measure == "session_conditional" and name == "then_up_percent":
-        return lambda rs: _pct(sum(r["then_up"] for r in rs if r["qualifies"]), sum(r["qualifies"] for r in rs))
-    if measure == "level_break" and name in ("reversal_percent", "continuation_percent"):
-        want = name.split("_")[0]
-        return lambda rs: _pct(sum(r["outcome"] == want for r in rs if not key or r["side"] == key),
-                               sum(r["outcome"] in ("continuation", "reversal") for r in rs if not key or r["side"] == key))
-    if measure == "level_break" and name == "broken_percent":
-        return lambda rs: _pct(sum(r["broken"] for r in rs if not key or r["side"] == key), sum(1 for r in rs if not key or r["side"] == key))
-    if measure == "opening_range" and name == "both_percent":
-        return lambda rs: _pct(sum(bool(r["up_break_time"] and r["down_break_time"]) for r in rs), len(rs))
     if measure == "relationship" and name == "correlation":
         return lambda rs: _corr([r["first_change"] for r in rs], [r["second_change"] for r in rs])
     raise ValueError(f"no interval is defined for {measure} {figure}")
 
 
-def interval(rows: list[dict], figure: str, plan) -> list[float] | None:
-    """T.INTERVAL of a figure, from the rows of its trade dates. None with fewer than 15 of them, or when they are all alike."""
-    f = _stat(plan.measure.type, figure)
+def _by_date(rows: list[dict]) -> list[list[dict]]:
     by: dict[str, list] = {}
     for r in rows:
         by.setdefault(r["trade_date"], []).append(r)
-    days = [by[d] for d in sorted(by)]
+    return [by[d] for d in sorted(by)]
+
+
+def exact_ranges(rows: list[dict], plan) -> dict[str, list[float] | None]:
+    """The exact 95% range of each share that is given a range, which that range is never narrower than (intervals.exact)."""
+    out, days = {}, _by_date(rows)
+    for figure in HEADLINE_INTERVALS[plan.measure.type](plan.measure):
+        if figure.partition(":")[0].endswith("_percent"):
+            case, hit = _share(plan.measure.type, figure)
+            cases = [[r for r in rs if case(r)] for rs in days]
+            out[figure] = intervals.exact([sum(1 for r in c if hit(r)) for c in cases], [len(c) for c in cases])
+    return out
+
+
+def interval(rows: list[dict], figure: str, plan) -> list[float] | None:
+    """T.INTERVAL of a figure, from the rows of its trade dates. None with fewer than 15 of them, or when they are all alike."""
+    f, days = _stat(plan.measure.type, figure), _by_date(rows)
     name = figure.partition(":")[0]
     low, high = (0.0, 100.0) if name.endswith("_percent") else (-1.0, 1.0) if name == "correlation" else (0.0, None) if name in _NEVER_BELOW_ZERO else (None, None)
     return intervals.interval(len(days), lambda pick: f([r for k in pick.tolist() for r in days[k]]), low, high,
-                              deciding=sum(f(rs) is not None for rs in days) if high == 100.0 else None)
+                              share=exact_ranges(rows, plan).get(figure) if high == 100.0 else None)
 
 
 _NEVER_BELOW_ZERO = ("up_mean", "down_mean", "mean_up_points", "mean_range_points")

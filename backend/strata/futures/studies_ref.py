@@ -991,6 +991,77 @@ MEASURES = {"first_passage": _first_passage, "excursion": _excursion, "time_to_m
             "session_conditional": _session_conditional, "level_break": _level_break, "opening_range": _opening_range, "time_profile": _time_profile}
 
 
+# ============================================================================ the exact range of a share
+def _at_least(k: int, n: int, p: float) -> float:
+    """The chance of k or more hits in n tries of chance p, for k at or above the likeliest number: the terms fall from k on and are added one by one."""
+    term = math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p) + (n - k) * math.log1p(-p))
+    total = 0.0
+    while term > 1e-18 and k <= n:
+        total += term
+        term *= (n - k) / (k + 1) * p / (1.0 - p)
+        k += 1
+    return total
+
+
+def _smallest(k: int, n: int) -> float:
+    """The smallest chance of a hit that gives k or more of them in n tries at least 25 times in 1,000, found by halving. It lies below k / n."""
+    if k <= 0:
+        return 0.0
+    lo, hi = 0.0, k / n if k < n else 1.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        if mid <= 0.0 or (mid < 1.0 and _at_least(k, n, mid) < 0.025):
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def _exact(cases: list[tuple[str, bool]]) -> list[float] | None:
+    """The exact 95% range, in percent, of the share of hits among `cases` of (trade date, hit). The cases of one day are not independent: they
+    count for as many independent ones as would make the days differ as much as they do (no more than there are, and one a day where all came out
+    alike). Broken numbers of cases and hits are rounded so that the range gets wider."""
+    if not cases:
+        return None
+    days: dict[str, list[int]] = {}
+    for d, hit in cases:
+        t = days.setdefault(d, [0, 0])
+        t[0] += 1 if hit else 0
+        t[1] += 1
+    n = len(cases)
+    k = sum(t[0] for t in days.values())
+    if k == 0 or k == n:
+        worth = len(days)
+    else:
+        between = sum((n * t[0] - k * t[1]) ** 2 for t in days.values())  # n squared times the squares of what each day has over its part
+        worth = n if between * n <= k * (n - k) * n * n else int(k * (n - k) * n * n / between + 1e-6)
+        worth = max(1, worth)
+    few, many = math.floor(k * worth / n + 1e-6), math.ceil(k * worth / n - 1e-6)
+    return [100.0 * _smallest(few, worth), 100.0 * (1.0 - _smallest(worth - many, worth))]
+
+
+def exact_ranges(rows: list[dict], plan) -> dict[str, list[float] | None]:
+    """The exact range of each share that the page gives a range for. Which rows decide a share, and which of them are hits, is written out here again."""
+    m = plan.measure
+    of: dict[str, list[tuple[str, bool]]] = {}
+    if m.type == "first_passage":
+        for name, sides in [("target_first_percent", ("long", "short"))] + ([("target_first_percent:long", ("long",)), ("target_first_percent:short", ("short",))] if m.side == "both" else []):
+            of[name] = [(r["trade_date"], r["outcome"] == "target") for r in rows if r["side"] in sides and r["outcome"] not in ("neither", "both_in_one_bar")]
+    elif m.type == "time_to_move":
+        for x in m.moves:
+            of[f"reached_percent:{float(x):g}"] = [(r["trade_date"], bool(r["reached"])) for r in rows if r["move"] == float(x)]
+    elif m.type == "session_conditional":
+        of["then_up_percent"] = [(r["trade_date"], bool(r["then_up"])) for r in rows if r["qualifies"]]
+    elif m.type == "level_break":
+        of["broken_percent"] = [(r["trade_date"], bool(r["broken"])) for r in rows]
+        decided = [r for r in rows if r["outcome"] == "continuation" or r["outcome"] == "reversal"]
+        of["continuation_percent"] = [(r["trade_date"], r["outcome"] == "continuation") for r in decided]
+        of["reversal_percent"] = [(r["trade_date"], r["outcome"] == "reversal") for r in decided]
+    elif m.type == "opening_range":
+        of["both_percent"] = [(r["trade_date"], r["up_break_time"] is not None and r["down_break_time"] is not None) for r in rows]
+    return {name: _exact(cases) for name, cases in of.items()}
+
+
 def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
     data = Data(frame, plan.period, plan.weekdays)
     if data.bar_seconds >= 86400:
@@ -1003,4 +1074,4 @@ def calculate(frame, info, spec, plan, other=None, finer=None) -> dict:
         rows, figures, baseline = MEASURES[m.type](c, m)
     return {"type": m.type, "trade_dates": {"in_period": len(data.in_period), "used": len(c.used)},
             "left_out": dict(sorted(c.left.items())), "left_out_examples": {k: c.examples[k] for k in sorted(c.examples)},
-            "rows": rows, "figures": figures, "baseline": baseline, "notes": []}
+            "rows": rows, "figures": figures, "baseline": baseline, "exact_ranges": exact_ranges(rows, plan), "notes": []}

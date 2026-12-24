@@ -399,14 +399,15 @@ F3 `studies.py` (polars/numpy) and `studies_ref.py` (plain loops, own clock arit
 ```python
 def calculate(frame, info, spec, plan: T.FuturesStudy, other=None) -> dict   # studies.calculate and studies_ref.calculate: same signature; other = (frame, info, spec) of `relationship.other`, loaded by F4's run.job at the same bar size (a study never opens a store)
 def compare(a: dict, b: dict) -> dict                                   # {"agree", "differences": [...], "differences_total"}: counts identical, rows identical in key and to 1e-9 in value
-def interval(rows: list[dict], figure: str, plan) -> list[float] | None # T.INTERVAL; computed ONCE, after the two calculations agree, from the agreed rows
+def exact_ranges(rows: list[dict], plan) -> dict                        # figure -> the exact 95% range of a share (Clopper-Pearson; the cases of one day count for as many as the spread between the days allows). In BOTH calculations, each its own way (a beta quantile; binomial sums and halving), and compared
+def interval(rows: list[dict], figure: str, plan) -> list[float] | None # T.INTERVAL; the redrawn dates are computed ONCE, after the two calculations agree, from the agreed rows; a share's range is never narrower than its exact one
 # HEADLINE_INTERVALS (fix 4): first_passage of side "both" also gives target_first_percent:long and :short; sessions gives
 # mean_range_points:<window> first, then mean_up_points and mean_change_points
 def run(frame, info, spec, plan, other=None) -> dict                    # {"status", "result": a, "intervals": {...}, "check": {...}, "seconds": {...}}; withheld when they differ
 ```
 Every `calculate` returns the same envelope:
 `{"type", "trade_dates": {"in_period": n, "used": n}, "left_out": {reason: n}, "left_out_examples": {reason: [up to 5 dates]},
-"rows": [...], "figures": {...}, "baseline": {...} | None, "notes": [...]}` with reasons from `T.LEFT_OUT`. Rule 1 of section 4
+"rows": [...], "figures": {...}, "baseline": {...} | None, "exact_ranges": {...}, "notes": [...]}` with reasons from `T.LEFT_OUT`. Rule 1 of section 4
 holds everywhere: a path or window that reaches a segment end is `spans_roll`. No study includes costs; the words say so.
 
 | Measure (`T`) | Answers | One row is | Figures |
@@ -553,5 +554,6 @@ F2 and F3 need no stored data and no F1 file to start: frames are built in tests
 1. CNBC's daily series (`<ROOT>.c`): the hours a daily bar covers and CNBC's roll dates are unverified: stored with `daily_basis:
    unknown`, every roll window `unlocated`; whole-day studies only. 2. The default commissions (2.25, 0.60 a side) are the architect's
    assumption; the user should set his own. 3. `T.ROLL_CONFIDENCE` = 5, `T.ROLL_ALONE` = 3 and the 12-day window were tried on made-up
-   joined histories only (no real provider-rolled intraday data is stored). 4. The interval (block bootstrap) is computed once, not twice. 5. `asia` is the Tokyo cash day
+   joined histories only (no real provider-rolled intraday data is stored). 4. The interval (block bootstrap) is computed once, not twice; the exact range of a share, which it is never
+   narrower than, is computed twice. 5. `asia` is the Tokyo cash day
    and `london` the London morning; traders use other hours too, which is why the reading always prints the hours.

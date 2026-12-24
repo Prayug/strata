@@ -1228,8 +1228,8 @@ FIXES: tuple[Fix, ...] = (
         "An entry that had reached neither level when its trade date's bars ended early is now left out by name; before, it was counted as neither. The share that reached the "
         "target first is of the decided entries only and stays the same."),
     Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: _futures_range(rec) and not _futures_few_trades(rec),
-        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
-        "changes by that."),
+        "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates, and for a share near 0 or 100%; it is wider now, and is not given under 15 "
+        "trade dates. No other figure changes by that."),
     Fix("v14-futures-change-by-size", "7.3.0", ("future",), _futures_change_by_size,
         "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, one in days without bars was not noticed, "
         "and the table of changes of a second file replaced that of the first. The change was then paid as a night's profit or loss. Now nothing is held over a night on which it "

@@ -37,8 +37,8 @@ WINDOW_MIN_COVERAGE = 0.8           # ... and it holds at least this share of th
 ROLL_WINDOW_DAYS = 12               # a provider-rolled series is searched for its roll in the trade dates this many calendar days before each expiration
 ROLL_CONFIDENCE = 5.0               # a gap stands out when it is at least this many times the usual one of its kind before the window (a night, or a weekend or holiday)
 ROLL_ALONE = 3.0                    # it is a located roll only when it is the one gap of its window that stands out, this many times as far as the next
-INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; none is given under 15 "
-            "trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
+INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; that of a share is never "
+            "narrower than the exact one for its number of cases; none is given under 15 trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
 
 # What is stored (one file a UTC year for intraday bars; daily.parquet for daily bars).
 STORED_SCHEMA: dict[str, Any] = {"ts": pl.Datetime("us", "UTC"), "open": pl.Float64, "high": pl.Float64, "low": pl.Float64, "close": pl.Float64,
