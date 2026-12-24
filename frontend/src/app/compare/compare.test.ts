@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { colourOf, every, pairDays, running, sameMoment, type Days } from "./api";
 
@@ -56,4 +57,8 @@ test("several runs open their comparison without the one whose check failed; one
   assert.equal(opened([five[0], five[3]]).href, "/r/a");
   assert.equal(opened([five[3], { ...five[3], result_id: "e", headline: "Withheld: recorded prices its trades were held through were never downloaded, so it has no figure." }]).href, "/r/d");
   assert.throws(() => opened([five[4]]), /no such symbol/);
+});
+
+test("whole dollars are rounded as the server's sentences round them", () => {   // what strata/plan/words.py money(x, False) gives for the same amounts
+  assert.equal([10948.5, 906.5, 10949.5, 48.50000000001, -10948.5, 0.5, 1.5, 2.5, 1000.5, 999.5].map((x) => moneyWhole(x)).join(" "), "$10,948 $906 $10,950 $48 -$10,948 $0 $2 $2 $1,000 $1,000");
 });

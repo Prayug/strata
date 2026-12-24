@@ -353,8 +353,9 @@ def _parts(legs: list[dict]) -> tuple[str, str, str] | None:
 
 def _many(legs: list[dict]) -> tuple[str, str, str]:
     """A position told by its number of options and their sides: "5-leg position, 2 bought and 3 sold"."""
-    sold = sum(l.get("side") == "sell" for l in legs)
-    return "Sold" if sold == len(legs) else "", f"{len(legs)}-leg position", f", {len(legs) - sold} bought and {sold} sold" if 0 < sold < len(legs) else ""
+    sold, ends = sum(l.get("side") == "sell" for l in legs), len({repr(sorted(_expires(l).items())) for l in legs})
+    name = f"{len(legs)}-leg position" + (f" with {ends} expirations" if ends > 1 else "")
+    return "Sold" if sold == len(legs) else "", name, f", {len(legs) - sold} bought and {sold} sold" if 0 < sold < len(legs) else ""
 
 
 def structure(legs: list[dict], shares: int = 0) -> str:
