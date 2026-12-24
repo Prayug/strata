@@ -628,3 +628,55 @@ def test_a_loss_beyond_chance_is_said_with_what_the_unclear_bars_leave_of_it():
     for other in (-600.0, 300.0):
         said = told_of_trades(-3000.0, other, 5, [-150.0, -50.0])
         assert said.endswith("As counted here the average trade lost $100.00, further below zero than chance usually gives; the other way round it did not.")
+
+
+# ----------------------------------------------------------------------------- an import that came in between
+@pytest.fixture
+def page(tmp_path):
+    """The futures page's import, on a store of its own."""
+    from strata import config
+    from strata.futures import web
+    before = config.get_settings().data_dir
+    config.override_settings(data_dir=tmp_path / "data")
+    try:
+        yield web
+    finally:
+        config.override_settings(data_dir=before)
+
+
+def test_a_file_that_would_now_change_prices_it_was_not_said_to_change_is_not_stored(page):
+    week, later = days("2026-12-07", "2026-12-11"), days("2026-12-14", "2026-12-15")
+
+    def text(up=lambda k: 0.0, on=week) -> bytes:
+        """The same half hours; the k-th one `up(k)` points higher."""
+        bars = drawn(on, minutes=30).iter_rows(named=True)
+        return "\n".join(["Timestamp,Open,High,Low,Close"] + [f"{r['ts']:%Y-%m-%dT%H:%M:%SZ}," + ",".join(str(r[c] + up(k)) for c in ("open", "high", "low", "close")) for k, r in enumerate(bars)]).encode()
+
+    read = lambda data: page.preview_import("nq.csv", data, {"root": "NQ", "kind": "contract", "contract": "NQZ2026", "tz": "UTC"})  # noqa: E731
+    held = lambda: page._fs()._read_stored(page._fs().keys()[0]).sort("ts").select("ts", "close").rows()  # noqa: E731
+
+    def refused_now(token: str, words: str) -> None:
+        was = held()
+        for tick in (False, True):
+            with pytest.raises(page.WebError) as e:
+                page.commit_import(token, tick)
+            assert e.value.status == 409 and words in e.value.message and "Read the file again" in e.value.message and held() == was
+    page.commit_import(read(text())["token"])
+    n = len(held())
+    same, moved = read(text()), read(text(lambda k: 300.0))
+    assert (same["existing"]["replaced_bars"], same["existing"]["other_prices"], moved["existing"]["other_prices"]) == (n, 0, n)
+    page.commit_import(moved["token"], True)
+    # "all with the same prices", it said: as many bars as before, 300 points away from what is stored now
+    refused_now(same["token"], f"would now replace {n:,} of its bars with others at other prices, and you were told of none")
+    # as many as it said, but not the ones it said
+    page.commit_import(read(text())["token"], True)
+    five = read(text(lambda k: 7.0 if k < 5 else 0.0))
+    page.commit_import(read(text(lambda k: 7.0 if k < 5 else 9.0 if k < 10 else 0.0))["token"], True)
+    refused_now(five["token"], "would now replace 5 of its bars with others at other prices, and they are not the 5 you were told of")
+    # read again, it says so, and is stored
+    again = read(text())
+    assert again["existing"]["other_prices"] == 10
+    # what came in between lies on other dates: nothing is refused for that
+    page.commit_import(read(text(on=later))["token"])
+    page.commit_import(again["token"], True)
+    assert {c for _, c in held()} == {21000.0} and len(held()) > n

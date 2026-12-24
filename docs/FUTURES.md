@@ -36,8 +36,9 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
   replace, how many of those have other prices (with examples), and how many it would add, and the page stores it only after you
-  tick that those bars may be replaced (the server refuses the commit otherwise). It counts again when you store: if more bars would be
-  replaced than the preview said, because the series changed meanwhile, nothing is stored and the file is read again.
+  tick that those bars may be replaced (the server refuses the commit otherwise). It looks again when you store: if more bars would be
+  replaced than the preview said, or bars would get other prices than it said, because the series changed meanwhile, nothing is stored
+  and the file is read again.
   `strata futures import` on the command line stores a file that only adds bars; one that would change a stored bar is refused with
   the same counts until you add `--replace`.
 - A row that is no bar is refused, by reason, before anything is compared or replaced: a time that cannot be read, that the clocks

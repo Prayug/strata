@@ -1,6 +1,7 @@
 """Reading a user's CSV or Parquet file of futures bars into the store (design section 2.2)."""
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import tempfile
@@ -186,7 +187,9 @@ def merge(store, dataset: str, incoming: pl.DataFrame | None = None) -> dict | N
     other = lambda cols: pl.any_horizontal([~pl.col(c).eq_missing(pl.col(f"{c}_new")) for c in cols if f"{c}_new" in both.columns])  # noqa: E731
     prices = both.filter(other(T.PRICE_COLUMNS))
     n = both.height
-    out.update(replaced_bars=n, added_bars=incoming.height - n, kept_bars=old.height - n, other_prices=prices.height, same_prices=n - prices.height,
+    # which bars get which other prices, in one short word: a storing that comes later tells by it whether they are still the same ones
+    which = hashlib.sha256(prices.select(col, *(x for c in T.PRICE_COLUMNS for x in (c, f"{c}_new"))).write_csv().encode()).hexdigest()[:16] if prices.height else None
+    out.update(replaced_bars=n, added_bars=incoming.height - n, kept_bars=old.height - n, other_prices=prices.height, same_prices=n - prices.height, other_prices_id=which,
                changed_bars=both.filter(other([c for c in old.columns if c != col])).height,
                overlap_first=both[col].min().isoformat() if n else None, overlap_last=both[col].max().isoformat() if n else None,
                other_prices_examples=[{"time": r[col].isoformat(), "stored": [r[c] for c in T.PRICE_COLUMNS], "file": [r[f"{c}_new"] for c in T.PRICE_COLUMNS]}
