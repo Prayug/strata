@@ -107,6 +107,7 @@ class RuleStrategy(Strategy):
             if leaf.type == "entry_times":  # open / close always have a tick, so only clock times can be unobservable
                 self.entry_minutes |= {cal.parse_hhmm(x) for x in str((leaf.params or {}).get("times", "")).replace(";", ",").split(",") if x.strip() and x.strip().lower() not in ("open", "close")}
         self.explicit_minutes = explicit_minutes(cfg.entry.conditions) | explicit_minutes(ex.custom)
+        self.every_minute = any(leaf.type == "plan_moments" for leaf in walk_leaves(cfg.entry.conditions))  # a research plan (Backtester._signal_ticks)
         self.tracker = SequenceTracker(cfg.entry.sequence)
         self.add_pending: dict[int, int] = {}  # root position id -> tick at which an add was first attempted (for reporting)
         self.fired_system: str | None = None  # the entry system behind the signal being worked
@@ -637,6 +638,12 @@ class RuleStrategy(Strategy):
         return level + entry_slip + exit_slip
 
     @staticmethod
+    def _whole(units: float) -> int:
+        """Whole units in what a budget pays for. 1,100 dollars at 1.10 a share are ten contracts, but 1.10 x 100 is 110.00000000000001 in the
+        computer: rounded down as it stood, it bought nine."""
+        return int(math.floor(units + 1e-9))
+
+    @staticmethod
     def _too_thin(risk: float, contracts: float) -> str:
         """"" or why no size follows from this much at risk (or paid) for one unit. A recorded price is known to a cent, so what a unit of
         `contracts` option shares has at risk is known to a cent on each of them: less than that is a rounding, and a budget divided by
@@ -664,7 +671,7 @@ class RuleStrategy(Strategy):
                 return 0, f"sizing expression could not be evaluated: {e}"
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 return 0, "sizing expression not evaluable: " + (", ".join(sorted(ev.missing)) or "it is not a number")
-            n = min(int(math.floor(v)), s.max_contracts)
+            n = min(self._whole(v), s.max_contracts)
             return (n, "") if n >= 1 else (0, f"sizing expression gives {v:g} units (below one)")
         if s.method == "atr_risk":
             atr = self._atr(ctx, s.atr_period)
@@ -686,7 +693,7 @@ class RuleStrategy(Strategy):
             if thin:
                 return 0, thin
             budget = s.pct / 100 * ctx.account.equity() * self.allocation
-            n = min(int(budget // risk) if risk > 0 else 0, s.max_contracts)
+            n = min(self._whole(budget / risk) if risk > 0 else 0, s.max_contracts)
             return (n, "") if n >= 1 else (0, f"sizing: {s.pct:g}% budget {budget:,.0f} < risk per unit {risk:,.0f} ({s.atr_multiple:g} x ATR {atr:.2f} x delta {abs(dl):.0f})")
         ch, _ = ctx.chain()
         mult = ctx.bt.metas[self.symbol].multiplier
@@ -721,7 +728,7 @@ class RuleStrategy(Strategy):
             if thin:
                 return 0, thin
             budget = s.dollars if s.method == "premium_dollars" else s.pct / 100 * base
-            units = min(int(budget // debit), s.max_contracts)
+            units = min(self._whole(budget / debit), s.max_contracts)
             if units < 1 and s.at_least_one:
                 return 1, ""
             if units < 1:
@@ -730,7 +737,7 @@ class RuleStrategy(Strategy):
         if s.method in ("risk_pct", "risk_dollars"):
             single = len({x.expiration for x in sel if x.row >= 0}) <= 1
             _, ml = max_profit_loss(legs, shares, cash) if single else (None, math.inf)
-            maxloss = ml if ml is not None and math.isfinite(ml) and ml > 0 else bpr
+            maxloss = ml if ml is not None and math.isfinite(ml) else bpr  # nothing to lose at expiration (a collar at its floor): no size follows from that
             risk = maxloss
             sl = self.cfg.exits.stop_loss
             if s.risk_basis == "stop" and sl.enabled:
@@ -743,7 +750,7 @@ class RuleStrategy(Strategy):
         if thin:
             return 0, thin
         budget = s.dollars if s.method == "risk_dollars" else s.pct / 100 * base
-        units = int(budget // risk) if math.isfinite(risk) and risk > 0 else 0
+        units = self._whole(budget / risk) if math.isfinite(risk) and risk > 0 else 0
         units = min(units, s.max_contracts)
         if units < 1 and s.at_least_one and math.isfinite(risk) and risk > 0:
             return 1, ""

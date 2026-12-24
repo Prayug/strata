@@ -227,6 +227,8 @@ KEPT = _Kept()
 
 
 class _Data:
+    _splits: list[tuple[date, float]] | None = None  # (the day it took effect, new shares for one), once read
+
     def __init__(self, store, symbol: str, prices: str):
         self.store, self.sym, self.prices = store, symbol, prices
         self._bars: dict[date, dict[int, tuple]] = {}
@@ -371,17 +373,30 @@ class _Data:
     def bars(self, d: date) -> dict[int, tuple] | None:
         return self._bars.get(d)
 
+    def shares_since(self, d: date) -> float:
+        """How many of today's shares one share of session d has become. Some providers deliver share prices divided by every split since;
+        strikes and option prices are written in the shares of their own day, so a stored price is multiplied by this before it is held
+        against them. 1 where prices are stored as they were traded."""
+        if self._splits is None:
+            self._splits = []
+            try:
+                if any(self.store.descriptor(k).get("adjustment") == "split" for k in self.store.datasets(self.sym, "underlying")):
+                    self._splits = [(r["ex_date"], float(r["ratio"])) for r in self.store.read_corporate_actions(self.sym).to_dicts() if r["action"] == "split" and r["ratio"]]
+            except Exception:  # noqa: BLE001  (a store without descriptions or corporate actions says nothing of a split)
+                pass
+        return math.prod(ratio for day, ratio in self._splits if day > d)
+
     def spot(self, d: date, minute: int) -> float | None:
-        """The underlying's last traded price at a minute: the close of the last bar that ended by then (the open at 09:30)."""
+        """The underlying's last traded price at a minute, in the shares of that day: the close of the last bar that ended by then (the open at 09:30)."""
         b = self._bars.get(d)
         if not b:
             return None
         if minute <= 570:
             first = b.get(570)
-            return first[0] if first else None
+            return first[0] * self.shares_since(d) if first else None
         for m in range(minute - 1, 569, -1):
             if m in b:
-                return b[m][3]
+                return b[m][3] * self.shares_since(d)
         return None
 
     def official_close(self, d: date) -> float | None:
@@ -393,7 +408,7 @@ class _Data:
                     # cent prices stored as float32 (218.00999450683594 for 218.01): snapped to the cent, as a settlement uses them.
                     # Only a value within float32's rounding of a cent (2e-7 of the price) is moved: a close with real fractions of
                     # a cent is kept (the engine's rule, written again here: nothing is imported from the engine)
-                    self._daily = {r[0]: (lambda v: round(v, 2) if abs(v - round(v, 2)) <= abs(v) * 2e-7 + 1e-12 else v)(float(r[1])) for r in df.iter_rows()}
+                    self._daily = {r[0]: (lambda v: round(v, 2) if abs(v - round(v, 2)) <= abs(v) * 2e-7 + 1e-12 else v)(float(r[1]) * self.shares_since(r[0])) for r in df.iter_rows()}
         return self._daily.get(d)
 
     # options ----------------------------------------------------------------
@@ -705,10 +720,17 @@ def max_loss_per_unit(legs: list[tuple[bool, float, float, float]], shares: floa
     return max(0.0, -worst)
 
 
+TOP_RATE = 0.08  # interest a year on idle money: no short-term rate of the stored years came near it
+
+
 def _priced_impossibly(t: dict) -> str:
     """"" or why the recorded entry prices of a trade's options cannot have been one price: two or more options of one expiration, each at
     its own last trade, that together leave the position nothing to lose wherever the underlying ends, or a loss wherever it ends. Worked
-    out from the record alone: what the position is worth at each strike and at zero, and which way it goes above the highest strike."""
+    out from the record alone: what the position is worth at each strike and at zero, and which way it goes above the highest strike.
+
+    Between the entry and the expiration the money paid could have earned interest, and the money taken in does: that much is no gift
+    and no loss. Shares held overnight can pay a dividend that is in the price and not in the record, so a price is not called too high
+    for them."""
     opts = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
     unit = _unit_legs(t, use_print=True)
     if unit is None or len(opts) < 2 or not _single_expiration(t) or not any(l.get("price_source") == "trade_print" for l in opts):
@@ -719,9 +741,12 @@ def _priced_impossibly(t: dict) -> str:
         ends.append(shares * s + sum(q * m * _intrinsic(c, k, s) for c, k, q, m in legs))
     above = shares + sum(q * m for c, _k, q, m in legs if c)  # what one more dollar adds above the highest strike
     half = CENT / 2
-    if above > -1e-9 and cash + min(ends) > -half:
+    nights = (_d(opts[0].get("expiration")) - (_d(t["entry_date"]) if t.get("entry_date") else _ny(int(t["entry_ts"])).date())).days
+    interest = abs(cash) * TOP_RATE * nights / 365
+    # amounts in whole cents: exactly nothing to lose is too good. With interest on what was paid they are not, and only more than a cent's rounding tells
+    if above > -1e-9 and cash + min(ends) > (half + interest if cash < 0 and nights else -half):
         what = "at which it could not lose"
-    elif above < 1e-9 and cash + max(ends) < -half:
+    elif above < 1e-9 and cash + max(ends) < -half - (interest if cash > 0 else 0) and not (shares and nights):
         what = "at which it could only lose"
     else:
         return ""
@@ -842,7 +867,6 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
 def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" = None, policy: str = "keep_times") -> dict:
     c = _Check("entries")
     partial = data.partial_sessions() if data is not None else set()
-    at_close = any(a.anchor == "close" and a.minutes == 0 for a in plan.entry.at)  # "close" means each session's own close
     n_new = n_bars = 0
     want: dict[tuple, int] = {}
     labels = {p.label.strip().lower(): p.label for p in positions}
@@ -869,8 +893,8 @@ def _entries(plan, trades, moments, positions, per, info, data: "_Data | None" =
             why = f"a second trade at the moment {d} {_hhmm(m)}"
         elif fill - sig > MAX_FILL_DELAY or fill < sig:
             why = f"filled {fill - sig} seconds after its moment {d} {_hhmm(m)} (at most {MAX_FILL_DELAY} allowed)"
-        elif m > _close_minute(d) or (m == _close_minute(d) and _early(d) and not at_close):
-            why = f"opened on {d} at {_hhmm(m)}, at or after that session's close ({_hhmm(_close_minute(d))}): the moment does not exist that day"
+        elif m > _close_minute(d):  # the closing minute itself is the session's last, at 16:00 and on an early close at 13:00 alike
+            why = f"opened on {d} at {_hhmm(m)}, after that session's close ({_hhmm(_close_minute(d))}): the moment does not exist that day"
         elif d in partial:
             why = f"opened on {d}, a session whose option record is stored only in part, where no entry is taken"
         elif policy == "skip_day" and _early(d):
@@ -1163,7 +1187,9 @@ def _expirations(trades, per, info, data: _Data, sampled) -> dict:
             if not exps:
                 unchecked = True
                 continue
-            exps = [x for x in exps if x >= d]
+            # an option that ends at the very moment of the entry cannot be bought: at Friday's close, this Friday's is not "the one nearest 3 days out"
+            gone = _minute(int(t.get("signal_ts") or t["entry_ts"])) >= _close_minute(d)
+            exps = [x for x in exps if x >= d and not (gone and _session_on_or_before(x) == d)]
             if got not in exps:
                 probs.append(f"leg {pl_.id} expires {got}, which is not stored for {d}")
                 continue
@@ -1219,6 +1245,13 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                 if abs(k - (ref + sk.points)) > EPS:
                     probs.append(f"leg {pl_.id} strike {k:g} is {k - ref:+g} dollars from leg {sk.leg} ({ref:g}); the plan says {sk.points:+g}")
                 continue
+            if data.prices == "modeled":
+                why = _modeled_strike(sk, l, k, data.spot(d, m), right)
+                if why is None:
+                    unchecked.append(f"leg {pl_.id}: modeled prices have no stored list of strikes to hold it against")
+                elif why:
+                    probs.append(f"leg {pl_.id}: {why}")
+                continue
             if isinstance(sk, S.AtmStrike) and sk.strikes == 0 and sk.points == 0 and spot is None:
                 unchecked.append(f"leg {pl_.id}: no underlying price at {_hhmm(m)}")
                 continue
@@ -1232,7 +1265,7 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                 if hole:
                     probs.append(f"leg {pl_.id}: {hole}")
                     continue
-            if _tid(t) not in sampled or data.prices == "modeled":
+            if _tid(t) not in sampled:
                 unchecked.append(f"leg {pl_.id}: option data not read for this trade")
                 continue
             if _is_new(t) and data.prices == "intraday" and data.index_full():
@@ -1281,7 +1314,8 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                       if any(_is_new(t) for t in trades) else "."))
     return c.out("each strike must follow its rule: dollars or listed strikes from another leg; the listed strike nearest the "
                  "underlying's price at the entry, moved as written; the listed strike nearest a fixed number or a percentage out of the "
-                 "money; the contract with the recorded price (or delta) nearest the plan's.")
+                 "money; the contract with the recorded price (or delta) nearest the plan's. Modeled prices have no list of strikes: there "
+                 "a strike must lie where the plan puts it, measured from the share's stored price at the entry.")
 
 
 class _Every:
@@ -1421,8 +1455,10 @@ def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, 
 
     The traded contract must have the nearest delta (or price) of the listed ones that had traded in the five minutes before the entry.
     And between it and the target no listed strike without such a trade, and none that may be listed and is not stored, may be nearer: of
-    those the delta is not known, so the rule takes no trade there. Here they are given the traded contract's own usual move. Whatever is
-    nearer by less than a hundredth (by a cent or 5% of a price) is let pass: that is within what such an estimate can tell."""
+    those the delta is not known, so the rule takes no trade there. Here they are given the traded contract's own usual move, and that of
+    the first contract with a price on the target's other side: between two strikes that traded, the usual move lies between theirs, and so
+    does the worth. Whatever is nearer by less than a hundredth (by a cent or 5% of a price) is let pass: that is within what such an
+    estimate can tell."""
     call, k, by_delta = right == "C", round(float(l["strike"]), 3), isinstance(sk, S.DeltaStrike)
     target = float(sk.delta if by_delta else sk.dollars)
     margin = 0.01 if by_delta else max(CENT, 0.05 * target)
@@ -1471,11 +1507,19 @@ def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, 
     move = next((v for x in near if (v := moves[x] if by_delta else _move_in(seen[x][0], seen[x][1], x, call))), None)
     if move is None and by_delta:
         return None
-    guess = lambda x: _option(seen[k][1], x, move or 0.0, call)[1 if by_delta else 0]  # noqa: E731
+    move = move or 0.0
+    other = None if end is None else moves[end] if by_delta else _move_in(seen[end][0], seen[end][1], end, call)
+    guess = lambda x, by: _option(seen[k][1], x, by, call)[1 if by_delta else 0]  # noqa: E731
+
+    def nearest_worth(x: float) -> float:
+        """The worth nearest the target that the strike can have."""
+        one = guess(x, move)
+        two = one if other is None else guess(x, other)
+        return target if (one - target) * (two - target) <= 0 else min((one, two), key=lambda v: abs(v - target))
     for some, what in ((silent, "had not traded in the five minutes before the entry"), (unstored, "may be listed and is not stored")):
-        x = min(some, key=lambda x: abs(guess(x) - target), default=None)
-        if x is not None and abs(guess(x) - target) < off - margin:
-            return (f"strike {k:g} has {word(has[k])} where the plan asks for {target:g}; {x:g}, which {what}, would have about {guess(x):.2f} and be nearer, "
+        x = min(some, key=lambda x: abs(nearest_worth(x) - target), default=None)
+        if x is not None and abs(nearest_worth(x) - target) < off - margin:
+            return (f"strike {k:g} has {word(has[k])} where the plan asks for {target:g}; {x:g}, which {what}, can have about {nearest_worth(x):.2f} and be nearer, "
                     "so the rule takes no trade there rather than a different contract")
     return ""
 
@@ -1487,6 +1531,39 @@ def _nearest_ok(k: float, target: float, strikes: list[float]) -> bool:
     return abs(abs(k - target) - best) <= EPS
 
 
+def _past_the_end(target: float, strikes: list[float]) -> bool:
+    """Does a place lie more than a whole step beyond the outermost strikes of a whole list? Then none of them is it, also not the nearest one."""
+    s = sorted(strikes)
+    steps = [b - a for a, b in zip(s, s[1:])]
+    if not steps:
+        return False
+    usual = statistics.median(steps)
+    return target < s[0] - max(steps[0], usual) or target > s[-1] + max(steps[-1], usual)
+
+
+def _modeled_strike(sk, l, k, spot, right) -> str | None:
+    """'' when a strike on modeled prices is where the plan puts it, the reason when not, None when that cannot be told. The prices are made for strikes half a
+    dollar apart under 50 dollars, a dollar under 1,000 and five dollars above. The one taken therefore lies within half such a step of the place the plan names,
+    and one chosen by its price costs within half a step of that price: between two strikes a dollar apart an option's price changes by a dollar at most."""
+    if not spot:
+        return None
+    steps = {0.5 if x < 50 else 1.0 if x < 1000 else 5.0 for x in (spot * 0.97, spot, spot * 1.03)}  # they were made for the share's price up to five minutes earlier
+    if isinstance(sk, S.PremiumStrike):
+        cost = _num(l.get("entry_mid"))
+        return None if cost is None else "" if abs(cost - sk.dollars) <= max(steps) * 0.6 + 0.02 else f"strike {k:g} costs {cost:.2f}; the plan asks for {sk.dollars:.2f}"
+    if isinstance(sk, S.AtmStrike):
+        places = [(spot + sk.points + sk.strikes * step, step / 2 + (max(0.5, abs(sk.points) / 10) if sk.points else 0.0)) for step in steps]
+    elif isinstance(sk, S.OtmStrike):
+        places = [(spot * (1 + sk.percent / 100 * (1 if right == "C" else -1)), step / 2) for step in steps]
+    elif isinstance(sk, S.FixedStrike):
+        places = [(float(sk.strike), step / 2) for step in steps]
+    else:
+        return None
+    if any(abs(k - at) <= room + EPS for at, room in places):
+        return ""
+    return f"strike {k:g} is not the one nearest {places[0][0]:.2f}, where the plan puts it with the share at {spot:.2f}"
+
+
 def _strike_rule(pl_, sk, k, spot, sets, px, legs, pos, prices) -> str | None:
     """'' when the strike obeys its rule under one of the listed-strike sets, the reason when not, None when not checkable."""
     if isinstance(sk, S.LegStrike):  # listed strikes from another leg
@@ -1495,6 +1572,10 @@ def _strike_rule(pl_, sk, k, spot, sets, px, legs, pos, prices) -> str | None:
             if ref in s and k in s and s.index(k) - s.index(ref) == sk.strikes:
                 return ""
         return f"strike {k:g} is not {sk.strikes:+d} listed strikes from leg {sk.leg} ({ref:g})"
+    if prices == "end_of_day" and isinstance(sk, S.FixedStrike | S.OtmStrike | S.AtmStrike):  # a whole list: beyond its end there is no such strike (V14)
+        place = float(sk.strike) if isinstance(sk, S.FixedStrike) else spot if isinstance(sk, S.AtmStrike) else spot * (1 + sk.percent / 100 * (1 if pl_.right == "call" else -1))
+        if all(_past_the_end(place, s) for s in sets):
+            return f"strike {k:g} is not {place:.2f}, where the plan puts it: that is past the last strike quoted"
     if isinstance(sk, S.AtmStrike):
         for s in sets:
             best = min(abs(x - spot) for x in s)
@@ -2580,7 +2661,7 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
         e_spot = data.spot(d0, m0)
         basis_u, credit = _trigger(t)
         recd = _recorded(t)
-        tol = EPS * max(1.0, basis_u) if recd else CENT + costs_per_unit(plan, t)
+        tol = CENT + costs_per_unit(plan, t)
         stop_l = _rule_level(x.stop_loss, basis_u, "stop", credit)[0] if x.stop_loss else None
         tgt_l = _rule_level(x.profit_target, basis_u, "target", credit)[0] if x.profit_target else None
         opt = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
@@ -2603,10 +2684,10 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                     if s is None:
                         continue
                     mv = (s / e_spot - 1) * 100
-                    if x.underlying_up is not None and mv >= x.underlying_up + 1e-9:
-                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, past the plan's rise of {x.underlying_up:g}%"
-                    elif x.underlying_down is not None and -mv >= x.underlying_down + 1e-9:
-                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, past the plan's fall of {x.underlying_down:g}%"
+                    if x.underlying_up is not None and mv >= x.underlying_up - 1e-9:
+                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, at or past the plan's rise of {x.underlying_up:g}%"
+                    elif x.underlying_down is not None and -mv >= x.underlying_down - 1e-9:
+                        found = f"the underlying was {mv:+.3f}% from the entry at {d} {_hhmm(m)}, at or past the plan's fall of {x.underlying_down:g}%"
                     if found:
                         break
             elif "underlying" in rules:
@@ -2640,11 +2721,12 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
                     g_print, g_fill, g_rec = g_print / units, g_fill / units, g_rec / units
                     if recd:
                         # engine 7.2.3: the rule is on recorded prices from the recorded entry, so a minute before the exit at which they
-                        # had reached a level is a missed exit (no tolerance for slippage or commissions, which never move a trigger)
-                        if stop_l is not None and -g_rec >= stop_l + tol:
-                            found = f"at {d} {_hhmm(m)} the position had lost {-g_rec:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
-                        elif tgt_l is not None and g_rec >= tgt_l + tol:
-                            found = f"at {d} {_hhmm(m)} the position had gained {g_rec:.2f} a unit at the recorded prices, past the plan's target of {tgt_l:.2f}"
+                        # had reached a level is a missed exit (no tolerance for slippage or commissions, which never move a trigger). V14:
+                        # a level met exactly is met; before, a target touched to the cent and not carried out was confirmed
+                        if stop_l is not None and _met("stop", g_rec, stop_l):
+                            found = f"at {d} {_hhmm(m)} the position had lost {-g_rec:.2f} a unit at the recorded prices, at or past the plan's stop of {stop_l:.2f}"
+                        elif tgt_l is not None and _met("target", g_rec, tgt_l):
+                            found = f"at {d} {_hhmm(m)} the position had gained {g_rec:.2f} a unit at the recorded prices, at or past the plan's target of {tgt_l:.2f}"
                     # older records: what the recorded prices show beyond doubt: a loss past the stop even before slippage, a gain past the target even after it
                     elif stop_l is not None and -g_print >= stop_l + tol:
                         found = f"at {d} {_hhmm(m)} the position had lost {-g_print:.2f} a unit at the recorded prices, past the plan's stop of {stop_l:.2f}"
@@ -2885,10 +2967,12 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
     commissions it paid): one that did is a failure. A position closed BEFORE expiration is closed at recorded prices, which
     are each leg's last trade (not made at the same moment) made worse by the plan's slippage, and can lose more: that is a
     fact of the test, counted here trade by trade so that the record must state it (the count and the largest excess are
-    compared with the record's own in `summary`)."""
+    compared with the record's own in `summary`). So can one closed "at the close" of the expiration day: its shares are sold at
+    the last minute's price and its options settled at the official close, a few cents away (V14, round 2)."""
     c = _Check("maximum_loss")
     undefined = 0
     beyond: list[tuple[float, str]] = []
+    apart = 0  # those whose shares were sold in the last minute beside options settled at the official close
     for t in trades:
         a = per[_tid(t)]
         units = int(t.get("units") or 0)
@@ -2897,7 +2981,8 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
             c.skip("the trade's legs have no entry prices")
             continue
         opts = [l for l in (t.get("legs") or []) if l.get("kind", "option") == "option"]
-        settled = bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts)
+        # settled as a whole, at one price: shares that were sold in the last minute, beside options settled at the official close, were not
+        settled = bool(opts) and all(l.get("exit_reason") in SETTLED or (l.get("kind") == "stock" and l.get("exit_reason") == "expiration") for l in t.get("legs") or [])
         # the commissions this trade paid: opening every contract, and closing those that were closed (expiry charges nothing)
         cost = sum(costs.commission_per_contract * abs(_qty(l, units)) * (1 if l.get("exit_reason") in SETTLED else 2) for l in opts)
         ml = max_loss_per_unit(*b) if (_single_expiration(t) and b[0]) else None
@@ -2927,6 +3012,7 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
             else:
                 a["beyond_max_loss"] = round(loss - (total + cost), 2)
                 beyond.append((loss - (total + cost), _tid(t)))
+                apart += bool(opts) and all(l.get("exit_reason") in SETTLED for l in opts)
         if probs:
             c.fail(f"trade {_tid(t)}: " + "; ".join(probs))
             a["problems"] += probs
@@ -2935,7 +3021,8 @@ def _max_loss(trades, per, info, costs: S.Costs) -> dict:
     said = ""
     if beyond:
         worst = max(beyond)
-        said = (f" {len(beyond)} trade{'s' if len(beyond) != 1 else ''} closed before expiration lost more than that (the largest by "
+        how = "closed before expiration" + (", or with the shares sold in the last minute beside options settled at the official close," if apart else "")
+        said = (f" {len(beyond)} trade{'s' if len(beyond) != 1 else ''} {how} lost more than that (the largest by "
                 f"{worst[0]:,.2f}, trade {worst[1]}): not a failure of the test, and the record must state the same count and the same amount.")
     return c.out("the most a trade can lose at expiration is recomputed from its legs' strikes and entry cash (the payoff at 0, at "
                  "every strike and above the highest; unbounded when sold calls or short shares are not covered; undefined with more "

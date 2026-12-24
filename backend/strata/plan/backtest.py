@@ -27,9 +27,12 @@ import threading
 import re
 import statistics
 import time
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import lru_cache
+from itertools import accumulate
 from types import SimpleNamespace
 
 from strata.core import calendar as cal
@@ -184,7 +187,7 @@ def _read_coverage(plan: S.Backtest, store) -> dict:
 @dataclass
 class Stored(P.Stored):
     """strata.plan.prices.Stored, and, for the expirations of a session of which every stored contract was first asked for during it
-    (store.INDEX_SCHEMA `asked_ts`), the first second one was. An entry before that second is not offered them (V14, defect A1)."""
+    (store.ASKED_SCHEMA), the first second one was. An entry before that second is not offered them (V14, defect A1)."""
     later: dict = field(default_factory=dict)  # date -> {days to expiration: second}
 
     def at(self, d: date, minute: int) -> P.Stored:
@@ -200,16 +203,19 @@ _STORED: dict = {}
 
 
 def stored_expirations(store, symbol: str, dataset=None) -> Stored:
-    """What the index holds (strata.plan.prices.stored, kept while the index file is unchanged), with the moments of `Stored.later`."""
+    """What the index holds (strata.plan.prices.stored, kept while the index file is unchanged), with the moments of `Stored.later`, which
+    change without it (store.note_asked)."""
     import polars as pl
     st = P.stored(store, symbol, dataset)
+    ds = dataset if dataset is not None else store.option_dataset(symbol, "trade", res="1m")
+    stamp = store.asked_stamp(ds)
     key = (str(store.root), st.dataset)
     hit = _STORED.get(key)
-    if hit is not None and hit[0] is st:
+    if hit is not None and hit[0] is st and hit[2] == stamp:
         return hit[1]
     later: dict = {}
     if st.by_session:
-        idx = store.option_bar_index(symbol, dataset=dataset if dataset is not None else store.option_dataset(symbol, "trade", res="1m"))
+        idx = store.option_bar_index(symbol, dataset=ds)
         if (idx["asked_ts"] > 0).any():
             first = idx.group_by("date", "expiration").agg(pl.col("asked_ts").fill_null(0).min()).filter(pl.col("asked_ts") > 0)
             for d, e, t in first.iter_rows():
@@ -218,7 +224,7 @@ def stored_expirations(store, symbol: str, dataset=None) -> Stored:
     out = Stored(st.symbol, st.dataset, st.by_session, st.traded, later)
     if len(_STORED) > 16:
         _STORED.clear()
-    _STORED[key] = (st, out)
+    _STORED[key] = (st, out, stamp)
     return out
 
 
@@ -474,7 +480,48 @@ def exit_moved_to_close(plan: S.Backtest, pos: S.Position, m: dict) -> bool:
     return day is not None and _exit_minute(plan, day)[1]
 
 
-def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | None, stored=None) -> tuple[str | None, list[tuple[int, str]]]:
+@lru_cache(maxsize=4096)
+def _days_out(path: str, _stamp: int, d: date) -> frozenset:
+    """The days to each expiration that one session's file of end-of-day quotes holds."""
+    import polars as pl
+    return frozenset((P._effective(e) - d).days for e in pl.read_parquet(path, columns=["expiration"])["expiration"].unique().to_list())
+
+
+def _listed(store, symbol: str, mode: str):
+    """On end-of-day quotes, a function that gives the days to each expiration of a session's chain, from which the engine takes its pick;
+    None for other prices (the recorded intraday trades have `stored`, modeled prices have no list)."""
+    ds = option_sessions(store, symbol, mode)[0] if mode == "end_of_day" else None
+    if ds is None:
+        return None
+
+    def days_of(d: date) -> frozenset:
+        p = store.option_path(symbol, d, dataset=ds)
+        return _days_out(str(p), p.stat().st_mtime_ns, d) if p is not None and p.exists() else frozenset()
+    return days_of
+
+
+GAP = 45  # days: within so many of the end of the prices it is looked up which expiration a position takes (the monthly ones are up to 35 days apart)
+
+
+def _last_days(legs: list[tuple[int, str]], d: date, minute: int, stored, listed) -> list[date] | None:
+    """The session on which each option of a position opened on `d` ends, where the stored expirations of that session show which ones it takes
+    (`legs`: their days and the engine's pick); None where they do not."""
+    out = []
+    first = 0 if minute < close_minute(d) else 1  # at the close, the options that expire that day have ended
+    for days, pick in legs:
+        n: int | None = days
+        if pick != "exact" and stored is not None:
+            n = P.taken(_stored_at(stored, d, minute).by_session.get(d) or frozenset(), days, pick, d)
+        elif pick != "exact":
+            c = [k for k in (listed(d) if listed is not None else ()) if k >= (max(days, first) if pick == "at_least" else first) and not (pick == "at_most" and k > days)]
+            n = min(c, key=lambda k: (abs(k - days) * 2 + (k < days))) if c else None  # the engine's order among a whole chain: the nearest, a tie to the longer
+        if n is None:
+            return None
+        out.append(_session_on_or_before(d + timedelta(days=n)))
+    return out
+
+
+def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | None, stored=None, listed=None) -> tuple[str | None, list[tuple[int, str]]]:
     """Why a moment cannot be entered on the plan's own terms (or None), and each leg's (days, engine pick) for it.
 
     With `stored` (what the store's option-bar index holds; recorded intraday trades only), a moment is also skipped when a leg
@@ -499,6 +546,12 @@ def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | No
     if x.after_minutes is not None and minute + x.after_minutes > close:
         return f"closing {x.after_minutes} minutes after the entry would be after the session's close", legs
     day, open_ended = _exit_day(plan, ls, d)
+    last = None  # the session on which the position's options end, when the stored expirations show which ones it takes
+    if ls and data_last is not None and (open_ended and x.on_expiration_day or d + timedelta(days=max(n for _l, n in ls) + GAP) > data_last):
+        ends = _last_days(legs, d, minute, stored, listed)
+        last = ends and (min if x.on_expiration_day else max)(ends)
+        if last is not None and open_ended:
+            day, open_ended = last, False
     if policy == "skip_day" and x.time is not None and day is not None and day != d and closes_early(day):
         return ('the planned exit session closes early, at 13:00, and the plan\'s early-close policy "skip_day" opens no position that is planned '
                 "to close on such a session"), legs
@@ -514,8 +567,10 @@ def skip_reason(plan: S.Backtest, pos: S.Position, m: dict, data_last: date | No
             return "the exit time is not after the entry time on that session", legs
     if data_last is not None and day is not None:
         late = day if not open_ended else max(_session_on_or_before(d + timedelta(days=n + _slack(l.expiration, n))) for l, n in ls)
-        if late > data_last:
-            return f"the position would still be open when the stored option prices end ({data_last})", legs
+        # a position ends with its last option at the latest (V14): the 12 July expiration, taken on 25 June by "the one nearest 14 days out", ends inside prices
+        # that end on 12 July, though that rule can take one that ends some days later
+        if late > data_last and not (last is not None and last <= data_last):
+            return f"the position {'could' if open_ended else 'would'} still be open when the stored option prices end ({data_last})", legs
     if stored is not None and any(p != "exact" for _, p in legs):
         i = P.missing_leg(_stored_at(stored, d, minute), d, legs, only_inexact=True)
         if i is not None:
@@ -559,8 +614,8 @@ def index_reason(plan: S.Backtest, stored, label: str, d: date, minute: int | No
     return _not_stored(legs[i][0])
 
 
-def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None, stored=None) -> tuple[dict, list[tuple[dict, str]]]:
-    """({(position index, legs' (days, pick)): {date: [minutes]}}, [(moment, why it is not entered)]). `stored`: see `skip_reason`."""
+def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None, stored=None, listed=None) -> tuple[dict, list[tuple[dict, str]]]:
+    """({(position index, legs' (days, pick)): {date: [minutes]}}, [(moment, why it is not entered)]). `stored`, `listed`: see `skip_reason`, `_listed`."""
     by_label = {p.label: (i, p) for i, p in enumerate(plan.alternatives())}
     groups: dict = defaultdict(lambda: defaultdict(list))
     skipped: list[tuple[dict, str]] = []
@@ -572,7 +627,7 @@ def schedule(plan: S.Backtest, mlist: list[dict], data_last: date | None, stored
             skipped.append((m, "two of the plan's entry times fall on the same minute of that session"))
             continue
         seen.add(key)
-        why, legs = skip_reason(plan, pos, m, data_last, stored)
+        why, legs = skip_reason(plan, pos, m, data_last, stored, listed)
         if why:
             skipped.append((m, why))
             continue
@@ -773,7 +828,7 @@ def compile(plan: S.Backtest, moments: list[dict], store=None) -> dict:  # noqa:
         raise PlanError(problems)
     cov = _coverage(plan, store)
     _require_scope(cov)
-    groups, _ = schedule(plan, moments, cov["engine_end"], cov.get("stored"))
+    groups, _ = schedule(plan, moments, cov["engine_end"], cov.get("stored"), _listed(store, plan.symbol, cov["mode"]))
     if not groups:
         raise PlanError([Problem("entry", "no entry moment is left to run: every moment of the plan is skipped for a reason given in the result")])
     alts = plan.alternatives()
@@ -1133,9 +1188,10 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None,
         # the store's index is read only for a plan with a leg that asks for something other than an exact expiration: the
         # moments at which such a leg would not get its expiration are not in the configuration (`skip_reason`)
         held = stored_expirations(_store(store), plan.symbol) if mode == "intraday" and inexact(plan) else None
+        listed = _listed(_store(store), plan.symbol, mode)
         for m in moments:
             pos = next(p for p in alts if p.label == m["position"])
-            why, _ = skip_reason(plan, pos, m, cfg.end, held)
+            why, _ = skip_reason(plan, pos, m, cfg.end, held, listed)
             if not why:
                 expected.add((m["position"], m["date"], int(m["minute"])))
         missing, extra = sorted(expected - set(seen)), sorted(set(seen) - expected)
@@ -1160,6 +1216,7 @@ STRIKE_IN_GAP = ("the strike the plan asks for falls in a gap of the strikes sto
 SIDE_NOT_STORED = {"c": "no calls with that expiration are stored for this session (never downloaded)",
                    "p": "no puts with that expiration are stored for this session (never downloaded)"}
 NEVER_DOWNLOADED = (STRIKE_NOT_STORED, *SIDE_NOT_STORED.values())
+NO_SUCH_STRIKE = "the strike the plan asks for is further out than any strike in this session's prices"  # of a whole chain, where nothing was left out (V14)
 STRIKE_SKIPS = (*NEVER_DOWNLOADED, STRIKE_IN_GAP)  # all are counted as entries whose strike is not stored (coverage, headline, notes)
 NO_SUCH_PRICE = ("the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, "
                  "or could not earn back what it costs")
@@ -1198,6 +1255,8 @@ def plain_reason(kind: str, why: str, max_open: int) -> str:
         return "no contract with that expiration"
     if "lies in a gap of the stored strike range" in w or "stored strike range has a gap" in w:
         return STRIKE_IN_GAP
+    if "further out than any strike" in w:
+        return NO_SUCH_STRIKE
     if "stored strike range" in w:
         # the strike asked for lies beyond the strikes downloaded for that session: a gap in the store, not a fact of the market
         # (an index-listed band of strikes is downloaded around one price; the session moved out of it). V13 fix. What is left below is an
@@ -1593,7 +1652,7 @@ def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
     """How many of these positions were entered on an option the store holds without saying when it was asked for, where a download
     of whole sessions would not have asked for it: a strike outside the band around the previous close and the open, or an expiration
     more than a week out. Only a question asked at some moment of the day explains such a row, and that moment may lie after the entry
-    (V14, defect A1; rows written since then hold it: store.INDEX_SCHEMA `asked_ts`). A wider archive explains its own strikes: a strike
+    (V14, defect A1; rows written since then hold it: store.ASKED_SCHEMA). A wider archive explains its own strikes: a strike
     is not doubted when that expiration's stored strikes reach as far from the previous close on the other side too."""
     import polars as pl
     from strata.data.providers.sources import STRIKE_STEP, SourceError, session_strikes
@@ -1756,7 +1815,7 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
     engine_seconds = 0.0
     for again in range(LATE_ROUNDS + 1):
         kept = [m for m in mlist if (m["position"], m["date"], int(m["minute"])) not in late]
-        groups, pre = schedule(plan, kept, cov["engine_end"], cov.get("stored"))
+        groups, pre = schedule(plan, kept, cov["engine_end"], cov.get("stored"), _listed(store, plan.symbol, cov["mode"]))
         trades: list[dict] = []
         unresolved: list[dict] = []  # engine 7.1.0: positions with no exit price when the stored data ended; in no figure
         equity: list = []
@@ -2153,26 +2212,27 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
                    "so the largest possible loss is not given.")
     over = beyond_max_loss(trades)
     if over:
+        from strata.plan.insight import why_beyond
         by, worst = max(over, key=lambda x: x[0])
         risk = (" The size was set from that maximum, so on those trades more was lost than the size allowed for."
                 if plan.size.type.startswith("risk") and plan.size.basis == "max_loss" else "")
         out.append(f"The maximum loss is the most the position can lose AT EXPIRATION. {len(over)} of the {n} trades lost more than that plus their commissions "
                    f"(the largest by {money(by)}, entered {worst['entry_date']}; the largest loss of any trade was {money(-min(float(t['pnl']) for t in trades))}): "
-                   "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), made worse by the "
-                   "slippage in the plan." + risk)
+                   + why_beyond([t for _x, t in over], "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), "
+                                                       "made worse by the slippage in the plan") + "." + risk)
     if trades and equity:
-        eq = {d: v for d, v in equity}
+        # the account at an entry is the starting amount and what the trades closed by then made, the same day's among them
+        ends = sorted((int(t["exit_ts"]), float(t["pnl"])) for t in trades)
+        after = list(accumulate((p for _x, p in ends), initial=float(plan.account.capital)))
         worst = None
         for t in trades:
-            prior = [v for d, v in equity if d < t["entry_date"]]
-            base = prior[-1] if prior else plan.account.capital
+            base = after[bisect_right(ends, (int(t["entry_ts"]), math.inf))]
             share = float(t.get("max_risk") or 0) / base * 100 if base > 0 else None
             if share is not None and (worst is None or share > worst[0]):
                 worst = (share, t)
         if worst is not None:
             out.append(f"The largest position tied up {worst[0]:.1f}% of the account at its entry ({worst[1]['entry_date']}, {worst[1]['units']} unit"
                        f"{'s' if worst[1]['units'] != 1 else ''}, buying power {money(float(worst[1].get('max_risk') or 0))}).")
-        del eq
     if trades:
         out.append(f"The largest size taken was {max(int(t['units']) for t in trades)} unit{'s' if max(int(t['units']) for t in trades) != 1 else ''}; no size was capped.")
     if not any("exit_kind" in t for t in trades):  # a record of an engine before 7.1.0: its flags (`_exit_note` reads the exit kinds)

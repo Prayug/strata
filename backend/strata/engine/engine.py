@@ -407,7 +407,7 @@ class Context:
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
         listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
         sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
-                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None)
+                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None, exact=exact)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -860,7 +860,7 @@ class Backtester:
             m = float(ch.multipliers.get(int(ch.key[s.row]), self.metas[sym].multiplier))
             cash -= n * m * recorded_price(float(ch.bid[s.row]), float(ch.ask[s.row]), s.leg.sign, self.ex)
             legs.append(MLeg(bool(ch.is_call[s.row]), float(ch.strike[s.row]), n, m, 0.0))
-        cannot = outside_its_value(legs, shares, cash)
+        cannot = outside_its_value(legs, shares, cash, opts[0].dte / 365)
         ages = [ctx.t - int(ch.quote_ts[s.row]) for s in opts]
         return (f"the legs' last recorded trades, made up to {max(ages) - min(ages):.0f} seconds apart, make one unit {'bring in' if cash > 0 else 'cost'} {abs(cash):,.2f}, "
                 f"at which it cannot {cannot} whatever happens: a price no order could have had") if cannot else ""
@@ -1642,10 +1642,10 @@ class Backtester:
                 self._finalize(pos, t_open, pos.exit_reason or reason)
 
     def apply_splits(self, d: date):
-        for sym, ser in self.series.items():
+        for sym, ser in list(self.series.items()):
             r = self.splits.get(sym, {}).get(d)
-            if r and getattr(ser, "split_adjusted", False):
-                ser.rescale(1.0 / r)  # history is now quoted in post-split share terms
+            if r and d > self.cfg.start and getattr(ser, "split_adjusted", False):  # on its first session a run is in that day's shares already (_load)
+                self.series[sym] = ser.in_other_shares(1.0 / r)  # history is now quoted in post-split share terms, for this run alone (SERIES keeps the other)
         for pos in self.account.positions:
             r = self.splits.get(pos.symbol, {}).get(d)
             if not r:
@@ -1705,7 +1705,10 @@ class Backtester:
         """Times at which strategies evaluate their rules, derived from the UNDERLYING's
         bars (independent of when option quotes exist): the open, every
         `signal_interval_minutes` of completed bars, the close, plus any clock times the
-        rules mention when the session's bar resolution can observe them."""
+        rules mention when the session's bar resolution can observe them. A research plan is
+        followed at every step of the session, also where the share has no bar: its options may
+        have traded in that minute, and a target reached then is reached (the share stands at its
+        last price). Its entries are at its own moments only, so no signal is read twice."""
         step = max(60, int(self.ex.signal_interval_minutes) * 60)
         ticks: set[int] = set()
         for st in self.strategies:
@@ -1727,6 +1730,8 @@ class Backtester:
                     t = t_open + (m - 570) * 60
                     if t_open <= t <= t_close and (t - t_open) % res == 0:
                         ticks.add(t)
+                if getattr(st, "every_minute", False):
+                    ticks.update(range(t_open, t_close + 1, grid))
         return ticks
 
     def _modeled_chain(self, sym: str, d: date, ticks: list[int]):
@@ -1757,7 +1762,11 @@ class Backtester:
             vols.append(v)
         max_dte = max((max(l.dte, l.dte_max or 0, (l.expiration - d).days if l.expiration else 0) for c in self.cfg.strategies if c.symbol == sym for l in c.legs if l.kind == "option"), default=7)
         df = modeled_chain(d, use, spots, vols, pr, max_dte)
-        return DayChain(df, pr.rate) if not df.is_empty() else None
+        if df.is_empty():
+            return None
+        ch = DayChain(df, pr.rate)
+        ch.modeled = True  # its strikes end where the program stopped making prices, not where the exchange's do (select_contracts)
+        return ch
 
     def _quiet_shape(self):
         """Decided once, before the run, from the configuration alone: can a minute be known to be QUIET, i.e. a minute at which
@@ -2091,6 +2100,7 @@ class Backtester:
                 self._day_max_bp, self._day_max_pos = 0.0, 0
                 self._day_open_equity = self.account.equity()
                 self._peak_equity = max(getattr(self, "_peak_equity", self._day_open_equity), self._day_open_equity)
+                self.apply_splits(d)
                 self._record_day(d)
                 if self.progress and (di % 5 == 0 or di == len(days) - 1):
                     self.progress(di + 1, len(days), d)
@@ -2693,6 +2703,8 @@ def _price_exit_unfilled(p: Position) -> dict | None:
 
 def trade_record(p: Position, bt: Backtester) -> dict:
     pnl = p.entry_cash + p.exit_cash - p.commissions
+    if abs(pnl) < 1e-9:  # cash that comes out even is nothing won and nothing lost: 0.00000000000006 made it a winner (V14)
+        pnl = 0.0
     kind, late = exit_kind(p)
     legs = []
     for l in p.legs:

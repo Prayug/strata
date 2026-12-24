@@ -60,7 +60,17 @@ REFUSALS: list[tuple[str, bool]] = [
     ("leg lc: no C contracts for 2024-03-04", NOT_STORED),
     # V14: a delta or premium leg on a ladder that is known (_nearer_without_a_price, and none of its contracts has traded)
     (f"leg lc: the calls expiring 2024-03-04 {SEL.NOT_TRADED}", NO_RECENT),
-    (f"leg lc: the contract nearest |delta| 0.22, the 503 call expiring 2024-03-04, {SEL.NOT_TRADED}", NO_RECENT),
+    (f"leg lc: the contract nearest |delta| 0.22 can be the 503 call expiring 2024-03-04, which {SEL.NOT_TRADED}", NO_RECENT),
+    # V14, round 2: a count of strikes past the last one of a whole chain (until then the outermost strike was taken for it)
+    ("leg lc: the strike +3 strikes from the money is further out than any strike in this session's prices (490 to 510)", NO_RECENT),
+    ("leg lc: the strike at the money (560.11) is further out than any strike in this session's prices (490 to 510)", NO_RECENT),
+    ("leg lc: 10% out of the money (strike 110.08) is further out than any strike in this session's prices (97 to 104)", NO_RECENT),
+    ("leg lc: strike 160 is further out than any strike in this session's prices (97 to 104)", NO_RECENT),
+    ("leg lc: a premium near 30 is further out than any strike in this session's prices (97 to 104)", NO_RECENT),
+    ("leg lc: the chosen contract, the 505 call expiring 2024-03-08, had no usable quote at this time (candidates filtered: no_bid=1)", NO_RECENT),
+    # V14, round 2: an at-the-money leg of the Builder, where the strikes stored around the price have a hole (until then it took the neighbour)
+    ("leg lc: the underlying (480.11) lies in a gap of the stored strike range, between the stored strikes 479 and 481, each more than half the usual spacing (1) away: "
+     "a nearer strike may exist that is not stored or has not traded yet, so no other contract is taken in its place", NOT_STORED),
     ("leg lc: |delta| 0.22 lies in a gap of the stored strike range, between the stored strikes 501 and 504, further apart than the usual spacing "
      "(1): a nearer strike may exist that is not stored, so no other contract is taken in its place", NOT_STORED),
     ("leg lc: a premium near 0.05 lies beyond the stored strike range 495-505 for this session", NOT_STORED),
@@ -92,7 +102,7 @@ REFUSALS: list[tuple[str, bool]] = [
 ]
 
 # the refusal sites in the source; a change in either count means a refusal was added or removed: classify it in REFUSALS
-SELECTION_SITES = 53  # 51 until V14: the calls or puts of an expiration that have not traded, and the refusal of _nearer_without_a_price
+SELECTION_SITES = 61  # 51 until V14: the calls or puts of an expiration that have not traded, _nearer_without_a_price, the hole at the money, past the end of a whole chain (six), no quote for the strike named
 INEXACT_SITES = 2
 
 
@@ -107,7 +117,7 @@ def test_an_empty_or_missing_refusal_is_not_called_not_stored():
 
 def test_a_refusal_added_or_removed_in_the_selection_must_be_classified_here():
     src = Path(SEL.__file__).read_text()
-    assert len(re.findall(r'f"leg \{|beyond\(f"|return f"the underlying', src)) == SELECTION_SITES, (
+    assert len(re.findall(r'f"leg \{|beyond\(f"|past\((?:f"|label)|return f"the underlying', src)) == SELECTION_SITES, (
         "selection.py gained or lost a refusal: add its words to REFUSALS with its kind, then update SELECTION_SITES")
     eng = Path(E.__file__).read_text()
     i = eng.index("def _inexact_offset")

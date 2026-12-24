@@ -339,7 +339,10 @@ def _nearer_without_a_price(ch: DayChain, leg: LegSpec, e: int, t: int, cand: np
     """A delta or premium leg under the listed-strike rule (V14). Among the contracts with a recent price (`cand`, their deltas or prices `v`)
     the nearest to the target is chosen; but a listed strike that has not traded lately, or one that may be listed and is not stored,
     can be nearer still, and then the contract asked for is not the one chosen. What such a strike would be worth is worked out at the chosen
-    contract's own implied volatility. That estimate can only refuse: why there is no trade (without "leg x: "), or '' when none is nearer.
+    contract's own implied volatility, and at that of the contract on its other side: volatility differs from strike to strike, and the
+    silent one's lies between (V14, round 2: 512.5 was worth 0.57 at the 510 put's and 0.20 at the 515 put's; it had cost 0.23, 0.20 was
+    asked for, and the 510 put was bought at 0.11). Where any worth in between would be nearer, it cannot be told that the chosen one is
+    the nearest. The estimate can only refuse: why there is no trade (without "leg x: "), or '' when none is nearer.
     A stored strike is named before one that is not: that it has not traded is known, what is not stored is only supposed.
 
     The strikes looked at lie from the chosen one towards the target, up to the first contract with a recent price on its other side:
@@ -372,14 +375,21 @@ def _nearer_without_a_price(ch: DayChain, leg: LegSpec, e: int, t: int, cand: np
     else:
         i, sigma = (int(cand[p]), 0.0) if row is None else (row, float(ch.iv[row]))  # every price at what the option is worth now: so is the next one's
         years = max((int(exp_close_epoch(np.array([e]))[0]) - t) / (365 * 86400.0), 0.0)
-        at = lambda k: bs_greeks_scalar(float(ch.under[i]), k, years, ch.r, 0.0, sigma, is_call)  # noqa: E731
-        off = {k: abs((abs(at(k)[1]) if leg.strike.method == "delta" else at(k)[0]) - target) for k, _ in tries}
+        beyond = None if stop is None else float(ch.iv[int(cand[ks == stop][0])])  # the volatility of the first contract with a price on the other side
+        sigmas = [sigma, beyond] if beyond is not None and np.isfinite(beyond) and beyond > 0 else [sigma]
+
+        def least(k: float) -> float:
+            """How near the target the strike can be, at a volatility between those of its two neighbours."""
+            worth = [bs_greeks_scalar(float(ch.under[i]), k, years, ch.r, 0.0, s, is_call)[1 if leg.strike.method == "delta" else 0] for s in sigmas]
+            lo, hi = min(map(abs, worth)), max(map(abs, worth))
+            return max(lo - target, target - hi, 0.0)
+        off = {k: least(k) for k, _ in tries}
         nearer = sorted((x for x in tries if off[x[0]] < err - 1e-9), key=lambda x: off[x[0]])
         if not nearer:
             return ""
     k, gap = min(nearer, key=lambda x: x[1] is not None)
     if gap is None:
-        return f"the contract nearest {label}, the {k:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, {NOT_TRADED}"
+        return f"the contract nearest {label} can be the {k:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, which {NOT_TRADED}"
     if gap:
         return (f"{label} lies in a gap of the stored strike range, between the stored strikes {gap[0]:g} and {gap[1]:g}, further apart than the usual "
                 f"spacing ({ladder.between(*gap):g}): a nearer strike may exist that is not stored, so no other contract is taken in its place")
@@ -429,11 +439,12 @@ def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec],
 
 
 def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None = None,
-                     grid: tuple | None = None) -> tuple[list[Selected] | None, str, dict]:
+                     grid: tuple | None = None, exact: bool = False) -> tuple[list[Selected] | None, str, dict]:
     """Returns (selection, failure_reason, details). With `listed` ({(expiration day number, is call): sorted strikes listed in the
     store's index for the session}), "at the money" and strike offsets in dollars or in strikes are counted over those listed
     strikes, and the contract so chosen is taken only when it has a recent recorded price (never a neighbour that has one). `grid` is
-    what is known of the strikes the exchange lists beside them (see _ladder)."""
+    what is known of the strikes the exchange lists beside them (see _ladder). `exact` (a research plan): on a whole chain a leg chosen by its price or its delta
+    is the nearest of all its contracts, or none when that one could not be traded; the Builder takes the nearest among those that can."""
     t = int(ch.snap_ts[si])
     s = ch.rows(si)
     today_n = day_num(today)
@@ -522,6 +533,25 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         half = (float(np.median(np.diff(all_k))) if all_k.size > 1 else 1.0) / 2 + 1e-9
         k_lo, k_hi = float(all_k.min()), float(all_k.max())
         beyond = lambda what: (None, f"leg {leg.id}: {what} lies beyond the stored strike range {k_lo:g}-{k_hi:g} for this session", details)  # noqa: E731
+        # a whole chain ends at its outermost strikes: each is the nearest one up to half the spacing there, and further out there is no such strike
+        # (V14: the outermost one was taken for it, the 104 call for "10% out of the money" with the share at 100)
+        end_lo, end_hi = (k_lo - max(half, float(all_k[1] - all_k[0]) / 2), k_hi + max(half, float(all_k[-1] - all_k[-2]) / 2)) if all_k.size > 1 else (k_lo - half, k_hi + half)
+        past = lambda what: beyond(what) if selective else (None, f"leg {leg.id}: {what} is further out than any strike in this session's prices ({k_lo:g} to {k_hi:g})", details)  # noqa: E731
+
+        def unusable(place: float) -> str:
+            """Why the contract a rule names on a whole chain could not be traded, '' when it could. Its neighbour is another contract (V14: the 19 put, in the money, was
+            sold for the 17.5 nobody bid for). A leg with a filter of its own (volume, spread) is different: it asks for the nearest strike among those that pass."""
+            if selective or not rej or not set(rej) <= {"invalid_quote", "future_quote", "stale_quote", "no_bid"}:
+                return ""
+            named = float(all_k[np.argmin(np.abs(all_k - place))])
+            if abs(named - place) >= float(np.min(np.abs(K - place))) - 1e-6:
+                return ""
+            return no_quote(named)
+
+        def no_quote(named: float) -> str:
+            return (f"leg {leg.id}: the chosen contract, the {named:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, had no usable quote at this time "
+                    f"(candidates filtered: {', '.join(f'{k}={v}' for k, v in rej.items())})")
+
         if sm.method in ("delta", "premium"):
             if sm.method == "delta":
                 target = abs(sm.value) if abs(sm.value) <= 1 else abs(sm.value) / 100.0
@@ -537,6 +567,13 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             cand, v = idx[ok], val[ok]
             p = int(np.argmin(np.abs(v - target)))
             j = cand[p]
+            if exact and not selective and rej and set(rej) <= {"stale_quote", "no_bid"}:
+                # the put nearest four cents had no bid, and the one sold for it was the 57 in the money, at 0.74 (V14)
+                rest = np.setdiff1d(idx_all, idx)
+                far = np.abs((np.abs(ch.delta[rest]) if sm.method == "delta" else ch.mid[rest].astype(float)) - target)
+                far = np.where(np.isfinite(far), far, np.inf)
+                if far.size and float(far.min()) < abs(float(v[p]) - target) - 1e-6:
+                    return None, no_quote(float(ch.strike[rest[int(np.argmin(far))]])), details
             if ladder is not None:
                 why = _nearer_without_a_price(ch, leg, int(e), t, cand, v, target, label, ladder, not selective)
                 if why:
@@ -562,6 +599,12 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                         if (outward and float(ks_c.max()) >= k_hi - 1e-9) or (not outward and float(ks_c.min()) <= k_lo + 1e-9):
                             return beyond(f"{label} (the outermost stored strike {float(ks_c.max()) if outward else float(ks_c.min()):g} has {fmt(float(v[np.argmax(ks_c)] if outward else v[np.argmin(ks_c)]))})")
                     return None, f"leg {leg.id}: no contract near {label} has a usable trade print at this time (the nearest with one is the {k_sel:g} strike, {fmt(float(v[p]))})", details
+            elif getattr(ch, "modeled", False) and v.size > 1 and float(ch.strike[j]) in (k_lo, k_hi) and (bool((v > target).all()) or bool((v < target).all())):
+                # modeled prices are made for the strikes a few percent around the share: the contract asked for has a price as well, only none was made for it
+                by_strike = v[np.argsort(ch.strike[cand])]
+                ends = by_strike[:2] if float(ch.strike[j]) == k_lo else by_strike[-2:]
+                if abs(float(v[p]) - target) > abs(float(ends[1] - ends[0])) / 2 + 1e-9:
+                    return past(label)
         elif sm.method == "pct_otm":
             target = spot * (1 + sm.value / 100.0) if is_call else spot * (1 - sm.value / 100.0)
             j = idx[np.argmin(np.abs(K - target))]
@@ -571,23 +614,42 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 why = _next_to(all_k, target, float(ch.strike[j]), f"{sm.value:g}% out of the money (strike {target:.2f})")
                 if why:
                     return None, f"leg {leg.id}: {why}", details
+            elif not (end_lo <= target <= end_hi):
+                return past(f"{sm.value:g}% out of the money (strike {target:.2f})")
+            if why := unusable(target):
+                return None, why, details
         elif sm.method == "fixed":
             j = idx[np.argmin(np.abs(K - sm.value))]
             if selective and abs(float(ch.strike[j]) - sm.value) > half:
                 if k_lo - half <= sm.value <= k_hi + half:
                     return None, f"leg {leg.id}: strike {sm.value:g} has no usable trade print at this time (nearest printed: {float(ch.strike[j]):g})", details
                 return beyond(f"strike {sm.value:g}")
+            if not selective and not (end_lo <= sm.value <= end_hi):
+                return past(f"strike {sm.value:g}")
+            if why := unusable(float(sm.value)):
+                return None, why, details
         elif sm.method == "atm_offset":
             if selective:
                 # selectively stored data only holds a band of strikes: if the underlying has left it,
                 # the at-the-money contract is not stored and a neighbour must not be passed off as ATM
                 if not (k_lo - half <= spot <= k_hi + half):
                     return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {k_lo:g}-{k_hi:g} for this session", details
+                # V14: nor in a hole of the band, as in _listed_choice: the 480 strike asked for by a question about 13:15 is not known at 10:00,
+                # and 481 was bought as "at the money" without a word
+                hole = _in_hole(all_k, spot, _ladder_step(all_k))
+                if hole is not None:
+                    return None, (f"leg {leg.id}: the underlying ({spot:.2f}) lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and {hole[1]:g}, each "
+                                  f"more than half the usual spacing ({_ladder_step(all_k):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
+                                  "contract is taken in its place"), details
+            elif not (end_lo <= spot <= end_hi):
+                return past(f"the strike at the money ({spot:.2f})")
             atm = all_k[np.argmin(np.abs(all_k - spot))]
-            if selective and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
-                return beyond(f"the strike {sm.value:+g} strikes from the money")
+            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
+                return past(f"the strike {sm.value:+g} strikes from the money")
             target = _offset(atm, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]
+            if why := unusable(target):
+                return None, why, details
             if sm.unit == "points" and abs(ch.strike[j] - target) > _tol(sm.value):
                 return None, f"leg {leg.id}: no tradable strike at ATM {sm.value:+g} ({target:g}); nearest {ch.strike[j]:g}", details
             if selective and sm.unit == "strikes" and abs(float(ch.strike[j]) - target) > 1e-6:
@@ -598,14 +660,18 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 why = _next_to(all_k, target, float(ch.strike[j]), f"the money {sm.value:+g}% (strike {target:.2f})")
                 if why:
                     return None, f"leg {leg.id}: {why}", details
+            if not selective and sm.unit == "pct" and not (end_lo <= target <= end_hi):
+                return past(f"the money {sm.value:+g}% (strike {target:.2f})")
         else:  # leg_offset
             ref = chosen.get(sm.ref_leg)
             if ref is None or ref.row < 0:
                 return None, f"leg {leg.id}: reference leg {sm.ref_leg} unresolved", details
-            if selective and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
-                return beyond(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
+            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
+                return past(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
             target = _offset(ref.strike, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]
+            if why := unusable(target):
+                return None, why, details
             if sm.value != 0 and np.sign(ch.strike[j] - ref.strike) != np.sign(sm.value):
                 return None, f"leg {leg.id}: no strike {sm.value:+g} {sm.unit} from leg {sm.ref_leg}", details
             if sm.unit != "strikes" and abs(ch.strike[j] - target) > _tol(target - ref.strike):

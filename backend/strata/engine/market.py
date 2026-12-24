@@ -9,6 +9,7 @@ information that was observable at or before `t`:
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 from dataclasses import dataclass
@@ -179,7 +180,7 @@ class DayChain:
 
     def known_at(self, t: int, keys: np.ndarray, asked: np.ndarray) -> tuple["DayChain | None", int]:
         """(the chain as it was known at `t`, its latest snapshot). `keys` are the contracts the store holds for the session and
-        `asked` the second each was first asked for (0: by the session's open, or not recorded; store.INDEX_SCHEMA `asked_ts`).
+        `asked` the second each was first asked for (0: by the session's open, or not recorded; store.ASKED_SCHEMA).
 
         Trade bars are downloaded selectively, and a signal later in the day asks for the strikes around ITS price. Those rows are in
         the store when an earlier entry of the same day is worked out, but nobody could have known then where the price would go. An
@@ -618,9 +619,17 @@ class UnderlyingSeries:
             return
         for name in ("o", "h", "l", "c", "d_o", "d_h", "d_l", "d_c"):
             setattr(self, name, getattr(self, name) * k)
+        self.d_c = cent_close(self.d_c)  # a close was a price in cents in the shares of its day: a settlement against it is exact
         self._tf_cache.clear()
         self._ind_cache.clear()
         self._memo.clear()
+
+    def in_other_shares(self, k: float) -> "UnderlyingSeries":
+        """`rescale` as a series of its own: this one stays as it is, for another run may be reading it (engine.SERIES)."""
+        out = copy.copy(self)
+        out._tf_cache, out._ind_cache, out._ind_days, out._memo = {}, {}, {}, {}
+        out.rescale(k)
+        return out
 
     # ----- index helpers
     def day_index(self, d: date) -> int:

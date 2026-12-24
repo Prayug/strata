@@ -175,7 +175,7 @@ class Contract:
     status: str | None = None  # the provider's status when the definition was fetched (informational only)
     source: str = ""
     first_trade: date | None = None
-    # not part of the definition: when this request asked for the contract on the session it is listed under (store.INDEX_SCHEMA `asked_ts`)
+    # not part of the definition: when this request asked for the contract on the session it is listed under (store.ASKED_SCHEMA)
     asked_ts: int | None = field(default=None, compare=False)
 
     def row(self, underlying: str) -> dict:
@@ -206,7 +206,7 @@ def contract_from_occ(sym: str, source: str = "constructed", **kw) -> Contract:
 
 
 def moments_of(wanted: dict[date, list[Contract]]) -> dict[tuple[date, str], int | None]:
-    """{(session, contract): the first moment a request asked for it} (store.INDEX_SCHEMA `asked_ts`)."""
+    """{(session, contract): the first moment a request asked for it} (store.ASKED_SCHEMA)."""
     from strata.data.store import first_asked
     out: dict[tuple[date, str], int | None] = {}
     for d, cs in wanted.items():

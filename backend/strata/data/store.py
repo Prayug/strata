@@ -14,6 +14,7 @@ security and session never overwrite or relabel each other:
       data/<YYYY>/<YYYY-MM-DD>.parquet     options, one file per session
       sessions.json                        options: per-session state (complete | partial) and row counts
       index.parquet                        option trade bars: one row per fully fetched (session, contract)
+      asked.parquet                        option trade bars: when a contract of index.parquet was first asked for
       contracts.parquet                    option contract definitions with the provider's own identifiers
       derived/iv.parquet                   ATM IV history derived from this option-quote dataset
       provenance.json                      per-file provenance (source request, fetch time)
@@ -99,10 +100,18 @@ INDEX_SCHEMA: dict[str, pl.DataType] = {
     "pages": pl.Int32,  # provider pages consumed for the request that covered this row
     "fetched_at": pl.Datetime("us", "UTC"),
     "window": pl.String,  # the request window that was fully consumed, e.g. 09:30-16:00
-    # when the contract was first asked for, in MARKET time (never the clock of the download, which is fetched_at): 0 = by the session's
-    # open (the band around the previous close and the open, or a position opened on an earlier session), else the unix second of the
-    # signal of this session whose price chose it. null = not recorded (rows from before V14, or a caller that does not say). V14
+}
+# When a contract of the index was first asked for (`asked_ts`), in MARKET time, never the clock of the download, which is fetched_at: 0 = by
+# the session's open (the band around the previous close and the open, or a position opened on an earlier session), else the unix second of
+# the signal of this session whose price chose it. No row here = not recorded (stored before V14, or by a caller that does not say). Every
+# reader gets it as one more column of the index (option_bar_index), and every writer may give it with an index row. It is kept in a file
+# of its own because Strata 13 goes on writing the index of the same library, and knows the ten columns above. `fetched_at`: the index row
+# it was written for.
+ASKED_SCHEMA: dict[str, pl.DataType] = {
+    "date": pl.Date,
+    "occ": pl.String,
     "asked_ts": pl.Int64,
+    "fetched_at": pl.Datetime("us", "UTC"),
 }
 # Two requests for one pair leave the earlier moment, whatever their order: by the open (0), then "not recorded", then the seconds of the
 # session. "Not recorded" comes before every second because the pair may have been known earlier; were it to give way to a later signal's
@@ -809,13 +818,12 @@ class MarketStore:
                         del states[d]
                     self._save_sessions(key)
             if index_rows:
-                idx = self._conform(pl.DataFrame(index_rows, infer_schema_length=None), INDEX_SCHEMA, ["date", "occ", "status"])
-                ip = base / "index.parquet"
-                if ip.exists():
-                    idx = pl.concat([self._read_index(ip), idx])
+                idx = self._conform(pl.DataFrame(index_rows, infer_schema_length=None), {**INDEX_SCHEMA, "asked_ts": pl.Int64}, ["date", "occ", "status"])
+                if (base / "index.parquet").exists():
+                    idx = pl.concat([self._read_index(base), idx])
                     first = pl.col("asked_ts").fill_null(UNRECORDED).min().over("date", "occ")
                     idx = idx.with_columns(first.replace(UNRECORDED, None).alias("asked_ts")).unique(subset=["date", "occ"], keep="last")
-                _atomic_parquet(idx.sort(["date", "expiration", "right", "strike"]), ip, compression="zstd")
+                self._write_index(base, idx)
                 self._dirty(key)
             if contracts is not None and not contracts.is_empty():
                 self.write_contracts(key, contracts)
@@ -827,7 +835,7 @@ class MarketStore:
         """Remove every session dated before `cut` from one intraday dataset (the retention clean-up), keeping what describes the
         dataset in step with its files: rows of yearly underlying files are dropped and the file rewritten (or removed when
         nothing is left), option day files are removed together with their rows in index.parquet (a pair the index lists
-        is read as downloaded) and their entries in sessions.json. Returns {"files", "bytes", "sessions", "sample"}."""
+        is read as downloaded) and asked.parquet, and their entries in sessions.json. Returns {"files", "bytes", "sessions", "sample"}."""
         base = self.dataset_dir(key)
         data = base / "data"
         out: dict = {"files": 0, "bytes": 0, "sessions": 0, "sample": []}
@@ -870,13 +878,12 @@ class MarketStore:
                     out["sample"].append({"dataset": key.id, "file": f.name})
                     if not dry_run:
                         f.unlink()
-                ip = base / "index.parquet"
-                if not dry_run and ip.exists():
-                    idx = pl.read_parquet(ip)
+                if not dry_run and (base / "index.parquet").exists():
+                    idx = self._read_index(base)
                     kept = idx.filter(pl.col("date") >= cut)
                     gone |= set(idx.filter(pl.col("date") < cut)["date"].unique().to_list())
                     if kept.height != idx.height:
-                        _atomic_parquet(kept, ip, compression="zstd")
+                        self._write_index(base, kept)
             out["sessions"] = len(gone)
             if not dry_run and gone:
                 st = self._sessions(key)
@@ -888,21 +895,43 @@ class MarketStore:
         return out
 
     @staticmethod
-    def _read_index(ip: Path) -> pl.DataFrame:
-        """An index file, with `asked_ts` empty (not recorded) when it was written before that column existed."""
-        idx = pl.read_parquet(ip)
-        return idx if "asked_ts" in idx.columns else idx.with_columns(pl.lit(None, dtype=pl.Int64).alias("asked_ts"))
+    def _read_index(base: Path) -> pl.DataFrame:
+        """The index of a dataset with the moment each pair was first asked for as its last column, empty where it is not recorded. A moment
+        counts for the index row it was written for: a row fetched again since by Strata 13, which keeps no moments, may have been asked
+        for at any time, unless it was known by the open already. (An index with the column in it was written by V14 before it had a
+        file for them.)"""
+        idx, ap = pl.read_parquet(base / "index.parquet"), base / "asked.parquet"
+        if "asked_ts" not in idx.columns:
+            idx = idx.with_columns(pl.lit(None, dtype=pl.Int64).alias("asked_ts"))
+        if ap.exists():
+            idx = idx.join(pl.read_parquet(ap).rename({"asked_ts": "_t", "fetched_at": "_f"}), on=["date", "occ"], how="left", maintain_order="left")
+            holds = pl.col("_f").eq_missing(pl.col("fetched_at")) | (pl.col("_t") == 0)
+            idx = idx.with_columns(pl.coalesce("asked_ts", pl.when(holds).then("_t")).alias("asked_ts")).drop("_t", "_f")
+        return idx
+
+    @staticmethod
+    def _write_index(base: Path, idx: pl.DataFrame, rows: bool = True) -> None:
+        """Both files of an index as _read_index gives it; `rows` False: only moments changed. The moments go first: one without its pair is
+        not read, while a pair without its moment would count as known from the open."""
+        ip, ap = base / "index.parquet", base / "asked.parquet"
+        asked = idx.filter(pl.col("asked_ts").is_not_null()).select(list(ASKED_SCHEMA)).sort("date", "occ")
+        if asked.is_empty():
+            ap.unlink(missing_ok=True)
+        else:
+            _atomic_parquet(asked, ap, compression="zstd")
+        if rows or "asked_ts" in pl.read_parquet_schema(ip):
+            _atomic_parquet(idx.select(list(INDEX_SCHEMA)).sort(["date", "expiration", "right", "strike"]), ip, compression="zstd")
 
     def note_asked(self, key: DatasetKey | None, asked: dict[tuple[date, str], int | None]) -> int:
         """Record that these (session, contract) pairs were asked for (again) at this moment: {(session, contract): `asked_ts`}. Only
         pairs already in the index are touched, and only to an earlier moment (first_asked: a request that does not say its moment takes
         away the later second it finds); returns how many changed (only then is the file rewritten, and the dataset gets a new version).
         A download skips the pairs it holds, so without this the moment of a pair would depend on which request came first."""
-        ip = self.dataset_dir(key) / "index.parquet" if key is not None else None
-        if ip is None or not asked or not ip.exists():
+        base = self.dataset_dir(key) if key is not None else None
+        if base is None or not asked or not (base / "index.parquet").exists():
             return 0
         with self._lock:
-            idx = self._read_index(ip)
+            idx = self._read_index(base)
             new = pl.DataFrame({"date": [d for d, _ in asked], "occ": [o for _, o in asked], "_t": [UNRECORDED if t is None else int(t) for t in asked.values()]},
                                schema={"date": pl.Date, "occ": pl.String, "_t": pl.Int64})
             idx = idx.join(new, on=["date", "occ"], how="left", maintain_order="left")
@@ -910,17 +939,24 @@ class MarketStore:
             n = idx.filter(earlier).height
             if n:
                 idx = idx.with_columns(pl.when(earlier).then(pl.col("_t").replace(UNRECORDED, None)).otherwise("asked_ts").alias("asked_ts")).drop("_t")
-                _atomic_parquet(idx, ip, compression="zstd")
+                self._write_index(base, idx, rows=False)
                 self._dirty(key)
                 self.commit(key)  # here, because often nothing is downloaded after it that would
         return n
 
+    def asked_stamp(self, key: DatasetKey | None) -> int | None:
+        """For whoever keeps what it worked out from the moments: changes when they do (the index file does not)."""
+        try:
+            return (self.dataset_dir(key) / "asked.parquet").stat().st_mtime_ns if key is not None else None
+        except FileNotFoundError:
+            return None
+
     def option_bar_index(self, sym: str, provider: str | None = None, dataset: DatasetKey | None = None) -> pl.DataFrame:
         ds = dataset or self.option_dataset(sym, "trade", provider)
-        ip = self.dataset_dir(ds) / "index.parquet" if ds is not None else None
-        if ip is None or not ip.exists():
-            return pl.DataFrame(schema=INDEX_SCHEMA)
-        return self._read_index(ip)
+        base = self.dataset_dir(ds) if ds is not None else None
+        if base is None or not (base / "index.parquet").exists():
+            return pl.DataFrame(schema={**INDEX_SCHEMA, "asked_ts": pl.Int64})
+        return self._read_index(base)
 
     def read_option_bars(self, sym: str, d: date, provider: str | None = None, dataset: DatasetKey | None = None, columns: list[str] | None = None, where: pl.Expr | None = None) -> pl.DataFrame | None:
         """One session's option trade bars. `columns` and `where` are applied while the file is read, so a reader that needs
@@ -1017,7 +1053,7 @@ class MarketStore:
         files = sorted((base / "data").rglob("*.parquet")) if (base / "data").exists() else []
         # sessions.json holds which sessions are whole and which only partly present: a session marked partial is not priced,
         # so the marks are part of what a result depends on and belong to the dataset's version
-        for extra in ("index.parquet", "contracts.parquet", "derived/iv.parquet", "sessions.json"):
+        for extra in ("index.parquet", "asked.parquet", "contracts.parquet", "derived/iv.parquet", "sessions.json"):
             if (base / extra).exists():
                 files.append(base / extra)
         return files
@@ -1104,9 +1140,12 @@ class MarketStore:
 
     def manifest(self, sym: str) -> dict:
         keys = self.datasets(sym)
-        heads = {k.id: (self.head(k).get("version") or None) for k in keys}
+        read = {k: self.head(k) for k in keys}
+        heads = {k.id: (h.get("version") or None) for k, h in read.items()}
         if not heads or any(v is None for v in heads.values()) or any((self.dataset_dir(k) / "DIRTY").exists() for k in keys):
             return {}  # something was written since the last manifest: the caller commits first
+        if any("asked.parquet" not in h.get("files", {}) and (self.dataset_dir(k) / "asked.parquet").exists() for k, h in read.items()):
+            return {}  # the last one is Strata 13's, which does not list the moments: two states of them would have one version
         return {"symbol": sym, "version": self._symbol_version(sym, heads), "datasets": heads}
 
     def dataset_version(self, sym: str) -> str:
