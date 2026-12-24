@@ -114,7 +114,7 @@ test("an older result's card shows one stale line by the server's level, and its
   const line = card.getByTestId("card-stale");
   await expect(line).toHaveCount(1);
   await expect(line).toHaveAttribute("data-level", "older");
-  await expect(line).toContainText("Made with an earlier engine; no known correction applies");
+  await expect(line).toContainText("Made with an earlier version; no known mistake applies");
   await expect(card).not.toContainText("May be out of date");
   await expect(card).not.toContainText("May change: a correction made since applies");
   await expect(line).toHaveAttribute("title", /engine 7\.1\.0/);  // V14: the reasons in full stand on the result's own page
@@ -129,7 +129,7 @@ test("a card whose result a later correction affects says that one line instead 
   await expect(line).toHaveCount(1);
   await expect(line).toHaveAttribute("data-level", "affected");
   await expect(line).toContainText("May change: a correction made since applies to it");
-  await expect(page.getByTestId("turn-result")).not.toContainText("Made with an earlier engine");
+  await expect(page.getByTestId("turn-result")).not.toContainText("Made with an earlier version");
   await expect(page.getByTestId("turn-result")).not.toContainText("May be out of date");
 });
 
