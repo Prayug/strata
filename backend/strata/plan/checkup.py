@@ -46,14 +46,23 @@ def _facts(rid: str) -> dict:
     return (L._record_facts(p, sig) if sig is not None else None) or {}
 
 
+def _earlier_looks(items: list[dict]) -> set[str]:
+    """What looks at a followed idea calculated, all but the latest look: each calculates the plan up to its day, and none of them was asked."""
+    looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0))
+    last = {e.get("_again") or e["_id"]: e["_id"] for e in looks}
+    return {e["_id"] for e in looks} - set(last.values())
+
+
 def _by_plan() -> dict[str, list[dict]]:
-    """The saved results of each plan, the earliest first."""
+    """The saved results of each plan, the earliest first; of a followed idea only what its latest look calculated."""
     out: dict[str, list[dict]] = {}
-    for e in L._all()[0]:
-        if e["kind"] in ("study", "backtest") and (same := _facts(e["_id"]).get("same")):
+    items = L._all()[0]
+    passed = _earlier_looks(items)
+    for e in items:
+        if e["kind"] in ("study", "backtest") and e["_id"] not in passed and (same := _facts(e["_id"]).get("same")):
             out.setdefault(same, []).append(e)
     for es in out.values():
-        es.sort(key=lambda e: (str(e["created"]), e["_id"]))
+        es.sort(key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0, e["_id"]))  # two of one second: in the order they were stored
     return out
 
 
@@ -81,26 +90,27 @@ def _difference(a: str, b: str, until: float) -> dict | None:
         try:
             then, now = L.record(a), L.record(b)
             d = drift.between(then, now)
-            _said[(a, b)] = d or {"words": _unlike(then, now), "differs": True, "rows": []}
+            _said[(a, b)] = d or _unlike(then, now)
         except Exception:  # noqa: BLE001  (two records that cannot be laid side by side are listed without it, never hidden)
             log.exception("the difference between %s and %s", a, b)
             _said[(a, b)] = {"words": "The two could not be compared day by day.", "differs": None, "rows": []}
     return _said[(a, b)]
 
 
-def _unlike(then: dict, now: dict) -> str:
+def _unlike(then: dict, now: dict) -> dict:
+    """What is said of two results that cannot be laid side by side. `differs` is None where there is nothing to compare: that is not "the same"."""
     held = lambda r: not (I.confirmed(r) or I.no_result(r))  # noqa: E731
     if held(then) and held(now):
-        return "Both are withheld: their two calculations did not agree."
+        return {"words": "Both were withheld: their two calculations did not agree, so neither shows a figure.", "differs": None, "rows": []}
     if held(then):
-        return "The earlier one was withheld because its two calculations did not agree. They agree now."
+        return {"words": "The earlier one was withheld because its two calculations did not agree. They agree now.", "differs": True, "apart": ["conclusion"], "rows": []}
     if held(now):
-        return "The new one is withheld: its two calculations did not agree, so it shows no figures."
-    return "They are results of two kinds and cannot be compared day by day."
+        return {"words": "The new one is withheld: its two calculations did not agree, so it shows no figures.", "differs": True, "apart": ["conclusion"], "rows": []}
+    return {"words": "They are results of two kinds and cannot be compared day by day.", "differs": None, "rows": []}
 
 
 def _differs(d: dict | None) -> bool | None:
-    return None if d is None else d["differs"] if "differs" in d else bool(d["gone"] or d["new"] or d["changed"])
+    return None if d is None else d["differs"] if "differs" in d else bool(d["apart"])
 
 
 def older(until: float | None = None) -> dict:
@@ -119,9 +129,11 @@ def older(until: float | None = None) -> dict:
         before = next((e for e in reversed(es[:-1]) if _level(e) is not None), None)
         if before is not None:
             d = _difference(before["_id"], last["_id"], until)
-            rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words")})
+            rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words"),
+                         "apart": (d or {}).get("apart") or [], "listed": bool((d or {}).get("rows"))})
     rows.sort(key=lambda r: str(r["created"]), reverse=True)
-    rows.sort(key=lambda r: (not r.get("can_change", r["level"] in CAN_CHANGE), LEVELS.index(r["level"])))
+    first = ("conclusion", "days", "groups", "figures", "ranges")   # of those that were calculated again, what changes the reading comes first
+    rows.sort(key=lambda r: (min((first.index(x) for x in r["apart"]), default=len(first)) if r["state"] == "done" else not r["can_change"], LEVELS.index(r["level"])))
     todo = [r for r in rows if r["state"] == "open" and r["can_rerun"]]  # one that is out of date only by the days another result gave it would say the same
     return {"rows": rows, "saved": count, "can_change": sum(r["can_change"] for r in todo), "open": len(todo),
             # of those that can change, the ones that did not keep which prices they used; and those whose figures stand while a new run says more

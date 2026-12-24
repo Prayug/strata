@@ -86,7 +86,7 @@ function Table({ rows, testid }: { rows: OlderRow[]; testid: string }) {
             <span role="cell" className="chk-q"><Link to={(r.now ?? r).href}>{r.title}</Link><small>{done && r.now ? <>calculated {whenShort(r.created)}, again {whenShort(r.now.created)}</> : <>calculated {whenShort(r.created)}</>}</small></span>
             <span role="cell" data-as={done ? "Earlier" : undefined}>{done ? <Link className="plain" to={r.href}>{r.said || "open it"}</Link> : r.said}</span>
             {done && r.now && <span role="cell" data-as="Now"><Link className="plain" to={r.now.href}>{r.now.said || "open it"}</Link></span>}
-            <span role="cell">{done && r.now ? <Difference now={r.now.id} than={r.id} words={r.words ?? "…"} /> : <Why r={r} />}</span>
+            <span role="cell">{done && r.now ? <Difference now={r.now.id} than={r.id} words={r.words ?? "…"} listed={!!r.listed} /> : <Why r={r} />}</span>
           </div>
         ))}
       </div>

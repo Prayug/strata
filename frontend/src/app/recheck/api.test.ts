@@ -35,7 +35,16 @@ test("after a check the differing ones are said first, and an answer that could 
   assert.equal(olderLead(older({ saved: 20, rows: [done(true), done(false), done(false)] })), "3 earlier answers were calculated again: 1 came out differently, 2 the same. Nothing else is out of date.");
   assert.equal(olderLead(older({ saved: 20, rows: [done(false)] })), "1 earlier answer was calculated again: none came out differently. Nothing else is out of date.");
   assert.equal(olderLead(older({ saved: 20, rows: [done(true), done(null)], open: 2, can_change: 2 })),
-    "2 earlier answers were calculated again: 1 came out differently. 2 more of your 20 saved answers can change: a correction applies to them, or the stored prices have grown or changed since.");
+    "2 earlier answers were calculated again: 1 came out differently, 1 shows no figures to compare. 2 more of your 20 saved answers can change: a correction applies to them, or the stored prices have grown or changed since.");
+});
+
+test("an answer whose days are the same and whose likely range is another is not called the same", () => {
+  const done = (differs: boolean | null, apart: string[] = []) => row({ state: "done", differs, apart, now: row({}), words: "w" });
+  assert.equal(olderLead(older({ saved: 23, rows: [done(true, ["conclusion", "ranges"]), done(true, ["days"]), done(true, ["ranges"]), done(true, ["ranges"]), done(false)] })),
+    "5 earlier answers were calculated again: 2 came out differently, 2 only with another likely range, 1 the same. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [done(true, ["ranges"])] })), "1 earlier answer was calculated again: 1 only with another likely range. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [done(null), done(null)] })), "2 earlier answers were calculated again: 2 show no figures to compare. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [row({ state: "done", differs: null, words: null, now: row({}) })] })), "1 earlier answer was calculated again. Nothing else is out of date.", "not compared yet");
 });
 
 test("the questions with a known answer: what was asked, what can be, and what cannot", () => {

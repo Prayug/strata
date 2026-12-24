@@ -451,3 +451,47 @@ def test_an_answer_that_kept_its_prices_is_not_called_undecided(world):  # noqa:
     add(world.store, BEFORE[50:51], bump={BEFORE[50]: 3.0})
     AF.clear()
     assert C.older()["rows"] == []
+
+
+# ------------------------------------------------------------------------------------------------ 7: came out the same
+def test_a_corrected_price_that_moves_a_day_into_another_group_is_not_called_the_same(world):  # noqa: F811
+    """The day came out as before, and yet the shares of the two groups are others: /check names it."""
+    before = lambda op: [{"type": "compare", "left": "prev_day_change_percent", "op": op, "right": 0}]  # noqa: E731
+    rid = world.ask({"kind": "study", "symbol": "SPY", "period": {"end": BEFORE[-2].isoformat()}, "measure": SHARE["measure"],
+                     "groups": [{"label": "after an up day", "where": before(">")}, {"label": "after a down day", "where": before("<=")}]})
+    rec = L.record(rid)
+    ups = {str(d) for d in rec["_raw"]["first"]["groups"][0]["selected"]}
+    day = next(d for k, d in enumerate(BEFORE[5:-5], 5) if BEFORE[k + 1].isoformat() in ups and CLOSES[d] - CLOSES[BEFORE[k - 1]] < 0.6)   # a small rise, made a fall
+    add(world.store, [day], bump={day: -1.2})
+    AF.clear()
+    assert C.start("older", "can_change", {}, lambda: [], lambda: world.kit, lambda kit, plan, question, source: kit.call("run_study", {"plan": plan, "question": question}))["started"] == 1
+    C._thread.join(60)
+    [row] = C.older(until=math.inf)["rows"]
+    d = C.difference(row["now"]["id"], rid)
+    after = BEFORE[BEFORE.index(day) + 1].isoformat()
+    assert row["state"] == "done" and row["differs"] and "groups" in row["apart"] and "another group" in row["words"], row["words"]
+    assert ("after an up day", "after a down day") in [(r["was"], r["now"]) for r in d["rows"] if r["date"] == after]
+
+
+def test_two_withheld_answers_are_not_called_the_same_or_different():
+    from tests.test_v12_library import withheld_study
+    d = C._unlike(withheld_study("a" * 12), withheld_study("b" * 12))
+    assert C._differs(d) is None and d["words"].startswith("Both were withheld")
+
+
+# ------------------------------------------------------------------------------------------------ 8: what a look at an idea calculated
+def test_earlier_looks_at_an_idea_are_not_the_owners_answers(world):  # noqa: F811
+    """Every look leaves its days as a result: four looks at two ideas are two answers beside the two that were asked, not six."""
+    ideas = [F.start(world.ask(plan), "x")["id"] for plan in (SHARE, FOLLOW)]
+    for d in (AFTER[1], AFTER[3], AFTER[6]):
+        world.later(d)
+        last = [F.look(i, world.store)["result"] for i in ideas]
+    looks = [e["_id"] for e in L._all()[0] if (e.get("_origin") or {}).get("by") == "follow"]
+    assert len(looks) == 6 and set(last) < set(looks)
+    AF.clear()
+    o = C.older()
+    assert o["saved"] == 4 and not {r["id"] for r in o["rows"]} & (set(looks) - set(last))
+    add(world.store, [AFTER[0]], bump={AFTER[0]: 4.0})    # one corrected price reaches every look
+    AF.clear()
+    o = C.older()
+    assert {r["id"] for r in o["rows"]} & set(looks) == set(last) and o["saved"] == 4
