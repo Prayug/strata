@@ -91,9 +91,10 @@ def _stand_ins_live_in_the_folder_of_this_run(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _nothing_got_past_the_application():
     """What only the last line above stopped is a failed test, also when the code under test swallowed the refusal."""
-    STOPPED.clear()
-    yield
     from strata.core import instance
+    STOPPED.clear()
+    instance.DEFAULT_WAIT = 0.0  # a command that a test ran in this process leaves its own behind: it waits 25 seconds for a folder in use
+    yield
     instance.closed()  # a server's data folder is one test's
     assert STOPPED == [], "stopped by the tests' own block, below the application: " + "; ".join(STOPPED)
 

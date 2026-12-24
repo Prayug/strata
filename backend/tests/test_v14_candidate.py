@@ -6,6 +6,7 @@ Everything runs in the test's folder: stand-in repositories, a copy of the code,
 function that starts programs is replaced in every test that updates or installs."""
 from __future__ import annotations
 
+import gc
 import json
 import os
 import plistlib
@@ -217,6 +218,7 @@ def _library(root: Path, research: str = "mine") -> Path:
     (root / "results" / "r1" / "summary.json").write_text('{"pnl": 12.5}')
     (root / "market").mkdir()
     (root / "market" / "LAYOUT").write_text("3")
+    gc.collect()  # a database connection of Python 3.12 is closed when Python tidies up, and closing one writes its log into app.db
     return root
 
 
