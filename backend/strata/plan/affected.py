@@ -1171,6 +1171,24 @@ def _raw_across_a_split(rec: dict, store=None) -> bool | None | str:
             "running it again; its trades and every figure can change.") if raw else False
 
 
+def _groups_on_other_days(rec: dict) -> bool | None:
+    """A group that could not be judged on days another group counts."""
+    from strata.plan import insight as I
+    if len((rec.get("figures") or {}).get("groups") or []) < 2:
+        return False
+    first = I._first(rec)
+    return I.same_ground(first) is not None if first.get("groups") else None
+
+
+def _groups_with_days_in_common(rec: dict) -> bool | None:
+    """Two groups that count a day both, and a chance figure for their difference."""
+    from strata.plan import insight as I
+    if (((rec.get("figures") or {}).get("difference")) or {}).get("p_value") is None:
+        return False
+    own = [I._outcomes(g) for g in I._first(rec).get("groups") or []]
+    return bool(own[0].keys() & own[1].keys()) if len(own) == 2 and all(own) else None
+
+
 def _study_across_a_raw_split(rec: dict, store=None) -> bool | None | str:
     """V14, round 3: the same for a question that looks from one day to another."""
     reach, span = _reach(_plan(rec)), _covered(rec)
@@ -1520,6 +1538,12 @@ FIXES: tuple[Fix, ...] = (
         "A test is now refused where its share prices were never adjusted for a split inside its period; to its conditions that day looked like a large fall or rise.", uses_store=True),
     Fix("study-prices-never-adjusted", "7.3.0", ("study",), _study_across_a_raw_split,
         "A question that looks from one day to another is now refused where its share prices were never adjusted for a split in between; that day looked like a large fall or rise.", uses_store=True),
+    # 7.3.0, the fifth review of V14 (tests/test_v14_groups.py)
+    Fix("study-groups-on-other-days", "7.3.0", ("study",), _groups_on_other_days,
+        "One of its groups could not be judged on every day another one counts, and its headline gives the difference between them all the same. They are set against each other on "
+        "the days both could be judged on now. Each group's own figure stays.", changes="report"),
+    Fix("study-groups-in-common", "7.3.0", ("study",), _groups_with_days_in_common,
+        "Its two groups have days in common, and how often chance would part them that far was worked out as if they had none. The figures themselves stay.", changes="report"),
     Fix("options-dollars-before-a-split", "7.3.0", ("backtest",), _dollars_before_a_split,
         "A dollar amount in an entry condition is now meant in the shares of the day it is looked at; before a split it was read in today's, so other days were entered.", uses_store=True),
 )

@@ -68,6 +68,7 @@ results can hold it.
 | An open spread was valued from trades of different minutes; one crossed quote of an end-of-day record withheld the whole test; modeled prices were called recorded ones | V13 |
 | Import: times written as Unix seconds or with a zone were put on the form's clock; two-digit years became the year 26; day and month were exchanged; another instrument's prices were stored under the chosen name | V13 |
 | The 95% range of an outcome that spans several days was too narrow | V13 |
+| Two groups of a question were set against each other although one needs minute prices and the other reached back over all daily prices: "3.0 points" on 8,520 days against 2,747, 1.0 on the same days. The chance given for a difference took the days in both groups for separate ones | V13 |
 | Files of 2-, 3-, 10-, 20- or 120-minute bars were stored as one-minute bars; now they are refused | V13 |
 | Forward tests of the older tools sold delivered shares a day too early: −$1,063 where the backtest of the same days says −$503 | V13 |
 | Account rules: under an intraday trailing drawdown a futures account was called failed where nobody can know it (did the best price of the stop's own minute come before the stop?). Of 67 starts of one example, 29 are now "cannot be told" | V13 |
@@ -139,7 +140,7 @@ were helper sessions of the same model, not people, and none of them had written
 | 2 | The repaired version: futures and practice, saved results, options and comparison, the whole walk through the app | 67 | about 30 | about 35 |
 | 3 | The newest 1,300 lines | 15 | 1 or 2 | the rest |
 | 4 | The finished version: its figures, and the whole walk once more | 24 | about 11 | about 13 |
-| 5 | The repairs of round 4 | ‹r5› |
+| 5 | The repairs of round 4 | 6 | 2 | 4 |
 
 Every finding was reproduced before it was repaired, and the consequential ones have a test. Those left open are in the section after the next. Each round still found
 something that could have misled you, so expect that a sixth would too; the consequences got milder.

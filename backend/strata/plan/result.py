@@ -290,7 +290,11 @@ def headline(plan: S.Study, a: dict) -> str:
             bits.append(f"{g.label}: {_group_figure(r['measure'], g.measure or plan.measure, plan)}")
         diff = ""
         ms = [r["measure"] for r in a.get("groups") or []]
-        if len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
+        from strata.plan import insight
+        ground = insight.same_ground(a)
+        if ground:
+            diff = " " + insight.ground_words(ground, lambda i, x: fmt_measure(x, plan.groups[i].measure or plan.measure, plan))
+        elif len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
             diff = f" The difference is {abs(ms[0]['percent'] - ms[1]['percent']):.1f} percentage points."
         return f"{sym}. " + "; ".join(bits) + "." + diff
     if plan.split_by is not None:
@@ -752,18 +756,12 @@ def _all_figures(plan: S.Study, a: dict) -> dict:
             f = {"label": g.label, "reading": render.group(g, i, shared=bool(plan.where)), "sessions": (r.get("sessions") or {}).get("in_period"), "selected": len(r.get("selected") or []),
                  "not_evaluable": len(r.get("not_evaluable") or []), "measure": figures(r.get("measure") or {}, g.measure or plan.measure)}
             out["groups"].append(f)
-        ms = [(g, r.get("measure") or {}) for g, r in zip(plan.groups, a["groups"])]
-        if len(ms) == 2:
-            (g1, m1), (g2, m2) = ms
-            if m1.get("type") == m2.get("type") == "frequency":
-                tp = stats.two_proportions(m1["k"], m1["n"], m2["k"], m2["n"])
-                if tp:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_points": tp["difference_points"], "p_value": tp["p_value"], "method": tp["method"]}
-            elif m1.get("type") == m2.get("type") == "statistics":
-                tm = stats.two_means([v for _, v in m1.get("values") or []], [v for _, v in m2.get("values") or []])
-                if tm:
-                    out["difference"] = {"between": [g1.label, g2.label], "difference_of_means": tm["difference"], "p_value": tm["p_value"], "method": "welch"}
-            stats.withhold_difference(out.get("difference"), max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
+        from strata.plan import insight
+        diff = insight.groups_apart(a)
+        if diff:
+            g1, g2 = plan.groups
+            out["difference"] = {"between": [g1.label, g2.label], **diff}
+            stats.withhold_difference(out["difference"], max(stats.horizon(g1.measure or plan.measure), stats.horizon(g2.measure or plan.measure)))
     return out
 
 

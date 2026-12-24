@@ -52,10 +52,10 @@ export function basis(v: ResultView): string[] {
 export function restsOn(v: ResultView, figure: { no_outcome?: number; not_yet?: number } | null | undefined, grouped: boolean): string[] {
   const s = v.study!, m = s.by_minute, conds = s.conditions ?? [], all = m ? m.days : s.sessions?.in_period, chosen = m ? Math.min(m.selected, m.days) : s.selected;
   const unjudged = m ? m.unjudged : s.not_evaluable, days = `trading days ${m ? "with prices by the minute" : "in the period"}`;
-  const yet = figure?.not_yet ?? 0, gone = (figure?.no_outcome ?? 0) - yet, out: string[] = [];
+  const yet = figure?.not_yet ?? 0, gone = (figure?.no_outcome ?? 0) - yet, blind = m ? [] : (s.insight?.groups ?? []).filter((g) => g.unjudged), out: string[] = [];
   if (ok(all) && ok(chosen)) {
     if (conds.length) out.push(`Counts ${int(chosen)} of the ${int(all)} ${days}: ${conds.length === 1 ? `those on which ${conds[0].text}` : `those that met all ${conds.length} conditions`}.`);
-    else if (grouped) out.push(`Every one of the ${int(all)} ${days} was put in the groups it belongs to.`);
+    else if (grouped) out.push(`Every one of the ${int(all)} ${days} was put in the groups it belongs to${blind.length ? `, but ${blind.map((g) => `“${g.label}” could not be judged on ${int(g.unjudged!)} of them`).join(", ")}, for want of a price` : ""}.`);
     else out.push(chosen === all ? `Counts every one of the ${int(all)} ${days}.` : `Counts ${int(chosen)} of the ${int(all)} ${days}.`);
   }
   if (m) out.push(`Prices by the minute are stored since ${date(m.since)}, so no day before that is counted.`);

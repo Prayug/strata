@@ -145,6 +145,8 @@ export interface Insight { findings: Finding[]; concentration: Record<string, an
 export interface StudyGroup {
   label: string; definition: string | null; type: string | null; k: number | null; n: number | null; percent: number | null;
   interval_95: [number, number] | null; value: string | null; small: boolean;
+  /** Days of the period on which it could not be told whether they belong to it: a price the condition needs is not stored. */
+  unjudged?: number;
 }
 /** A study's short answer (insight.answer): the figure, one to three short sentences, the exact wording counted. */
 export interface StudyAnswer { figure?: { value: string; caption: string } | null; short?: string[]; counted?: string | null }

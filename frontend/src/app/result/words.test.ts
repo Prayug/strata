@@ -17,6 +17,12 @@ test("a study that needs prices by the minute is headed with the days it could c
   ]);
 });
 
+test("groups are said to be filled from every day only where each could be judged on every day", () => {
+  const groups = [{ label: "above 10:00 price", unjudged: 355 }, { label: "every day", unjudged: 0 }];
+  assert.deepEqual(restsOn(study({ insight: { groups } }), null, true), ["Every one of the 8,521 trading days in the period was put in the groups it belongs to, but “above 10:00 price” could not be judged on 355 of them, for want of a price."]);
+  assert.deepEqual(restsOn(study({ insight: { groups: groups.slice(1) } }), null, true), ["Every one of the 8,521 trading days in the period was put in the groups it belongs to."]);
+});
+
 test("a study on daily prices keeps its whole period", () => {
   assert.deepEqual(basis(study({})), ["29 Jan 1993 to 4 Dec 2026, 8,521 trading days"]);
   assert.deepEqual(restsOn(study({}), { no_outcome: 1, not_yet: 1 }, false), ["Counts every one of the 8,521 trading days in the period.", "On 1 day the outcome is not known yet."]);

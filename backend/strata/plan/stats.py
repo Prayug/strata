@@ -121,6 +121,42 @@ def two_means(a: list[float], b: list[float]) -> dict | None:
     return {"difference": ma - mb, "t": t, "p_value": p}
 
 
+def two_groups(a: dict, b: dict, shares: bool) -> dict | None:
+    """Two groups of days set against each other, each {day: outcome} (1 or 0 where `shares`, else a value): {"difference" (percentage points, or of the averages),
+    "p_value", "method"}. A day in both groups is one draw, not two; tested as if the groups had no day in common, a true gap between some days and all days was
+    called chance. A group inside the other is therefore tested against the days outside it, two rules on the same days by the days they part on, and anything
+    between by what each day adds to the difference."""
+    if not a or not b:
+        return None
+    ma, mb, both = sum(a.values()) / len(a), sum(b.values()) / len(b), a.keys() & b.keys()
+    out = {"difference": (100 if shares else 1) * (ma - mb), "p_value": None, "method": None}
+    if not both:
+        test = _two(a, b, shares)
+    elif len(both) == min(len(a), len(b)) and all(a[d] == b[d] for d in both):
+        inner, outer = (a, b) if len(a) <= len(b) else (b, a)
+        test = _two(inner, {d: v for d, v in outer.items() if d not in inner}, shares)
+        test = test and {**test, "method": f"{test['method']}_outside"}
+    elif shares and len(both) == len(a) == len(b):
+        first, second = sum(a[d] > b[d] for d in both), sum(a[d] < b[d] for d in both)
+        test = {"p_value": min(1.0, 2 * sum(math.comb(first + second, i) for i in range(min(first, second) + 1)) / 2 ** (first + second)), "method": "sign_test"}
+    else:
+        pool, smaller = (sum(a.values()) + sum(b.values())) / (len(a) + len(b)), min(len(a), len(b))
+        if smaller < 2 or shares and smaller * min(pool, 1 - pool) < EXACT_BELOW:
+            return out
+        adds = [((a[d] - ma) / len(a) if d in a else 0.0) - ((b[d] - mb) / len(b) if d in b else 0.0) for d in a.keys() | b.keys()]
+        se = math.sqrt(len(adds) / (len(adds) - 1) * sum(x * x for x in adds))
+        test = {"p_value": 2 * _t_tail(abs(ma - mb) / se, smaller - 1), "method": "shared_days"} if se else None
+    return {**out, **({k: test[k] for k in ("p_value", "method")} if test and test["p_value"] is not None else {})}
+
+
+def _two(a: dict, b: dict, shares: bool) -> dict | None:
+    """The test between two groups without a day in common."""
+    if shares:
+        return two_proportions(int(sum(a.values())), len(a), int(sum(b.values())), len(b))
+    t = two_means(list(a.values()), list(b.values()))
+    return t and {**t, "method": "welch"}
+
+
 # Trades of a backtest are independent draws only when no two of them are exposed to the same market moves. A rule that enters
 # several times in a session, or holds positions across later entries, makes trades that move together; a t-test over such
 # trades states far more certainty than the data holds (a driftless market held 5 sessions with an entry every session: 38%

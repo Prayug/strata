@@ -63,6 +63,7 @@ export function YearOdds({ rows, asked, base, all }: { rows: YearOdd[]; asked: s
   if (!ys.length) return null;
   const { from, to, ticks } = scaleFor(ys.flatMap((r) => [of(r.asked), ...(r.base?.n ? [of(r.base)] : []), ...(all ? [all] : [])]), 5);
   const y = (x: number) => 100 - ((x - from) / (to - from)) * 100;
+  const step = [1, 2, 5, 10].find((s) => ys.length / s <= 13) ?? 20;   // the years named under the chart: all of them, or every second, fifth, tenth
   return (
     <div className="yrs" data-testid="year-odds">
       <div className="yrs-plot">
@@ -82,7 +83,7 @@ export function YearOdds({ rows, asked, base, all }: { rows: YearOdd[]; asked: s
           })}
         </div>
       </div>
-      <div className="yrs-x" aria-hidden>{ys.map((r) => <span key={r.year}>{ys.length > 8 ? `’${String(r.year).slice(2)}` : r.year}{r.asked.n < 30 && <em>{r.asked.n} days</em>}</span>)}</div>
+      <div className="yrs-x" aria-hidden>{ys.map((r) => <span key={r.year}>{r.year % step === 0 && <>{ys.length > 8 ? `’${String(r.year).slice(2)}` : r.year}{r.asked.n < 30 && <em>{r.asked.n} days</em>}</>}</span>)}</div>
       <div className="sr-only"><table>
         <caption>Year by year</caption>
         <tbody>{ys.map((r) => <tr key={r.year}><th>{r.year}</th><td>{asked} {pct(of(r.asked))}</td>{r.base?.n ? <td>{base} {pct(of(r.base))}</td> : null}</tr>)}</tbody>

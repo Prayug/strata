@@ -106,7 +106,7 @@ export function methodOf(f: any): string {
 /** The test behind a stored chance figure, by the name the server stores beside it (`method` of a difference: z, fisher_exact,
     welch, chi_square), in words; a `test` already in words is used as it is. "" when neither is stored. */
 const TEST_NAMES: Record<string, string> = {
-  z: "two-proportion z-test", fisher_exact: "Fisher's exact test", welch: "Welch's t-test", chi_square: "chi-square test",
+  z: "two-proportion z-test", fisher_exact: "Fisher's exact test", welch: "Welch's t-test", chi_square: "chi-square test", sign_test: "sign test on the days they part on",
 };
 export function testName(d: Record<string, any> | null | undefined): string {
   if (typeof d?.test === "string" && d.test.trim()) return d.test.trim();
@@ -174,7 +174,7 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
     Array.isArray(r) && ok(r[0]) && ok(r[1]) ? `${w(r[0])} to ${w(r[1])}` : "—";
   const diffCell = (r: Row) => {
     if (r.pooled || !between || !ok(dv)) return "—";
-    if (r.label === between[0]) return `${size(dv!)} ${way(dv!)} than ${between[1]}`;
+    if (r.label === between[0]) return <span className="v12r-wrap">{size(dv!)} {way(dv!)} than {between[1]}</span>;
     if (r.label === between[1]) return "the comparison";
     return "—";
   };
@@ -203,7 +203,7 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
   let diff = "";
   if (d && between && ok(dv)) {
     const test = testName(d);
-    diff = `${cap(between[0])} against ${between[1]}: ${freq ? "the share" : "the average"} was ${size(dv!)} ${way(dv!)}.`;
+    diff = `${cap(between[0])} against ${between[1]}${ok(d.on_days) ? `, on the ${int(d.on_days)} days on which both could be judged` : ""}: ${freq ? "the share" : "the average"} was ${size(dv!)} ${way(dv!)}.`;
     if (typeof d.p_value_withheld === "string" && d.p_value_withheld.trim()) diff += ` No chance figure is given: ${stop(d.p_value_withheld)}`;
     else if (ok(d.p_value)) diff += ` A difference that large would come up ${chanceWords(d.p_value)} by chance if both had the same underlying `
       + `${freq ? "rate" : "average"}${test ? ` (${test})` : ""}.${chanceVerdict(d.p_value)}`;

@@ -20,6 +20,7 @@ import math
 import re
 import statistics
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -1521,7 +1522,7 @@ def _strip_symbol(text: str, record: dict) -> str:
 
 def _measure_parts(record: dict) -> list[dict]:
     """[(figure, raw measure, status, headline)] for the plan's measure and each of `more`."""
-    first_raw = ((record.get("_raw") or {}).get("first") or {}).get("measure") or {}
+    first = _first(record)
     head = str(record.get("headline") or "")
     more = [m for m in record.get("more") or [] if isinstance(m, dict)]
     for m in reversed(more):  # the record's headline is the first measure's followed by the others' (result.run_study)
@@ -1529,12 +1530,12 @@ def _measure_parts(record: dict) -> list[dict]:
         if tail and head.endswith(" " + tail):
             head = head[:-len(tail) - 1]
     figs = record.get("figures") or {}
-    parts = [{"figure": figs.get("measure") or {}, "raw": first_raw, "status": record.get("status"), "headline": head,
+    parts = [{"figure": figs.get("measure") or {}, "raw": first.get("measure") or {}, "first": first, "status": record.get("status"), "headline": head,
               "groups": figs.get("groups"), "difference": figs.get("difference")}]
     for m in more:
         mf = m.get("figures") or {}
         parts.append({"figure": mf.get("measure") or {},
-                      "raw": ((m.get("_raw") or {}).get("first") or {}).get("measure") or {},
+                      "raw": _first(m).get("measure") or {}, "first": _first(m),
                       "status": m.get("status"), "headline": m.get("headline"), "groups": mf.get("groups"), "difference": mf.get("difference")})
     return parts
 
@@ -1643,12 +1644,96 @@ def study_measures(record: dict) -> list[dict]:
         out.append({"index": i, "label": label, "type": t, "status": p["status"], "headline": p["headline"], "figure": fig,
                     "by_year": by_y, "by_weekday": by_w, "values": values,
                     **(_value_kind(record, i) if t == "statistics" else {"value_kind": None, "unit_label": None}),
-                    "groups": groups or None, "difference": _named_test(p.get("difference")) if groups else None})
+                    "groups": groups or None, "difference": _named_test(_apart(p.get("difference"), p["first"])) if groups else None})
     return out
 
 
 # the test behind a stored p-value, by the `method` the record keeps (a page prints it beside the chance sentence: #190, #241)
-TEST_NAMES = {"z": "two-proportion z-test (two-sided)", "fisher_exact": "Fisher's exact test (two-sided)", "welch": "Welch's t-test (two-sided)"}
+TEST_NAMES = {"z": "two-proportion z-test (two-sided)", "fisher_exact": "Fisher's exact test (two-sided)", "welch": "Welch's t-test (two-sided)",
+              "sign_test": "sign test on the days they part on (exact, two-sided)", "shared_days": "t-test on what each day adds to the difference (two-sided)"}
+TEST_NAMES |= {f"{k}_outside": f"{TEST_NAMES[k]}, against the days outside the smaller group" for k in ("z", "fisher_exact", "welch")}
+
+
+# ----------------------------------------------------------------------------- the groups of a study, set against each other
+NOT_THE_SAME_DAYS = 0.05   # groups are said to rest on other days when more than this part of a group's days are days another group could not be judged on
+
+
+def _outcomes(group: dict) -> dict | None:
+    """{day: outcome} of a group as calculated: 1 or 0 of a share, the value of an average; None of any other measure."""
+    m = group.get("measure") or {}
+    if m.get("type") == "frequency" and isinstance(m.get("hits"), list) and isinstance(m.get("misses"), list):
+        return {**{str(d): 1 for d in m["hits"]}, **{str(d): 0 for d in m["misses"]}}
+    if m.get("type") == "statistics" and isinstance(m.get("values"), list):
+        return {str(d): float(v) for d, v in m["values"] if v is not None}
+    return None
+
+
+def same_ground(raw: dict | None) -> dict | None:
+    """The groups of a study (as calculated) on the days all of them could be judged on, where that changes what is compared: a condition on prices by the minute has no
+    answer on a day whose prices are stored by the day only, so its group begins later than the one beside it. {"unjudged": [(label, days)], "of": the days asked
+    about, "days": those all could be judged on, "shares", "rows": [{"label", "k", "n", "percent"} or {"label", "n", "mean"}], "outcomes"}, or None."""
+    groups = [g for g in (raw or {}).get("groups") or [] if isinstance(g, dict)]
+    own = [_outcomes(g) for g in groups]
+    if len(groups) < 2 or any(not isinstance(g.get("not_evaluable"), list) for g in groups) or any(not o for o in own) or len({(g.get("measure") or {}).get("type") for g in groups}) > 1:
+        return None
+    blind = {str(d) for g in groups for d in g["not_evaluable"]}
+    kept = [{d: v for d, v in o.items() if d not in blind} for o in own]
+    if max(1 - len(k) / len(o) for k, o in zip(kept, own)) <= NOT_THE_SAME_DAYS:
+        return None
+    asked, shares = {str(d) for d in raw.get("selected") or []}, groups[0]["measure"]["type"] == "frequency"
+    figure = lambda o: {"n": len(o), **({"k": sum(o.values()), "percent": 100 * sum(o.values()) / len(o)} if shares else {"mean": sum(o.values()) / len(o)})}  # noqa: E731
+    return {"unjudged": [(str(g.get("label")), len(g["not_evaluable"])) for g in groups if g["not_evaluable"]], "of": len(asked), "days": len(asked - blind), "shares": shares,
+            "rows": [{"label": str(g.get("label")), **(figure(o) if o else {"n": 0})} for g, o in zip(groups, kept)], "outcomes": kept}
+
+
+def ground_words(ground: dict, value: Callable[[int, float], str]) -> str:
+    """What `same_ground` found, in two sentences. `value(i, mean)` writes the average of group i in its unit."""
+    from strata.plan import words as W
+    rows, all_ = ground["rows"], "both" if len(ground["rows"]) == 2 else "all of them"
+    said = W._and([f"\u201c{label}\u201d could not be judged on {n:,} of the {ground['of']:,} days" for label, n in ground["unjudged"]]) + ", so the groups do not rest on the same days."
+    if any(not r["n"] for r in rows):
+        return said + f" There is no day on which {all_} could be, so they are not set against each other."
+    figures = W._and([f"{r['label']} {pct(r['percent'])} ({_of(r['k'], r['n'])})" if ground["shares"] else f"{r['label']} {value(i, r['mean'])} ({W._n(r['n'], 'day')})" for i, r in enumerate(rows)])
+    said += f" On the {W._n(ground['days'], 'day')} on which {all_} could be: {figures}"
+    if ground["shares"] and len(rows) == 2:
+        said += f", a difference of {abs(_points(rows[0]['percent'], rows[1]['percent'])):.1f} percentage points"
+    return said + "."
+
+
+def groups_apart(raw: dict | None) -> dict | None:
+    """The difference of a study's two groups and its test, on the days both could be judged on (stats.two_groups); None for more groups, or measures that differ in kind."""
+    from strata.plan import stats as st
+    groups = [g for g in (raw or {}).get("groups") or [] if isinstance(g, dict)]
+    ground = same_ground(raw)
+    own = ground["outcomes"] if ground else [_outcomes(g) for g in groups]
+    if len(own) != 2 or not all(own) or len({(g.get("measure") or {}).get("type") for g in groups}) > 1:
+        return None
+    shares = groups[0]["measure"]["type"] == "frequency"
+    t = st.two_groups(own[0], own[1], shares)
+    return t and {"difference_points" if shares else "difference_of_means": t["difference"], "p_value": t["p_value"], "method": t["method"], **({"on_days": ground["days"]} if ground else {})}
+
+
+def _first(part: dict) -> dict:
+    """The first calculation of a stored study, or of one of its further measures; {} where none is kept."""
+    raw = part.get("_raw") if isinstance(part.get("_raw"), dict) else {}
+    return raw.get("first") if isinstance(raw.get("first"), dict) else {}
+
+
+def _apart(stored: dict | None, first: dict) -> dict:
+    """The difference of a stored study's two groups, worked out from the days it keeps (an older version took the days in both for separate draws, and compared groups that
+    rest on different days); as stored where it keeps none, or where no chance figure can be given."""
+    again = groups_apart(first) if stored else None
+    return {**stored, **again, **({"p_value": None} if stored.get("p_value_withheld") else {})} if again else stored or {}
+
+
+def _in_unit(record: dict, i: int, x: float) -> str:
+    """An average of group i in the unit of its measure."""
+    plan = _plan(record)
+    own = plan.groups[i].measure if plan is not None and i < len(plan.groups or []) else None
+    try:
+        return _fmt_measure(own, x, record.get("plan")) if own is not None else _value_text(record, 0, x)
+    except Exception:  # noqa: BLE001
+        return _value_text(record, 0, x)
 
 
 def _named_test(diff: dict | None) -> dict | None:
@@ -1834,16 +1919,18 @@ def study(record: dict) -> dict:
         said, lo, hi = _range_sentences(gf, word)
         text = " ".join(said)
         small = [g for g in gf if g["small"]]
-        diff = allf.get("difference") or {}
-        dwhy = diff.get("p_value_withheld") or (_overlap_why(span) if diff else None)
+        diff, ground = _apart(allf.get("difference"), _first(record)), same_ground(_first(record)) if allf.get("groups") else None
+        dwhy, beside = diff.get("p_value_withheld") or (_overlap_why(span) if diff else None), ground["rows"] if ground else gf
+        if ground:
+            text += " " + ground_words(ground, lambda i, x: _in_unit(record, i, x))
         if (_num(diff.get("p_value")) is not None or dwhy) and len(gf) == 2:
-            if min(g["n"] for g in gf) < OTHER_ENOUGH:
+            if min(g["n"] for g in beside) < OTHER_ENOUGH:
                 text += f" With fewer than {OTHER_ENOUGH} sessions in a group, no conclusion is drawn from the difference."
             elif dwhy:
                 text += f" No chance figure is given for the difference: {dwhy}."
             else:
                 # the difference as the two shares above show it (users_r2 A17: differences from the rounded figures shown)
-                text += (f" If both groups had one underlying rate, a difference of {abs(_points(gf[0]['percent'], gf[1]['percent'])):.1f} points "
+                text += (f" If both groups had one underlying rate, a difference of {abs(_points(beside[0]['percent'], beside[1]['percent'])):.1f} points "
                          f"or more would come up "
                          f"{times_in_100(diff['p_value'])} by chance.")
         nums = {"lowest": lo["label"], "highest": hi["label"]}
@@ -1955,7 +2042,7 @@ def study_groups(record: dict) -> list[dict]:
         m = g.get("measure") or {}
         t = m.get("type")
         row = {"label": str(label), "definition": d, "type": t, "k": m.get("k"), "n": m.get("n"), "percent": m.get("percent"),
-               "interval_95": m.get("interval_95"), "value": None, "small": (m.get("n") or 0) < SMALL_SAMPLE}
+               "interval_95": m.get("interval_95"), "value": None, "small": (m.get("n") or 0) < SMALL_SAMPLE, "unjudged": g.get("not_evaluable") or 0}
         if t == "statistics" and m.get("n"):
             own = plan.groups[i].measure if plan is not None and allf.get("groups") and i < len(plan.groups) else None
             try:
@@ -2243,19 +2330,20 @@ def _group_short(record: dict) -> list[str]:
     word = "bands" if split else "groups"
     freq = [g for g in rows if g["type"] == "frequency" and g["n"]]
     stats = [g for g in rows if g["type"] == "statistics" and g["n"]]
+    ground = None if split else same_ground(_first(record))
     if freq and len(freq) <= 4:
-        out = [" ".join(f"{g['label']}: {pct(g['percent'])} ({_of(g['k'], g['n'])})." for g in freq)]
+        out = [" ".join(f"{_cap(g['label'])}: {pct(g['percent'])} ({_of(g['k'], g['n'])})." for g in freq)]
         if len(freq) == 2:
-            a, b = freq
-            diff = (record.get("figures") or {}).get("difference") or {}
-            d = abs(_points(a["percent"], b["percent"]))   # from the two shares as shown (users_r2 A17)
-            s = f"The difference is {d:.1f} points"
-            p = _num(diff.get("p_value"))
+            a, b = ground["rows"] if ground else freq
+            p = _num(_apart((record.get("figures") or {}).get("difference"), _first(record)).get("p_value"))
+            s = ground_words(ground, lambda i, x: _in_unit(record, i, x))[:-1] if ground else f"The difference is {abs(_points(a['percent'], b['percent'])):.1f} points"  # of the shares as shown
             if min(a["n"], b["n"]) < OTHER_ENOUGH:
                 s += f"; with fewer than {OTHER_ENOUGH} sessions in a group it is too small a sample to draw a conclusion"
             elif p is not None:
                 s += f", which chance alone would give {times_in_100(p)}"
             out.append(s + ".")
+        elif ground:
+            out.append(ground_words(ground, lambda i, x: _in_unit(record, i, x)))
         small = [g for g in freq if g["small"]]
         if small:
             out.append(f"{len(small)} of the {word} {'has' if len(small) == 1 else 'have'} fewer than {SMALL_SAMPLE} sessions, "
@@ -2264,7 +2352,8 @@ def _group_short(record: dict) -> list[str]:
     if freq:
         return _range_sentences(freq, word)[0]
     if stats:
-        return [" ".join(f"{g['label']}: an average of {g['value']} ({int(g['n']):,} sessions)." for g in stats[:4])]
+        return [" ".join(f"{_cap(g['label'])}: an average of {g['value']} ({int(g['n']):,} sessions)." for g in stats[:4]),
+                *([ground_words(ground, lambda i, x: _in_unit(record, i, x))] if ground else [])]
     return []
 
 

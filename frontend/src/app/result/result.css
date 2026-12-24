@@ -89,8 +89,8 @@
 .yrs-cols .dot.base { background: #8f98a8; }
 .yrs-cols .gap { position: absolute; left: 50%; width: 2px; margin-left: -1px; background: var(--rule-2); }
 .yrs-x { display: flex; margin: 8px 0 0 38px; }
-.yrs-x span { flex: 1; min-width: 0; text-align: center; font-size: 12px; color: var(--mute); }
-.yrs-x em { display: block; font-style: normal; font-size: 11px; color: var(--faint); }
+.yrs-x span { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-size: 12px; color: var(--mute); }
+.yrs-x em { font-style: normal; font-size: 11px; color: var(--faint); }
 
 /* the same trades in other cases */
 .wif-row { display: grid; grid-template-columns: 146px minmax(0, 1fr) 82px; align-items: center; column-gap: 12px; min-height: 29px; font-size: 13px; color: var(--paper-2); }

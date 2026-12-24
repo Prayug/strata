@@ -369,7 +369,7 @@ def _group_study(n_red: int = 1328) -> dict:
 def test_a_study_with_groups_answers_with_its_groups_and_no_figure():
     a = I.answer(_group_study())
     assert a["figure"] is None
-    assert a["short"] == ["green: 55.0% (765 of 1,392). red: 53.1% (705 of 1,328).",
+    assert a["short"] == ["Green: 55.0% (765 of 1,392). Red: 53.1% (705 of 1,328).",
                           "The difference is 1.9 points, which chance alone would give about 33 times in 100."]
     assert a["counted"] == "Sessions on which the close is above the price 5 minutes after the open, counted separately in each group."
     gs = I.study(_group_study())["groups"]
