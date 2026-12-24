@@ -235,18 +235,18 @@ def test_with_the_store_a_volume_is_marked_only_when_one_cannot_be_right(tmp_pat
 
 
 # ----------------------------------------------------------------------------- older runs (A13)
-def older_run(engine: str | None = "7.1.0", slippage: float = 0.02, stop: bool = True, basis: str = "max_loss", **execution) -> dict:
+def older_run(engine: str | None = "7.1.0", slippage: float = 0.02, stop: bool = True, basis: str = "max_loss", mode: str = "historical", **execution) -> dict:
     """The result file of an older run, to the shape the engine writes (engine/models.py BacktestConfig, engine.py `_result`)."""
     exits = {"profit_target": {"enabled": False, "mode": "pct", "value": 50}, "stop_loss": {"enabled": stop, "mode": "pct", "value": 50}}
     return {"meta": {"engine_version": engine}, "metrics": {"net_pnl": -100.0}, "series": {},
-            "config": {"capital": {"initial_capital": 10_000.0}, "execution": {"slippage_per_contract": slippage, **execution}, "pricing": {"mode": "trades"},
+            "config": {"capital": {"initial_capital": 10_000.0}, "execution": {"slippage_per_contract": slippage, **execution}, "pricing": {"mode": mode},
                        "strategies": [{"legs": [{"id": "a", "kind": "option"}], "exits": exits, "sizing": {"method": "risk_dollars", "dollars": 500, "risk_basis": basis}}]}}
 
 
 def test_an_older_run_with_a_stop_and_slippage_is_told_its_stops_fired_early():
     said = AF.notices(older_run())
     assert len(said) == 1 and "a stop" in said[0] and "stops fired early" in said[0]
-    assert any("stops fired early" in s for s in AF.notices(older_run(slippage=0.0, trade_bar_slippage_pct=3.0)))
+    assert any("stops fired early" in s for s in AF.notices(older_run(mode="trades", slippage=0.0, trade_bar_slippage_pct=3.0)))
     for untouched in (older_run(slippage=0.0), older_run(stop=False), older_run(engine=AF.current()), older_run(engine="7.2.4"), older_run(engine="7.2.3")):
         assert not any("stops fired early" in s for s in AF.notices(untouched))
 

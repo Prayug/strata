@@ -28,6 +28,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import math
 import re
 import statistics
 import threading
@@ -761,6 +762,164 @@ def _dividends_unsaid(rec: dict, store=None) -> bool | None:
     return "unknown" in dividends_left_out(SimpleNamespace(symbol=str(rec.get("symbol"))), over, store)
 
 
+def _in_all(rec: dict) -> list[dict]:
+    """Every position with an option in it that a backtest opened, whatever its prices came from: its trades and those without an exit price."""
+    return [t for t in [*_trades(rec), *(rec.get("_unresolved") or [])] if isinstance(t, dict) and _options(t)]
+
+
+def _prices_mode(rec: dict) -> str:
+    used = (rec.get("prices") or {}).get("used") if isinstance(rec.get("prices"), dict) else None
+    return str(used or _plan(rec).get("prices") or "")
+
+
+def _off_its_place(rec: dict, room: Callable[[float, dict], float]) -> list[dict]:
+    """The positions with a leg whose strike lies further than `room` (the share's price, the rule) from the place the plan names."""
+    (by_label, flat), found = _leg_rules(rec), []
+    for t in _in_all(rec):
+        rules, spot = by_label.get(t.get("strategy")) or flat, t.get("entry_spot")
+        for l in _options(t) if isinstance(spot, (int, float)) and spot > 0 else ():
+            rule = rules.get(str(l.get("id"))) or {}
+            place = _hole_target(rule, float(spot), str(l.get("right"))[:1])
+            if place is None:
+                continue
+            steps = int(rule.get("strikes") or 0) * _made_step(float(spot))
+            if abs(float(l["strike"]) - place[0] - float(rule.get("points") or 0) - steps) > room(float(spot), rule):
+                found.append(t)
+                break
+    return found
+
+
+def _made_step(spot: float) -> float:
+    """How far apart the strikes of modeled prices are."""
+    return 0.5 if spot < 50 else 1.0 if spot < 1000 else 5.0
+
+
+def _last_modeled_strike(rec: dict) -> bool | str:
+    """V14, round 2: on modeled prices the last strike they were made for was taken for one further out, and the check did not look."""
+    if rec.get("kind") != "backtest" or _prices_mode(rec) != "modeled":
+        return False
+    of, (by_label, flat) = _in_all(rec), _leg_rules(rec)
+    found = _off_its_place(rec, lambda spot, rule: max(_made_step(spot * 0.97), _made_step(spot * 1.03)) + (max(0.5, abs(rule["points"]) / 10) if rule.get("points") else 0.0) + 1e-6)
+    for t in of:
+        rules, spot = by_label.get(t.get("strategy")) or flat, t.get("entry_spot")
+        cost = lambda l: (rules.get(str(l.get("id"))) or {})  # noqa: E731
+        if t not in found and isinstance(spot, (int, float)) and any(cost(l).get("type") == "premium" and isinstance(l.get("entry_mid"), (int, float))
+                                                                    and abs(l["entry_mid"] - float(cost(l).get("dollars") or 0)) > 0.6 * _made_step(spot * 1.03) + 0.02 for l in _options(t)):
+            found.append(t)
+    return (f"{_who(found, of)} on another strike than the plan asks for {_first(found)}: modeled prices are made for the strikes near the share's price, and the last of them was "
+            "taken for one further out. Such an entry is now skipped, so its trades and every figure can change.") if found else False
+
+
+def _last_quoted_strike(rec: dict) -> bool | None:
+    """The same on end-of-day quotes, where the record does not hold the strikes that were quoted: undecided where one lies far from its place."""
+    return None if rec.get("kind") == "backtest" and _prices_mode(rec) == "end_of_day" and _off_its_place(
+        rec, lambda spot, rule: 0.025 * spot + 5 * abs(int(rule.get("strikes") or 0))) else False
+
+
+def _spot_of_other_shares(rec: dict, store=None) -> bool | None | str:
+    """V14, round 2: modeled prices worked out from a share price that was not divided for a split yet (or already was)."""
+    of = _in_all(rec) if rec.get("kind") == "backtest" and _prices_mode(rec) == "modeled" else []
+    if not of or store is None:
+        return None if of else False
+    sym = str(rec.get("symbol"))
+    splits = [(str(r["ex_date"])[:10], float(r["ratio"])) for r in store.read_corporate_actions(sym).to_dicts() if r.get("action") == "split" and r.get("ratio")]
+    last = max(str(t.get("exit_time") or t.get("entry_date"))[:10] for t in of)
+    first = str(((rec.get("period") or {}).get("tested") or {}).get("start") or min(str(t.get("entry_date")) for t in of))[:10]
+    if store.price_adjustment(sym) != "split" or not any(first <= d <= last for d, _ in splits):
+        return False
+    days, rows = _daily_rows(store, sym)
+    close = {d: float(rows[i][3]) for i, d in enumerate(days)}
+    then = lambda d: close.get(d, float("nan")) * math.prod(r for x, r in splits if x > d)  # noqa: E731  (in the shares of that day)
+    found = [t for t in of if isinstance(t.get("entry_spot"), (int, float)) and abs(t["entry_spot"] / (then(str(t.get("entry_date"))[:10]) or float("nan")) - 1) > 0.10]
+    return (f"{_who(found, of)} worked out from a share price in the shares of another day {_first(found)}: {sym} was split in this period. Its trades and every figure can "
+            "change.") if found else False
+
+
+def _holes(store, symbol: str, year: int) -> dict[str, frozenset]:
+    """{session: the minutes of its regular hours without a share bar} of a year; a session without any bar is not among them."""
+    files = _bar_files(store, symbol, "1m", f"{year}.parquet")
+    if not files:
+        return {}
+
+    def work():
+        import polars as pl
+        from strata.core import calendar as cal
+        ny = pl.col("ts").dt.convert_time_zone("America/New_York")
+        df = store.read_minutes(symbol, date(year, 1, 1), date(year, 12, 31)).select(ny.dt.date().alias("d"), (ny.dt.hour().cast(pl.Int32) * 60 + ny.dt.minute().cast(pl.Int32)).alias("m"))
+        early = set(cal.early_closes(year))
+        return {str(d): frozenset(range(570, 780 if d in early else 960)) - frozenset(ms) for d, ms in df.group_by("d").agg("m").iter_rows()}
+    return _once(("holes", str(store.root), symbol, year), files, work)
+
+
+def _exit_in_a_silent_minute(rec: dict, store=None) -> bool | None:
+    """V14, round 2: in a minute without a share bar no target, stop or waiting exit was carried out, though the options may have traded; and a
+    move of the share that met its level exactly was not met. Undecided where a position was open through such a minute, or could have met one."""
+    if rec.get("kind") != "backtest" or _prices_mode(rec) not in ("intraday", "modeled") or not _in_all(rec):
+        return False
+    x = _plan(rec).get("exits") if isinstance(_plan(rec).get("exits"), dict) else {}
+    for t in _in_all(rec):
+        for key, way in (("underlying_up", 1), ("underlying_down", -1)):
+            level = float(t.get("entry_spot") or 0) * (1 + way * float(x.get(key) or 0) / 100) * 100
+            if x.get(key) and level and abs(level - round(level)) < 1e-6:  # a price in whole cents can be exactly there
+                return None
+    waits = any(x.get(k) for k in ("profit_target", "stop_loss", "underlying_up", "underlying_down", "after_minutes"))
+    of = [t for t in _in_all(rec) if waits or t.get("exit_kind") == "delayed"]
+    if not of or store is None:
+        return None if of else False
+    for t in of:
+        a, b = str(t.get("entry_date"))[:10], str(t.get("exit_time") or t.get("entry_date"))[:10]
+        last = _minute_of(t.get("exit_time"))
+        for year in range(int(a[:4]), int(b[:4]) + 1):
+            for d, missing in _holes(store, str(rec.get("symbol")), year).items():
+                if a <= d <= b and any((d > a or m >= int(t.get("entry_minute") or 0)) and (d < b or last is None or m < last) for m in missing):
+                    return None
+    return False
+
+
+def _minute_of(when: Any) -> int | None:
+    x = str(when or "")
+    return int(x[11:13]) * 60 + int(x[14:16]) if len(x) >= 16 and x[11:13].isdigit() and x[14:16].isdigit() else None
+
+
+def _one_unit_short(rec: dict) -> bool | None | str:
+    """V14, round 2: sized by a budget that pays for a whole number of units exactly; the computer's 110.00000000000001 for 1.10 a share left one out."""
+    p = _plan(rec)
+    z, acc = p.get("size") if isinstance(p.get("size"), dict) else {}, p.get("account") if isinstance(p.get("account"), dict) else {}
+    kind, value, capital = str(z.get("type") or ""), float(z.get("value") or 0), float(acc.get("capital") or 100_000)
+    of = _in_all(rec) if rec.get("kind") == "backtest" and kind.startswith(("risk", "premium")) else []
+    if not of:
+        return False
+    if z.get("basis") == "stop_loss" and kind.startswith("risk"):  # its record does not hold the loss at the stop that sized it
+        return None if kind.endswith("dollars") or acc.get("reinvest") is False else False
+    ends = sorted((float(t["exit_ts"]), float(t.get("pnl") or 0)) for t in _trades(rec) if t.get("exit_ts"))
+    found = []
+    for t in of:
+        base = capital + (sum(x for at, x in ends if at <= float(t.get("entry_ts") or 0)) if acc.get("reinvest", True) else 0.0)
+        units = int(t.get("units") or 0)
+        one = (t.get("max_risk") if kind.startswith("risk") else -(t.get("entry_cash") or 0)) or 0
+        if units and one > 0 and abs((value if kind.endswith("dollars") else value / 100 * base) / (one / units) - (units + 1)) <= 2e-9:
+            found.append(t)
+    return (f"{_who(found, of)} one unit smaller than its budget pays for {_first(found)}: the budget came out at a whole number of units exactly. It buys them all now, so every "
+            "dollar figure can change.") if found else False
+
+
+def _ends_inside(rec: dict) -> bool | None:
+    """V14, round 2: entries near the end of the stored option prices, left out although their option can end inside them."""
+    if rec.get("kind") != "backtest":
+        return False
+    picked = any(isinstance(l.get("expiration"), dict) and (l["expiration"].get("pick") or ("nearest" if float(l["expiration"].get("days") or 0) > 7 else "exact")) != "exact" for l in _legs(rec))
+    left = any("still be open when the stored option prices end" in why for why in _skipped(rec)) or (_prices_mode(rec) == "end_of_day" and bool(rec.get("_unresolved")))
+    return None if picked and left else False
+
+
+def _even_trades(rec: dict) -> bool | str:
+    """V14, round 2: a trade that came out exactly even, kept as 0.00000000000006 and counted as a winner (or a loser)."""
+    of = _trades(rec) if rec.get("kind") == "backtest" else []
+    n = sum(1 for t in of if isinstance(t.get("pnl"), (int, float)) and 0 < abs(t["pnl"]) < 1e-9)
+    return (f"{n:,} of its {len(of):,} trades came out exactly even and {'was' if n == 1 else 'were'} counted as a gain or a loss. {'It is' if n == 1 else 'They are'} neither now, so its "
+            "winners, losers and share of winning trades change; its result in dollars does not.") if n else False
+
+
 def _price_exit_slipped(rec: dict) -> bool | None | str:
     """users r1 A1 (engine 7.2.3): a backtest with a profit target or a stop and slippage other than zero. Until 7.2.3 those were checked
     on the position's value after slippage against its entry after slippage, so every one of its trades could have closed at another
@@ -1017,6 +1176,23 @@ FIXES: tuple[Fix, ...] = (
     Fix("options-A11", "7.3.0", ("backtest",), _dividends_unsaid,
         "It held shares overnight, and the store does not hold the dividends of those days. It does not say that a dividend may be missing from its "
         "profit; a result made now does. No figure changes.", uses_store=True, changes="report"),
+    # 7.3.0, the second review of V14 (tests/test_v14_round2_affected.py)
+    Fix("options-last-modeled-strike", "7.3.0", ("backtest",), _last_modeled_strike,
+        "On modeled prices the last strike they were made for was taken for one further out; such an entry is now skipped."),
+    Fix("options-last-quoted-strike", "7.3.0", ("backtest",), _last_quoted_strike,
+        "On end-of-day quotes the last strike quoted, or the neighbour of one nobody bid for, was taken for the strike the plan asks for. Such an entry is now skipped, so its "
+        "trades and every figure can change."),
+    Fix("options-modeled-split", "7.3.0", ("backtest",), _spot_of_other_shares,
+        "Modeled prices around a split now use the share's price in the shares of each day.", uses_store=True),
+    Fix("options-silent-minute", "7.3.0", ("backtest",), _exit_in_a_silent_minute,
+        "A target, a stop or a waiting exit is now carried out also in a minute in which the share itself did not trade, and a move of the share that meets its level exactly counts "
+        "as met; so a trade can close at another minute.", uses_store=True),
+    Fix("options-budget-exact", "7.3.0", ("backtest",), _one_unit_short,
+        "A budget that pays for a whole number of units exactly now buys them all; before, it bought one less."),
+    Fix("options-ends-inside", "7.3.0", ("backtest",), _ends_inside,
+        "An entry near the end of the stored option prices is now a trade when its option ends inside them; before, it was left out."),
+    Fix("options-even-trades", "7.3.0", ("backtest",), _even_trades,
+        "A trade that comes out exactly even is neither a winner nor a loser."),
 )
 
 
@@ -1822,6 +1998,17 @@ def _run_stops(result: dict, engine: str | None) -> list[str]:
     return list(said)
 
 
+def _run_strikes(result: dict, engine: str | None) -> list[str]:
+    """What the corrections of 7.3.0 (V14) can change in an older run on recorded option trades, from its settings: its trades are kept in another
+    file, and which options were stored at the time is not recorded there either."""
+    cfg = result.get("config") if isinstance(result.get("config"), dict) else {}
+    legs = [l for x in cfg.get("strategies") or [] if isinstance(x, dict) for l in x.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option"]
+    if (engine is not None and _v(engine) >= (7, 3, 0)) or not legs or not isinstance(cfg.get("pricing"), dict) or cfg["pricing"].get("mode") != "trades":
+        return []
+    return ["May be affected: it was priced from recorded option trades. An entry could be given a strike that was downloaded only for a later moment of the same day, or the "
+            "neighbour of a strike that was not stored. Neither happens now, so its trades and every figure can change when it is run again."]
+
+
 def notices(result: dict, engine: str | None = None) -> list[str]:
     """Plain sentences about what the corrections made since change in an older run's stored figures, decided from what it stored; for a
     run of an earlier engine that none of them touches, one line naming its engine. `engine`: the version kept beside the run, for
@@ -1842,7 +2029,7 @@ def _run_reasons(result: dict, engine: str | None = None) -> list[tuple[str, str
         return []
     made = (result.get("meta") or {}).get("engine_version") if isinstance(result.get("meta"), dict) else None
     made = made or engine
-    said = [("affected", x) for x in _run_figures(result) + _run_stops(result, made)]
+    said = [("affected", x) for x in _run_figures(result) + _run_stops(result, made) + _run_strikes(result, made)]
     if not said and made and _v(made) < _v(current()):
         said = [("older", _made_by(made, current()))]
     return said

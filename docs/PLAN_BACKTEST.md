@@ -175,9 +175,12 @@ each reason with its count and up to five example dates, and a check fails when 
 | the chosen contract had not traded in the five minutes before the entry | intraday trades: the contract the strike rule chose has no trade in the five minutes before the entry |
 | the exit time is outside the regular session on the exit session (said in another zone, it is a different New York time in part of the year) | an exit time said in a zone whose clocks do not move with New York's (Arizona, Hawaii, or a zone that changes its clocks on other dates, such as London), on the sessions where it falls outside 09:30 to 16:00 New York time |
 | the exit time is not after the entry time on that session | |
-| the position would still be open when the stored option prices end (date) | |
+| the position would (or could) still be open when the stored option prices end (date) | "could" where the leg takes the nearest of several expirations and the stored ones do not show which. A position whose option ends inside the stored prices is a trade (V14) |
 | two of the plan's entry times fall on the same minute of that session | |
 | no contract with that expiration | an `exact` pick whose day is not a trading day (a weekend, a holiday Friday), on either source: the calendar decided it, not what was downloaded, so the note about sessions the store does not hold leaves it out; also any other moment for which the engine finds no contract of the expiration and the index does not say why |
+| the strike the plan asks for is further out than any strike in this session's prices | end-of-day quotes and modeled prices: these hold the whole chain, so past its last strike there is nothing to trade. Until V14 the last strike was taken for it |
+| the legs' last recorded trades together give a price no order could have had: at that price the position could not lose, or could not earn back what it costs | two or more legs priced from trades some minutes apart (V14). Up to 8% a year of interest until the expiration is allowed for, so an ordinary collar passes |
+| one unit had almost nothing at risk at the entry's prices, so no number of units follows from the plan's budget | a size worked out from the risk of one unit (V14) |
 | the strike the plan asks for lies outside the strikes stored for this session (never downloaded: it is not known whether it traded) | intraday trades: the strike the rule asks for (at the money, or so many strikes from it) lies beyond the band of strikes in the store's index for that session and expiration (section 5, strikes). A gap of the store, not a fact of the market: the band is downloaded around one price, so these are often the sessions that moved most. Counted in `coverage.entries_strike_not_stored`, said in the coverage check, a note and the headline (V13) |
 | the strike the plan asks for falls in a gap of the strikes stored for this session (no stored strike within half their usual spacing, or a count of strikes across the gap): a nearer strike may exist that is not stored, so no trade was taken rather than a different contract | intraday trades: the strike lies INSIDE the band of stored strikes, in a hole of the ladder (section 5, strikes). Whether a nearer strike exists is not known from the store: it may never have been downloaded, or it may not exist on a ladder that mixes spacings, so the words say "may". Counted with the row above in `coverage.entries_strike_not_stored`, and said apart from it in the coverage check, a note and the headline (V13, fix 4) |
 | no strike near enough | a dollar offset to a strike that is not listed (section 5) |
@@ -227,12 +230,17 @@ chosen must have a usable recorded price at the moment (section 6), and a sold l
 | `atm` | the listed strike nearest the underlying's price at the entry |
 | `atm` with `points` p | the at-the-money strike plus p dollars |
 | `atm` with `strikes` n | n listed strikes above it (below for negative n) |
-| `delta` | the contract whose delta, in size, is nearest; where the stored data gives no delta it is worked out from the recorded price |
+| `delta` | the contract whose delta, in size, is nearest; where the stored data gives no delta it is worked out from the recorded price. No trade where a listed strike without a recent trade, or one that may be listed and is not stored, could be nearer (V14) |
 | `percent_otm` p | the listed strike nearest `S * (1 + p / 100)` for a call, `S * (1 - p / 100)` for a put, `S` the underlying's price at the entry |
 | `from_leg` with `points` p | the other leg's strike plus p dollars (0 is the same strike) |
 | `from_leg` with `strikes` n | n listed strikes from the other leg's strike |
 | `fixed` | the listed strike nearest that number |
-| `premium` | the contract whose recorded price is nearest that many dollars a share |
+| `premium` | the contract whose recorded price is nearest that many dollars a share, under the same condition as `delta` |
+
+**Only what was known at the entry's own minute (V14).** The store keeps the moment at which each contract was first asked for. A strike
+downloaded because of a later question about the same day (a 13:15 entry, say) is not offered to an entry of 10:00: nobody at 10:00 could
+have known where the price would go. Contracts stored before V14 carry no such moment and stay eligible all day; the result counts the
+trades that rest on one. The order in which questions are asked changes no result.
 
 The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken in place of the one asked for.
 
@@ -250,7 +258,8 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   same words whether or not other contracts of that expiration had traded then.
 - A hole in the listed strikes is never filled (V13, review E1). The index of a session can skip strikes inside its range
   (a second download band, $5 strikes beyond a $1 band: SPY 2025-04-10 lists the calls 490 to 496, then 524 to 566).
-  The usual spacing of a ladder is the median distance between its neighbouring listed strikes. The underlying's price
+  The usual spacing of a ladder is the median distance between its neighbouring listed strikes, and near the money, for SPY, QQQ and IWM,
+  the exchange's own (next point). The underlying's price
   for `atm`, the target of a `percent_otm`, and a `fixed` strike each need a listed strike within half that spacing, and
   `strikes` n (from the money or from another leg) may not count across two neighbours further apart than that spacing.
   Otherwise the moment gives no trade, with the reason "falls in a gap of the strikes stored for this session ... a nearer
@@ -262,12 +271,12 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   that does not exist. The engine cannot tell the two apart, and trading the neighbour would put a different contract in
   the result under the plan's name; skipping the moment leaves it out and says so. So the reason says that a nearer
   strike MAY exist that is not stored, never that it was never downloaded.
-- Its known false refusal: on a ladder that mixes spacings the median can call a strike missing that is in fact the
-  listed one. IWM on 2024-03-01 (0DTE puts) lists 197 to 200 by $0.50, then 201, 202, 202.5, 203, 204, 205 and on to
-  207.5: the median spacing is $0.50, so at IWM 204.43 the 204 put (0.43 away, more than 0.25) is refused although the
-  pattern above 200 ($1 strikes and $2.50 multiples) suggests that no 204.5 exists. That moment is skipped, never traded
-  at another strike. A rule that also looks at the neighbouring gaps would accept this case but would again accept a
-  wrong one ("fixed 688" traded at 690 on SPY 2026-11-20, whose $5 rungs are 685/690/695), so the median rule stays.
+- **Near the money the exchange's own step is used (V14).** For SPY, QQQ and IWM, within 3% of the share's price and up to a week from
+  the expiration, every whole dollar is listed. So a whole dollar missing there is a hole however thin the stored ladder is: with 547 and 550
+  stored alone the median is three dollars, and 550 used to pass for "at the money" with SPY at 548.69 (2025-03-31). Such a moment is now
+  no trade. The other way round, a run of neighbouring whole dollars with no half dollar around it counts as complete although the same
+  ladder lists half dollars elsewhere: IWM on 2024-03-01 lists 197 to 200 by $0.50, then whole dollars and multiples of $2.50, and at
+  204.43 the 204 put, which V13 refused, is bought. Further out, for longer expirations and for every other symbol, the median rule holds.
 
 ## 6. The price of a fill
 
@@ -309,7 +318,8 @@ keeps each trade's premium at recorded prices (`entry_rec_cash`, `trigger_premiu
   binary arithmetic).
 - `multiple` m: the position's price at m times its entry price; the same as `percent` `|m - 1| * 100`.
 - `dollars` x: the gain (or loss) reaches x dollars per unit.
-- On intraday prices they are looked at once a minute, and only at a minute when every open leg has a usable recorded
+- On intraday prices they are looked at once a minute, also in a minute in which the share itself did not trade (V14; before, such a minute
+  was passed over and a target reached in it was not carried out), and only at a minute when every open leg has a usable recorded
   price. On end-of-day quotes, once a session at the close. A price can pass through a stop between two looks, and the
   loss is then larger than the stop.
 - **A target or stop that waits for a leg with no recent trade is reported as late.** A target or stop is carried out only at
@@ -361,7 +371,8 @@ since 7.2.3) would open the position the other way, or for nothing, is not trade
 Every trade is checked again after the run.
 
 **The underlying** (`underlying_up`, `underlying_down`): the position is closed when the underlying has risen (fallen) by
-at least that many percent from its price at the entry. It is looked at once a minute.
+at least that many percent from its price at the entry. It is looked at once a minute. A move met exactly is met: 100.00 to 100.50 is half a
+percent (V14).
 
 **Time:**
 
@@ -436,6 +447,7 @@ end-of-day quotes and modeled prices no trade print is used: a leg carries no pr
 | `delayed` | later than T at newly recorded trades, or on a later session than it was decided on |
 | `settlement` | by expiration settlement, including after an exit that was decided and found no recent trade before the leg's last session closed |
 | `unavailable` | not at all: no exit price exists (the `_unresolved` list) |
+| `reach_not_recorded` | by a target or stop of a result made before engine 7.2.3, whose record does not say when the level was reached: it is not called "on time" (V14) |
 
 When the legs end in different ways, the kind is the first that applies in this order: unavailable, settlement, delayed,
 older_trade, on_time. A leg settled at its own expiration on a session BEFORE the one on which a rule decided to close the rest
@@ -485,7 +497,13 @@ A trade still open when the stored prices end fails a check (section 10); such m
   The record's `dividends_left_out` block counts the trades and ex-dates concerned and the dollars left out, from the
   store's corporate actions, and a note says it (V13). A covered call held over an ex-date is understated by about that
   amount.
-- For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined.
+  Where the store does not hold the dividends of the days the shares were held, the record says that they are not known, and why, and never
+  that there were none (V14).
+- For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined. A position closed "at the close" of
+  its expiration day sells its shares at the last minute's price and settles its options at the official close, a few cents away: it can lose
+  that little more than its maximum, and the result says so.
+- **Splits.** Every question about a period with a split uses the shares of each day, for the share's price, the strikes and the settlement
+  alike, and the check allows for the split by its own means (V14). A position held across the split itself is withheld.
 
 Shares held through many trades, with calls sold against them, are tested as the calls alone; the figure
 `underlying_change_per_100_shares` is what 100 shares held over the period did.
@@ -593,7 +611,8 @@ Then, in order:
 The audit checks every trade against the plan, but it reads stored option prices for at most 200 trades spread evenly
 over the period (all of them when there are fewer), and for none when the prices are theoretical. A strike that needs
 the listed chain is checked on those sampled trades; a strike set in dollars from another leg is checked on every
-trade; a strike set by delta on intraday prices cannot be checked (no delta is stored). The listed expirations are
+trade; for a strike set by delta or by price on intraday prices the check works out the delta from the recorded prices itself, and
+looks for a nearer strike that had not traded or is not stored (V14); a modeled strike is held against the share's stored price. The listed expirations are
 read for every trade on recorded intraday prices, for the sampled trades on end-of-day prices, and for none on
 theoretical prices; an expiration whose pick is `exact` (the default for every rule but `days` above 7) needs no
 listed expirations and is checked on every trade. An item a check could not look at
@@ -609,7 +628,7 @@ is listed in its detail as "not checkable", never counted as passed.
   `{"trades": 274, "prices_read_for": 200, "prices": "recorded", "strikes_checked": 200, "expirations_checked": 200}`:
   for how many of the trades the stored option prices were read (`"theoretical"`, and none read, when the prices are
   a model's), and on how many the strikes and the listed expirations were checked. The last two count a trade only
-  when every one of its legs was checked, so a trade with one leg set by delta on intraday prices is not counted.
+  when every one of its legs was checked, so a trade with a leg that could not be is not counted.
 - **empty**: every check passed and there is no trade. The headline says that no session met the conditions, or that
   every moment was skipped and the most common reason. When there was no entry moment to trade, nothing was compiled,
   run or audited, and the result's `check.method` says so.

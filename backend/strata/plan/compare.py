@@ -286,7 +286,8 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
             comm += q * commission_per_contract
         exit_cash += sign * q * mult * f_out
         before += sign * q * mult * (p_out - p_in)
-    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": entry_cash + exit_cash - comm,
+    pnl = entry_cash + exit_cash - comm
+    return {"n": t.get("id"), "date": t.get("entry_date"), "position": t.get("strategy"), "pnl": 0.0 if abs(pnl) < 1e-9 else pnl,  # cash that comes out even is no gain
             "before_costs": before, "commissions": comm, "slippage": slip}
 
 

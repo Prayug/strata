@@ -292,7 +292,7 @@ def _reason(text: str) -> str:
         return words
     for part, words in ((NO_MOMENT, "early close, no such entry time"), ("closes early", "early close, no such exit time"), ("outside the strikes stored", "strike not in your data"),
                         ("gap of the strikes stored", "strike may be missing from your data"), ("had not traded", "the option had not traded yet"), ("no recorded", "no recorded trade near the time"),
-                        ("would still be open when the stored", "your data ends before it could close")):
+                        ("still be open when the stored", "your data ends before it could close"), ("further out than any strike", "no strike that far out was quoted")):
         if part in t:
             return words
     return t if len(t) <= 60 else t[:59].rsplit(" ", 1)[0] + "\u2026"

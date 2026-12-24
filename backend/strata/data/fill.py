@@ -152,7 +152,7 @@ def needed_pairs(record: dict, index: Any = None) -> list[Pair]:
 
 
 def moments_asked(record: dict) -> dict[Pair, int | None]:
-    """{pair: when the record's trades first needed it} (store.INDEX_SCHEMA `asked_ts`): the entry's second on the session the
+    """{pair: when the record's trades first needed it} (store.ASKED_SCHEMA): the entry's second on the session the
     trade was opened, the open on the later sessions, where it was already held. A pair fetched for a trade opened at 13:15 is
     then never offered to an entry of 10:00 on the same day."""
     from strata.data.store import first_asked
