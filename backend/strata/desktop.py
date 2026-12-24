@@ -404,7 +404,7 @@ def where() -> dict:
 
 def unusable(data: Path) -> dict:
     """What an answer says instead of ok when the library in this folder cannot be opened, or must not be without its owner's word: the
-    disk is full or can only be read, or its database is missing. {} when there is nothing to say. Nothing is written."""
+    disk is full or can only be read, or its database is missing. {} when there is nothing to say. Nothing is changed."""
     from strata.core import disk
     why = disk.refuses(data)
     if why:
@@ -479,7 +479,7 @@ def _is_library(p: Path) -> bool:
 
 def folder(path: str) -> dict:
     """What a folder chosen for the data holds: "library" (used as it is), "empty" (asked about first) or "other" (refused, and why).
-    Nothing is written."""
+    Nothing is changed."""
     from strata.core import disk
     p = Path(path).expanduser().resolve()
 

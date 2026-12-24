@@ -106,7 +106,10 @@ class _Opened:
         shown = self.root.replace(str(Path.home()), "~", 1) if self.root.startswith(str(Path.home()) + os.sep) else self.root
         parts = Path(self.root).parts
         do = f"connect the disk {parts[2]} again" if len(parts) > 2 and parts[1] == "Volumes" else "put it back, or connect the disk it is on"
-        return f"Strata's data folder {shown} is not there any more: {do}" + (", and Strata continues by itself." if self.back else ".")
+        then = ", and Strata continues by itself." if self.back else "."
+        if os.path.basename(self.sign) == "app.db" and any(os.path.isdir(os.path.join(self.root, x)) for x in ("market", "plan_results", "results")):
+            return f"The file app.db is not in Strata's data folder {shown} any more: put it back{then}"  # the rest of the library is where it was
+        return f"Strata's data folder {shown} is not there any more: {do}{then}"
 
 
 _opened: _Opened | None = None

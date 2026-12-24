@@ -28,16 +28,28 @@ TITLE = {"full": "The disk is full", "read_only": "Strata's data folder can only
 
 def refuses(folder: Path | str, sure: bool = False) -> str:
     """Why nothing can be written in this folder now: "full", "read_only", "forbidden", or "". A small file is written, and removed,
-    only when there is little room, or when something has failed already (`sure`)."""
+    only when there is little room, when the folder is said not to be writable (some network disks say so wrongly), or when something
+    has failed already (`sure`)."""
     folder = Path(folder)
     try:
-        if any(not os.access(p, os.W_OK) for p in (folder, *(folder / n for n in OWN)) if p.exists()):
-            return "read_only" if hasattr(os, "statvfs") and os.statvfs(folder).f_flag & os.ST_RDONLY else "forbidden"
-        if sure or shutil.disk_usage(folder).free < LITTLE:
+        if not folder.exists():
+            return ""
+        if not os.access(folder, os.W_OK):
+            _try(folder)
+        elif any(p.exists() and not os.access(p, os.W_OK) for p in (folder / n for n in OWN)):
+            return _rights(folder)
+        elif sure or shutil.disk_usage(folder).free < LITTLE:
             _try(folder)
     except OSError as e:
-        return _SAYS.get(e.errno) or ("forbidden" if e.errno in (errno.EACCES, errno.EPERM) else "")
+        return _SAYS.get(e.errno) or (_rights(folder) if e.errno in (errno.EACCES, errno.EPERM) else "")
     return ""
+
+
+def _rights(folder: Path) -> str:
+    try:
+        return "read_only" if hasattr(os, "statvfs") and os.statvfs(folder).f_flag & os.ST_RDONLY else "forbidden"
+    except OSError:
+        return "forbidden"
 
 
 def _try(folder: Path) -> None:

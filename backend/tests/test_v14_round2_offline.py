@@ -92,6 +92,27 @@ def test_a_library_that_cannot_be_written_is_not_opened_and_the_window_can_say_w
     assert "then choose Try Again. Or choose another data folder. Nothing was changed." in w["error"] and _files(data) == before
 
 
+def test_a_network_disk_that_is_wrong_about_rights_is_used_when_it_can_be_written(tmp_path, monkeypatch):
+    """Such a disk may answer "not writable" for a folder in which writing works: only a file that could not be written counts."""
+    _library(tmp_path / "library")
+    before = _files(tmp_path / "library")
+    monkeypatch.setattr(os, "access", lambda *a, **k: False)
+    assert disk.refuses(tmp_path / "library") == "" and _files(tmp_path / "library") == before
+
+
+def test_a_database_moved_away_under_a_running_server_is_said_to_be_the_file(server, library):  # noqa: F811
+    """Its folder is where it was: "the data folder is not there any more" was not true. Nothing is made in its place."""
+    server.get("/api/backtests").raise_for_status()
+    (library / "plan_results").mkdir(exist_ok=True)
+    aside = library.parent / "app.db"
+    (library / "app.db").rename(aside)
+    assert _until(lambda: server.get("/api/backtests").status_code == 503, 10)
+    assert server.get("/api/backtests").json()["detail"] == f"The file app.db is not in Strata's data folder {library} any more: put it back, and Strata continues by itself."
+    assert not (library / "app.db").exists()
+    aside.rename(library / "app.db")
+    assert _until(lambda: server.get("/api/backtests").status_code == 200, 10), "it goes on by itself"
+
+
 def test_one_locked_file_of_the_library_is_enough(usual):  # noqa: F811
     home, data = usual
     _library(data)
