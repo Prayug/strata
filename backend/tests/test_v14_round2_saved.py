@@ -137,6 +137,20 @@ def test_the_same_futures_plan_on_the_same_bars_is_handed_back_whatever_its_kind
     assert len(list(futures.results.root.glob("*.head.json"))) == len(plans)
 
 
+def test_a_study_beside_another_instrument_says_when_that_one_s_bars_were_stored_for_more_of_its_dates(futures):
+    """NQ has five trade dates and ES the first four: the study uses four. The ES bars of the fifth put it into the same study."""
+    beside = {"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "measure": {"type": "relationship", "other": "ES"}}
+    put_bars(futures.store, "ESZ2026", "5m", _bars(4))
+    first, was = ask(futures, beside)
+    assert stale_now(futures, first["result_id"]) is None
+    put_bars(futures.store, "ESZ2026", "5m", _bars(6))
+    said = stale_now(futures, first["result_id"])
+    now, is_ = ask(futures, beside)
+    assert (was["trade_dates"]["used"], is_["trade_dates"]["used"]) == (4, 5) and now["result_id"] != first["result_id"]
+    assert said["level"] == "data" and "ESZ2026" in said["reasons"][0], said
+    assert stale_now(futures, now["result_id"]) is None
+
+
 def test_bars_stored_while_a_futures_plan_is_calculated_are_part_of_its_answer(futures):
     run, wrote = futures.runner.run, []
 

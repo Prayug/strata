@@ -1603,7 +1603,8 @@ def _futures_parts(rec: dict) -> list[dict]:
     from strata.data.store import DatasetKey
     volumes = ((_plan(rec).get("series") or {}).get("roll") or {}).get("type") == "volume"
     return [{"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
-             **({} if volumes and x["for"] == "plan" else {"from": days[0], "to": days[-1]})} for x in rec.get("bars_read") or [] if (days := _days_read(rec, x))]
+             **({} if volumes and x["for"] == "plan" else dict(zip(("from", "to"), _covered(rec))) if x["for"] == "other" else {"from": days[0], "to": days[-1]})}
+            for x in rec.get("bars_read") or [] if (days := _days_read(rec, x))]  # the other instrument's: also a date it had no bars for then puts one more into the figures
 
 
 def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
