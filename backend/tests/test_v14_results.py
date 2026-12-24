@@ -1188,3 +1188,57 @@ def test_a_stored_range_from_blocks_of_weeks_is_told_that_it_was_too_narrow(tmp_
     assert got["level"] == "affected" and RANGE_SAID in got["reasons"]
     for x in (one, few):
         assert stale_now(tk, x["result_id"])["level"] == "older" and RANGE_SAID not in stale_now(tk, x["result_id"])["reasons"]
+
+
+# ----------------------------------------------------------------------------- a futures plan changed on its page (A15)
+def test_a_futures_plan_changed_on_its_page_is_linked_to_the_result_it_came_from(tmp_path, monkeypatch):
+    from tests.test_v13_futures_plan_tools import BT, ST
+    tk, _ = _futures_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    web = page(monkeypatch, tk)
+    for plan, changed in ((ST, {**ST, "measure": {**ST["measure"], "target": 40}}), (BT, {**BT, "exits": {**BT["exits"], "stop": 30}})):
+        said = ["a level (points): 50 \u2192 40"]
+        first = run_from(web, plan, "How often does it get there first?")
+        kept = L.record(first)
+        second = run_from(web, changed, "How often does it get there first?", run_again_from=first, changes=said)
+        assert second != first
+        origin = L.record(second)["origin"]
+        assert (origin["run_again_from"], origin["changes"], origin["by"]) == (first, said, "page")
+        assert L.result_view(second)["neighbours"]["run_again_from"]["ref"] == f"result:{first}" and L.result_view(second)["changes"] == said
+        assert [e["ref"] for e in L.result_view(first)["neighbours"]["run_again_as"]] == [f"result:{second}"]
+        assert L.record(first) == kept, "the result it came from is not changed"
+        # the same change once more gives the stored result, and notes beside it where it was asked from
+        r = web.post("/api/plan/run", json={"plan": changed, "question": "Again?", "run_again_from": first, "changes": said}).json()
+        assert r["result_id"] == second and r["reused"] is True and "not_linked" not in r
+        assert L.result_view(second)["asked_again"][-1]["changes"] == said
+
+
+def test_a_run_that_could_not_be_linked_says_why(tmp_path, monkeypatch, kit):
+    from tests.test_v13_futures_plan_tools import ST
+    futures, _ = _futures_kit(tmp_path / "futures")
+    of_study = kit.call("run_study", {"plan": PLAN})["result_id"]
+    of_futures = futures.call("run_study", {"plan": ST})["result_id"]
+    for other, home, rid in ((futures, kit, of_study), (kit, futures, of_futures)):  # each kit holds the other's result too
+        rec = home.results.load(rid)
+        other.results.create(rid, rec, {"result_id": rid, "kind": rec["kind"], **({"asset_class": rec["asset_class"]} if rec.get("asset_class") else {})})
+    for tk, plan, source, why in ((futures, ST, of_study, "that stored result is a study, not a futures study"),
+                                  (kit, PLAN, of_futures, "that stored result is a futures study, not a study"),
+                                  (futures, ST, "abcdefabcdef", "no stored result has that id"),
+                                  (kit, PLAN, "not an id", "no stored result has that id")):
+        web = page(monkeypatch, tk)
+        r = web.post("/api/plan/run", json={"plan": {**plan, "assumptions": [source]}, "question": "q", "run_again_from": source, "changes": ["x"]})
+        assert r.status_code == 200 and why in r.json()["not_linked"], (why, r.text[:300])
+        origin = tk.results.load(r.json()["result_id"])["origin"]
+        assert "run_again_from" not in origin and "changes" not in origin
+
+
+def test_a_link_stored_between_a_futures_study_and_a_study_is_not_drawn(tmp_path, monkeypatch, kit):
+    from tests.test_v13_futures_plan_tools import ST
+    futures, _ = _futures_kit(tmp_path / "futures")
+    of_study = kit.call("run_study", {"plan": PLAN})["result_id"]
+    rec = futures.results.load(futures.call("run_study", {"plan": ST})["result_id"])
+    rid = rec["result_id"]
+    origin = {**rec["origin"], "run_again_from": of_study}
+    kit.results.create(rid, {**rec, "origin": origin}, {"result_id": rid, "kind": rec["kind"], "asset_class": "future", "created": rec["created"], "status": "confirmed", "origin": origin})
+    L.clear_cache()
+    assert L.result_view(rid)["neighbours"]["run_again_from"] is None and L.result_view(of_study)["neighbours"]["run_again_as"] == []

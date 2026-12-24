@@ -298,7 +298,7 @@ def _result_entry(h: dict) -> dict:
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
-            "_plan_kind": str(h.get("kind") or "")}
+            "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
 
 def _title_of(rid: str, h: dict) -> str:
