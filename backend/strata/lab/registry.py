@@ -6,7 +6,9 @@ One folder holds everything a research program did:
                       counts, metrics, fingerprints, time). Lines are chained: each carries the hash of the line before
                       it, so a removed or edited line is found by `verify()`. Nothing here is ever rewritten.
   vectors/*.npy       the per-session vectors of those evaluations ([2, sessions] float32: net return, and net return in
-                      excess of the unconditional drift), which the family-wise bootstrap needs
+                      excess of the unconditional drift; an options plan's are dollars of the trades entered, and its second row
+                      is NaN: no benchmark is recorded for it), which the family-wise bootstrap needs
+  vectors/dates-*.json  the session dates a vector's values belong to (evidence version 15), named by the row (`vector.dates`)
   candidates.jsonl    candidates put forward for validation (at most 3 per family), and their freezing
   access.jsonl        every request to evaluate validation or holdout, allowed or refused
   grids.jsonl         the parameter grids that were run (needed to find a configuration's neighbours)
@@ -63,10 +65,37 @@ def skeleton(spec: dict) -> str:
 
 def same_trades(a: np.ndarray, b: np.ndarray) -> bool:
     """Two per-session vectors with the same trade sessions and the same values (within 1e-6 bp): the same strategy on the
-    evidence, whatever its spec says."""
+    evidence, whatever its spec says. Two vectors without a single result other than 0 (two options plans that never traded, as older rows
+    hold them) say nothing about each other. Give the net vectors as `Registry.trade_vector` reads them."""
     a, b = np.asarray(a, float), np.asarray(b, float)
-    return a.shape == b.shape and bool(np.isfinite(a).any()) and np.array_equal(np.isfinite(a), np.isfinite(b)) \
+    return a.shape == b.shape and bool(np.nan_to_num(a).any()) and np.array_equal(np.isfinite(a), np.isfinite(b)) \
         and bool(np.allclose(np.nan_to_num(a), np.nan_to_num(b), rtol=0, atol=1e-6))
+
+
+def unit_of(row: dict) -> str:
+    """"usd" for an options plan, whose vector is the net dollars of the trades entered each session, "bp" of the amount traded otherwise."""
+    return "usd" if row.get("asset") == "options" or (row.get("spec") or {}).get("kind") == "options_plan" else "bp"
+
+
+# The rule an options row's vector was written by since evidence version 15. Before it a session without a trade was 0, as a trade that
+# made exactly nothing was, and the second row repeated the first under the name of an excess over drift.
+USD15 = "usd15: net dollars of the trades entered each session, NaN when none was entered"
+NOT_SAID = "a session of 0 in this row is a session without a trade or one whose trades made exactly 0: the record of that time does not say which"
+MAX_FAILED_VALIDATIONS = 2  # attempts of a candidate's validation (or of its holdout) that ended without figures, failed or interrupted, before it is refused
+# the protocol versions whose splits and embargo are the same (lab/protocol.py at 215ff2a and 136da7b): their sessions are the same sessions
+SAME_SPLITS = ("aefeaad073ae", "6d8807573a71")
+
+
+def split_rule(fingerprint: str | None) -> str:
+    """Which split rule a protocol fingerprint stands for: the protocols that share their splits and embargo share the sessions of a split."""
+    if fingerprint in SAME_SPLITS or fingerprint == P.fingerprint():
+        return hashlib.sha256(json.dumps([{a: {k: [str(x) for x in v] for k, v in s.items()} for a, s in P.SPLITS.items()}, P.EMBARGO_SESSIONS],
+                                         sort_keys=True).encode()).hexdigest()[:12]
+    return str(fingerprint)
+
+
+def dates_sha(dates: list[str]) -> str:
+    return hashlib.sha256(json.dumps([str(d)[:10] for d in dates]).encode()).hexdigest()[:16]
 
 
 def default_path() -> Path:
@@ -77,15 +106,41 @@ def default_path() -> Path:
 CHAINED = ("registry.jsonl", "candidates.jsonl", "access.jsonl", "grids.jsonl")
 
 
+def normal_spec(spec: dict) -> dict:
+    """The spec as it is hashed: an options plan as given, a pair with each leg laid out (evidence15.pair_spec), a share rule by the evaluator."""
+    if spec.get("kind") == "options_plan":
+        return spec
+    if spec.get("kind") == "pair":
+        from strata.lab.evidence15 import pair_spec
+        return pair_spec(*spec.get("legs", []))
+    from strata.lab.strategy import normalise
+    return normalise(spec)
+
+
 def vector_sha(block: np.ndarray) -> str:
     """The hash of one stored [2, sessions] float32 vector block (its bytes, C order)."""
     return hashlib.sha256(np.ascontiguousarray(block, dtype=np.float32).tobytes()).hexdigest()[:16]
 
 
+def trades_sha(v: np.ndarray) -> str | None:
+    """A hash of the trades of one net vector (`Registry.trade_vector`): which sessions traded and what each came to, to 0.0001. None without a trade."""
+    v = np.asarray(v, float)
+    t = np.isfinite(v)
+    if not t.any():
+        return None
+    return hashlib.sha256(np.packbits(t).tobytes() + np.round(v[t] * 1e4).astype(np.int64).tobytes()).hexdigest()[:16]
+
+
 class Registry:
-    def __init__(self, path: Path | str | None = None):
+    def __init__(self, path: Path | str | None = None, readonly: bool = False, archives: list[Path | str] | tuple = ()):
+        """`readonly`: nothing is written, not even the folder (an old programme record is counted beside a new one, `combined`).
+        `archives`: older records of the same search, read only, whose trials count beside this one's (stats.program_deflated, a finding's
+        `adjustment`): a new registry alone would forget everything tried before it."""
+        self.archives = tuple(Path(a) for a in archives)
         self.path = Path(path) if path is not None else default_path()
-        (self.path / "vectors").mkdir(parents=True, exist_ok=True)
+        self.readonly = readonly
+        if not readonly:
+            (self.path / "vectors").mkdir(parents=True, exist_ok=True)
         self._rows_cache: tuple[int, list[dict]] | None = None
         # a merged program record (merge.py): every team's lines, wrapped, read through as one registry; never written to
         # except by the merge itself
@@ -189,6 +244,8 @@ class Registry:
 
     def _append(self, name: str, rows: list[dict]) -> list[dict]:
         """Append chained lines. Call with the lock held."""
+        if self.readonly:
+            raise P.ProtocolError("This registry was opened to be read only.")
         if self.program is not None and not self._merge_writing:
             raise P.ProtocolError("This is a merged program record (python -m strata.lab merge): it is read, not written. Evaluate in a team's registry and merge again.")
         seq, prev = self._tail(name)
@@ -247,15 +304,36 @@ class Registry:
             if b is None or v["index"] >= len(b) or vector_sha(b[v["index"]]) != v["sha256"]:
                 bad_vec.append(r["id"])
         out["vectors"] = {"checked": sum(1 for r in self.rows() if (r.get("vector") or {}).get("sha256")), "intact": not bad_vec, **({"changed": bad_vec[:50]} if bad_vec else {})}
+        named = {(self._vector_folder(r), r["vector"]["dates"]) for r in self.rows() if (r.get("vector") or {}).get("dates")}
+        if named:
+            bad_dates = sorted(sha for folder, sha in named if (d := self._dates_file(folder, sha)) is None or dates_sha(d) != sha)
+            out["session_dates"] = {"checked": len(named), "intact": not bad_dates, **({"changed": bad_dates[:50]} if bad_dates else {})}
         out["intact"] = all(v["intact"] for v in out.values())
         return out
 
     # ------------------------------------------------------------------ evaluations
-    def record(self, rows: list[dict], vectors: np.ndarray, label: str = "") -> list[dict]:
-        """Write evaluations: `vectors` is [len(rows), 2, sessions]. Returns the rows as stored (with their ids)."""
+    def record(self, rows: list[dict], vectors: np.ndarray, label: str = "", dates: list[str] | None = None) -> list[dict]:
+        """Write evaluations: `vectors` is [len(rows), 2, sessions]. Returns the rows as stored (with their ids). `dates`: the session each
+        column belongs to, kept beside the vectors and named by the rows, so that two evaluations can be laid side by side day by day
+        (stats.align). Without it the dates the caller of the registry knows (`self.dates`, set by the lab) are used, or none are recorded."""
         vectors = np.asarray(vectors, dtype=np.float32)
         if vectors.ndim != 3 or vectors.shape[0] != len(rows):
             raise ValueError("one [2, sessions] vector block per row is required")
+        n = int(vectors.shape[2])
+        if dates is None and rows:
+            known = {(r.get("data_fingerprint"), r.get("split")) for r in rows}
+            look = getattr(self, "dates", None)
+            if len(known) == 1 and callable(look) and unit_of(rows[0]) == "bp":
+                try:
+                    dates = look(str(rows[0].get("data_fingerprint") or ""), str(rows[0].get("split") or ""))
+                except Exception:  # noqa: BLE001 - a calendar that cannot be read names no dates; nothing is lost
+                    dates = None
+            if dates is not None and len(dates) != n:
+                dates = None  # not the sessions of these vectors
+        if dates is not None:
+            dates = [str(d)[:10] for d in dates]
+            if len(dates) != n or dates != sorted(set(dates)):
+                raise ValueError(f"the dates given are not one session per value: {len(dates)} dates for {n} values, each once and in order")
         with self._locked():
             seq, _ = self._tail("registry.jsonl")
             name = f"v{seq + 1:07d}-{len(rows)}.npy"
@@ -263,9 +341,17 @@ class Registry:
             with open(tmp, "wb") as fh:
                 np.save(fh, vectors)
             os.replace(tmp, self.path / "vectors" / name)
+            named = {}
+            if dates is not None:
+                named = {"dates": dates_sha(dates)}
+                f = self.path / "vectors" / f"dates-{named['dates']}.json"
+                if not f.exists():
+                    tmp = f.with_name(f".{f.name}.{os.getpid()}.tmp")
+                    tmp.write_text(json.dumps(dates))
+                    os.replace(tmp, f)
             stamp = _now()
             stored = self._append("registry.jsonl", [{"id": f"e{seq + 1 + i:07d}", "time": stamp, **r, "vector": {"file": name, "index": i, "sessions": int(vectors.shape[2]),
-                                                                                                                  "sha256": vector_sha(vectors[i])}} for i, r in enumerate(rows)])
+                                                                                                                  "sha256": vector_sha(vectors[i]), **named}} for i, r in enumerate(rows)])
         self._rows_cache = None
         return stored
 
@@ -289,14 +375,93 @@ class Registry:
         v = row["vector"]
         return np.load(self.path / "vectors" / v["file"], mmap_mode="r")[v["index"]]
 
+    def _vector_folder(self, row: dict) -> Path:
+        return (self.path / "vectors" / row["vector"]["file"]).parent
+
+    @staticmethod
+    def _dates_file(folder: Path, sha: str) -> list[str] | None:
+        try:
+            return json.loads((folder / f"dates-{sha}.json").read_text())
+        except (OSError, ValueError):
+            return None
+
+    unit_of = staticmethod(unit_of)
+
+    def trade_vector(self, row: dict | str) -> np.ndarray:
+        """[sessions]: the net figure of the trade (or trades) of each session, NaN where the strategy did not trade. An options row written before
+        evidence version 15 holds 0 for a session without a trade; those read NaN here (`NOT_SAID`: a true 0 among them cannot be told apart)."""
+        row = self.get(row) if isinstance(row, str) else row
+        v = np.asarray(self.vector(row)[0], float)
+        if unit_of(row) == "usd" and not str(row.get("vector_rule") or "").startswith("usd15"):
+            v = np.where(v == 0, np.nan, v)
+        return v
+
+    def sessions_of(self, row: dict | str) -> list[str] | None:
+        """The dates of the sessions a row's vector covers, when the record says them: written with the row, or an options plan's period by the
+        exchange calendar, or the lab's calendar of the same data revision. None when it does not, or when their number is not the vector's."""
+        row = self.get(row) if isinstance(row, str) else row
+        v = row.get("vector") or {}
+        n = int(v.get("sessions") or 0)
+        found = None
+        if v.get("dates"):
+            found = self._dates_file(self._vector_folder(row), v["dates"])
+        if found is None and unit_of(row) == "usd" and isinstance(row.get("period"), dict):
+            from datetime import date as _d
+
+            from strata.core import calendar as cal
+            try:
+                found = [d.isoformat() for d in cal.trading_days(_d.fromisoformat(str(row["period"]["start"])[:10]), _d.fromisoformat(str(row["period"]["end"])[:10]))]
+            except (KeyError, ValueError):
+                found = None
+        if found is None and unit_of(row) == "bp" and row.get("data_fingerprint"):
+            look = getattr(self, "dates", None)
+            try:
+                found = look(str(row["data_fingerprint"]), str(row.get("split") or "")) if callable(look) else None
+            except Exception:  # noqa: BLE001 - as above
+                found = None
+        return [str(d)[:10] for d in found] if found and len(found) == n else None
+
+    def provenance(self, row: dict) -> tuple:
+        """What fixes the sessions of a row's vector: two rows alike in it cover the same sessions, in the same order."""
+        return (unit_of(row), str(row.get("split")), str(row.get("data_fingerprint")), canonical(row.get("period")), split_rule(row.get("protocol")),
+                int((row.get("vector") or {}).get("sessions") or 0))
+
     def count(self, family: str | None = None) -> int:
         """Rows: every evaluation, on any split, failed or not. With `family`, the rows of that family."""
         return len(self.rows(family=family))
 
     def trials(self, family: str | None = None) -> int:
         """Trials: distinct configurations evaluated (spec hashes, on any split, failed or not). A configuration evaluated
-        again (a rerun, its full report after a grid row, the same rules tried by two teams in a merged record) is one trial."""
-        return len({r.get("spec_hash") for r in self.rows(family=family)})
+        again (a rerun, its full report after a grid row, the same rules tried by two teams in a merged record) is one trial, and a cost
+        stress of a plan (`variant_of`: the same rules at other costs) is a diagnostic of it, not another."""
+        return len({r.get("spec_hash") for r in self.rows(family=family) if not r.get("variant_of")})
+
+    def renamed(self) -> dict[str, list[str]]:
+        """Configurations evaluated under more than one family name, by spec hash: the same rules under another name are the same trial."""
+        fams: dict[str, set[str]] = {}
+        for r in self.rows():
+            if r.get("spec_hash") and not r.get("variant_of"):
+                fams.setdefault(r["spec_hash"], set()).add(str(r.get("family")))
+        return {h: sorted(f) for h, f in fams.items() if len(f) > 1}
+
+    def twins(self, row: dict | str) -> list[dict]:
+        """The evaluations with figures of the same split under ANOTHER family that are this one again: the same rules (spec hash), or rules spelled
+        differently that made the same trades on the same sessions. Each with `"twin": "same rules" | "same trades"`."""
+        row = self.get(row) if isinstance(row, str) else row
+        n, trades, mine, out = int((row.get("vector") or {}).get("sessions") or 0), (row.get("metrics") or {}).get("trades"), None, []
+        for r in self.rows(split=row.get("split")):
+            if r.get("status") != "ok" or r.get("family") == row.get("family") or r.get("variant_of"):
+                continue
+            if r.get("spec_hash") == row.get("spec_hash"):
+                out.append({**r, "twin": "same rules"})
+            elif trades and (r.get("metrics") or {}).get("trades") == trades and (r.get("vector") or {}).get("sessions") == n and self.provenance(r) == self.provenance(row):
+                try:
+                    mine = self.trade_vector(row) if mine is None else mine
+                    if same_trades(mine, self.trade_vector(r)):
+                        out.append({**r, "twin": "same trades"})
+                except (KeyError, OSError):
+                    continue
+        return out
 
     def families(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -344,7 +509,7 @@ class Registry:
         if not dev_id:
             return None
         try:
-            mine = np.asarray(self.vector(dev_id), float)
+            mine = self.trade_vector(dev_id)
         except (KeyError, OSError):
             return None
         seen = self.holdout_specs() | {x["spec_hash"] for x in self.candidates() if x.get("holdout_seen")}
@@ -352,7 +517,7 @@ class Registry:
             if o["spec_hash"] == c["spec_hash"] or o["spec_hash"] not in seen or not o.get("development_evaluation"):
                 continue
             try:
-                theirs = np.asarray(self.vector(o["development_evaluation"]), float)
+                theirs = self.trade_vector(o["development_evaluation"])
             except (KeyError, OSError):
                 continue
             if same_trades(mine, theirs):
@@ -369,8 +534,7 @@ class Registry:
         holdout of its family was seen has its holdout spent, and so has one that differs only in parameter values from a
         candidate of any family whose holdout was seen (a changed candidate under a new family name is still a changed
         candidate)."""
-        from strata.lab.strategy import normalise
-        spec = normalise(spec) if spec.get("kind") != "options_plan" else spec
+        spec = normal_spec(spec)
         h = spec_hash(spec)
         with self._locked():
             cur = self.candidates(family)
@@ -390,10 +554,10 @@ class Registry:
             dev = [r for r in self.rows(family=family, split="development", spec=h) if r.get("status") == "ok"]
             if not dev:
                 raise P.ProtocolError("A candidate is registered on development evidence: no development evaluation of exactly this configuration is recorded in this family.")
-            mine = np.asarray(self.vector(dev[-1]), float)
+            mine = self.trade_vector(dev[-1])
             for o in self.candidates():
                 try:
-                    theirs = np.asarray(self.vector(o["development_evaluation"]), float) if o.get("development_evaluation") else None
+                    theirs = self.trade_vector(o["development_evaluation"]) if o.get("development_evaluation") else None
                 except (KeyError, OSError):
                     theirs = None
                 if theirs is not None and same_trades(mine, theirs):  # a key the evaluator never reads changes the hash, not the trades
@@ -439,28 +603,43 @@ class Registry:
     def _log_access(self, **row) -> dict:
         return self._append("access.jsonl", [{"time": _now(), "pid": os.getpid(), **row}])[0]
 
-    def authorize(self, split: str, role: str, family: str, shash: str, team: str, token: str | None = None) -> dict | None:
+    def authorize(self, split: str, role: str, family: str, shash: str, team: str, token: str | None = None, variant: str | None = None) -> dict | None:
         """Decide whether this evaluation may run, and write the decision down. Development: always. Validation: only a
         registered candidate. Holdout: never for a research role; for the evaluation officer once per frozen candidate
-        whose holdout is not spent. Raises ProtocolError when refused (the refusal is recorded too)."""
+        whose holdout is not spent. Raises ProtocolError when refused (the refusal is recorded too). `variant`: a diagnostic of the
+        configuration `shash` (its cost stress), allowed as the configuration is and logged as what it is."""
         if role not in P.ROLES:
             raise ValueError(f"unknown role {role!r}: one of {', '.join(P.ROLES)}")
         if split == "development":
             return None
         with self._locked():
             c = self.candidate_of(family, shash)
-            why = None
+            why, note = None, {}
             if split == "holdout" and role != "evaluation_officer":
                 why = "Holdout is not evaluated by a research role."
             elif split == "prospective" and (c is None or not c.get("prospective")):
                 why = "Prospective sessions are evaluated for a candidate registered for paper tracking (leaderboard.register_prospective)."
             elif c is None:
                 why = f"This configuration is not a registered candidate of the family {family!r}: {split} is evaluated for registered candidates only."
+            elif split == "validation":
+                # The first validation evaluation with figures is the one the evidence reads (stats.validation_bh, leaderboard.evidence_from): a second
+                # is a rerun, recorded as such, and cannot replace it. Attempts that ended without figures are limited: a signal that fails when it does
+                # not like what it reads would otherwise be run again until it passes.
+                first = next((r["id"] for r in self.rows(family=family, split="validation", spec=shash) if r.get("status") == "ok"), None)
+                asked = [a for a in self.accesses() if a["split"] == "validation" and a.get("candidate") == c["candidate"] and a["outcome"] == "allowed" and not a.get("variant")]
+                blank = len(asked) - sum(1 for r in self.rows(family=family, split="validation", spec=shash) if r.get("status") == "ok")
+                if first is None and not variant and blank >= MAX_FAILED_VALIDATIONS:
+                    why = (f"The validation of this candidate failed or was interrupted {blank} times without figures: it is not attempted again. "
+                           "A candidate whose validation cannot be completed is Inconclusive.")
+                note = {"attempts_without_figures": blank} if blank else {}
+                if first is not None:
+                    note["repeat_of"] = first
             elif split == "holdout":
                 tok = self.path / "officer.json"
                 done = [a for a in self.accesses() if a["split"] == "holdout" and (a.get("candidate") == c["candidate"] or a.get("spec_hash") == shash)]
                 # an allowed request with no later 'aborted' line, or figures recorded for this spec in any family, spend it
-                spent = sum(1 for a in done if a["outcome"] == "allowed") > sum(1 for a in done if a["outcome"] == "aborted") or shash in self.holdout_specs()
+                lost = sum(1 for a in done if a["outcome"] == "aborted")
+                spent = sum(1 for a in done if a["outcome"] == "allowed") > lost or shash in self.holdout_specs()
                 twin = None if spent else self.holdout_twin(c)
                 heads = [n for n in ("registry.jsonl", "access.jsonl") if self._head_ok(n) is False]
                 if heads:
@@ -475,10 +654,14 @@ class Registry:
                            "its holdout is spent. The best class it can reach is awaiting prospective validation.")
                 elif spent:
                     why = "The holdout of this candidate has already been evaluated once. It is not evaluated again."
+                elif lost >= MAX_FAILED_VALIDATIONS:
+                    why = (f"The holdout evaluation of this candidate failed {lost} times without figures: it is not attempted again. A program that fails when it does not "
+                           "like what it reads could otherwise be run until it passes.")
                 elif twin:
                     why = (f"This candidate's development trades are identical to those of {twin}, whose holdout was already evaluated: it is the same strategy "
                            "spelled differently, and its holdout is spent.")
-            self._log_access(split=split, role=role, team=team, family=family, spec_hash=shash, candidate=(c or {}).get("candidate"), outcome="refused" if why else "allowed", reason=why)
+            extra = {**(note if split == "validation" and c is not None else {}), **({"variant": variant} if variant else {})}
+            self._log_access(split=split, role=role, team=team, family=family, spec_hash=shash, candidate=(c or {}).get("candidate"), outcome="refused" if why else "allowed", reason=why, **extra)
         if why:
             raise P.ProtocolError(why)
         return c
@@ -487,6 +670,56 @@ class Registry:
         """An allowed evaluation failed before it produced a figure: say so, so that the single holdout use is not lost to a crash."""
         with self._locked():
             self._log_access(split=split, role=role, team=team, family=family, spec_hash=shash, candidate=candidate, outcome="aborted", reason=error[:300])
+
+
+def combined(paths: list[Path | str]) -> dict:
+    """What several records hold together, counted without changing any of them: the old programme record beside the registries opened since. A
+    configuration (spec hash) in two records is one configuration, and evaluations with the same trades on the same split are one set of trades,
+    whatever they are called. Nothing is written, not even a folder."""
+    records, specs, trades, seen_in, first_name = [], set(), {}, {}, {}
+    rows_all = ok_all = 0
+    renamed: dict[str, set] = {}
+    for p in paths:
+        reg = Registry(p, readonly=True)
+        if not (reg.path / "registry.jsonl").exists():
+            records.append({"path": str(reg.path), "rows": 0, "configurations": 0, "note": "no evaluation is recorded there"})
+            continue
+        mine: set[str] = set()
+        rows, blocks = reg.rows(), {}
+        ok = 0
+        for r in rows:
+            h = r.get("spec_hash")
+            if h and not r.get("variant_of"):
+                mine.add(h)
+                fam, team = str(r.get("family")), r.get("team_registry")  # a merged record writes a name two teams used as <team>/<name>
+                renamed.setdefault(h, set()).add(fam[len(team) + 1:] if team and fam.startswith(f"{team}/") else fam)
+            if r.get("status") != "ok" or not r.get("vector"):
+                continue
+            ok += 1
+            blocks.setdefault(r["vector"]["file"], []).append(r)
+        for f, rs in blocks.items():  # each vector file is read once
+            try:
+                block = np.load(reg.path / "vectors" / f, mmap_mode="r")
+            except OSError:
+                continue
+            for r in rs:
+                v = np.asarray(block[r["vector"]["index"]][0], float)
+                if unit_of(r) == "usd" and not str(r.get("vector_rule") or "").startswith("usd15"):
+                    v = np.where(v == 0, np.nan, v)
+                t = trades_sha(v)
+                if t is not None and not r.get("variant_of"):
+                    trades.setdefault((unit_of(r), r.get("split"), t), set()).add(r.get("spec_hash"))
+        for h in mine:
+            seen_in.setdefault(h, []).append(str(reg.path))
+        specs |= mine
+        rows_all, ok_all = rows_all + len(rows), ok_all + ok
+        records.append({"path": str(reg.path), "rows": len(rows), "with_figures": ok, "configurations": len(mine), "candidates": len(reg.candidates()),
+                        "holdouts_with_figures": len(reg.holdout_specs()), "merged_program": reg.program is not None})
+    return {"records": records, "rows": rows_all, "with_figures": ok_all, "configurations": len(specs), "configurations_in_more_than_one_record": sum(1 for v in seen_in.values() if len(v) > 1),
+            "configurations_under_more_than_one_family_name": sum(1 for v in renamed.values() if len(v) > 1),
+            "distinct_trades": {s: sum(1 for k in trades if k[1] == s) for s in sorted({k[1] for k in trades})},
+            "configurations_with_the_trades_of_another": sum(len(v) - 1 for v in trades.values() if len(v) > 1),
+            "counting": "a configuration is a distinct spec hash; a rerun of one and a cost stress of a plan add none. Distinct trades: the same sessions and results to 0.0001"}
 
 
 def code_fingerprint() -> dict:

@@ -94,17 +94,23 @@ class Beside(Registry):
         row = self.get(row) if isinstance(row, str) else row
         return self.closed.vector(row) if row.get("team_registry") else super().vector(row)
 
+    def _vector_folder(self, row: dict) -> Path:
+        return self.closed._vector_folder(row) if row.get("team_registry") else super()._vector_folder(row)
+
     # ------------------------------------------------------------------ nearly the same trades
     def _shared(self, a: dict, b: dict) -> tuple[int, int, int] | None:
         """(trades both took, those of `a`, those of `b`) of two development evaluations: one trade a session at most, the same one when it came to
         the same, or when on all the days both traded they went up and down together (`ALIKE`). None when one of them holds no trades to compare, or
-        not the days they belong to."""
+        not the days they belong to, or when one is in dollars (an options plan) and the other in basis points. A day on which neither entered is
+        no trade they share: an options plan of an older record holds 0 there, and is read without it (`Registry.trade_vector`)."""
         key = (a["id"], b["id"])
         if key not in self._common:
             try:
-                x, y = (np.asarray(self.vector(r), float)[0] for r in (a, b))
-                if a.get("data_fingerprint") != b.get("data_fingerprint") or x.shape != y.shape:   # calculated on other prices: laid side by side by the day
-                    days = [self.dates(str(r.get("data_fingerprint") or ""), "development") for r in (a, b)]
+                if self.unit_of(a) != self.unit_of(b):  # dollars of an options plan are not basis points of a share rule
+                    raise LookupError
+                x, y = (self.trade_vector(r) for r in (a, b))  # NaN where nothing was entered: two plans idle on one day did not take the same trade
+                if self.provenance(a) != self.provenance(b):   # calculated on other prices or another period: laid side by side by the day
+                    days = [self.sessions_of(r) for r in (a, b)]
                     if any(d is None or len(d) != len(v) for d, v in zip(days, (x, y))):
                         raise LookupError
                     all_ = {d: i for i, d in enumerate(sorted({*days[0], *days[1]}))}
