@@ -366,6 +366,22 @@ def test_a_few_days_with_more_bars_do_not_make_a_window_whole(tmp_path):
                                                "Write 08:00, use bars of 30 minutes or less, or import bars that begin earlier"}
 
 
+def test_the_times_there_are_are_those_of_the_days_asked(tmp_path):
+    # three weeks of the day session alone, then a week with the hours before it: each week is judged by its own bars
+    early, late = days("2026-11-02", "2026-11-20"), days("2026-11-23", "2026-11-27")
+    win = lambda ds: study({"type": "sessions", "windows": [{"start": "09:00", "end": "16:00"}]}, bar_minutes=30, period={"start": str(ds[0]), "end": str(ds[-1])})  # noqa: E731
+    for name, a, z in (("few whole", early, late), ("few short", late, early)):
+        m = of_bars(tmp_path / name.replace(" ", ""), (30, pl.concat([hourly(a, minutes=30), hourly(z, first="08:00", minutes=30)]).sort("ts")))
+        assert ran(win(z), m)["trade_dates"]["used"] == len(z), name
+        assert list(refused(win(a), m)) == ["measure.windows[0].start"], name
+    # the same for bars that start at half past in some weeks and on the hour in others
+    at = lambda ds: {**AT("10:00"), "exits": {"flat_at": "15:00"}, "period": {"start": str(ds[0]), "end": str(ds[-1])}}  # noqa: E731
+    for name, a, z in (("few on the hour", early, late), ("few at half past", late, early)):
+        m = of_bars(tmp_path / name.replace(" ", ""), (60, pl.concat([hourly(a), hourly(z, first="09:00")]).sort("ts")))
+        assert len(ran(at(z), m)["_trades"]) == len(z), name
+        assert set(refused(at(a), m)) == {"entry.at", "exits.flat_at"}, name
+
+
 def test_a_window_with_a_bar_missing_on_some_days_is_measured_as_before(tmp_path):
     whole = hourly(HALF, first="09:00", minutes=30)
     m = of_bars(tmp_path, (30, clocks(whole, ("09:00", "09:30"), on=HALF[:3])))

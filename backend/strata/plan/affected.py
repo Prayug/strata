@@ -523,14 +523,14 @@ def _futures_off_clock(rec: dict, store=None) -> bool | None:
         ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
         if feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]):
             return None
-    names, made = s.get("contracts") or [s.get("id")], next((m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))), None)
+    names, made = s.get("contracts") or [s.get("id")], [m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))]
     if made:
         asks = "entries" in (p.get("measure") or {})
         due = [x["time"] for x in rec.get("_rows") or [] if asks and x.get("time")] + [t for x in _trades(rec) for t in (x.get("entry_time"), *(f.get("time") for f in x.get("fills") or [] if f.get("reason") == "add")) if t]
         if not due or store is None:
             return None if due else False
         fs = FuturesStore(store)
-        held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res == made]
+        held = [k for k in fs.keys() if k.provider == s.get("provider") and k.symbol in names and k.res in made]
         late = set().union(*(fs.late(k, bar) for k in held))
         return None if not held or any(datetime.fromisoformat(t) in late for t in due) else False
     named = [t for x in (_trades(rec) or rec.get("_rows") or []) for t in (x.get("entry_time"), x.get("time"), x.get("break_time"), x.get("up_break_time"), x.get("down_break_time")) if t]

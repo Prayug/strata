@@ -23,6 +23,7 @@ _FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the sta
 _DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
 _ROLLS: dict[str, tuple] = {}  # FuturesStore.rolls, the same way
 _LATE: dict[str, tuple] = {}   # FuturesStore.late, the same way, by dataset folder and bar size
+_BEGINS: dict[tuple, tuple] = {}  # FuturesStore._begins, the same way, by dataset folder and period
 
 
 def _dtype_of(series_id: str) -> str:
@@ -206,18 +207,34 @@ class FuturesStore:
         return out
 
     def begins(self, ch: dict, bar_minutes: int) -> dict[int, int] | None:
-        """How many bars of the chosen series begin at each minute of the New York day; None where its bars are made here from smaller ones, on the clock."""
+        """How many bars of the chosen series begin at each minute of the New York day, on the dates it is read for; None where its bars are made here from
+        smaller ones, on the clock."""
         if any(T.BAR_SIZES[k.res] != bar_minutes * 60 for k in ch["parts"]):
             return None
         out: dict[int, int] = {}
-        for k in ch["parts"]:
-            for m, n in self.facts(k)["begins"].items():
+        for _, begins in self.begins_of(ch):
+            for m, n in begins.items():
                 out[m] = out.get(m, 0) + n
         return out
 
     def begins_of(self, ch: dict) -> list[tuple[int, dict[int, int]]]:
-        """For each dataset of the chosen series as it is stored: the minutes of its bars, and how many begin at each minute of the New York day."""
-        return [(T.BAR_SIZES[k.res] // 60, self.facts(k)["begins"]) for k in ch["parts"]]
+        """For each dataset of the chosen series as it is stored: the minutes of its bars, and how many begin at each minute of the New York day on the
+        dates it is read for (a file of the day session can be followed by one of the whole day)."""
+        return [(T.BAR_SIZES[k.res] // 60, self._begins(k, ch["dates"][0], ch["dates"][-1]) if ch["dates"] else {}) for k in ch["parts"]]
+
+    def _begins(self, key: DatasetKey, first: date, last: date) -> dict[int, int]:
+        facts = self.facts(key)
+        if not facts["dates"] or (first <= facts["dates"][0] and facts["dates"][-1] <= last):
+            return facts["begins"]
+        base = self.m.dataset_dir(key) / "data"
+        state = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(base.glob("*.parquet")))
+        hit = _BEGINS.get((str(base), first, last))
+        if hit is None or hit[0] != state:
+            hit = state, sessions.begins(self._read_stored(key).filter(sessions.trade_date_expr("ts").is_between(first, last))["ts"])
+            if len(_BEGINS) > 256:
+                _BEGINS.clear()
+            _BEGINS[(str(base), first, last)] = hit
+        return hit[1]
 
     def late(self, key: DatasetKey, minutes: int) -> set[datetime]:
         """The starts of the bars of `minutes` that, made here from this dataset's smaller ones, have no price in their first five minutes. Worked out
