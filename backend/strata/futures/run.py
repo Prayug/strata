@@ -12,7 +12,7 @@ from datetime import date
 
 import numpy as np
 
-from strata.futures import intervals
+from strata.futures import changed, intervals
 from strata.futures import plan as P
 from strata.futures import render as R
 from strata.futures import sessions
@@ -65,10 +65,9 @@ def job(payload: dict, store) -> dict:
                  "period": {"first": first, "last": last}}
     if node.kind == "futures_backtest" and start_given(payload) is not None:
         rec["account_start_given"] = start_given(payload)
-    if node.kind == "futures_study":
-        _study(rec, node, frame, info, spec, fs)
-    else:
-        _backtest(rec, node, frame, info, spec, fs)
+    read = {"plan": info}
+    (_study if node.kind == "futures_study" else _backtest)(rec, node, frame, info, spec, fs, read)
+    rec["bars_read"] = changed.kept(fs, **read)
     rec["seconds"] = {**(rec.get("seconds") or {}), "load": round(t_load, 4), "total": round(time.perf_counter() - t0, 4)}
     return rec
 
@@ -101,11 +100,13 @@ def _finer(node, frame, info, fs) -> tuple[tuple | None, dict]:
                  "words": f"the stored {got[1].bar_seconds // 60}-minute bars were read for this" + (f", except for {' and '.join(without)}, which has none" if without else "")}
 
 
-def _study(rec, node, frame, info, spec, fs) -> None:
+def _study(rec, node, frame, info, spec, fs, read) -> None:
+    """Writes the study into `rec`, and into `read` the other bars it read."""
     from strata.futures import studies
     other = finer = None
     if node.measure.type == "level_break":  # the one study that asks what came after a moment inside a bar
         finer, rec["finer"] = _finer(node, frame, info, fs)
+        read["finer"] = finer[1] if finer else None
     if node.measure.type == "relationship":
         o = node.measure.other.strip()
         dotted = "." in o or any(c.isdigit() for c in o)
@@ -113,7 +114,7 @@ def _study(rec, node, frame, info, spec, fs) -> None:
         root = specs.parse_series(o)["root"] if dotted else o.upper()
         s = T.Series(id=o, provider=node.measure.other_provider) if dotted else T.Series(provider=node.measure.other_provider)
         of, oi, ospec = fs.load_plan(root, s, node.bar_minutes, node.period)
-        other = (of, oi, ospec)
+        other, read["other"] = (of, oi, ospec), oi
         rec["series"]["other"] = {"provider": oi.provider, "id": oi.series_id, "res": oi.res, "kind": oi.kind, "fingerprint": oi.fingerprint,
                                   "first": str(of["trade_date"].min()), "last": str(of["trade_date"].max())}
     try:
@@ -140,9 +141,11 @@ def _study(rec, node, frame, info, spec, fs) -> None:
     rec["notes"] = notes(rec, info, rec["quality"])
 
 
-def _backtest(rec, node, frame, info, spec, fs) -> None:
+def _backtest(rec, node, frame, info, spec, fs, read) -> None:
+    """Writes the backtest into `rec`, and into `read` the other bars it read."""
     from strata.futures import engine
     finer, rec["finer"] = _finer(node, frame, info, fs)
+    read["finer"] = finer[1] if finer else None
     try:
         out = engine.run(frame, info, spec, node, finer)
     except Exception as e:

@@ -165,6 +165,7 @@ class SeriesInfo:
     limitations: tuple[str, ...] = ()    # sentences a result on this frame must carry in its notes
     contracts: tuple[str, ...] = ()      # a built series: the dated contracts joined, in order
     left_out: tuple[str, ...] = ()       # sentences: what else is stored for the dates asked and is not read, and why (V14)
+    read: tuple[tuple[str, str, str, str], ...] = ()  # what the frame was read from: (dataset id, its version then, first and last trade date read)
 
 
 # ----------------------------------------------------------------------------- plan: moments, windows, distances

@@ -20,6 +20,7 @@ from strata.futures import types as T
 
 PROVIDER_ORDER = ("import", "cnbc", "coinbase", "bitstamp", "yahoo", "synthetic")
 _FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the state of its files, what it holds)
+_DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
 
 
 def _dtype_of(series_id: str) -> str:
@@ -74,6 +75,10 @@ def resample(frame: pl.DataFrame, info: T.SeriesInfo, bar_seconds: int) -> tuple
     name = next((k for k, v in T.BAR_SIZES.items() if v == bar_seconds), f"{bar_seconds}s")
     lim = info.limitations + (f"resampled from {info.res} bars",)
     return out, T.SeriesInfo(**{**asdict(info), "res": name, "bar_seconds": bar_seconds, "limitations": lim})
+
+
+def _read(dataset: str, version: str, frame: pl.DataFrame) -> tuple[tuple[str, str, str, str], ...]:
+    return ((dataset, version, str(frame["trade_date"].min()), str(frame["trade_date"].max())),) if frame.height else ()
 
 
 class FuturesStore:
@@ -181,6 +186,26 @@ class FuturesStore:
         _FACTS[str(base)] = (state, out)
         return out
 
+    def days(self, key: DatasetKey) -> dict[str, str]:
+        """A short hash of the bars of each trade date of a stored dataset, a located roll included: equal hashes, equal bars. Worked out once for
+        each state of its files. A result keeps those of the dates it read, so that a later look can say which have changed."""
+        base = self.m.dataset_dir(key) / "data"
+        state = tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(base.glob("*.parquet")))
+        hit = _DAYS.get(str(base))
+        if hit is not None and hit[0] == state:
+            return hit[1]
+        f = self.load(T.SeriesRef(key.provider, key.symbol), key.res)[0]
+        roll = (pl.col("segment") != pl.col("segment").shift(1)).fill_null(False)
+        bars = f.select(pl.col("ts").dt.epoch("us").cast(pl.Float64), *[pl.col(c).cast(pl.Float64).fill_null(float("nan")) for c in (*T.PRICE_COLUMNS, "volume")], roll.cast(pl.Float64)).to_numpy(order="c")
+        out, i = {}, 0
+        for d, n in f.group_by("trade_date", maintain_order=True).len().iter_rows():
+            out[str(d)] = hashlib.sha256(bars[i:i + n].tobytes()).hexdigest()[:8]
+            i += n
+        if len(_DAYS) > 64:
+            _DAYS.clear()
+        _DAYS[str(base)] = (state, out)
+        return out
+
     def series(self, root: str | None = None) -> list[dict]:
         out = []
         for k in self.keys(root):
@@ -233,7 +258,7 @@ class FuturesStore:
         """One stored series at one bar size; start/end are TRADE dates, both included. A provider-rolled series comes back with its
         rolls located (or declared) and `segment` set, over its whole history before the period is cut."""
         key = self._key(ref, res)
-        info = self.info_of(key)
+        info, version = self.info_of(key), self.m.head(key).get("version", "")  # the version before the bars are read: a write meanwhile is seen
         frame = to_frame(self._read_stored(key), info)
         if info.kind == "provider_continuous":
             rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
@@ -243,7 +268,7 @@ class FuturesStore:
             frame = frame.filter(pl.col("trade_date") >= start)
         if end is not None:
             frame = frame.filter(pl.col("trade_date") <= end)
-        return frame, info
+        return frame, T.SeriesInfo(**{**asdict(info), "read": _read(key.id, version, frame)})
 
     def rolls(self, ref: T.SeriesRef, res: str) -> pl.DataFrame:
         key = self._key(ref, res)
@@ -272,7 +297,8 @@ class FuturesStore:
         names = [c for c in spans if size in have[c]]
         parts = [self.load(T.SeriesRef(info.provider, c), have[c][size].res, *spans[c]) for c in names]
         return (pl.concat([f for f, _ in parts]).sort("ts"),
-                T.SeriesInfo(**{**asdict(parts[0][1]), "series_id": info.series_id, "kind": info.kind, "contract": None, "contracts": tuple(names)}))
+                T.SeriesInfo(**{**asdict(parts[0][1]), "series_id": info.series_id, "kind": info.kind, "contract": None, "contracts": tuple(names),
+                                "read": tuple(r for _, i in parts for r in i.read)}))
 
     def fingerprint(self, keys: list[DatasetKey], spec, series: T.Series | None = None) -> str:
         parts = sorted(f"{k.id}:{self.m.head(k).get('version', '')}" for k in keys)
@@ -437,4 +463,8 @@ class FuturesStore:
         frame = frame.filter((pl.col("trade_date") >= ch["dates"][0]) & (pl.col("trade_date") <= ch["dates"][-1]))
         if frame.height == 0:
             raise LookupError(f"no bars of {info.series_id} in the period asked")
-        return frame, info, spec
+        if ch["kind"] == "built_continuous":  # each contract on the dates it is read for; back-adjusted signals read all of them on every date
+            read = tuple(r for f, i in parts for r in _read(*i.read[0][:2], frame if series.adjust != "none" else frame.filter(pl.col("contract") == i.contract)))
+        else:
+            read = _read(*info.read[0][:2], frame)
+        return frame, T.SeriesInfo(**{**asdict(info), "read": read}), spec

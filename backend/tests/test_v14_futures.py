@@ -15,7 +15,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from strata.data.store import MarketStore
-from strata.futures import importers, quality, studies, tools
+from strata.futures import changed, importers, quality, studies, tools
 from strata.futures import run as R
 from strata.futures import types as T
 from strata.futures.store import FuturesStore
@@ -928,3 +928,126 @@ def test_the_command_line_does_not_change_stored_bars_without_being_told(tmp_pat
         assert providers.cli(["import", csv(tmp_path, rows, "a.csv"), "ZZZ"]) == 2 and "no specification for 'ZZZ'" in capsys.readouterr().out
     finally:
         config.override_settings(data_dir=before)
+
+
+# ----------------------------------------------------------------------------- a stored result says when its bars have changed
+def noticed(rec: dict, m: MarketStore) -> dict:
+    return changed.since(json.loads(json.dumps(rec, default=str)), FuturesStore(m))  # as it is read back from its file
+
+
+def test_a_result_says_on_which_trade_dates_its_bars_have_changed_since(tmp_path):
+    m, period = MarketStore(tmp_path / "m"), {"start": "2026-11-02", "end": "2026-11-13"}
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-10-26", "2026-11-13"))
+    r = ran(backtest(period=period), m)
+    assert noticed(r, m) == {"same": True, "dates": [], "words": []}
+    # the same bars imported once more, other trade dates of the series, and other series: nothing that this result read is another now
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-10-26", "2026-10-30"), price=20000.0)
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-16", "2026-11-20"))
+    put(FuturesStore(m), "cnbc", "NQZ2026", days("2026-11-02", "2026-11-13"), price=20000.0)
+    assert noticed(r, m) == {"same": True, "dates": [], "words": []}
+    # two of its ten dates get other prices, and one bar of a third is another by one tick
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-04", "2026-11-05"), price=20500.0)
+    one = flat_bars([date(2026, 11, 10)])[100:101].with_columns(pl.col("close") + 0.25)
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", one, series_kind="contract", adjustment="none", source_stamp="start")
+    got = noticed(r, m)
+    assert got["same"] is False and got["dates"] == ["2026-11-04", "2026-11-05", "2026-11-10"]
+    assert got["words"] == ["The stored bars it was calculated from have changed since, on 3 of its 10 trade dates (2026-11-04, 2026-11-05, 2026-11-10): calculated again, "
+                            "its figures can differ."]
+
+
+def test_dates_stored_since_are_said_only_when_the_plan_would_read_them(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    open_, closed = ran(backtest(), m), ran(backtest(period={"start": "2026-11-02", "end": "2026-11-13"}), m)
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-16", "2026-11-18"))
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-10-30", "2026-10-30"))
+    assert noticed(closed, m)["words"] == [] and noticed(open_, m) == {"same": True, "dates": [], "words": [
+        "Its period has no last date, and 3 trade dates were stored after 2026-11-13, and has no first date, and 1 trade date is stored before 2026-11-02: calculated again, it "
+        "would cover them too."]}
+
+
+def test_the_finer_bars_and_the_other_instrument_of_a_result_are_watched_too(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    fs, dates = FuturesStore(m), days("2026-10-05", "2026-10-30")
+    fine = walk(dates, seed=3)
+    five = fine.group_by_dynamic("ts", every="5m").agg(pl.col("open").first(), pl.col("high").max(), pl.col("low").min(), pl.col("close").last(), pl.col("volume").sum())
+    for res, f in (("5m", five), ("1m", fine)):
+        fs.write_bars("import", "NQZ2026", res, f, series_kind="contract", adjustment="none", source_stamp="start")
+    put(fs, "import", "ESZ2026", dates, price=6000.0)
+    test = ran(backtest(), m)
+    both = ran(study({"type": "relationship", "other": "ES", "window": "rth"}), m)
+    assert [e["for"] for e in test["bars_read"]] == ["plan", "finer"] and [e["for"] for e in both["bars_read"]] == ["plan", "other"]
+    put(fs, "import", "ESZ2026", days("2026-10-07", "2026-10-07"), price=6001.0)
+    assert noticed(both, m)["dates"] == ["2026-10-07"] and noticed(test, m)["same"] is True
+    fs.write_bars("import", "NQZ2026", "1m", fine[5000:5001].with_columns(pl.col("volume") + 1), series_kind="contract", adjustment="none", source_stamp="start")
+    assert len(noticed(test, m)["dates"]) == 1 and noticed(both, m)["dates"] == ["2026-10-07"]
+
+
+def test_a_joined_series_is_watched_on_the_dates_each_contract_was_read_for(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    put(FuturesStore(m), "import", "NQU2026", days("2026-09-01", "2026-09-18"))
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-09-01", "2026-09-30"))
+    r = ran(backtest(period={"start": "2026-09-01", "end": "2026-09-30"}), m)
+    assert [(e["dataset"].split("/")[1], min(e["days"]), max(e["days"])) for e in r["bars_read"]] == [("NQU2026", "2026-09-01", "2026-09-09"), ("NQZ2026", "2026-09-10", "2026-09-30")]
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-09-02", "2026-09-04"), price=20000.0)  # read from the September contract on those dates
+    assert noticed(r, m)["words"] == []
+    put(FuturesStore(m), "import", "NQU2026", days("2026-09-02", "2026-09-04"), price=20000.0)
+    assert noticed(r, m)["dates"] == ["2026-09-02", "2026-09-03", "2026-09-04"]
+
+
+def test_an_older_record_says_that_its_series_changed_and_that_it_cannot_say_where(tmp_path):
+    m = MarketStore(tmp_path / "m")
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    r = ran(backtest(period={"start": "2026-11-02", "end": "2026-11-06"}), m)
+    old = {k: v for k, v in r.items() if k != "bars_read"}  # as V13 wrote it: the fingerprint of the series alone
+    assert noticed(old, m) == {"same": True, "dates": [], "words": []}
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-16", "2026-11-18"))
+    got = noticed(old, m)
+    assert got["same"] is None and len(got["words"]) == 1 and got["words"][0].startswith("The stored bars of this series have changed since. It was made before Strata kept")
+    assert noticed(r, m)["words"] == []  # the new record can say that its own dates did not
+
+
+def test_bars_that_are_gone_or_changed_while_the_result_was_made_are_said(tmp_path):
+    import shutil
+    m = MarketStore(tmp_path / "m")
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    r = ran(backtest(), m)
+    torn = json.loads(json.dumps(r["bars_read"], default=str))
+    torn[0].update(version="read before a write", days=None)
+    assert noticed({**r, "bars_read": torn}, m)["same"] is None
+    shutil.rmtree(m.dataset_dir(FuturesStore(m).keys()[0]))
+    got = noticed(r, m)
+    assert got["same"] is False and got["words"] == ["The bars it read of NQZ2026 (5-minute bars from your import) are no longer stored."]
+
+
+@pytest.fixture
+def kept_results(tmp_path, monkeypatch):
+    """A store and a folder of results of their own, as the application has them: (market store, results folder, save)."""
+    from strata import config
+    from strata.plan import affected, library
+    before = config.get_settings().data_dir
+    config.override_settings(data_dir=tmp_path)
+    monkeypatch.setattr(library, "results_dir", lambda: tmp_path / "plan_results")
+    monkeypatch.setattr(changed, "LOOKED_SECONDS", 0.0)
+    affected.clear()
+    m = MarketStore()
+
+    def save(plan: dict, question: str = "") -> dict:
+        out = tools.run(plan, m, tmp_path / "plan_results", question)
+        assert "error" not in out, out
+        return out["record"]
+    yield m, tmp_path / "plan_results", save
+    config.override_settings(data_dir=before)
+    affected.clear()
+
+
+def test_the_page_of_a_result_says_whether_the_bars_it_read_are_the_ones_stored(kept_results):
+    from strata.futures import web
+    m, _, save = kept_results
+    put(FuturesStore(m), "import", "NQZ2026", DAYS)
+    rid = save(backtest())["result_id"]
+    assert web.result_page(rid)["bars_since"] == {"same": True, "dates": [], "words": []}
+    put(FuturesStore(m), "import", "NQZ2026", DAYS[:1], price=20000.0)
+    got = web.result_page(rid)["bars_since"]
+    assert got["same"] is False and got["dates"] == ["2026-11-02"] and "on 1 of its 10 trade dates (2026-11-02)" in got["words"][0]

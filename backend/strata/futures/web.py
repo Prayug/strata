@@ -14,7 +14,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from strata.data.store import DatasetKey
-from strata.futures import specs
+from strata.futures import changed, specs
 from strata.futures import types as T
 from strata.futures.run import SHORT_HISTORY_DATES
 
@@ -357,11 +357,15 @@ def commit_import(token: str, replace: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------ one stored futures result, for its page
-def _record(rid: str) -> dict:
+def _file(rid: str) -> Path:
     from strata.plan.library import results_dir
+    return results_dir() / f"{rid}.json"
+
+
+def _record(rid: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{12}", rid or ""):
         raise WebError(404, f"{rid!r} is not a result id.")
-    p = results_dir() / f"{rid}.json"
+    p = _file(rid)
     if not p.exists():
         raise WebError(404, f"There is no stored result {rid}.")
     rec = json.loads(p.read_text())
@@ -539,6 +543,7 @@ def result_page(rid: str) -> dict:
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
+    head["bars_since"] = changed.of_file(_file(rid), _fs().m, rec)
     try:
         spec = specs.get(rec.get("symbol") or "")
     except KeyError:
