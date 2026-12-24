@@ -517,3 +517,18 @@ def test_the_exact_sentence_of_a_plan_names_its_weekdays_and_when_a_trading_day_
     r = ran(st, m)
     assert "on Monday trade dates (which begin at 18:00 New York time the evening before)" in r["reading"]
     assert [(x["trade_date"], x["time"]) for x in r["_rows"]] == [("2026-11-02", "2026-11-01T23:30:00Z"), ("2026-11-09", "2026-11-08T23:30:00Z")]
+
+
+def test_a_trade_closed_in_two_parts_is_told_with_both_prices(tmp_path):
+    """Two contracts from 21,000.25 (one step of slippage): the first target 20 points up is touched in the 09:40 bar, the stop 40 points down in the 10:00 bar."""
+    m, ds = MarketStore(tmp_path), days("2026-11-02", "2026-11-06")
+    at = pl.col("ts").dt.convert_time_zone("America/New_York").dt.time()
+    df = flat_bars(ds).with_columns(pl.when(at == time(9, 40)).then(21030.0).otherwise(pl.col("high")).alias("high"), pl.when(at == time(10, 0)).then(20950.0).otherwise(pl.col("low")).alias("low"))
+    FuturesStore(m).write_bars("import", "NQZ2026", "5m", df, series_kind="contract", adjustment="none", source_stamp="start")
+    two = backtest(size={"contracts": 2}, exits={"stop": 40, "targets": [{"distance": 20, "fraction": 0.5}, {"distance": 80, "fraction": 0.5}], "flat_at": "16:00"})
+    row = lambda p: W._trade_row(ran(p, m)["_trades"][0], specs.get("NQ"), ZoneInfo("America/Chicago"))  # noqa: E731
+    t = row(two)
+    assert t["parts"] == [{"reason": "target", "price": 21020.25, "contracts": 1, "time": "2026-11-02T14:45:00Z", "ny": "2026-11-02 09:45"},
+                          {"reason": "stop", "price": 20960.0, "contracts": 1, "time": "2026-11-02T15:05:00Z", "ny": "2026-11-02 10:05"}]
+    assert t["exit_price"] == (21020.25 + 20960.0) / 2
+    assert "parts" not in row(backtest())

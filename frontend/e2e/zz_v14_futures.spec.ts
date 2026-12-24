@@ -122,15 +122,24 @@ test("each end of a range is counted over the days, and a session that is not st
   await expect(page.getByTestId("result-second")).toContainText("Asia and London could not be compared: no complete session of them is stored.");
 });
 
-test("a stop of nothing and an entry in the daily break are refused before anything runs", async ({ page }) => {
+test("a stop of nothing, one that cannot be read or never reached, and an entry in the daily break are refused before anything runs", async ({ page }) => {
   const runs: string[] = [];
   page.on("request", (r) => { if (r.url().endsWith("/api/plan/run")) runs.push(r.url()); });
-  for (const [address, why] of [["/futures?stop=0", /A number above 0/], ["/futures?at=17:30&until=18:30", /17:00|closed|halt|break/i]] as const) {
+  for (const [address, why] of [["/futures?stop=0", /A number above 0/], ["/futures?at=17:30&until=18:30", /17:00|closed|halt|break/i], ["/futures?stop=12,5", /Write 12\.5/],
+    ["/futures?do=break&mins=1470", /from 1 to 390/], ["/futures?do=test&stop=50000", /as far as the price itself/]] as const) {
     await page.goto(address);
     await expect(page.getByTestId("futures-page")).toContainText(why);
     await expect(page.getByTestId("futures-run-go")).toBeDisabled();
   }
   expect(runs).toEqual([]);
+});
+
+test("weekdays are in the question, and an entry in the evening is called by the evening it is made on", async ({ page }) => {
+  await page.goto("/futures?do=test&days=mon");
+  await says(page, "futures-question", "What would 1 NQ contract have made, long at 09:30 on Mondays with a 20-point stop and a 40-point target, flat by 16:00?");
+  await page.goto("/futures?do=test&days=mon&at=18:30");
+  await says(page, "futures-question", "What would 1 NQ contract have made, long at 18:30 on Sunday evenings (Monday’s trading day) with a 20-point stop and a 40-point target, flat by 16:00?");
+  await says(page, "futures-days-note", "Sunday evenings (Monday’s trading day)");
 });
 
 test("a saved test is changed to its micro contract in place, and every contract with prices is offered", async ({ page }) => {
