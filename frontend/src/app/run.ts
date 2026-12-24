@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { queryClient } from "@/lib/api";
 import { post, runPlan } from "./plan/send";
 import { why } from "./why";
-import { WORK_KEY } from "./work";
+import { awaiting } from "./work";
 
 export interface RunAsk { plans: any[]; labels?: string[] | null; question: string; from?: string; changes?: string[] }
 export interface RunDone { href: string; ids: string[]; problems: string[]; reused: boolean }
@@ -49,7 +49,7 @@ export function useRun() {
     busy.current = true;
     const from = here();
     setRunning(key); setRefused(null);
-    void queryClient.invalidateQueries({ queryKey: WORK_KEY });
+    awaiting(true);
     try {
       const done = await runPlans(await ask());
       void queryClient.invalidateQueries({ queryKey: ["v12"] });
@@ -65,7 +65,7 @@ export function useRun() {
     } finally {
       busy.current = false;
       setRunning(null);
-      void queryClient.invalidateQueries({ queryKey: WORK_KEY });
+      awaiting(false);
     }
   }, [nav]);
   return { start, running, error: refused?.words ?? null, at: refused?.at ?? null, clear: () => setRefused(null) };

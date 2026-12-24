@@ -210,6 +210,24 @@ test("change and run again: only the period changes, a new result opens, and eac
   await expect(page.getByTestId("result-lineage")).toBeVisible();
 });
 
+test("a calculation started from a page has its Stop in the sidebar within about a second, although the first look comes before the engine knows of it", async ({ page }) => {
+  let begun = 0, stopped = false;
+  const item = { id: "w1", kind: "study", title: "XYZ: How often it closes above its open", by: "website", status: "running", started: Date.now() / 1000, ended: null, done: 0, total: 1, now: "Reading the days", results: [], href: null, error: null, can_stop: true };
+  await page.route("**/api/work", (r) => r.fulfill({ json: { active: begun && Date.now() - begun > 150 && !stopped ? [item] : [], recent: [], at: Date.now() / 1000 } }));
+  await page.route("**/api/work/w1/stop", (r) => { stopped = true; return r.fulfill({ json: { stopped: true } }); });
+  await page.route("**/api/plan/run", async (r) => { begun = Date.now(); while (!stopped) await new Promise((go) => setTimeout(go, 50)); await r.fulfill({ status: 409, json: { detail: "It was stopped." } }); });
+  await change(page, id.study);
+  await expect(page.getByTestId("run-again-to")).toHaveValue("2024-04-05");
+  await page.getByTestId("run-again-to").fill("2024-04-03");
+  await expect(page.getByTestId("run-again-changes")).toContainText("Everything else stays as it was.");
+  await page.waitForTimeout(700);   // the list has just been asked for: the next regular look is three seconds away
+  await page.getByTestId("run-again-run").click();
+  await expect(page.getByTestId("job-cancel")).toBeVisible({ timeout: 2000 });
+  await page.getByTestId("job-cancel").click();
+  await expect(page.getByTestId("job")).toHaveCount(0);
+  await expect(page.getByTestId("run-again-run")).toBeEnabled();
+});
+
 test("run again with nothing changed gives the stored result back and says so", async ({ page }) => {
   await change(page, id.call);
   await page.getByTestId("run-again-run").click();

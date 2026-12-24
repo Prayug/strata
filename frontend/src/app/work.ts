@@ -11,8 +11,16 @@ export type WorkItem = {
 export type WorkList = { active: WorkItem[]; recent: WorkItem[]; at: number };
 export const WORK_KEY = ["work"];
 
+let awaited = 0;   // calculations this window has asked for and not heard back from
+/** A page asks for a calculation (true), or has its answer (false). Until then the list is asked every second: the first look comes
+    before the engine knows of the run, and its Stop would be missing until the next rare one. */
+export function awaiting(on: boolean): void {
+  awaited += on ? 1 : -1;
+  void queryClient.invalidateQueries({ queryKey: WORK_KEY });
+}
+
 export const useWork = () =>
-  useQuery({ queryKey: WORK_KEY, queryFn: () => api.get<WorkList>("/api/work"), retry: false, refetchInterval: (q) => (q.state.data?.active.length ? 1000 : 4000) });
+  useQuery({ queryKey: WORK_KEY, queryFn: () => api.get<WorkList>("/api/work"), retry: false, refetchInterval: (q) => (awaited > 0 || q.state.data?.active.length ? 1000 : 4000) });
 
 /** Ask for something to stop. The row says "Stopping…" at once; the server's own answer replaces it. */
 export async function stopWork(id: string): Promise<boolean> {
