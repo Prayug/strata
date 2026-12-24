@@ -381,8 +381,10 @@ export interface Turn {
   labels?: Record<string, string>;
 }
 /** What was found of the figures an answer states (ai/figures.py): `sign`, `withheld` name some of `not_found`; `not_checked` was not decided. */
+/** A figure and what the results hold instead: of a limit ("more than 50%") the number itself, of a figure said of the wrong one of two opposites its side. */
+export interface Instead { figure: string; held: string }
 export interface FiguresCheck {
-  checked: number; not_found: string[]; sign?: string[]; withheld?: string[]; not_checked?: string[]; in?: { id: string; figures: string[] }[]; chart?: string;
+  checked: number; not_found: string[]; sign?: string[]; side?: Instead[]; opposite?: Instead[]; withheld?: string[]; not_checked?: string[]; in?: { id: string; figures: string[] }[]; chart?: string;
 }
 export interface Conversation { id: string; title: string; created: string; running: boolean; turns: Turn[] }
 
@@ -538,9 +540,10 @@ export function useConversation(sid: string | undefined, poll = false) {
 }
 
 /** Starts a turn (a new conversation when `conversation` is null); returns at once. `request`: the question's own name; sent again with it
-    after a lost reply, it is the same turn and is not asked twice. */
+    after a lost reply, it is the same turn and is not asked twice. A question that was refused may have been refused because another reader was
+    chosen meanwhile, in another window: who answers is read again. */
 export const askClaudeCode = (text: string, conversation: string | null = null, request?: string) =>
-  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation, request });
+  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation, request }).catch((e) => { void askAgainWhoAnswers(); throw e; });
 
 export const stopConversation = (sid: string) => api.post<{ stopped: boolean }>(`/api/ask/${sid}/stop`);
 

@@ -1,5 +1,5 @@
 /* The small lines of a conversation, in words. */
-import type { FiguresCheck, Usage } from "@/pages/v12/api";
+import type { FiguresCheck, Instead, Usage } from "@/pages/v12/api";
 import { duration, int } from "@/pages/v12/format";
 import type { ShownStep } from "./live";
 
@@ -54,9 +54,6 @@ export function stepState(s: ShownStep): string {
 const RULE = 3;
 const some = (xs: (string | undefined | null)[] | undefined) => (xs ?? []).filter((x): x is string => !!x && !!x.trim());
 
-/** A figure and what the results hold instead: of a limit ("more than 50%") the number itself, of a figure said of the wrong one of two opposites its side. */
-interface Instead { figure: string; held: string }
-export type CheckOfFigures = FiguresCheck & { side?: Instead[]; opposite?: Instead[] };
 const SIDES: Record<string, [string, string]> = {
   won: ["what won", "what lost"], up: ["higher", "lower"], on: ["what went on", "what turned back"], call: ["the calls", "the puts"], long: ["the long side", "the short side"], target: ["the target", "the stop"],
   high: ["the high", "the low"], broke: ["what broke out", "what stayed inside"],
@@ -71,7 +68,7 @@ function sideWords({ figure, held }: Instead): string {
 export interface Checked { ok: string | null; warn: { id: string; text: string }[]; open: string | null }
 /** What the check of an answer's figures found: what stands in a result, what does not, and what it did not look at. It says that a figure
     stands there, with its sign and on its side, never that it is stated of the right thing. */
-export function checkWords(fc: CheckOfFigures | null | undefined, rule: number | undefined): Checked {
+export function checkWords(fc: FiguresCheck | null | undefined, rule: number | undefined): Checked {
   const out: Checked = { ok: null, warn: [], open: null };
   if (!fc) return out;
   const withheld = some(fc.withheld), sign = some(fc.sign).filter((x) => !withheld.includes(x));
