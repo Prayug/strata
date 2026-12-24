@@ -1585,6 +1585,7 @@ def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
     is not doubted when that expiration's stored strikes reach as far from the previous close on the other side too."""
     import polars as pl
     from strata.data.providers.sources import STRIKE_STEP, SourceError, session_strikes
+    from strata.data.store import MarketStore
     rows = [(k, date.fromisoformat(str(t["entry_date"])[:10]), date.fromisoformat(str(l["expiration"])[:10]), str(l.get("right") or "")[:1].upper(), round(float(l["strike"]), 3))
             for k, t in enumerate(opened) for l in t.get("legs") or [] if l.get("kind", "option") == "option" and l.get("expiration")]
     ds = store.option_dataset(plan.symbol, "trade", res="1m")
@@ -1593,14 +1594,21 @@ def entries_not_recorded(plan: S.Backtest, opened: list[dict], store) -> int:
     need = pl.DataFrame(rows, schema={"k": pl.Int64, "date": pl.Date, "expiration": pl.Date, "right": pl.String, "strike": pl.Float64}, orient="row")
     idx = store.option_bar_index(plan.symbol, dataset=ds).with_columns(pl.col("strike").round(3))
     doubt = need.join(idx.filter(pl.col("asked_ts").is_null()).select("date", "expiration", "right", "strike"), on=["date", "expiration", "right", "strike"], how="semi")
+    # most strikes lie within the band around the previous close, whatever the open was: only the others are looked at one by one (before a
+    # split the stored closes are not the prices of the day, so there all of them are)
+    daily, actions = store.read_daily(plan.symbol), store.read_corporate_actions(plan.symbol)
+    split = actions.filter((pl.col("action") == "split") & pl.col("ratio").is_not_null())["ex_date"].max()
+    near = ((pl.col("strike") - pl.col("ref")).abs() <= pl.col("ref") * USUAL_BAND_PCT / 100) & ((pl.col("expiration") - pl.col("date")).dt.total_days() <= USUAL_BAND_DAYS)
+    doubt = (doubt.sort("date").join_asof(daily.select("date", pl.col("close").alias("ref")).sort("date"), on="date", strategy="backward", allow_exact_matches=False)
+             .filter(~(near & (pl.lit(split is None) | (pl.col("date") >= (split or date.min)))).fill_null(False)))
     if doubt.is_empty():
         return 0
     ends = {(d, e): (a, b) for d, e, a, b in idx.join(doubt.select("date", "expiration").unique(), on=["date", "expiration"], how="semi")
             .filter(pl.col("asked_ts").fill_null(0) == 0).group_by("date", "expiration").agg(pl.col("strike").min().alias("a"), pl.col("strike").max().alias("b")).iter_rows()}
-    daily, step, bands = store.read_daily(plan.symbol), STRIKE_STEP.get(plan.symbol, 1.0), {}
-    once = SimpleNamespace(read_daily=lambda _sym: daily, split_factor=store.split_factor)  # the daily history is read once for all the sessions
-    found = set()
-    for k, d, e, _r, strike in doubt.iter_rows():
+    step, bands, found = STRIKE_STEP.get(plan.symbol, 1.0), {}, set()
+    once = SimpleNamespace(read_daily=lambda _sym: daily, read_corporate_actions=lambda _sym: actions)  # each file is read once for all the sessions
+    once.split_factor = lambda sym, d: MarketStore.split_factor(once, sym, d)
+    for k, d, e, _r, strike, _ref in doubt.iter_rows():
         if d not in bands:
             try:
                 lo, hi, info = session_strikes(once, plan.symbol, d, USUAL_BAND_PCT, step)
