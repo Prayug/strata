@@ -91,6 +91,10 @@
 /* the skip link: off screen until a keyboard user reaches it with the first Tab */
 .skip-link { position: fixed; left: 8px; top: -60px; z-index: 80; padding: 6px 12px; border-radius: 2px; background: var(--color-accent); color: #0b0d10; font-size: 13px; text-decoration: none; }
 .skip-link:focus, .skip-link:focus-visible { top: 8px; outline: 2px solid #fff; outline-offset: 1px; }
+/* who has asked the Mac for less motion gets none: nothing here says something by moving only */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
 @keyframes stripes { from { background-position: 0 0; } to { background-position: 24px 0; } }
 .progress-indeterminate { background-image: linear-gradient(90deg, transparent 0, rgba(232,163,61,.5) 50%, transparent 100%); background-size: 24px 100%; animation: stripes 0.8s linear infinite; }
 

@@ -1,6 +1,7 @@
 /* One research notebook: the conversation on the left, and on the right whatever it produced:
    the report of a result, the editable interpretation, a set of variants, or the pinned comparison. */
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { gently } from "@/lib/focus";
 import { ArrowLeft, FileText, GitCompareArrows, History, Keyboard, Maximize2, Minimize2, Network, PanelRightClose, PanelRightOpen, Pencil, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
@@ -142,7 +143,7 @@ export function Workspace({ sid }: { sid: string }) {
     return () => { stop = true; clearInterval(h); };
   }, [pending, sid]); // eslint-disable-line
 
-  useEffect(() => { end.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [messages.length, act.isPending]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end", behavior: gently() }); }, [messages.length, act.isPending]);
 
   // every result this notebook holds: single reports, sets of variants, investigations, explorations
   const results = useMemo(() => messages.filter((m) => m.kind === "result" && ["single", "compare", ...MSG_VIEWS].includes(m.content?.view) && targetOf(m)), [messages]);

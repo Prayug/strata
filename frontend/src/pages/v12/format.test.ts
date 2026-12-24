@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { money as oldMoney } from "../../lib/format";
 import { clock, date, dateRange, duration, fixedLikeServer, int, measureValue, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, moneyWhole, num, pct, pctSigned, plural, points, price, timeNY, when, whenShort, moneyEach } from "./format";
 
 test("money: the sign before the dollar, two decimals below 10,000, none above, never a negative zero", () => {
@@ -88,4 +89,15 @@ test("a time span is rounded before it is split", () => {
   assert.equal(duration(125), "2 min 5 s");
   assert.equal(duration(3780), "1 h 3 min");
   assert.equal(clock(570), "09:30");
+});
+
+test("the older tools write an amount as the newer pages and the server do", () => {
+  assert.equal(oldMoney(48.5), "$48");
+  assert.equal(oldMoney(48.50000000001), "$48");
+  assert.equal(oldMoney(-906.5), "-$906");
+  assert.equal(oldMoney(-0.004, 2), "$0.00");                // an amount that rounds to nothing has no sign
+  assert.equal(oldMoney(1234.125, 2, true), "+$1,234.12");
+  assert.equal(oldMoney(0, 0, true), "$0");
+  assert.equal(oldMoney(null), "—");
+  for (const x of [13975.28, -13975.28, 0.5, 1.5, 2.5, -22273.499]) assert.equal(oldMoney(x), moneyWhole(x));
 });

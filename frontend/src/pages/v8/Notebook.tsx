@@ -1,6 +1,7 @@
 /* One research notebook: questions and answers in order, the newest open, earlier ones folded to their finding.
    Every turn keeps the question as typed and how it was read; a change says what changed and can be undone. */
 import { ArrowUp, ChevronDown, ChevronRight, Loader2, MoreHorizontal, RotateCcw } from "lucide-react";
+import { gently } from "@/lib/focus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -281,13 +282,13 @@ export function Notebook({ sid }: { sid: string }) {
   // a new answer opens at its question, not at the bottom of the page; while a question is being read, the bottom is shown
   const lastQ = [...nb.messages].reverse().find((m) => m.role === "user")?.id;
   const lastResult = [...nb.messages].reverse().find((m) => m.role === "assistant" && m.kind === "result")?.id;
-  useEffect(() => { if (nb.act.isPending) end.current?.scrollIntoView({ block: "end", behavior: "smooth" }); }, [nb.act.isPending]);
+  useEffect(() => { if (nb.act.isPending) end.current?.scrollIntoView({ block: "end", behavior: gently() }); }, [nb.act.isPending]);
   useEffect(() => {
     // a re-run inside the same turn (an edited strategy) opens at its own version, not at the top of the turn
     const planBefore = [...nb.messages].reverse().find((m) => m.kind === "plan" && (!lastResult || m.id < lastResult) && (!lastQ || m.id > lastQ));
     const firstReply = nb.messages.find((m) => lastQ && m.id > lastQ && m.role === "assistant" && m.kind !== "text");
     const el = planBefore && firstReply && planBefore.id !== firstReply.id ? document.getElementById(`msg-${planBefore.id}`) : lastQ ? document.getElementById(`turn-${lastQ}`) : null;
-    const t = setTimeout(() => el?.scrollIntoView({ block: "start", behavior: "smooth" }), 60);
+    const t = setTimeout(() => el?.scrollIntoView({ block: "start", behavior: gently() }), 60);
     return () => clearTimeout(t);
   }, [lastQ, lastResult]); // eslint-disable-line
   const submit = () => {

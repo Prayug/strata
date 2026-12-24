@@ -2,6 +2,9 @@
    Users r2 B4: with a sheet open, Tab went on to the page behind it (six Tabs and Enter followed a hidden top-bar link to /futures),
    because a dialog drawn at the end of <body> has nothing after it and the browser goes round to the top of the document. */
 
+/** How a page scrolls to something by itself: gliding, or at once for somebody who has asked the Mac for less motion. */
+export const gently = (): ScrollBehavior => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
 const FOCUSABLE = [
   "a[href]", "button:not([disabled])", "input:not([disabled]):not([type=hidden])", "select:not([disabled])", "textarea:not([disabled])",
   "summary", "[tabindex]:not([tabindex='-1'])", "[contenteditable='true']",

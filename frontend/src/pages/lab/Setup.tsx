@@ -1,6 +1,7 @@
 /* The interpretation of a request, editable in place: what will be traded or measured, when, how it exits, on which data.
    Plain English on the left, the structured configuration on demand, and a preview that evaluates the rules on a real session. */
 import { useMutation } from "@tanstack/react-query";
+import { gently } from "@/lib/focus";
 import { ArrowDown, ArrowUp, Code2, Eye, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ExprInput } from "@/components/research/ExprInput";
@@ -101,7 +102,7 @@ export function Setup({ plan, onApply, onConfirm, busy, refresh }: { plan: any; 
           <h2>How this request was read</h2>
           <span className="text-xs dim">version {plan.version_id} · read by {plan.interpreter}</span>
           <span className="flex-1" />
-          <button className="btn quiet sm 2xl:hidden" onClick={() => document.getElementById("lab-preview")?.scrollIntoView({ behavior: "smooth", block: "start" })}><Eye />Check it on a real day</button>
+          <button className="btn quiet sm 2xl:hidden" onClick={() => document.getElementById("lab-preview")?.scrollIntoView({ behavior: gently(), block: "start" })}><Eye />Check it on a real day</button>
           <button className="btn quiet sm" onClick={() => setShowJson((s) => !s)}><Code2 />{showJson ? "Hide" : "Show"} structured configuration</button>
         </div>
         {(plan.unsupported || []).length > 0 && <Callout tone="bad" title="Not represented">{plan.unsupported.map((u: string) => `"${u}"`).join("; ")}. Add a rule below if you can express it, or rephrase that part. Nothing was put in its place.</Callout>}

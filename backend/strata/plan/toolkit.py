@@ -1579,7 +1579,7 @@ class Toolkit:
                 return {"error": {"kind": "stopped", "message": NOT_BEGUN}}
             batch = {"id": batch_id, "index": i, "of": len(plans), "label": names[i]}
             with work.doing(w):
-                w.step(now=names[i])
+                w.step(now=names[i] if labels and labels[i].strip() else words.title(json.loads(same[i])))
                 if _futures_node(node):
                     got = self._safely(lambda: self._run_futures(node, question, _uses_of(plans[i]), batch))
                 else:

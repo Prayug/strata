@@ -64,7 +64,7 @@ function Compare({ v }: { v: ResultView }) {
   const nav = useNavigate();
   const near = useMemo(() => {
     const n = v.neighbours, xs: [Entry | null | undefined, string][] = [[n?.run_again_from, "this was changed from it"], ...(n?.run_again_as ?? []).map((e): [Entry, string] => [e, "changed from this"])];
-    return xs.filter(([e]) => e && e.status === "confirmed" && e.kind === "backtest").map(([e, why]) => ({ e: e!, why }));
+    return xs.filter(([e]) => e && e.kind === "backtest" && (e.status === "confirmed" || e.status === "empty")).map(([e, why]) => ({ e: e!, why }));
   }, [v]);
   return (
     <>

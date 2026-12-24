@@ -3,6 +3,7 @@
    error markers on the line they belong to, a tint for the selected section and for lines an edit just changed,
    completion inside rules, and a clickable gutter (used for the debugger's breakpoint). No dependency. */
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { gently } from "@/lib/focus";
 import { cn } from "@/lib/format";
 import { lineOf } from "./jsonPath";
 
@@ -70,7 +71,7 @@ export const CodeEditor = forwardRef<EditorHandle, {
   const html = useMemo(() => highlight(value, fns, nms), [value, fns, nms]);
   useLayoutEffect(() => { if (probe.current) setCw(probe.current.getBoundingClientRect().width / 40 || 7.2); }, []);
   useImperativeHandle(ref, () => ({
-    reveal: (offset) => { const s = scroller.current; if (!s) return; const y = lineOf(value, offset) * LH; if (y < s.scrollTop + LH || y > s.scrollTop + s.clientHeight - 3 * LH) s.scrollTo({ top: Math.max(0, y - s.clientHeight / 3), behavior: "smooth" }); },
+    reveal: (offset) => { const s = scroller.current; if (!s) return; const y = lineOf(value, offset) * LH; if (y < s.scrollTop + LH || y > s.scrollTop + s.clientHeight - 3 * LH) s.scrollTo({ top: Math.max(0, y - s.clientHeight / 3), behavior: gently() }); },
     focus: () => ta.current?.focus(),
   }), [value]);
 

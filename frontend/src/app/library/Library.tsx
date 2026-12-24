@@ -18,8 +18,8 @@ const BY: Record<string, string> = { check: "by Check the numbers", follow: "for
 const MOST = 12, PAGE = 500;
 const ID = /^[0-9a-f]{12}$/;
 
-/** Only a confirmed backtest can stand in a comparison. */
-export const comparable = (e: Entry) => e.kind === "backtest" && e.status === "confirmed" && e.ref.startsWith("result:");
+/** Only a backtest that was confirmed can stand in a comparison, also as one that made no trade. */
+export const comparable = (e: Entry) => e.kind === "backtest" && (e.status === "confirmed" || e.status === "empty") && e.ref.startsWith("result:");
 
 /** What a filter offers, with the chosen value kept in it when nothing found has it. */
 const offered = (all: string[], chosen: string) => (chosen && !all.includes(chosen) ? [...all, chosen] : all);

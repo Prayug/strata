@@ -54,7 +54,8 @@ export interface Entry {
   symbol: string | null;
   /** V14: "future" on a futures result */
   asset_class?: string | null;
-  status: "confirmed" | "withheld" | null;
+  /** empty: both calculations agree that nothing qualified */
+  status: "confirmed" | "empty" | "withheld" | null;
   created: string;
   source: Source;
   source_label: string;

@@ -11,7 +11,7 @@ export interface Here { id: string; letter: string; title: string }
 export function offered(here: Here[], near: Near[], entries: Entry[], own: string[], futures?: boolean): Near[] {
   const stored = new Map(entries.map((e) => [refId(e.ref), e])), seen = new Set<string>();
   const rows: Near[] = [...here.map((s) => ({ e: stored.get(s.id) ?? ({ ref: `result:${s.id}`, title: s.title } as Entry), why: `${s.letter} on this page` })), ...near,
-    ...entries.filter((e) => e.status === "confirmed" && (futures === undefined || (e.asset_class === "future") === futures)).map((e) => ({ e, why: "" }))];
+    ...entries.filter((e) => (e.status === "confirmed" || e.status === "empty") && (futures === undefined || (e.asset_class === "future") === futures)).map((e) => ({ e, why: "" }))];
   return rows.filter(({ e }) => { const id = refId(e.ref); if (seen.has(id) || (own.length === 1 && id === own[0])) return false; seen.add(id); return true; });
 }
 

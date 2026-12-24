@@ -26,7 +26,6 @@
 
 .beat { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); animation: beat 1.2s ease-in-out infinite; }
 @keyframes beat { 50% { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) { .beat { animation: none; } }
 
 /* a menu: the Mac's own web view draws an unstyled one as a glossy button */
 select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-right: 26px !important; background-repeat: no-repeat !important; background-position: right 9px center !important;

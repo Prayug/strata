@@ -77,7 +77,6 @@
 .tools-group li a { display: grid; grid-template-columns: 210px minmax(0, 1fr) auto; gap: 18px; padding: 9px 0; border-bottom: 1px solid var(--rule); color: var(--paper-2); text-decoration: none; }
 .tools-group li a b { color: var(--paper); font-weight: 500; }
 .tools-group li a:hover b { color: var(--amber-2); }
-@media (prefers-reduced-motion: reduce) { .work-bar i { transition: none; } }
 
 /* the head of an older tool: its name in the type every page's name has, and its own buttons */
 /* instead of every page, while the library is not open here */

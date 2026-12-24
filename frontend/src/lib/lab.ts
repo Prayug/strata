@@ -1,6 +1,7 @@
 /* Types, labels and data hooks of the research workspace (AI Lab). */
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
+import { money } from "./format";
 
 export type Mode = "study" | "historical" | "trades" | "modeled" | "auto";
 export interface PlanItem { label: string; value: string; status: "stated" | "assumed" | "missing" | "unsupported"; field?: string | null }
@@ -62,8 +63,7 @@ export const fmtDur = (s?: number) => {
 };
 export const hhmmOf = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 export const pp = (x: number | null | undefined, dp = 1) => (x === null || x === undefined || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(dp)}%`);
-export const usd = (x: number | null | undefined, dp = 0) =>
-  x === null || x === undefined || !Number.isFinite(x) ? "—" : `${x < 0 ? "-" : ""}$${Math.abs(x).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+export const usd = (x: number | null | undefined, dp = 0) => money(x, dp);
 export const sgn = (x: number | null | undefined, dp = 2, suffix = "") => (x === null || x === undefined || !Number.isFinite(x) ? "—" : `${x > 0 ? "+" : ""}${x.toFixed(dp)}${suffix}`);
 
 export function useAiMeta() {
