@@ -73,11 +73,12 @@ _DAY = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday"
 
 
 def _days(node) -> str:
-    """A weekday is that of the trade date: an entry at 18:30 New York time on Monday trade dates is made on Sunday evening, and that is said."""
+    """A weekday is that of the trade date: an entry at 18:30 New York time on Monday trade dates is made on Sunday evening, and that is said; so it is
+    where the plan's own clock shows another day than the trade date's."""
     if not node.weekdays:
         return "every trade date"
     at, monday = node.entry if node.kind == "futures_backtest" else getattr(node.measure, "entries", None), date(2026, 1, 5)
-    eve = at is not None and at.type == "at_time" and sessions.resolve(at.at, monday).astimezone(ZoneInfo(T.NY)).date() < monday
+    eve = at is not None and at.type == "at_time" and any(sessions.resolve(at.at, monday).astimezone(ZoneInfo(z)).date() != monday for z in (T.NY, at.at.zone))
     return f"on {_and(_DAY.get(d, d) for d in node.weekdays)} trade dates{' (which begin at 18:00 New York time the evening before)' if eve else ''}"
 
 

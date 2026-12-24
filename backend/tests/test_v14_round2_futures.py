@@ -522,6 +522,10 @@ def test_the_exact_sentence_of_a_plan_names_its_weekdays_and_when_a_trading_day_
     assert "on Monday and Wednesday trade dates (which begin at 18:00 New York time the evening before) at 18:30 New York time, long" in r["reading"] == accepted(eve, m)["reading"]
     assert [(t["trade_date"], t["entry_time"]) for t in r["_trades"]][:2] == [("2026-11-02", "2026-11-01T23:30:00Z"), ("2026-11-04", "2026-11-03T23:30:00Z")]   # Sunday and Tuesday, 18:30
     assert "on Monday trade dates at 09:30 New York time, long" in accepted(backtest(weekdays=["mon"]), m)["reading"]
+    # five in the morning in Tokyo is 15:00 in New York the day before: Monday's trading day, and Tuesday on the clock of the plan
+    r = ran(backtest(entry={"type": "at_time", "at": {"clock": "05:00", "zone": "Asia/Tokyo"}}, weekdays=["mon"]), m)
+    assert "on Monday trade dates (which begin at 18:00 New York time the evening before) at 05:00 Tokyo time" in r["reading"]
+    assert [(t["trade_date"], t["entry_time"]) for t in r["_trades"]] == [("2026-11-02", "2026-11-02T20:00:00Z"), ("2026-11-09", "2026-11-09T20:00:00Z")]
     # a study chooses its days in the same way
     st = study({"type": "first_passage", "entries": {"type": "at_time", "at": "18:30"}, "side": "long", "target": 20, "stop": 20, "horizon": {"until": "16:00"}}, weekdays=["mon"])
     r = ran(st, m)
