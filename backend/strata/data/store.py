@@ -801,6 +801,13 @@ class MarketStore:
                     _atomic_parquet(part.sort(["ts", "expiration", "right", "strike"]), p, compression="zstd", statistics=True)
                     self._note(key, p, source=source, rows=part.height, contracts=int(part["occ"].n_unique()))
                     written += part.height
+                # "no trade of any contract asked for" (quality.assess_trade_session) ends with the first trade: which download came first must not decide
+                states = self._sessions(key)
+                traded = [d for d in bars["_d"].unique().cast(pl.String).to_list() if (states.get(d) or {}).get("kind") == "empty"]
+                if traded:
+                    for d in traded:
+                        del states[d]
+                    self._save_sessions(key)
             if index_rows:
                 idx = self._conform(pl.DataFrame(index_rows, infer_schema_length=None), INDEX_SCHEMA, ["date", "occ", "status"])
                 ip = base / "index.parquet"

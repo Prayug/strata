@@ -59,9 +59,10 @@ def market(late: float):
 
 class Exchange(SRC.OptionBarSource):
     """A made-up exchange behind the application's own download code: $1 strikes from 500 to 600 for each expiration in `ends`, and
-    every contract asked for trades every five minutes. `spot(session, bar)` is the underlying."""
+    every contract asked for trades every five minutes, except the strikes `quiet`. `spot(session, bar)` is the underlying."""
     name, label, tier, rate = "testfeed", "a made-up exchange", "free", 1000.0
     ends: tuple = (D,)
+    quiet: tuple = ()
     spot = staticmethod(market(545.0))
 
     def available(self):
@@ -78,7 +79,7 @@ class Exchange(SRC.OptionBarSource):
         rows, done = [], {}
         for d in sessions:
             for c in contracts:
-                for m in range(575, 961, 5):
+                for m in range(575, 961, 5) if c.strike not in self.quiet else ():
                     s = self.spot(d, m - 571)
                     px = put_price(c.strike, s) if c.right == "P" else round(max(s - c.strike, 0) + 0.5, 2)
                     rows.append({"ts": datetime.fromtimestamp(et_epoch(d, fx.hm(m - 1)), tz=timezone.utc), "occ": c.occ, "expiration": c.expiration, "strike": c.strike,
@@ -165,6 +166,20 @@ def test_a_download_that_does_not_say_its_moment_decides_the_same_in_any_order(t
         seen.append(w.asked())
         assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
     assert seen[0] == seen[1] and {k for _, k in seen[0]} == set(rng(538, 582)) and not [t for t in seen[0].values() if t]
+
+
+def test_a_session_first_seen_without_a_trade_decides_the_same_once_trades_of_it_are_stored(tmp_path, monkeypatch):
+    """Nothing the usual download asks for traded that day (548 to 572, 50 options), so the session was marked as one the provider has no
+    trades of. A 10:00 question then downloads 542 to 547, which did trade. In the other order the session was never marked."""
+    monkeypatch.setattr(Exchange, "quiet", tuple(rng(548, 572)))
+    steps = {"band": lambda w: w.band(), "10:00": lambda w: w.question("10:00", 545.0)}
+    for order in itertools.permutations(steps):
+        w = World(tmp_path / order[0].replace(":", ""), monkeypatch, 543.0)
+        steps[order[0]](w)
+        marked = w.store.session_states(w.store.option_dataset("SPY", "trade"))
+        assert [v["kind"] for v in marked.values()] == (["empty"] if order[0] == "band" else [])
+        steps[order[1]](w)
+        assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
 
 
 @pytest.mark.parametrize("how", ["a question with nothing to download", "a download that finds every contract stored"])
