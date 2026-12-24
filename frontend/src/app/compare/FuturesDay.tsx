@@ -7,7 +7,7 @@ import { level, Prices } from "../futures/result/Prices";
 import { CLOSED, hm } from "../futures/result/rows";
 import { Step } from "../result/List";
 import { weekday } from "../result/TradeDesk";
-import { sameMoment, type PairDay, type State } from "./api";
+import { openedOn, sameMoment, type PairDay, type State } from "./api";
 import { Tag, tone, type Strat } from "./ComparePage";
 import { CARRIED, Unread } from "./PairDesk";
 
@@ -15,7 +15,7 @@ const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
 /** The first trade a strategy entered on this trade date, and how many it entered. */
 function useOn(id: string, date: string) {
-  const q = useFuturesResult(id), mine = (q.data?.trades ?? []).filter((t) => t.trade_date === date);
+  const q = useFuturesResult(id), mine = openedOn(q.data?.trades ?? [], date);
   return { t: mine[0] ?? null, count: mine.length, symbol: q.data?.symbol ?? "", ready: !!q.data, error: q.isError && !q.data ? (q.error as Error).message : null, again: () => void q.refetch() };
 }
 

@@ -76,6 +76,9 @@ export function pairDays(d: Days, x: string, y: string, out: string[] = []): Pai
   return days;
 }
 
+/** The futures trades opened on a trade date: the day a comparison counts them on, also when they were held for days (`trade_date` is the exit's). */
+export const openedOn = <T extends { trade_date: string; entry_trade_date?: string | null }>(trades: T[], date: string) => trades.filter((t) => (t.entry_trade_date ?? t.trade_date) === date);
+
 /** What happened at one moment shares one line on the chart: "Both long 09:30", or "A long, B short 09:30" where they differ. */
 export function sameMoment(acts: { t: number; who: string; what: string; clock: string }[]): { t: number; label: string }[] {
   const at = new Map<number, typeof acts>();

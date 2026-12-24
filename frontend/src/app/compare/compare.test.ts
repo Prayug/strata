@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
-import { colourOf, every, pairDays, running, sameMoment, type Days } from "./api";
+import { colourOf, every, openedOn, pairDays, running, sameMoment, type Days } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -40,6 +40,12 @@ test("a pair is stored once and read from both sides", () => {
   assert.equal(every(pairs, "a", "e").flip, false);
   assert.equal(every(pairs, "e", "a").flip, true);
   assert.equal(every(pairs, "e", "x").e, null);
+});
+
+test("a futures trade held for days is found on the day it was opened", () => {
+  const held = { id: 1, trade_date: "2026-09-16", entry_trade_date: "2026-09-14" }, same = { id: 2, trade_date: "2026-09-16", entry_trade_date: "2026-09-16" }, old = { id: 3, trade_date: "2026-09-14" };
+  assert.deepEqual(openedOn([held, same, old], "2026-09-14").map((t) => t.id), [1, 3]);
+  assert.deepEqual(openedOn([held, same, old], "2026-09-16").map((t) => t.id), [2]);
 });
 
 test("two trades at one minute share a line that says what each did", () => {
