@@ -19,6 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import polars as pl
@@ -2030,7 +2031,7 @@ def test_what_the_lab_calculates_is_listed_and_what_it_reads_is_not(kit, monkeyp
         if kw.get("name") == "refused":
             return T.ToolError("limit", "This grid is estimated at 900 s of calculation; 300 s are left in this investigation's budget.").body()
         return {"ok": True}
-    monkeypatch.setattr(LT, "lab_for", lambda tk: None)
+    monkeypatch.setattr(LT, "lab_for", lambda tk: SimpleNamespace(read_only=lambda: False))
     monkeypatch.setattr(LT, "call", call)
     kit.origin["via"] = "mcp"
     kit.call("lab", {"action": "guide"})
