@@ -978,6 +978,20 @@ class MarketStore:
         f = base / "manifests" / h.read_text().strip()
         return json.loads(f.read_text()) if f.exists() else {}
 
+    def manifest_at(self, key: DatasetKey, when: str) -> Path | None:
+        """The file of the manifest that was in force at a time (ISO, with its offset): the last one written by then. None when the dataset
+        had none yet. Only the beginning of a few files is read: `created` stands before the list of files."""
+        import bisect
+        md = self.dataset_dir(key) / "manifests"
+
+        def created(name: str) -> datetime:
+            with open(md / name, encoding="utf-8") as f:
+                m = re.search(r'"created": "([^"]+)"', f.read(2000))
+            return datetime.fromisoformat(m.group(1)) if m else datetime.max.replace(tzinfo=timezone.utc)
+        names = sorted(p.name for p in md.glob("*.json")) if md.exists() else []
+        i = bisect.bisect_right(names, datetime.fromisoformat(when), key=created)
+        return md / names[i - 1] if i else None
+
     def commit(self, key: DatasetKey) -> dict:
         """Write a new immutable manifest when the dataset's files changed. Returns HEAD."""
         import pyarrow.parquet as pq

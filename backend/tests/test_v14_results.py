@@ -287,6 +287,16 @@ def _futures_kit(tmp_path):
     return tk, put
 
 
+def without_marks(tk, rid: str) -> dict:
+    """The stored record as it was before results kept `period_data`."""
+    p = tk.results.root / f"{rid}.json"
+    rec = json.loads(p.read_text())
+    assert rec.pop("period_data")["parts"]
+    p.write_text(json.dumps(rec))
+    AF.clear()
+    return rec
+
+
 def test_a_futures_result_says_how_many_sessions_were_stored_after_its_last_one(tmp_path):
     from tests.test_v13_futures_plan_tools import ST
     tk, put = _futures_kit(tmp_path)
@@ -315,6 +325,9 @@ def test_a_futures_result_on_a_series_built_from_two_contracts_is_judged_by_both
     assert tk.results.load(rid)["series"]["kind"] == "built_continuous"
     assert tk.call("get_result", {"result_id": rid})["stale"] is None
     put_next(6, shift=1.0)  # the later contract only
+    assert tk.call("get_result", {"result_id": rid})["stale"]["reasons"] == [
+        "The stored bars of NQH2027 in November and December 2026 are not what they were when this was calculated."]
+    without_marks(tk, rid)  # one stored before the marks: the series' own fingerprint still tells
     assert "stored again" in tk.call("get_result", {"result_id": rid})["stale"]["reasons"][0]
     put(12)
     put_next(12)
@@ -326,6 +339,8 @@ def test_a_futures_result_whose_bars_were_stored_again_with_other_prices_says_so
     from tests.test_v13_futures_plan_tools import ST
     tk, put = _futures_kit(tmp_path)
     rid = tk.call("run_study", {"plan": ST})["result_id"]
+    without_marks(tk, rid)
+    assert tk.call("get_result", {"result_id": rid})["stale"] is None
     put(6, shift=1.0)
     got = tk.call("get_result", {"result_id": rid})["stale"]
     assert got["level"] == "data" and len(got["reasons"]) == 1 and "stored again" in got["reasons"][0]
@@ -382,3 +397,220 @@ def test_a_study_run_again_from_its_page_still_knows_whose_days_it_uses(kit):
     edit_record(kit, parent, engine_version="7.1.0", not_evaluable=3)
     assert kit.call("get_result", {"result_id": again})["stale"]["reasons"] == [
         f"Its days come from result {parent}, which is out of date: run that one again first."]
+
+
+# ----------------------------------------------------------------------------- the stored data inside the period (A4)
+def change_day(store: MarketStore, i: int, **columns) -> None:
+    """One stored daily row with other values, as a repaired download would leave it."""
+    df = store.read_daily(SYM)
+    for c, v in columns.items():
+        df = df.with_columns(pl.when(pl.col("date") == DAYS[i]).then(pl.lit(float(v))).otherwise(pl.col(c)).alias(c))
+    store.write_daily(SYM, df, provider="import")
+    store.rebuild_manifest(SYM)
+    AF.clear()
+
+
+def stale_now(kit, rid: str) -> dict | None:
+    return kit.call("get_result", {"result_id": rid})["stale"]
+
+
+def test_a_price_corrected_inside_a_closed_period_marks_the_result_and_sessions_added_after_it_do_not(kit):
+    rid = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    assert stale_now(kit, rid) is None
+    put_daily(kit.store, 70)
+    assert stale_now(kit, rid) is None, "ten sessions after a period that had ended are not in it"
+    assert DAYS[20] == date(2024, 1, 31)  # the 21st session of 2024
+    change_day(kit.store, 20, close=99.0, low=98.5)
+    got = stale_now(kit, rid)
+    assert got["level"] == "data" and got["can_rerun"] is True
+    assert got["reasons"] == [f"The stored daily prices of {SYM} in January 2024 are not what they were when this was calculated."]
+    entry = next(e for e in L.entries(kind="result")["entries"] if e["ref"] == f"result:{rid}")
+    assert entry["stale"] == got and L.result_view(rid)["stale"] == got
+    put_daily(kit.store, 70)
+    assert stale_now(kit, rid) is None, "the same prices stored again are the same data"
+    change_day(kit.store, 60, close=99.0, low=98.5)
+    assert stale_now(kit, rid) is None, "a session after its period is not in it"
+
+
+def test_the_days_a_condition_looks_back_to_are_part_of_what_a_result_was_calculated_on(kit):
+    above = {"type": "compare", "left": "close", "op": ">", "right": {"type": "rolling", "stat": "mean", "value": "close", "sessions": 10}}
+    rid = kit.call("run_study", {"plan": {**closed(30, 49), "where": [above]}})["result_id"]
+    change_day(kit.store, 18, close=95.0, low=94.0)  # the first session looks at sessions 20 to 29: this one is out of reach
+    assert stale_now(kit, rid) is None
+    change_day(kit.store, 20, close=95.0, low=94.0)
+    assert "in January 2024" in stale_now(kit, rid)["reasons"][0]
+
+
+def test_sessions_an_outcome_looks_ahead_to_are_said_when_they_are_stored_later(kit):
+    later = {"type": "compare", "left": {"type": "close", "day": 5}, "op": ">", "right": "close"}
+    plan = {**closed(0, 57), "measure": {"type": "frequency", "outcome": later}}  # 60 stored: sessions 55 to 57 cannot be decided yet
+    rid = kit.call("run_study", {"plan": plan})["result_id"]
+    assert stale_now(kit, rid) is None
+    put_daily(kit.store, 61)
+    assert stale_now(kit, rid)["reasons"] == ["1 session that its last days look ahead to was stored since."]
+    put_daily(kit.store, 80)
+    assert stale_now(kit, rid)["reasons"] == ["3 sessions that its last days look ahead to were stored since."]
+
+
+def test_a_volume_corrected_marks_only_a_result_that_reads_volumes(kit):
+    busy = {"type": "compare", "left": "volume", "op": ">", "right": 5.0}
+    prices = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    volumes = kit.call("run_study", {"plan": {**closed(0, 49), "where": [busy]}})["result_id"]
+    change_day(kit.store, 30, volume=1.5e6)
+    assert stale_now(kit, prices) is None
+    assert stale_now(kit, volumes)["reasons"] == [f"The stored daily volumes of {SYM} in February 2024 are not what they were when this was calculated."]
+
+
+def test_a_minute_price_corrected_marks_only_a_result_that_reads_minutes(tmp_path):
+    store = _minute_store(tmp_path)
+    tk = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    period = {"period": {"start": "2024-03-04", "end": "2024-03-06"}}
+    minutes = tk.call("run_study", {"plan": {"kind": "study", "symbol": "SPY", "measure": TOUCH, **period}})["result_id"]
+    days = tk.call("run_study", {"plan": {"kind": "study", "symbol": "SPY", "measure": {"type": "statistics", "value": "day_change_percent"}, **period}})["result_id"]
+    assert stale_now(tk, minutes) is None and stale_now(tk, days) is None
+    m = store.read_minutes("SPY")
+    at = int(cal.session_bounds(date(2024, 3, 5))[0].timestamp()) + 60 * 40  # 10:10 New York time
+    m = m.with_columns(pl.when(pl.col("ts").dt.epoch("s") == at).then(pl.lit(103.0)).otherwise(pl.col("high")).alias("high"))
+    store.write_minutes("SPY", m)
+    store.rebuild_manifest("SPY")
+    AF.clear()
+    assert stale_now(tk, minutes)["reasons"] == ["The stored one-minute prices of SPY in March 2024 are not what they were when this was calculated."]
+    assert stale_now(tk, days) is None
+
+
+def _backtest_kit(tmp_path):
+    """The hand-written option store of test_v11_backtest (25 March to 5 April 2024) and one confirmed backtest of its first six sessions."""
+    from tests.test_v11_backtest import CALL, FREE as NO_COSTS
+    from tests.test_v11_backtest import make_store as option_store
+    pytest.importorskip("strata.plan.audit")
+    store = option_store(tmp_path / "market")
+    tk = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    plan = {"kind": "backtest", "symbol": "SPY", "legs": [CALL], "entry": {"at": ["10:00"]}, "exits": {"time": "15:55"}, "costs": NO_COSTS,
+            "period": {"start": "2024-03-25", "end": "2024-04-02"}}
+    out = tk.call("run_backtest", {"plan": plan})
+    assert out["status"] == "confirmed" and out["figures"]["trades"] == 6
+    return tk, store, out["result_id"], plan
+
+
+def add_option_bar(store: MarketStore, d: date, strike: float) -> None:
+    from datetime import datetime, timezone
+    from tests.helpers import et_epoch
+    from strata.data.providers.sources import occ_symbol
+    occ = occ_symbol("SPY", d, "C", strike)
+    row = {"ts": datetime.fromtimestamp(et_epoch(d, "09:59"), tz=timezone.utc), "occ": occ, "expiration": d, "strike": strike, "right": "C", "open": 0.5, "high": 0.5,
+           "low": 0.5, "close": 0.5, "volume": 10.0}
+    store.write_option_bars("SPY", "testfeed", pl.DataFrame([row]).with_columns(pl.col("ts").cast(pl.Datetime("us", "UTC"))),
+                            [{"date": d, "occ": occ, "expiration": d, "strike": strike, "right": "C", "status": "ok", "bars": 1}])
+    store.rebuild_manifest("SPY")
+    AF.clear()
+
+
+def test_option_prices_fetched_inside_the_tested_period_mark_a_backtest_and_a_session_after_it_does_not(tmp_path):
+    tk, store, rid, _ = _backtest_kit(tmp_path)
+    assert stale_now(tk, rid) is None
+    add_option_bar(store, date(2024, 4, 4), 515.0)
+    assert stale_now(tk, rid) is None, "4 April is after its period, which ended on the 2nd"
+    add_option_bar(store, date(2024, 3, 27), 515.0)
+    got = stale_now(tk, rid)
+    assert got["level"] == "data" and got["reasons"] == ["The stored option prices of SPY in March 2024 are not what they were when this was calculated."]
+
+
+def test_a_backtest_stored_before_the_mark_existed_is_judged_by_the_store_s_own_history(tmp_path, monkeypatch):
+    from strata.data import store as DS
+    tk, store, rid, _ = _backtest_kit(tmp_path)
+    p, rec = tk.results.root / f"{rid}.json", without_marks(tk, rid)
+    assert stale_now(tk, rid) is None
+    monkeypatch.setattr(DS, "_now", lambda: "2099-01-01T00:00:00+00:00")  # the store notes the time of each change
+    add_option_bar(store, date(2024, 4, 4), 515.0)
+    assert stale_now(tk, rid) is None
+    add_option_bar(store, date(2024, 3, 27), 515.0)
+    assert stale_now(tk, rid)["reasons"] == ["The stored option prices of SPY in March 2024 are not what they were when this was calculated."]
+    # one made before the store kept any history of its files says nothing rather than guess
+    p.write_text(json.dumps({**rec, "created": "2001-01-01T00:00:00+00:00"}))
+    AF.clear()
+    assert stale_now(tk, rid) is None
+
+
+def test_a_futures_bar_corrected_inside_a_closed_period_marks_the_result_even_when_later_bars_were_stored(tmp_path):
+    from tests.test_v13_futures_plan_tools import ST
+    tk, put = _futures_kit(tmp_path)
+    ended = tk.call("run_study", {"plan": {**ST, "period": {"start": "2026-11-30", "end": "2026-12-03"}}})["result_id"]
+    put(12)
+    assert stale_now(tk, ended) is None
+    put(12, shift=1.0)
+    assert stale_now(tk, ended)["reasons"] == ["The stored bars of NQZ2026 in November and December 2026 are not what they were when this was calculated."]
+
+
+def test_the_stored_data_is_looked_at_once_for_each_state_of_it_and_not_for_each_reading(kit, monkeypatch):
+    ids = [kit.call("run_study", {"plan": {**closed(0, 49), "measure": {"type": t}}})["result_id"] for t in ("count", "rows")]
+    AF.clear()
+    read, n = kit.store.read_daily, []
+    monkeypatch.setattr(kit.store, "read_daily", lambda *a, **k: (n.append(a), read(*a, **k))[1])
+    for _ in range(3):
+        for rid in ids:
+            assert AF.stale_at(kit.results.root / f"{rid}.json", kit.store) is None
+    assert len(n) <= 1, "the daily rows are read once, whatever the number of results and readings"
+
+
+def test_a_comparison_of_periods_that_have_all_ended_is_not_marked_by_later_sessions(kit):
+    def groups(second: dict) -> dict:
+        return {**PLAN, "groups": [{"label": "early", "period": {"start": DAYS[0].isoformat(), "end": DAYS[19].isoformat()}}, {"label": "late", "period": second}]}
+    ended = kit.call("run_study", {"plan": groups({"start": DAYS[30].isoformat(), "end": DAYS[49].isoformat()})})["result_id"]
+    going = kit.call("run_study", {"plan": groups({"start": DAYS[30].isoformat()})})["result_id"]
+    put_daily(kit.store, 70)
+    assert stale_now(kit, ended) is None
+    assert stale_now(kit, going)["reasons"] == [f"Its period has no end date, and 10 sessions were stored after its last one ({DAYS[59].isoformat()})."]
+    change_day(kit.store, 5, close=95.0, low=94.0)
+    assert stale_now(kit, ended)["reasons"] == [f"The stored daily prices of {SYM} in January 2024 are not what they were when this was calculated."]
+
+
+def test_sessions_added_to_a_period_without_an_end_are_said_once(kit):
+    later = {"type": "compare", "left": {"type": "close", "day": 5}, "op": ">", "right": "close"}
+    rid = kit.call("run_study", {"plan": {**PLAN, "measure": {"type": "frequency", "outcome": later}}})["result_id"]
+    put_daily(kit.store, 62)
+    assert stale_now(kit, rid)["reasons"] == [f"Its period has no end date, and 2 sessions were stored after its last one ({DAYS[59].isoformat()})."]
+
+
+def test_a_position_still_open_when_the_stored_prices_ended_is_said_when_more_sessions_come(kit):
+    from tests.test_v11_backtest import CALL
+    rec = {"kind": "backtest", "symbol": SYM, "engine_version": AF.current(), "prices": {"used": "modeled"}, "_trades": [],
+           "plan": {"kind": "backtest", "symbol": SYM, "legs": [CALL], "entry": {"at": ["10:00"]}, "exits": {"time": "15:55", "sessions_later": 2},
+                    "period": {"start": DAYS[0].isoformat(), "end": DAYS[59].isoformat()}},
+           "period": {"tested": {"start": DAYS[0].isoformat(), "end": DAYS[59].isoformat(), "sessions": 60}}}
+    waiting = {**rec, "_unresolved": [{"entry_date": DAYS[59].isoformat(), "legs": [{"kind": "option", "expiration": DAYS[61].isoformat()}]}]}
+    for r in (rec, waiting):
+        r["period_data"] = AF.period_data(r, kit.store)
+        assert AF.stale(r, kit.store) is None
+    put_daily(kit.store, 61)
+    assert AF.stale(rec, kit.store) is None
+    assert AF.stale(waiting, kit.store)["reasons"] == ["1 session that its open positions were waiting for was stored since."]
+    put_daily(kit.store, 80)
+    assert AF.stale(waiting, kit.store)["reasons"] == ["2 sessions that its open positions were waiting for were stored since."]
+
+
+def test_an_older_study_of_a_whole_year_is_marked_when_that_year_of_minute_prices_was_stored_again(tmp_path, monkeypatch):
+    from strata.data import store as DS
+    s = MarketStore(tmp_path / "market")
+    s.upsert_symbol(SymbolMeta(symbol=SYM, name="synthetic fixture", has_options=False))
+    opens = [cal.session_bounds(d)[0] for d in cal.trading_days(date(2023, 12, 1), date(2025, 1, 31))]
+
+    def put(shift: float) -> None:  # one bar a session is enough here: nothing is calculated on them
+        o = np.full(len(opens), 100.0) + np.array([shift if t.date().isoformat() == "2024-07-01" else 0.0 for t in opens])
+        s.write_minutes(SYM, pl.DataFrame({"ts": opens, "open": o, "high": o + 1, "low": o - 1, "close": o, "volume": np.full(len(opens), 5.0)}).with_columns(
+            pl.col("ts").dt.convert_time_zone("UTC").dt.cast_time_unit("us")))
+        s.rebuild_manifest(SYM)
+        AF.clear()
+    put(0.0)
+
+    def old(first: str, last: str, outcome) -> dict:
+        return {"kind": "study", "symbol": SYM, "engine_version": AF.current(), "created": "2098-01-01T00:00:00+00:00", "sessions": {"first": first, "last": last},
+                "plan": {"kind": "study", "symbol": SYM, "measure": {"type": "frequency", "outcome": outcome}, "period": {"start": first, "end": last}}}
+    whole, part, closes = old("2024-01-02", "2024-12-31", TOUCH["outcome"]), old("2024-02-01", "2024-12-31", TOUCH["outcome"]), old("2024-01-02", "2024-12-31", UP)
+    closes["plan"]["measure"]["outcome"] = {"type": "compare", "left": "close", "op": ">", "right": {"type": "close", "day": -1}}
+    assert all(AF.stale(r, s) is None for r in (whole, part, closes))
+    monkeypatch.setattr(DS, "_now", lambda: "2099-01-01T00:00:00+00:00")
+    put(3.0)
+    assert AF.stale(whole, s)["reasons"] == [f"The one-minute prices of {SYM} for 2024 were stored again after this was calculated, and may not be the same."]
+    assert AF.stale(whole, s)["level"] == "data"
+    assert AF.stale(part, s) is None, "part of the year: which of its days changed is not known, so nothing is said"
+    assert AF.stale(closes, s) is None, "it reads daily prices only"

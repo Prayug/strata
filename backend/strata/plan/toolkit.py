@@ -21,6 +21,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import logging
 import math
 import re
 import secrets
@@ -635,7 +636,6 @@ class Toolkit:
         except V.PlanError as e:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
         except Exception as e:  # noqa: BLE001  (a tool call is answered in words, never as a protocol error carrying a path)
-            import logging
             logging.getLogger("strata.plan").exception("tool %s failed", name)
             return ToolError("internal", f"`{name}` failed inside Strata ({type(e).__name__}); nothing was changed by this call. "
                                          "Call it again; if it fails again, say so rather than answering without it.").body()
@@ -886,7 +886,6 @@ class Toolkit:
         try:
             got = _ft().describe(self.store)
         except Exception:  # noqa: BLE001
-            import logging
             logging.getLogger("strata.plan").exception("describing the stored futures failed")
             return None
         if not got.get("instruments"):
@@ -1164,6 +1163,17 @@ class Toolkit:
             p = None
         return stale_with_level(p, self.store, rec) if p is not None and p.is_file() else AF.stale(rec, self.store)
 
+    def _period_data(self, raw: dict, symbol: str) -> dict:
+        """The marks of the stored data inside the result's period (plan/affected.py), so that a price corrected or filled there later is
+        noticed when the result is read. A result whose marks cannot be made is stored without them: it only says nothing of it."""
+        from strata.plan import affected as AF
+        try:
+            marks = AF.period_data({**raw, "symbol": symbol}, self.store)
+        except Exception:  # noqa: BLE001  (never lose a finished calculation for want of a mark)
+            logging.getLogger("strata.plan").exception("marking the stored data of a result on %s", symbol)
+            marks = None
+        return {"period_data": marks} if marks else {}
+
     def _parent_notes(self, uses: list[str]) -> list[str]:
         """What a new result says of the results its days come from, when one of them is out of date in a way that can change its days."""
         from strata.plan import affected as AF
@@ -1247,6 +1257,8 @@ class Toolkit:
             raw["data_changed_during_run"] = True
             raw["data_fingerprint_at_start"] = start.split("|engine ", 1)[0]  # of the last run; `data_fingerprint` is at its end
             key = f"{key}|data changed during the run"  # never an id a request is looked up under (`_stored_identical`)
+        else:
+            raw.update(self._period_data(raw, node.symbol))
         rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
                "data_fingerprint": mark, "code_fingerprint": code_fingerprint()}
         return self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=reuse)
@@ -1297,7 +1309,7 @@ class Toolkit:
             # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time; an identical
             # one already stored is returned in place of the new calculation (never written over)
             rec = {"result_id": rid, "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                   "code_fingerprint": code}
+                   "code_fingerprint": code, **self._period_data(raw, node.symbol)}
             rec = self._store(rec, uses, batch, node=node, key=key, question=question)
             w.step(add=0 if batch else 1, result=rec["result_id"])
         return rec
