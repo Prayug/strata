@@ -331,7 +331,7 @@ _NEUTRAL = re.compile(_PLAIN.pattern + r"|(?i:\b(?:points?|less|more|fewer|often
                       r"|candles?|bars?|minutes?|hours?|mornings?|afternoons?|follow\w*|giv\w+|gave|count\w*|rang\w+|calendar|var(?:y|ies|ied)|every|each|then|again|with|for|from|between|likely|probab\w+|chances?|odds|uncertain|confiden\w*|sample|holding|periods?|random|coin|flip"
                       r"|differen\w+|differs?|makes?|gaps?|special|nothing|basically|barely|exactly|compared|against|usual\w*|typical\w*|normal\w*|average|mean|median|directions?|results?|figures?|numbers?|percent\w*|out|takes?|took|when|where|if|after|before|during|over|across|groups?|whole"
                       r"|tested|history|stored|qualifying|decided|clear|unclear|actual\w*|measured|found|see|seen|saw|means?|two|three|four|five|six|seven|eight|nine|ten|thirds?|half|quarters?|their|our|we|you|your|i|my|they|them|those|new york|london|asia|opens?|opening|prices?|vs"
-                      r"|really|fact|indeed|well|thus|therefore|yet|still|even|though|however|while|because|since|once|no|not|plausible|possible|true|recorded|value)\b)")
+                      r"|really|fact|indeed|well|thus|therefore|yet|still|even|though|although|however|while|whereas|whenever|unless|instead|versus|because|since|once|no|not|plausible|possible|true|recorded|value)\b)")
 _REST = re.compile(r"\b(?:others?|rest|remaining|usual\w*|normal\w*|baseline|control|any|every|ordinary|otherwise|typical\w*)\b", re.I)  # said of the days it is compared with
 _NET = re.compile(r"\b(?:after|net of)\s+(?:all\s+)?(?:costs?|fees?|commissions?)\b", re.I)  # what is left after costs is the main amount
 _PLUS = re.compile(r"\+(?!\s?\d)")  # "400+ trades"
