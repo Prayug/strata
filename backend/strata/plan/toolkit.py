@@ -1784,7 +1784,7 @@ class Toolkit:
                 except Exception:  # noqa: BLE001  (a record that cannot be read is listed without it, never hidden)
                     i["stale"] = None
         return {"total": len(items), "returned": len(shown), "items": shown, "next": "get_research with a `ref` shows one of these in full."
-                + (" An item whose `stale` is not null was calculated by an older engine or before data was added: `stale.reasons` says "
+                + (" An item whose `stale` is not null was calculated by an older engine, before data was added or from bars replaced since: `stale.reasons` says "
                    "why; running its plan again stores a new result beside it." if any(i.get("stale") for i in shown) else "")}
 
     def _stale_of_id(self, rid: str) -> dict | None:
@@ -1952,10 +1952,14 @@ def stale_with_level(path: Path, store=None, rec: dict | None = None) -> dict | 
     """`stale` of the record stored at `path` (plan/affected.py, read and not changed) with its `level`."""
     from strata.plan import affected as AF
     f = AF.facts_of(path, rec, store)
-    return with_stale_level(AF.stale_of_facts(f, store), list(f["engine_reasons"]) if f else [])
+    st = with_stale_level(AF.stale_of_facts(f, store), list(f["engine_reasons"]) if f else [])
+    if f and f["asset_class"] == "future":  # V14: an import can replace the very bars it was calculated from (level "bars")
+        from strata.futures import changed
+        st = changed.with_bars(st, path, store, rec)
+    return st
 
 
-STALE_NEXT = ("`stale` is not null: this result was calculated by an older engine or before data was added (`stale.reasons` says which, "
+STALE_NEXT = ("`stale` is not null: this result was calculated by an older engine, before data was added or from bars replaced since (`stale.reasons` says which, "
               "and what of it may differ). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
               "beside this one, which is never changed.")
 WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
