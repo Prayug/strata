@@ -70,6 +70,7 @@ export default function ComparePage() {
   if (!v) return <div className="pg res" data-testid="compare"><p className="note" aria-busy>Setting the backtests side by side…</p></div>;
   const toggle = (id: string) => { const next = off.includes(id) ? off.filter((i) => i !== id) : [...off, id]; set({ off: next.join(",") }); };
   const enough = v.items.length >= 2, traded = v.items.filter((i) => i.trades > 0), own = traded.filter((i) => !i.recosted), dollars = traded.filter((i) => i.recosted).flatMap(perShare);
+  const same = params.get("days") === "same" && traded.length >= 2;   // days "all" of them traded are only there when at least two did
   return (
     <div className="pg res" data-testid="compare" aria-busy={q.isFetching || undefined}>
       <Head v={v} strats={strats} slippage={at} />
@@ -77,7 +78,7 @@ export default function ComparePage() {
       <div className="acts">
         <div className="acts-row">
           <button className="btn2" aria-expanded={choosing} onClick={() => set({ do: choosing ? null : "choose" })} data-testid="add-or-remove">Add or remove</button>
-          <Choice label="Which days" testid="scope" value={params.get("days") === "same" ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={traded.length < 2}
+          <Choice label="Which days" testid="scope" value={same ? "same" : "all"} onPick={(k) => set({ days: k === "same" ? "same" : null })} disabled={traded.length < 2}
             options={[["all", "Every day each one traded"], ["same", traded.length >= 2 ? `Only ${sameDays(v, "all")}` : "Only the days all traded"]]} />
           {v.items.some((i) => i.recost.ok) && <Choice label="Slippage" testid="slippage" value={slippage === null ? "run" : String(slippage)} onPick={(k) => set({ slippage: k === "run" ? null : k })} disabled={!enough}
             options={[["run", "Costs as run"], ...SLIP.map((s): [string, string] => [String(s), `${s}%`])]} />}
@@ -88,10 +89,11 @@ export default function ComparePage() {
       {without.length > 0 && (
         <p className="chosen" data-testid="without">Left out of everything here: {without.map((d, i) => <span key={d}>{i > 0 && ", "}<b>{fmtDate(d)}</b> <button className="lnk" onClick={() => set({ without: without.filter((x) => x !== d).join(",") })} aria-label={`Put ${fmtDate(d)} back`}>put it back</button></span>)}</p>
       )}
+      {same && <p className="chosen" data-testid="scope-note">The table, the chart and the costs below count only {sameDays(v)}. The sentences above count every day each one traded.</p>}
       {waiting ? <p className="chosen" role="status" data-testid="working">Working it out for what you chose. Until then the figures here are those of the choice before.</p>
         : at !== null && enough && <p className="chosen" data-testid="recosted">{[`The same trades worked out again on paper at ${at}% slippage, each with its own commission${dollars.length ? `; ${listed(dollars)}` : ""}.`,
           own.length ? `Not possible for ${listed(own.map((i) => i.letter))}: shown at ${own.length > 1 ? "their" : "its"} own costs.` : "", "Not a new test."].filter(Boolean).join(" ")}</p>}
-      {!enough ? <><Strategies v={v} strats={strats} scope="full" toggle={toggle} /><p className="note">Switch on at least two to compare them.</p></> : <Body v={v} strats={strats} toggle={toggle} scope={params.get("days") === "same" ? "common" : "full"} slippage={at} />}
+      {!enough ? <><Strategies v={v} strats={strats} scope="full" toggle={toggle} /><p className="note">Switch on at least two to compare them.</p></> : <Body v={v} strats={strats} toggle={toggle} scope={same ? "common" : "full"} slippage={at} />}
     </div>
   );
 }
