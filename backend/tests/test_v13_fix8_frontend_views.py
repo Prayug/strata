@@ -22,7 +22,7 @@ def test_compared_items_carry_when_and_by_which_engine_each_was_made_and_what_it
             "aaaaaaaaaaa3": _bt("aaaaaaaaaaa3", None, None)}  # a record made before origin and engine were stored
     monkeypatch.setattr(L, "record", lambda rid: recs[rid])
     monkeypatch.setattr(L.I, "confirmed", lambda r: True)
-    monkeypatch.setattr(L.CP, "view", lambda rs, costs=None: {"items": [{"id": r["result_id"]} for r in rs]})
+    monkeypatch.setattr("strata.plan.sidebyside.page", lambda rs, *rest: {"items": [{"id": r["result_id"]} for r in rs]})
     monkeypatch.setattr(L, "subtitles", lambda: {})
     items = {it["id"]: it for it in L.compare_view(list(recs))["items"]}
     assert items["aaaaaaaaaaa1"]["engine_version"] == "7.2.3" and items["aaaaaaaaaaa1"]["run_again_from"] is None
