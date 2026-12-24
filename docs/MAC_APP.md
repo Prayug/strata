@@ -62,6 +62,14 @@ back so that it can only be read: eject it and connect it again, and Strata goes
 The file `app.db` in the data folder keeps your conversations, notes, runs and settings. When it is missing and there is saved
 research, Strata asks before it makes a new one.
 
+## A made-up market, to try Strata out
+
+On a Mac that holds no prices yet there is nothing to ask. For that there is a library with an invented market: SPY and QQQ by the minute since January 2023,
+same-day SPY option trades since January 2025, and NQ and ES by the minute for one quarter. Choose **Choose Data Folder…** in the Strata menu and pick the
+folder `Made-up market`. Everything works in it as with real prices. Every page, table and answer says that the prices are invented, for as long as the
+file `MADE-UP MARKET.txt` lies in the folder. It is a library of its own: nothing in it reaches yours, and **Use the Usual Data Folder** goes back to that.
+To make a new one (ten seconds): `backend/.venv/bin/python scripts/made_up_market.py "a new folder"`.
+
 ## Offline mode
 
 With the line `STRATA_OFFLINE=1` in the `.env` file in Strata's folder, and after Restart Strata, Strata asks nothing of any other

@@ -48,7 +48,7 @@ export function Work({ onExpand }: { onExpand: () => void }) {
   );
 }
 
-export function Sidebar({ onSearch, onExpand, narrow, offline }: { onSearch: () => void; onExpand: () => void; narrow: boolean; offline: boolean }) {
+export function Sidebar({ onSearch, onExpand, narrow, offline, invented }: { onSearch: () => void; onExpand: () => void; narrow: boolean; offline: boolean; invented: boolean }) {
   const { pathname } = useLocation();
   const entries = useEntries({ limit: 12, recent: true });
   useLibraryLive();
@@ -74,6 +74,7 @@ export function Sidebar({ onSearch, onExpand, narrow, offline }: { onSearch: () 
       <div className="side-fill" />
       <Work onExpand={onExpand} />
       <div className="side-foot">
+        {invented && <span className="side-offline" title="This library holds invented prices. Your own is opened with Use the Usual Data Folder, in the Strata menu.">Made-up market</span>}
         {offline && <span className="side-offline" title="Strata was started in offline mode. Stored data and saved results work as always; nothing new is fetched and Claude is not asked, until it is started without that mode." data-testid="offline">Offline: nothing leaves this Mac</span>}
         {/* a specialist page that is open is always listed, so the sidebar never leaves you without a mark of where you are */}
         {tool && <Go p={tool} path={pathname} />}

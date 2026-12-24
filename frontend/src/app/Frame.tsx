@@ -62,7 +62,7 @@ export function Frame() {
     if (standby || away) wasAway.current = true;
     else if (wasAway.current && health.isSuccess) { wasAway.current = false; void queryClient.invalidateQueries(); }
   }, [standby, away, health.isSuccess]);
-  const offline = !!health.data?.offline;
+  const offline = !!health.data?.offline, invented = !!health.data?.made_up;
 
   useEffect(() => {
     let g = 0;
@@ -104,9 +104,10 @@ export function Frame() {
   return (
     <div className="app" data-side={side}>
       <a href="#main" className="skip-link" data-testid="skip-link" onClick={(e) => { e.preventDefault(); page.current?.focus(); }}>Skip to the page</a>
-      <Sidebar narrow={side === "top"} offline={offline} onSearch={openPalette} onExpand={() => set({ navCollapsed: false })} />
+      <Sidebar narrow={side === "top"} offline={offline} invented={invented} onSearch={openPalette} onExpand={() => set({ navCollapsed: false })} />
       <div className={dense ? "app-page" : "app-page v8"} data-tool={dense ? "" : undefined} ref={page} id="main" role="main" tabIndex={-1} data-testid="page-scroll">
         {away && <Away />}
+        {invented && <p className="invented" role="note" data-testid="made-up">A made-up market, for trying Strata out. Nothing here says anything about a real one.</p>}
         <Outlet />
       </div>
       {palette && <Palette onClose={closePalette} />}

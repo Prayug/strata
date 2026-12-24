@@ -21,6 +21,7 @@ from typing import Any, Iterable
 from fastapi.responses import Response
 
 from strata.core import calendar as cal
+from strata.core import madeup
 
 NEW_YORK = "New York"  # as a column's unit: its values are moments (or minutes of the day) and are written as New York time
 UTF8 = "\ufeff"  # without this mark Excel takes the file for another alphabet and spoils accents and dashes
@@ -83,10 +84,13 @@ def _level(symbol: str) -> str:
     return "points" if store is not None and store.symbol_meta(symbol).kind in ("index", "volatility_index") else "$"
 
 
-def _made_up(symbol: str) -> bool:
+def _made_up(symbol: str, series: dict | None = None) -> bool:
+    """Whether these prices were invented: the whole library's (strata.core.madeup), the symbol's, or the futures series' of a result."""
     from strata.plan import library as L
+    if madeup.made_up() or bool((series or {}).get("synthetic")):
+        return True
     store = L._market_store()
-    return store is not None and store.is_synthetic(symbol)
+    return series is None and store is not None and store.is_synthetic(symbol)
 
 
 def _ends(rid: str | None, made_up: bool) -> tuple[dict, dict]:
@@ -273,7 +277,7 @@ def futures_trades(rid: str, rec: dict, only: str | None = None) -> Response:
     _futures_record(rec, "backtest")
     shown = FW.result_page(rid).get("trades") or []
     wiped = "entered after the account reached zero"
-    last, ends = _ends(rid, bool((rec.get("series") or {}).get("synthetic")))
+    last, ends = _ends(rid, _made_up(str(rec.get("symbol") or ""), rec.get("series") or {}))
     columns = {"trade": "", "trade date": "", "contract": "", "side": "", "entry": NEW_YORK, "exit": NEW_YORK, "contracts": "", "entry price": "points", "exit price": "points",
                "result": "points", "before costs": "$", "commission": "$", "slippage": "$", "after costs": "$", "best while open": "$", "worst while open": "$", "closed by": "",
                "stop and target in one bar": "", **({wiped: ""} if any(t.get("after_wiped_out") for t in shown) else {}), **last}
@@ -302,7 +306,7 @@ def futures_rows(rid: str, rec: dict, outcome: str = "all", only: str | None = N
     units = {**FUTURES_UNITS, "threshold": "%" if isinstance(move, dict) and move.get("percent") is not None else "points"}
     keys = list(dict.fromkeys(k for r in rows for k in r))
     names = {k: k.replace("_", " ") for k in keys}
-    last, ends = _ends(rid, bool((rec.get("series") or {}).get("synthetic")))
+    last, ends = _ends(rid, _made_up(str(rec.get("symbol") or ""), rec.get("series") or {}))
     columns = {**{names[k]: NEW_YORK if k.endswith("_time") else units.get(k, "") for k in keys}, **last}
     return download(table(columns, ({**{names[k]: _yes(v) if isinstance(v, bool) else v for k, v in r.items()}, **ends} for r in rows)),
                     f"strata-{rid}-sessions{'' if outcome == 'all' else '-' + outcome.replace('_', '-')}{part}.csv")

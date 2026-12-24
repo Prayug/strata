@@ -745,7 +745,8 @@ class Toolkit:
             out = fn(**args)
             if name in CONSULTING and isinstance(out, dict) and "error" not in out:
                 self._note_read(name, args)
-            return out
+            from strata.core import madeup
+            return {**out, "made_up_market": madeup.SENTENCE} if isinstance(out, dict) and madeup.made_up() else out
         except ToolError as e:
             return e.body()
         except JobError as e:
