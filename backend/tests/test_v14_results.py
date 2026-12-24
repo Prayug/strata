@@ -668,6 +668,111 @@ def test_option_prices_fetched_inside_the_tested_period_mark_a_backtest_and_a_se
     assert got["level"] == "data" and got["reasons"] == ["The stored option prices of SPY in March 2024 are not what they were when this was calculated."]
 
 
+def ask_for_option(store: MarketStore, d: date, strike: float, at: str, price: float | None = None) -> None:
+    """A call of this session is asked for at this New York time: the moment the store's list of contracts keeps for it from V14 on.
+    With `price` it is downloaded too, with one print at 9:59; without one nothing but the list changes."""
+    from datetime import datetime, timezone
+    from tests.helpers import et_epoch
+    from strata.data.providers.sources import occ_symbol
+    row = {"occ": occ_symbol("SPY", d, "C", strike), "expiration": d, "strike": strike, "right": "C"}
+    if price is not None:
+        ts = datetime.fromtimestamp(et_epoch(d, "09:59"), tz=timezone.utc)
+        store.write_option_bars("SPY", "testfeed", pl.DataFrame([{**row, "ts": ts, "open": price, "high": price, "low": price, "close": price, "volume": 10.0}]).with_columns(
+            pl.col("ts").cast(pl.Datetime("us", "UTC"))), [])
+    ip = store.dataset_dir(store.option_dataset("SPY", "trade")) / "index.parquet"
+    held = pl.read_parquet(ip).filter(~((pl.col("date") == d) & (pl.col("occ") == row["occ"])))
+    fetched = {} if price is None else {"fetched_at": datetime.now(timezone.utc)}
+    listed = pl.DataFrame([{"date": d, **row, "status": "empty" if price is None else "ok", "bars": int(price is not None), "asked_ts": et_epoch(d, at), **fetched}])
+    pl.concat([held, listed], how="diagonal_relaxed").sort(["date", "expiration", "right", "strike"]).write_parquet(ip)
+    store.rebuild_manifest("SPY")
+    AF.clear()
+
+
+OPTIONS_CHANGED = ["The stored option prices of SPY in March 2024 are not what they were when this was calculated."]
+
+
+def test_an_option_asked_for_after_the_entry_of_its_day_marks_nothing_until_the_entry_could_choose_it(tmp_path):
+    """From V14 on an entry is offered the contracts that had been asked for by its own minute (10:00 here) and no others."""
+    tk, store, rid, plan = _backtest_kit(tmp_path)
+    day = date(2024, 3, 27)
+    ask_for_option(store, day, 515.0, "13:15", price=0.5)
+    assert stale_now(tk, rid) is None, "a question about the afternoon stored it, and a 10:00 entry is not offered it"
+    ask_for_option(store, day, 515.0, "11:00")
+    assert stale_now(tk, rid) is None
+    ask_for_option(store, day, 515.0, "09:45")
+    got = stale_now(tk, rid)
+    assert got and (got["level"], got["reasons"]) == ("data", OPTIONS_CHANGED), "no price changed, and yet its 10:00 entry can choose the 515 call now"
+    again = tk.call("run_backtest", {"plan": plan})["result_id"]
+    assert again != rid and stale_now(tk, again) is None
+    ask_for_option(store, day, 515.0, "09:30")
+    assert stale_now(tk, again) is None, "its entry could choose it already"
+
+
+def test_a_corrected_option_price_marks_a_backtest_also_when_a_later_question_stored_more(tmp_path):
+    tk, store, rid, _ = _backtest_kit(tmp_path)
+    ask_for_option(store, date(2024, 3, 27), 515.0, "13:15", price=0.5)
+    assert stale_now(tk, rid) is None
+    ask_for_option(store, date(2024, 3, 28), 500.0, "09:30", price=9.0)
+    assert (stale_now(tk, rid) or {}).get("reasons") == OPTIONS_CHANGED, "the price of a contract its entry could choose is another one"
+
+
+def test_an_option_that_did_not_trade_counts_among_those_an_entry_can_choose_from(tmp_path):
+    """Strikes are counted over the contracts on the store's list, those without a trade among them."""
+    tk, store, rid, _ = _backtest_kit(tmp_path)
+    ask_for_option(store, date(2024, 3, 27), 501.5, "13:15")
+    assert stale_now(tk, rid) is None
+    ask_for_option(store, date(2024, 3, 27), 501.5, "09:30")
+    assert (stale_now(tk, rid) or {}).get("reasons") == OPTIONS_CHANGED
+
+
+def test_an_entry_at_any_minute_between_two_times_is_judged_by_the_moments_between_them(tmp_path):
+    tk, store, rid, plan = _backtest_kit(tmp_path)
+    rec, day = json.loads((tk.results.root / f"{rid}.json").read_text()), date(2024, 3, 27)
+    high = {"type": "reaches", "level": "prev_high", "side": "at_or_above"}
+    between = {**rec, "plan": {**rec["plan"], "entry": {"trigger": {"event": high, "from": "10:00", "to": "12:00"}}}}
+    twice = {**rec, "plan": {**rec["plan"], "entry": {"at": ["10:00", "12:00"], "max_open": 2}}}
+
+    def same_after(at: str, price: float | None = None) -> tuple[bool, bool]:
+        marked = [{**r, "period_data": AF.period_data({k: v for k, v in r.items() if k != "period_data"}, store)} for r in (between, twice)]
+        ask_for_option(store, day, 515.0, at, price)
+        return tuple(AF.same_data(r, store) for r in marked)
+    assert same_after("13:15", 0.5) == (True, True)
+    assert same_after("11:30") == (False, False), "an entry at 11:40 and the one at 12:00 can choose it now"
+    assert same_after("11:00") == (False, True), "one at 11:10 can now; those at fixed times could at 12:00 before, and still cannot at 10:00"
+    assert same_after("10:00") == (False, False)
+    assert same_after("09:40") == (True, True), "every entry could choose it already"
+
+
+def test_the_marks_of_the_list_of_contracts_are_what_plain_arithmetic_gives(tmp_path):
+    """They are kept in the record for years, so no library may decide what they are."""
+    def mixed(x: int) -> int:
+        for shift, by in ((30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)):
+            x = (x ^ (x >> shift)) * by % 2**64
+        return x ^ (x >> 31)
+    _, store, _, _ = _backtest_kit(tmp_path)
+    ask_for_option(store, date(2024, 3, 27), 515.5, "13:15", price=0.5)
+    key, sums = store.option_dataset("SPY", "trade"), {}
+    for r in store.option_bar_index("SPY", dataset=key).iter_rows(named=True):
+        which = mixed((r["expiration"] - date(1970, 1, 1)).days * 2**34 + int(r["strike"] * 1000) * 2 + (r["right"] == "C"))
+        fetched = mixed(which ^ mixed(round(r["fetched_at"].timestamp() * 1e6) if r["fetched_at"] else 0))
+        a, b = sums.get((str(r["date"]), r["asked_ts"] or 0), (0, 0))
+        sums[str(r["date"]), r["asked_ts"] or 0] = (a + which) % 2**64, (b + fetched) % 2**64
+    assert len(sums) == 10, "nine sessions, and one of them with two moments"
+    assert AF._asked_for(store, key) == [(d, asked, *two) for (d, asked), two in sorted(sums.items())]
+
+
+def test_unchanged_data_has_the_same_marks_in_every_later_version(tmp_path):
+    """Written down when V14 was made: worked out in another way later, they would call every stored result out of date."""
+    tk, _, rid, _ = _backtest_kit(tmp_path)
+    parts = {p["what"]: p for p in json.loads((tk.results.root / f"{rid}.json").read_text())["period_data"]["parts"]}
+
+    def of_2024(march: str, april: str) -> dict:
+        return {"2024": "000000" * 2 + march + april + "000000" * 8}
+    assert parts["daily"]["marks"] == of_2024("154aa0", "4953d1") and parts["minutes"]["marks"] == of_2024("d912a4", "2dcb7e")
+    assert parts["options"]["entry"] == {"at": [{"clock": "10:00"}]}
+    assert parts["options"]["contracts"] == {"offered": of_2024("72351c", "3589bf"), "fetched": of_2024("9b9d37", "c124d8"), "later": {}}
+
+
 def test_earlier_option_sessions_mark_a_backtest_that_asks_for_them(tmp_path, monkeypatch):
     from strata.data import store as DS
     from tests.test_v11_backtest import make_store as option_store

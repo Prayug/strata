@@ -908,6 +908,7 @@ def _all_at_close(plan: dict) -> bool:
 #  ahead to them, or its open positions were waiting for them), "behind": sessions before `from` it looks back to that were not stored,
 #  "parts": [{"what", "symbol", "dataset" (option and futures data), "from" and "to" (a contract of a joined series: the trade dates read
 #  from it), "marks": {year: twelve six-character marks, "000000" without data}}]}
+# The part of the recorded option trades also has "entry" and "contracts", see `_contract_marks`.
 # A record without it (stored before) is judged only by what the store's own history of its files can decide: option prices by session,
 # and one-minute prices by whole years.
 NO_DATA = "000000"
@@ -1031,6 +1032,76 @@ def _day_marks(store, part: dict, year: int, manifest: str | None = None) -> tup
     return _once(("marks", what, root, key.id), store.head(key).get("version"), futures).get(str(year))
 
 
+def _entry_moments(plan: dict) -> dict:
+    """When a backtest's entries can be made, in the plan's own words: {"at": its times} or {"from", "to"} of a trigger."""
+    from strata.plan import schema as S
+    entry = S.Entry.model_validate(plan["entry"])
+    said = lambda at: at.model_dump(exclude_none=True, exclude_defaults=True)  # noqa: E731
+    return {"at": [said(x) for x in entry.at]} if entry.trigger is None else {"from": said(entry.trigger.from_), "to": said(entry.trigger.to)}
+
+
+def _mixed(x):
+    """Every number of an array turned into another one, so that the sum of a set of them tells it from any other set. Written out here
+    (splitmix64) because the marks are kept for years, and what a library calls a hash changes with its versions."""
+    import numpy as np
+    for shift, by in ((30, 0xBF58476D1CE4E5B9), (27, 0x94D049BB133111EB)):
+        x = (x ^ (x >> np.uint64(shift))) * np.uint64(by)
+    return x ^ (x >> np.uint64(31))
+
+
+def _asked_for(store, key) -> list[tuple[str, int, int, int]]:
+    """The list of contracts of a dataset of option trades, a row for each session and moment at which contracts were first asked for
+    (the store's `asked_ts`; 0: by the open, or not recorded): (session, moment, a number for which contracts, a number for that and
+    for when each was fetched). Worked out once for each version of the list."""
+    def work() -> list[tuple[str, int, int, int]]:
+        import numpy as np
+        import polars as pl
+        ix = store.option_bar_index(key.symbol, dataset=key)
+        if ix.is_empty():
+            return []
+        whole = lambda name, x: (x.fill_null(0) if name in ix.columns else pl.lit(0)).cast(pl.Int64)  # noqa: E731  (a list written before the column existed)
+        x = ix.select(pl.col("date").cast(pl.Date).alias("day"), whole("asked_ts", pl.col("asked_ts")).alias("asked"),
+                      whole("fetched_at", pl.col("fetched_at").dt.epoch("us")).alias("fetched"),
+                      (pl.col("expiration").cast(pl.Int32).cast(pl.Int64) * 2**34 + (pl.col("strike") * 1000).round().cast(pl.Int64) * 2
+                       + (pl.col("right") == "C").cast(pl.Int64)).alias("contract")).sort("day", "asked")
+        d, a = x["day"].cast(pl.Int32).to_numpy(), x["asked"].to_numpy()
+        which = _mixed(x["contract"].to_numpy().astype(np.uint64))
+        fetched = _mixed(which ^ _mixed(x["fetched"].to_numpy().astype(np.uint64)))
+        first = np.flatnonzero(np.r_[True, (d[1:] != d[:-1]) | (a[1:] != a[:-1])])
+        return list(zip(map(str, x["day"].gather(first).to_list()), a[first].tolist(), np.add.reduceat(which, first).tolist(), np.add.reduceat(fetched, first).tolist()))
+    now = _manifest_now(store, key)
+    return _once(("asked for", str(store.root), key.id), now, work) if now else []
+
+
+def _contract_marks(store, part: dict, first: str, last: str) -> dict[str, dict[str, str]]:
+    """Marks by year and month, as in "marks", of the list of contracts beside the option prices. An entry is offered the contracts that had
+    been asked for by its own minute: "offered" says which ones each entry is, "fetched" when those were downloaded, and "later" is all of
+    it for the contracts asked for after the last entry of their day, which no entry of this result is offered."""
+    from datetime import datetime
+    from strata.data.store import DatasetKey
+    from strata.plan import schema as S
+    from strata.plan.audit import NY, _at_minute
+    when, any_minute = part["entry"], "at" not in part["entry"]
+    moments = [S.At.model_validate(x) for x in (when.get("at") or (when["from"], when["to"]))]
+    held: dict[str, dict[str, dict]] = {}  # session -> {"offered": {from which entry on: which contracts}, "fetched", "later": {0: number}}
+    for d, asked, which, fetched in _asked_for(store, DatasetKey.parse(part["dataset"])):
+        if not first <= d <= last:
+            continue
+        if d not in held:  # a session with nothing for its entries is still one with option prices
+            x, held[d] = date.fromisoformat(d), {"offered": {}, "fetched": {}, "later": {}}
+            times = [int(datetime(x.year, x.month, x.day, tzinfo=NY).timestamp()) + 60 * _at_minute(m, x) for m in moments]
+        late = asked > max(times)
+        since = 0 if late else max(0, asked - times[0]) if any_minute else sum(t < asked for t in times)
+        for kind, k, n in (("later", 0, fetched),) if late else (("offered", since, which), ("fetched", 0, fetched)):
+            held[d][kind][k] = (held[d][kind].get(k, 0) + n) % 2**64
+    out: dict[str, dict[str, dict[str, str]]] = {"offered": {}, "fetched": {}, "later": {}}
+    for d, kinds in held.items():
+        for kind, sums in kinds.items():
+            if sums or kind == "offered":
+                out[kind].setdefault(d[:4], {})[d] = " ".join(f"{k}:{n:x}" for k, n in sorted(sums.items()))
+    return {kind: {y: _months_of(days) for y, days in years.items()} for kind, years in out.items()}
+
+
 def _marks(store, part: dict, first: str, last: str, manifest: str | None = None) -> dict[str, str]:
     """{year: a mark for each month, one after the other} of one part of the stored data from `first` to `last`; of the whole file for
     a year of "minute files". `manifest`: as the store was then, for the parts its own history can tell."""
@@ -1098,8 +1169,9 @@ def period_data(rec: dict, store) -> dict | None:
             parts.append({"what": "daily", "symbol": volatility})
         options = _option_dataset(rec, store)
         if options is not None:
-            parts.append({"what": "options", "symbol": symbol, "dataset": options.id})
-    parts = [{**p, "marks": _marks(store, p, p.get("from", first), p.get("to", last))} for p in parts]
+            parts.append({"what": "options", "symbol": symbol, "dataset": options.id, **({"entry": _entry_moments(plan)} if options.obs == "trade" else {})})
+    parts = [{**p, "marks": _marks(store, p, p.get("from", first), p.get("to", last)), **({"contracts": _contract_marks(store, p, first, last)} if "entry" in p else {})}
+             for p in parts]
     return {"from": first, "to": last, **({"ahead": ahead} if ahead else {}), **({"behind": behind} if behind else {}), "parts": parts}
 
 
@@ -1137,6 +1209,12 @@ def _months_words(months: list[str]) -> str:
     return f"{len(months)} {'months' if len(months[0]) > 4 else 'years'} from {words(months[0])} to {words(months[-1])}"
 
 
+def _months_that_differ(then: dict[str, str], now: dict[str, str]) -> list[str]:
+    """["2024-03", ...]: the months whose marks are not the same."""
+    pairs = ((y, then.get(y, NO_DATA * 12), now.get(y, NO_DATA * 12)) for y in sorted({*then, *now}))
+    return [f"{y}-{k + 1:02d}" for y, a, b in pairs for k in range(12) if a[6 * k:6 * k + 6] != b[6 * k:6 * k + 6]]
+
+
 def _period_reasons(store, pd: dict, name: str) -> list[str]:
     """What of the data a result was calculated on is not what it was, a sentence for each part; worked out once for each state of the
     stored data. `name` names the marks (`facts_of`)."""
@@ -1148,13 +1226,11 @@ def _period_reasons(store, pd: dict, name: str) -> list[str]:
             then = part.get("marks") or {}
             span_ = (min(then), max(then)) if part["what"] == "minute files" and then else (part.get("from", pd["from"]), part.get("to", pd["to"]))
             now = _marks(store, part, *span_)
-            changed = []
-            for y in sorted({*then, *now}):
-                if part["what"] == "minute files":
-                    changed += [y] if then.get(y) != now.get(y) else []
-                else:
-                    a, b = then.get(y, NO_DATA * 12), now.get(y, NO_DATA * 12)
-                    changed += [f"{y}-{k + 1:02d}" for k in range(12) if a[6 * k:6 * k + 6] != b[6 * k:6 * k + 6]]
+            changed = sorted(y for y in {*then, *now} if then.get(y) != now.get(y)) if part["what"] == "minute files" else _months_that_differ(then, now)
+            if part.get("contracts"):  # a session's file also holds what later questions asked for, which this result's entries are not offered
+                lists = _contract_marks(store, part, *span_)
+                offered, fetched, later = (_months_that_differ(part["contracts"][k], lists[k]) for k in ("offered", "fetched", "later"))
+                changed = sorted({*offered, *(m for m in changed if m in fetched or m not in later)})
             if changed and part["what"] == "minute files":  # its volumes and the hours around the session are in the file too
                 out.append(f"The one-minute prices of {part['symbol']} for {_months_words(changed)} were stored again after this was calculated, and may not be the same.")
             elif changed:
