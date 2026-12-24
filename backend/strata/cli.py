@@ -767,9 +767,9 @@ def main(argv=None):
         from strata.config import override_settings
         override_settings(data_dir=a.data_dir)
     elif a.cmd == "serve":  # V13 (macos-app-4): the folder named in .env may be on a disk that is not connected
-        from strata.config import REPO_ROOT, get_settings
+        from strata.config import HOME_ROOT, get_settings
         from strata.desktop import data_missing
-        missing = data_missing(get_settings().data_dir, REPO_ROOT)
+        missing = data_missing(get_settings().data_dir, HOME_ROOT)
         if missing:
             print(missing, file=sys.stderr, flush=True)  # not "NOT STARTED.": the application reads that as another server
             sys.exit(3)

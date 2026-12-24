@@ -8,6 +8,9 @@ answers quickly and works while the server is down.
     python -m strata.desktop diagnostics    versions, states and the ends of the logs, with credentials and names removed
     python -m strata.desktop stamp          the fingerprint of the application's own sources
     python -m strata.desktop install-tools  install the research tools Claude Code uses (the extras mcp and ml)
+    python -m strata.desktop folder PATH    what a folder chosen for the data holds: a library, nothing, or something else
+    python -m strata.desktop new-folder     make the usual data folder, once its owner has said to start with an empty library
+    python -m strata.desktop first-backup   one copy of a library before an application with a newer Strata inside first opens it
 
 Every command prints one JSON object. The application shows the sentences found in it as they are, so the wording lives
 here, where it is tested, and not in the application."""
@@ -130,6 +133,27 @@ def _repo() -> Path:
     return REPO_ROOT
 
 
+def _carried() -> bool:
+    """Whether this code is carried by an application of its own (macos/build.sh --candidate) and is not the installed copy's."""
+    from strata.config import CARRIED
+    return CARRIED
+
+
+def _home() -> Path:
+    """The installed copy, whose Python environment, .env file and data folder are used: this one, unless the code is carried."""
+    from strata.config import HOME_ROOT
+    return HOME_ROOT if _carried() else _repo()
+
+
+def _tilde(path) -> str:
+    text, home = str(path), str(Path.home())
+    return "~" + text[len(home):] if text == home or text.startswith(home + os.sep) else text
+
+
+def _carries(what: str) -> str:
+    return f"This application carries its own Strata, so {what}. The Strata installed in {_tilde(_home())} is not changed from here."
+
+
 def _newest_code() -> float:
     newest = 0.0
     for root, dirs, files in os.walk(_repo() / "backend" / "strata"):
@@ -147,8 +171,9 @@ UPDATE_LOCK = "strata-update.lock"  # in .git: held by update() for its whole ru
 
 
 def _update_lock_file() -> Path | None:
-    """The file an update holds a lock on. Only a checkout with a .git folder can be updated, so only it has one."""
-    git = _repo() / ".git"
+    """The file an update holds a lock on. Only a checkout with a .git folder can be updated, so only it has one. (Code carried by
+    an application runs on the installed copy's packages, which an update of that copy changes: it waits for that one.)"""
+    git = _home() / ".git"
     return git / UPDATE_LOCK if git.is_dir() else None
 
 
@@ -179,6 +204,151 @@ def updating() -> bool:
         os.close(fd)
 
 
+UPDATE_NOTE = "strata-update.json"  # in .git: the commit an update starts from and the one it goes to, until its packages are in
+
+
+def _note() -> dict:
+    """What an update that did not reach its end (a power cut, a kill) left behind: {"before", "to"}, or {}."""
+    try:
+        d = json.loads((_repo() / ".git" / UPDATE_NOTE).read_text())
+        return d if all(re.fullmatch(r"[0-9a-f]{40}", str(d.get(k))) for k in ("before", "to")) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _write_note(before: str, to: str) -> None:
+    try:
+        (_repo() / ".git" / UPDATE_NOTE).write_text(json.dumps({"before": before, "to": to}))
+    except OSError:
+        pass  # .git cannot be written to; the merge will say so
+
+
+def _drop_note() -> None:
+    try:
+        (_repo() / ".git" / UPDATE_NOTE).unlink()
+    except OSError:
+        pass
+
+
+def _half_way() -> tuple[list[str], list[str]]:
+    """An update that was ended while git was writing the new files: the commit is still the old one, and some files are new
+    already. Returns the paths it had begun to change, and those among the ones it brings that hold something else (changed by
+    somebody since). A file is the update's when it holds the new version, is empty or is not there."""
+    note = _note()
+    if not note or _git("rev-parse", "HEAD")[1] != note["before"]:
+        return [], []
+
+    def tree(commit: str) -> dict:
+        _, out = _git("ls-tree", "-r", "-z", commit)
+        return {path: about.split()[2] for about, path in (x.split("\t", 1) for x in out.split("\0") if "\t" in x)}
+
+    def blob(p: Path) -> str:  # the name git gives to the contents of a file; "" when it is not there
+        try:
+            b = os.readlink(p).encode() if p.is_symlink() else p.read_bytes()
+        except OSError:
+            return ""
+        return hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()
+
+    old, new = tree(note["before"]), tree(note["to"])
+    begun, others = [], []
+    for path in sorted({*old, *new}):
+        was, will = old.get(path, ""), new.get(path, "")
+        if was != will and (now := blob(_repo() / path)) != was:
+            (begun if now in (will, "", hashlib.sha1(b"blob 0\0").hexdigest()) else others).append(path)
+    return begun, others
+
+
+def _undo_half_way() -> str | None:
+    """Put back what such an update had begun to change, so that it can start afresh. None: there was nothing to do; "": done;
+    else the sentence that says why not (nothing was touched then)."""
+    begun, others = _half_way()
+    if others:
+        return (f"The last update was cut off while its files were being put in place, and {_plural(len(others), 'file')} it brings "
+                f"{'has' if len(others) == 1 else 'have'} been changed here since ({', '.join(others[:3])}). Move {'it' if len(others) == 1 else 'them'} "
+                "to another place, then choose Update again.")
+    if not begun:
+        return None
+    lock_note = _clear_stale_index_lock()
+    if lock_note and not lock_note.startswith("removed"):
+        return lock_note
+    before = _note()["before"]
+    _, out = _git("ls-tree", "-r", "-z", "--name-only", before)
+    had = set(out.split("\0"))
+    code, said = _git("reset", "--quiet", before)  # git's own list only: no file is touched
+    back = [x for x in begun if x in had]
+    if code == 0 and back:
+        code, said = _git("checkout", "--quiet", before, "--", *back, seconds=120)
+    if code != 0:
+        return f"The files of the update that was cut off could not be put back ({_last_line(said, code)})."
+    for x in begun:
+        if x not in had:
+            (_repo() / x).unlink(missing_ok=True)
+    return ""
+
+
+def _meets(have: str, wanted: str) -> bool:
+    """Whether a version meets what is asked for, such as ">=2.0,<3". What is not understood counts as met: a doubt stops nobody."""
+    def number(v: str) -> list[int]:
+        return [int(x) for x in re.match(r"\d+(?:\.\d+)*", v.strip()).group(0).split(".")]
+    try:
+        for part in filter(None, (x.strip() for x in wanted.split(","))):
+            op, v = re.fullmatch(r"(>=|<=|==|>|<)\s*([\d.]+)", part).groups()
+            a, b = number(have), number(v)
+            n = max(len(a), len(b))
+            a, b = a + [0] * (n - len(a)), b + [0] * (n - len(b))
+            if not {">=": a >= b, "<=": a <= b, "==": a == b, ">": a > b, "<": a < b}[op]:
+                return False
+    except (AttributeError, ValueError):
+        pass
+    return True
+
+
+def lacking() -> list[str]:
+    """The packages this code needs (backend/pyproject.toml) and this Python environment does not have, or has too old: an update
+    that was cut off before it installed them, new code pulled in a terminal, or an environment that was never finished."""
+    import tomllib
+    from importlib import metadata
+    try:
+        project = tomllib.loads((_repo() / "backend" / "pyproject.toml").read_text())["project"]
+    except (OSError, ValueError, KeyError):
+        return []
+    extras = project.get("optional-dependencies") or {}
+    out = []
+    for needed, reqs in ((True, project.get("dependencies") or []), (False, [r for e in ("mcp", "ml") for r in extras.get(e) or []])):
+        for r in reqs:
+            m = re.match(r"\s*([A-Za-z0-9._-]+)\s*(?:\[[^\]]*\])?\s*([^;]*)(;.*)?$", r)
+            if m is None or m.group(3):
+                continue
+            try:
+                there = _meets(metadata.version(m.group(1)), m.group(2))
+            except metadata.PackageNotFoundError:
+                there = not needed  # an extra that was never installed is no fault: tools_state speaks of it
+            if not there:
+                out.append(m.group(1))
+    return out
+
+
+def unfinished() -> str:
+    """Why this code cannot be run as it stands, in a sentence, or "": an update was cut off, or packages it needs are not installed."""
+    if updating():
+        return ""
+    if any(_half_way()):
+        return "The last update of Strata was cut off while the new version was being put in place."
+    need = lacking()
+    if not need:
+        return ""
+    names = ", ".join(need[:4]) + (f" and {len(need) - 4} more" if len(need) > 4 else "")
+    if _note() and _note()["to"] == _git("rev-parse", "HEAD")[1]:
+        return f"The last update of Strata was cut off before everything the new version needs was installed (still to come: {names})."
+    return f"Strata's Python environment in {_tilde(_home())} is not complete. What is missing or too old there: {names}."
+
+
+def _ran_here(home: Path) -> bool:
+    """Whether a library was ever opened by the code in this folder, as far as its files tell: Python leaves the compiled form of
+    the module every library is opened with (strata/api/db.py) beside it the first time."""
+    return any((home / "backend" / "strata" / "api" / "__pycache__").glob("db.*.pyc"))
+
+
 def data_missing(data: Path, repo: Path) -> str:
     """A sentence when the data folder this copy is told to use is not there and must not be made, else "". Only the default
     folder (<checkout>/data) is ever created by a start: a folder named in STRATA_DATA_DIR that is missing is usually on a
@@ -186,31 +356,139 @@ def data_missing(data: Path, repo: Path) -> str:
     /Volumes) and save the owner's new work where their library is not (V13, macos-app-4)."""
     if data.is_dir():
         return ""
+    usual = repo / "data"
+    linked = usual.is_symlink()  # `data` may be a link to a folder on another disk: that one is never made either
     try:
-        if data.resolve() == (repo / "data").resolve():
+        if data.resolve() == usual.resolve() and not linked:
             return ""
     except OSError:
-        pass
-    shown = str(data).replace(str(Path.home()), "~", 1) if str(data).startswith(str(Path.home())) else str(data)
+        linked = False
+    shown = _tilde(data)
     disk = ""
     parts = data.parts
     if len(parts) > 2 and parts[1] == "Volumes":
         disk = f" It is on the disk {parts[2]}, which is not connected now: connect it, then choose Try Again."
     else:
         disk = " If it is on an external disk, connect it, then choose Try Again."
+    named = ("It was chosen in the menu, with Choose Data Folder." if os.environ.get(DATA_CHOSEN) == "1"
+             else f"The folder data in {_tilde(repo)} is a link to it." if linked and data == usual.resolve()
+             else "The folder is named by STRATA_DATA_DIR in the .env file of this copy of Strata.")
     return (f"Strata's data folder {shown} is not there.{disk} Nothing was created in its place, so your research and data are "
-            f"not touched. The folder is named by STRATA_DATA_DIR in the .env file of this copy of Strata.")
+            f"not touched. {named}")
+
+
+DATA_CHOSEN = "STRATA_DATA_CHOSEN"  # "1" beside STRATA_DATA_DIR when that folder was chosen in the application, not in .env
 
 
 def where() -> dict:
     from strata.config import ENGINE_VERSION, REPO_ROOT, get_settings
     data = get_settings().data_dir
-    missing = data_missing(data, REPO_ROOT)
+    out = {"ok": True, "home": str(REPO_ROOT), "installed": str(_home()), "data_dir": str(data), "engine_version": ENGINE_VERSION,
+           "python": sys.version.split()[0], "interface_dir": str(interface_dir()), "running": running(data),
+           "code_changed": round(_newest_code(), 3), "updating": updating(), "unfinished": unfinished(), "new_library": False}
+    missing = data_missing(data, _home())
     if missing:
-        return {"ok": False, "state": "data_missing", "error": missing, "home": str(REPO_ROOT), "data_dir": str(data)}
-    return {"ok": True, "home": str(REPO_ROOT), "data_dir": str(data), "engine_version": ENGINE_VERSION,
-            "python": sys.version.split()[0], "interface_dir": str(interface_dir()), "running": running(data),
-            "code_changed": round(_newest_code(), 3), "updating": updating()}
+        return {**out, "ok": False, "state": "data_missing", "error": missing}
+    if not data.is_dir():
+        # the usual folder, which a first start makes. It is made without a question only where no library was ever opened:
+        # a folder that was moved, or is on a disk that is away, must not be answered with an empty library in its place
+        if _ran_here(_home()):
+            return {**out, "ok": False, "state": "data_unknown", "error": NO_LIBRARY.format(folder=_tilde(data))}
+        out["new_library"] = True
+    return out
+
+
+NO_LIBRARY = ("Strata's data folder {folder} is not there. Strata has been used from this copy before, so its library may have been moved, or "
+              "be on a disk that is not connected. Choose the folder it is in now, or start with an empty library. Nothing has been created.")
+
+
+# ----------------------------------------------------------------------------- the data folder its owner chooses (V14)
+def _is_library(p: Path) -> bool:
+    """A folder Strata keeps its library in: its database is there, or stored market data without one."""
+    import sqlite3
+    db = p / "app.db"
+    try:
+        with open(db, "rb") as f:
+            if f.read(16) != b"SQLite format 3\0":
+                return False
+    except FileNotFoundError:
+        return (p / "market" / "LAYOUT").is_file()
+    except OSError:
+        return False
+    try:  # immutable: nothing is written beside a database that another program may be using
+        con = sqlite3.connect(f"file:{db}?mode=ro&immutable=1", uri=True)
+        try:
+            names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        finally:
+            con.close()
+    except sqlite3.Error:
+        names = set()
+    return {"strategies", "runs", "settings"} <= names or (not names and (p / "market").is_dir())  # the tables of a new one may still be in its log
+
+
+def folder(path: str) -> dict:
+    """What a folder chosen for the data holds: "library" (used as it is), "empty" (asked about first) or "other" (refused, and why).
+    Nothing is written."""
+    p = Path(path).expanduser().resolve()
+
+    def is_(kind: str, sentence: str, at: Path = p) -> dict:
+        return {"ok": True, "kind": kind, "path": str(at), "shown": _tilde(at), "sentence": sentence}
+    try:
+        names = [n for n in os.listdir(p) if n not in (".DS_Store", ".localized", ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems")]
+    except OSError as e:
+        return is_("other", f"{_tilde(p)} cannot be read ({e.strerror or type(e).__name__}).")
+    if (p / "MANIFEST.json").is_file():
+        return is_("other", f"{_tilde(p)} is a backup of a library. Opening it would change it, so it is not used. Restore it into an empty folder first.")
+    for at in (p, p / "data"):  # the folder itself, or the Strata folder it is in
+        if _is_library(at):
+            if not os.access(at, os.W_OK):
+                return is_("other", f"{_tilde(at)} holds a Strata library, but this user cannot write to it, so it cannot be used.")
+            return is_("library", f"{_tilde(at)} holds a Strata library.", at)
+    if names:
+        return is_("other", f"{_tilde(p)} holds other files and no Strata library. Choose the folder your library is in, or an empty folder.")
+    if not os.access(p, os.W_OK):
+        return is_("other", f"{_tilde(p)} is empty, but this user cannot write to it, so no library can be made there.")
+    return is_("empty", f"{_tilde(p)} is empty. Strata starts there with an empty library: no research, no results and no market data. "
+                        "The library used until now stays where it is, unchanged.")
+
+
+def new_folder() -> dict:
+    """The usual data folder, made because its owner said to start with an empty library."""
+    from strata.config import get_settings
+    data = get_settings().data_dir
+    if data_missing(data, _home()):  # not the usual one: never made
+        return {"ok": False, "error": data_missing(data, _home())}
+    data.mkdir(exist_ok=True)
+    return {"ok": True, "data_dir": str(data)}
+
+
+FIRST_BACKUPS = "first-backup.json"  # beside the backups: which libraries this application has opened, and the copy made before
+
+
+def first_backup(into: str) -> dict:
+    """An application that carries a newer Strata opens the owner's library for the first time: one copy of the database and the
+    research is made first (not of the market files, which are large and which it only adds to), so that the library as the
+    earlier version left it can be put back. Once for each library: what was done is written down beside the copies."""
+    from strata.backup import backup
+    from strata.config import get_settings
+    data, place = get_settings().data_dir, Path(into).expanduser()
+    book = place / FIRST_BACKUPS
+    try:
+        done = dict(json.loads(book.read_text()))
+    except (OSError, ValueError, TypeError):
+        done = {}
+    if str(data) in done:
+        had = done[str(data)]
+        return {"ok": True, "made": False, "backup": had if had and Path(had).is_dir() else ""}
+    place.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for half in place.glob("strata-backup-*"):  # one that was cut off has no list of its files yet
+        if not (half / "MANIFEST.json").exists():
+            shutil.rmtree(half, ignore_errors=True)
+    made = backup(place, market=False, data_dir=data)["path"] if (data / "app.db").is_file() else ""
+    tmp = book.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**done, str(data): made}, indent=1))
+    tmp.replace(book)
+    return {"ok": True, "made": bool(made), "backup": made}
 
 
 # ----------------------------------------------------------------------------- the code a process runs (V13, macos-app-1)
@@ -678,6 +956,12 @@ def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
     """This copy against the branch it follows. Never changes a file of the working tree: a fetch only records what the
     remote has. `action` is "update" only when updating is safe by every test here: on the main branch, following the
     expected remote, strictly behind it, and with no edited file."""
+    if _carried():
+        return {"key": "copy", "state": "carried", "action": None, "sentence": _carries("it is not updated here: a newer one comes as a new application")}
+    left = unfinished()
+    if left:
+        return {"key": "copy", "state": "unfinished", "action": "update", "local": _git("rev-parse", "--short", "HEAD")[1],
+                "sentence": f"{left} Choose Update to finish it: it takes about a minute and needs the internet."}
     code, _ = _git("rev-parse", "--is-inside-work-tree")
     if code != 0:
         return {"key": "copy", "state": "not_git", "action": None,
@@ -796,14 +1080,18 @@ def tools_state() -> dict | None:
     fix. None when it is installed (nothing to say)."""
     if _importable("mcp"):
         return None
+    why = ("The research tools that Claude Code uses to answer questions are not installed in Strata's Python "
+           "environment (the package mcp is missing), so questions to Claude Code cannot be answered. ")
+    if _carried():
+        return {"key": "tools", "state": "missing", "action": None, "sentence": why + "Install them from the installed Strata: Check for Updates in its menu."}
     return {"key": "tools", "state": "missing", "action": "install_tools",
-            "sentence": ("The research tools that Claude Code uses to answer questions are not installed in Strata's Python "
-                         "environment (the package mcp is missing), so questions to Claude Code cannot be answered. Install "
-                         "them here: it takes about a minute and needs the internet.")}
+            "sentence": why + "Install them here: it takes about a minute and needs the internet."}
 
 
 def install_tools() -> dict:
     """Install the extras the application needs (mcp for Claude Code's research tools, ml), keeping what is installed."""
+    if _carried():  # this code would be installed in the place of the installed copy's
+        return {"ok": False, "sentence": _carries("it installs nothing")}
     if offline.refused():
         return {"ok": False, "sentence": offline.sentence("installing the research tools")}
     cmd, env = _python_installer("backend[mcp,ml]")
@@ -819,7 +1107,9 @@ def install_tools() -> dict:
 
 def updates(app_stamp: str | None = None, engine_started: str | None = None, fetch: bool = True, expect_remote: str | None = None,
             external: bool = False) -> dict:
-    items = [git_state(fetch=fetch, expect_remote=expect_remote), engine_state(engine_started, external), interface_state(), app_state(app_stamp)]
+    items = [git_state(fetch=fetch, expect_remote=expect_remote), engine_state(engine_started, external)]
+    if not _carried():  # an application that carries its code and pages was built from them
+        items += [interface_state(), app_state(app_stamp)]
     tools = tools_state()
     if tools is not None:
         items.append(tools)
@@ -905,36 +1195,51 @@ def _python_installer(target: str) -> tuple[list[str] | None, dict]:
 
 
 def _update(expect_remote: str | None) -> dict:
-    if offline.refused():
-        return {"ok": False, "steps": [], "changed": False, "rebuild_app": False, "sentence": offline.sentence("the update")}
-    st = git_state(fetch=True, expect_remote=expect_remote)
     steps: list[dict] = []
-    if st.get("action") != "update":
-        return {"ok": False, "steps": steps, "sentence": "Nothing was changed. " + st.get("sentence", ""), "changed": False, "rebuild_app": False}
-    blocked = _in_the_way(st["upstream"])
-    if blocked:
-        named = ", ".join(_tidy(b) for b in blocked[:3]) + (f" (and {len(blocked) - 3} more)" if len(blocked) > 3 else "")
-        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False,
-                "sentence": (f"Nothing was changed. The new version adds files where this copy has files of its own that git does not "
-                             f"track, and updating would overwrite them: {named}. Move them away first, then update again.")}
-    lock_note = _clear_stale_index_lock()
-    if lock_note and not lock_note.startswith("removed"):
-        steps.append({"name": "Fetch the new version", "ok": False, "detail": lock_note})
-        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False, "sentence": "Nothing was changed. " + lock_note}
-    if lock_note:
-        steps.append({"name": "Remove a file left by an interrupted git", "ok": True, "detail": lock_note})
-    _, before = _git("rev-parse", "HEAD")
-    was_stamp = stamp()
-    code, said = _git("merge", "--ff-only", st["upstream"], seconds=120)
-    steps.append({"name": "Fetch the new version", "ok": code == 0, "detail": "" if code == 0 else _tidy(said)[-300:]})
-    if code != 0:
-        why = _last_line(said, code)
-        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False,
-                "sentence": f"The new version could not be applied ({why}); this copy is unchanged."}
-    _, names = _git("diff", "--name-only", before, "HEAD")
-    changed = set(names.splitlines())
+
+    def refused(why: str) -> dict:
+        return {"ok": False, "steps": steps, "changed": False, "rebuild_app": False, "sentence": why}
+    if _carried():
+        return refused(_carries("it is not updated here: a newer one comes as a new application"))
+    undone = _undo_half_way()  # needs no internet, and gives back a copy that starts
+    if undone:
+        return refused(undone)
+    if undone == "":
+        steps.append({"name": "Put back what an update that was cut off had begun to change", "ok": True, "detail": ""})
+    if offline.refused():
+        return refused(offline.sentence("the update"))
+    need, note = lacking(), _note()
+    if need:  # the new code is in place already: what is left is what it needs
+        before = note["before"] if note and note["to"] == _git("rev-parse", "HEAD")[1] else ""
+        steps.append({"name": "Finish what was cut off", "ok": True, "detail": f"still to come: {', '.join(need)}"})
+    else:
+        st = git_state(fetch=True, expect_remote=expect_remote)
+        if st.get("action") != "update":
+            return refused("Nothing was changed. " + st.get("sentence", ""))
+        blocked = _in_the_way(st["upstream"])
+        if blocked:
+            named = ", ".join(_tidy(b) for b in blocked[:3]) + (f" (and {len(blocked) - 3} more)" if len(blocked) > 3 else "")
+            return refused(f"Nothing was changed. The new version adds files where this copy has files of its own that git does not "
+                           f"track, and updating would overwrite them: {named}. Move them away first, then update again.")
+        lock_note = _clear_stale_index_lock()
+        if lock_note and not lock_note.startswith("removed"):
+            steps.append({"name": "Fetch the new version", "ok": False, "detail": lock_note})
+            return refused("Nothing was changed. " + lock_note)
+        if lock_note:
+            steps.append({"name": "Remove a file left by an interrupted git", "ok": True, "detail": lock_note})
+        _, before = _git("rev-parse", "HEAD")
+        _write_note(before, _git("rev-parse", st["upstream"])[1])
+        code, said = _git("merge", "--ff-only", st["upstream"], seconds=120)
+        steps.append({"name": "Fetch the new version", "ok": code == 0, "detail": "" if code == 0 else _tidy(said)[-300:]})
+        if code != 0:
+            left = _undo_half_way()  # git may have been ended while it was writing
+            if left:
+                return refused(left)
+            _drop_note()
+            return refused(f"The new version could not be applied ({_last_line(said, code)}); this copy is unchanged.")
+    changed = set(_git("diff", "--name-only", before, "HEAD")[1].splitlines()) if before else set()
     ok = True
-    if "backend/pyproject.toml" in changed:
+    if need or "backend/pyproject.toml" in changed:
         extras = [e for e, mod in (("mcp", "mcp"), ("ml", "sklearn")) if _importable(mod)]
         target = "backend" + (f"[{','.join(extras)}]" if extras else "")
         cmd, env = _python_installer(target)
@@ -944,6 +1249,9 @@ def _update(expect_remote: str | None) -> dict:
             code, said = _run(cmd, _repo(), env, 900)
             detail = "" if code == 0 else _last_line(said, code)
         steps.append({"name": "Install what the engine needs", "ok": code == 0, "detail": detail})
+        if code != 0 and not before:  # which version this copy had is not known: it stays, and the way on is said
+            return refused(f"Installing what the engine needs failed ({detail or 'no reason was given'}), so Strata cannot start yet. "
+                           "Check the internet connection, then choose Update again.")
         if code != 0:  # the new code would not start on the old packages: the copy goes back to where it was
             return _put_back(before, steps, "installing what the engine needs")
     if {"frontend/pnpm-lock.yaml", "frontend/package-lock.json", "frontend/package.json"} & changed:
@@ -963,12 +1271,13 @@ def _update(expect_remote: str | None) -> dict:
         steps.append({"name": "Install what the interface is built with", "ok": code == 0, "detail": detail})
         if code != 0:  # new pages on old dependencies cannot be built: the copy goes back to where it was
             return _put_back(before, steps, "installing what the interface is built with")
+    _drop_note()  # everything the new version needs is in; pages that cannot be built are a matter of their own
     built = interface(build=True)
     good = built["state"] in ("current", "built") or not (_repo() / "frontend").is_dir()
     steps.append({"name": "Build the interface", "ok": good, "detail": built.get("detail", "")})
     ok = ok and good
     failed = [x["detail"] or f"{x['name']} failed." for x in steps if not x["ok"]]
-    return {"ok": ok, "steps": steps, "changed": True, "rebuild_app": stamp() != was_stamp,
+    return {"ok": ok, "steps": steps, "changed": True, "rebuild_app": any(n == a or n.startswith(a + "/") for n in changed for a in APP_SOURCES),
             "sentence": ("Strata is up to date." if ok else
                          "The new version is in place and the engine can start, but the interface could not be built, so the "
                          "interface built earlier is shown and may be older than the code. " + " ".join(failed)
@@ -983,6 +1292,7 @@ def _put_back(before: str, steps: list[dict], what: str) -> dict:
     code, said = _git("reset", "--keep", before, seconds=120)
     short = before[:7]
     if code == 0:
+        _drop_note()
         steps.append({"name": "Put this copy back as it was", "ok": True, "detail": f"back at {short}"})
         # the engine's packages may have been installed for the new version before the step that failed: they are kept (an
         # install is not undone), and the sentence says so instead of "nothing was changed"
@@ -1155,7 +1465,8 @@ def diagnostics(launcher_log: str | None = None, engine_log: str | None = None, 
         run = [f"server process {r['pid']} on port {r['port']} (found by its {r['source']}" + (", started by the application)" if r["desktop"] else ")")
                for r in w["running"]] or ["no server holds the data folder"]
         return [f"engine {w['engine_version']}, Python {w['python']}, macOS {platform.mac_ver()[0] or platform.platform()}",
-                f"copy of Strata: {w['home']}", f"data folder: {w['data_dir']}", *run]
+                f"copy of Strata: {w['home']}" + (f", carried by the application; installed copy: {w['installed']}" if _carried() else ""),
+                f"data folder: {w['data_dir']}" + ("" if w["ok"] else " (not there)"), *([w["unfinished"]] if w["unfinished"] else []), *run]
 
     def built() -> list[str]:
         st = interface(build=False)
@@ -1213,6 +1524,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--note", action="append", default=[])
     sub.add_parser("stamp")
     sub.add_parser("install-tools")
+    sub.add_parser("folder").add_argument("path")
+    sub.add_parser("new-folder")
+    sub.add_parser("first-backup").add_argument("--into", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "where":
@@ -1227,6 +1541,12 @@ def main(argv: list[str] | None = None) -> int:
             out = diagnostics(a.launcher_log or None, a.engine_log or None, a.note)
         elif a.cmd == "install-tools":
             out = install_tools()
+        elif a.cmd == "folder":
+            out = folder(a.path)
+        elif a.cmd == "new-folder":
+            out = new_folder()
+        elif a.cmd == "first-backup":
+            out = first_backup(a.into)
         else:
             out = {"ok": True, "stamp": stamp()}
     except Exception as e:  # noqa: BLE001  (the application shows this sentence; a traceback would tell its user nothing)

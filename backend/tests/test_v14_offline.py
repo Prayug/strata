@@ -39,6 +39,13 @@ class Seen:
         return self.keys == [] and self.reached == []
 
 
+@pytest.fixture(autouse=True)
+def _a_command_run_here_leaves_no_wait_behind(monkeypatch):
+    """cli.main sets how long a command waits for a data folder that is held: in this process that would hold for every later test."""
+    from strata.core import instance
+    monkeypatch.setattr(instance, "DEFAULT_WAIT", 0.0)
+
+
 @pytest.fixture
 def as_the_app(tmp_settings, monkeypatch):  # noqa: F811
     monkeypatch.setenv("STRATA_OFFLINE", "1")
