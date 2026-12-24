@@ -63,6 +63,8 @@ MIN_FORWARD = 10  # below this many forward observations no comparison is drawn
 MISSING_KINDS = {"no_option_data", "no_recent_trade", "no_quote", "no_price", "no_contract", "no_atr"}  # a signal that was not filled because an observation was missing
 LATE_OK = {"observation"}  # a study's outcome can resolve sessions after its condition: it is appended once, when it is known, and only for a condition that was itself sealed
 REPLAYED = {"fill", "exit", "signal", "missing_data", "condition", "observation"}  # entry kinds the replay reproduces (and that are therefore checked against it)
+OUTCOME = "outcome|"  # the key of a `missing_data` entry that stands for the outcome of a day or a trade: this and the key of its condition or fill
+OPEN = "open|"  # the key of a `signal` whose end lies after the stored prices: this and the key its fill would have
 GENESIS = "0" * 64
 
 
@@ -213,7 +215,9 @@ def _root(con, ex: dict) -> None:
 
 
 def create(kind: str, symbol: str, config: dict, name: str, benchmark: dict | None = None, assumptions: dict | None = None, session_id: str | None = None, source_run_id: str | None = None,
-           parent_id: str | None = None, store: MarketStore | None = None) -> dict:
+           parent_id: str | None = None, store: MarketStore | None = None, unless=None) -> dict:
+    """Freeze a configuration. `unless(rows)`, given every experiment in the transaction that would write this one, may name the one it would
+    repeat: that one is returned and nothing is written."""
     if kind not in ("strategy", "study", "plan"):
         raise ValueError("an experiment freezes a strategy, a market study or a research plan")
     from strata.config import ENGINE_VERSION
@@ -233,6 +237,10 @@ def create(kind: str, symbol: str, config: dict, name: str, benchmark: dict | No
            "note": "The activation date comes from the clock and the exchange calendar. What is stored locally does not affect it."}
     now = at.isoformat(timespec="seconds")
     with db.connect() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if unless is not None and (same := unless([db._row(r) for r in con.execute("SELECT * FROM forward_experiments")])):
+            con.rollback()
+            return get(same)
         con.execute("INSERT INTO forward_experiments (id, name, kind, symbol, config, config_hash, version, parent_id, session_id, source_run_id, benchmark, assumptions, activation_date, status, created_at, updated_at, "
                     "activated_at, first_session, engine_version, activation) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (eid, name[:120], kind, symbol.upper(), json.dumps(config, default=str), _hash(config), version, parent_id, session_id, source_run_id, json.dumps(benchmark or {}, default=str), json.dumps(assumptions or {}, default=str),
@@ -465,8 +473,9 @@ def evaluate(eid: str, store: MarketStore | None = None, refresh: bool = False) 
         ex1["fingerprint"] = fp
         new, _revs = _reconcile(ex, [d], stored, events, ex1)
         state = ex1["state"]
-        with db.connect() as con:
-            _save_state(con, eid, d.isoformat(), state, fp, "sealed")
+        if new:  # else another evaluation has written this session down since, with its state
+            with db.connect() as con:
+                _save_state(con, eid, d.isoformat(), state, fp, "sealed")
         newly += new
         extra = ex1
     rep["newly_sealed"] = newly
@@ -492,6 +501,9 @@ def note_engine(ex: dict, first: date) -> None:
     if not pinned or pinned.startswith("unrecorded") or pinned == ENGINE_VERSION:
         return
     with db.connect() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if ex["kind"] == "plan" and con.execute("SELECT status FROM forward_experiments WHERE id=?", (eid,)).fetchone()[0] != "active":
+            return
         if not con.execute("SELECT 1 FROM forward_ledger WHERE experiment_id=? AND kind='engine_change' AND key=?", (eid, ENGINE_VERSION)).fetchone():
             _root(con, ex)
             _append(con, eid, first.isoformat(), "engine_change", ENGINE_VERSION, {"frozen_under": pinned, "now": ENGINE_VERSION, "from_session": first.isoformat(),
@@ -559,15 +571,22 @@ REVISION = {"changed": "Replaying this session now gives a different result from
             "orphan": "The replay closes a position that the sealed record never opened. It is not added to the record."}
 
 
-def _reconcile(ex: dict, window: list[date], stored: set[date], events: list[dict], extra: dict, compare_only: bool = False) -> tuple[list[str], list[dict]]:
+def _reconcile(ex: dict, window: list[date], stored: set[date], events: list[dict], extra: dict, compare_only: bool = False, replay: bool = True) -> tuple[list[str], list[dict]]:
     """Append the entries of every session that is new, in order, and seal it. Sessions already sealed are only
     compared with the replay: a difference becomes a `revision` entry and changes nothing that was sealed.
-    With `compare_only` nothing but revisions is ever written (the reconciliation pass)."""
+    With `compare_only` nothing but revisions is ever written (the reconciliation pass); without `replay` the events
+    are no replay of the window, and what they lack is not said to have vanished.
+
+    The record is read and written in one transaction that holds the database from its first read, so of two
+    evaluations at one moment the second waits and finds the sessions of the first."""
     eid = ex["id"]
     win = {d.isoformat() for d in window}
     new: list[str] = []
     revs: list[dict] = []
     with db.connect() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if ex["kind"] == "plan" and con.execute("SELECT status FROM forward_experiments WHERE id=?", (eid,)).fetchone()[0] != "active":
+            return [], []  # an idea that was stopped, also while this was being calculated, takes no entry any more
         _root(con, ex)
         rows = con.execute("SELECT session, kind, key, body FROM forward_ledger WHERE experiment_id=? ORDER BY seq", (eid,)).fetchall()
         have = {(r["kind"], r["key"]): r["body"] for r in rows}
@@ -596,7 +615,14 @@ def _reconcile(ex: dict, window: list[date], stored: set[date], events: list[dic
                 if k in have:
                     if have[k] != text:
                         revise(iso, "changed", ev["kind"], ev["key"], json.loads(have[k]), _r(ev["body"]))
-                elif was_sealed and not (ev["kind"] in LATE_OK and ("condition", ev["key"]) in have):
+                elif ev["kind"] in ("exit", "observation") and ("missing_data", OUTCOME + ev["key"]) in have:
+                    revise(iso, "appeared", ev["kind"], ev["key"], None, _r(ev["body"]))  # it was written down as missing
+                elif ev["kind"] == "missing_data" and ev["key"].startswith(OUTCOME):
+                    of = ev["key"][len(OUTCOME):]
+                    if (("condition", of) in have or ("fill", of) in have) and ("observation", of) not in have and ("exit", of) not in have:
+                        _append(con, eid, iso, ev["kind"], ev["key"], ev["body"])
+                        have[k] = text
+                elif was_sealed and not (ev["kind"] in LATE_OK and ("condition", ev["key"]) in have) and not ("signal", OPEN + ev["key"].removeprefix("entry|")) in have:
                     revise(iso, "appeared", ev["kind"], ev["key"], None, _r(ev["body"]))
                 elif ev["kind"] == "exit" and ("fill", ev["key"]) not in have:
                     revise(iso, "orphan", ev["kind"], ev["key"], None, _r(ev["body"]))
@@ -610,8 +636,8 @@ def _reconcile(ex: dict, window: list[date], stored: set[date], events: list[dic
                                                         **({"data_fingerprint": extra["fingerprint"], "from_stored_state": True} if extra.get("fingerprint") else {})})
                 new.append(iso)
         replayed = {(ev["kind"], ev["key"]) for ev in events}
-        for r in rows:
-            if r["kind"] in REPLAYED and r["session"] in win and (r["kind"], r["key"]) not in replayed:
+        for r in rows if replay else ():
+            if r["kind"] in REPLAYED and r["session"] in win and (r["kind"], r["key"]) not in replayed and not r["key"].startswith(OPEN):
                 revise(r["session"], "vanished", r["kind"], r["key"], json.loads(r["body"]), None)
         if new and not compare_only:
             _append(con, eid, new[-1], "position", new[-1], {"through": new[-1], "open": extra.get("open") or []})

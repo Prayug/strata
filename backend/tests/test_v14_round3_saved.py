@@ -1,0 +1,301 @@
+"""V14, third round, saved results: a followed idea is judged on the first N asked days in the order of the days, no session is ever silently
+without its trade, two looks at one moment write one record."""
+from __future__ import annotations
+
+import threading
+from datetime import date, datetime, timedelta, timezone
+
+import polars as pl
+import pytest
+
+from strata.core import calendar as cal
+from strata.plan import follow as F
+from strata.plan import library as L
+from strata.research import forward as FW
+from tests.test_v12_library import folder  # noqa: F401  (a throw-away data folder)
+from tests.test_v14_follow import AFTER, ALL, BEFORE, CALL, FOLLOW, SHARE, add, bars, by_hand, calls, world  # noqa: F401
+
+CLOSES = {d: c for d, c in bars(ALL)[1].select("date", "close").iter_rows()}
+# right as soon as one of the next three closes is higher, wrong only after the third: what is right is known sooner
+SOONER = {"kind": "study", "symbol": "SPY", "period": {"end": "2024-03-28"},
+          "measure": {"type": "frequency", "outcome": {"type": "any", "of": [{"type": "compare", "left": {"type": "close", "day": k}, "op": ">", "right": {"type": "close"}} for k in (1, 2, 3)]}}}
+HELD = {**CALL, "entry": {"at": ["09:35"], "max_open": 2}, "legs": [{"id": "c", "side": "buy", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 7}}], "exits": {"time": "15:30", "sessions_later": 2}}
+
+
+def upto(d: date) -> list[date]:
+    return [x for x in AFTER if x <= d]
+
+
+def dated(minutes: pl.DataFrame) -> tuple[pl.DataFrame, list[dict]]:
+    """Like `calls`, for the calls that end seven days after each session as well as those that end on it: what is bought can be sold later."""
+    rows, index = [], []
+    days = minutes.with_columns(pl.col("ts").dt.convert_time_zone("America/New_York").dt.date().alias("d"))
+    for (d,), day in days.group_by("d", maintain_order=True):
+        for out in range(0, 8):
+            for k in range(496, 505, 2):
+                end = d + timedelta(days=out)
+                p = [round(max(c - k, 0) + 0.8 * (1 + out) ** 0.5, 2) for c in day["close"]]
+                occ = f"SPY{end:%y%m%d}C{k * 1000:08d}"
+                rows.append(day.select("ts").with_columns(occ=pl.lit(occ), expiration=pl.lit(end), strike=pl.lit(float(k)), right=pl.lit("C"), open=pl.Series(p), high=pl.Series(p), low=pl.Series(p),
+                                                          close=pl.Series(p), volume=pl.lit(10), trade_count=pl.lit(3), vwap=pl.Series(p)))
+                index.append({"date": d, "occ": occ, "expiration": end, "strike": float(k), "right": "C", "bars": day.height, "status": "ok"})
+    return pl.concat(rows), index
+
+
+def add_dated(store, days: list[date], **kw) -> None:
+    add(store, days, **kw)
+    store.write_option_bars("SPY", "alpaca", *dated(bars(days, **kw)[0]))
+    store.rebuild_manifest("SPY")
+
+
+def at(world, d: date) -> None:  # noqa: F811
+    world.clock["now"] = datetime(d.year, d.month, d.day, 23, 0, tzinfo=timezone.utc)
+
+
+# ------------------------------------------------------------------------------------------------ 1: which days are judged
+def test_an_outcome_known_early_does_not_count_early(world):  # noqa: F811
+    """Looked at every evening and looked at once: the same days are judged, the first ten in the order of the days."""
+    rid = world.ask(SOONER)
+    daily, once = F.start(rid, "every evening", after=10, than="level", above=50)["id"], F.start(rid, "once", after=10, than="level", above=51)["id"]
+    until = AFTER[24]
+    hand = {d: any(CLOSES[AFTER[i + k]] > CLOSES[d] for k in (1, 2, 3)) for i, d in enumerate(AFTER[:20])}
+    first = sum(hand[d] for d in AFTER[:10])
+    seen = []
+    for d in upto(until):
+        world.later(d, [d])
+        one = F.look(daily, world.store)
+        seen.append(one)
+        if one["state"] == "counting":
+            t, days = one["tally"], [x for x in one["days"] if x["judged"]]
+            assert t["n"] == len(days) and [x["date"] for x in days] == [x.isoformat() for x in AFTER[:t["n"]]], "no gap before a day that counts"
+            assert t["k"] == sum(hand[x] for x in AFTER[:t["n"]])
+    assert one["state"] == ("passed" if first > 5 else "failed") and one["tally"] == {"n": 10, "k": first, "percent": 10.0 * first} and one["revisions"] == []
+    other = F.look(once, world.store)
+    assert other["tally"] == one["tally"] and [x["date"] for x in other["days"] if x["judged"]] == [x["date"] for x in one["days"] if x["judged"]]
+    waits = next(x for x in seen if x["early"] and x["tally"]["n"])
+    assert "not decided yet" in waits["why"] and "decided already" in waits["why"] and f"{10 - waits['tally']['n']} to go" in waits["why"]
+
+
+def test_a_day_whose_outcome_cannot_be_known_is_named_and_the_next_takes_its_place(world):  # noqa: F811
+    """The day after a down day is not stored: what came of it is not known, and the day is not left out in silence."""
+    made = F.start(world.ask({**SOONER, "measure": {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "close", "day": 1}, "op": ">", "right": {"type": "close"}}}}), "x", after=10, than="level", above=50)
+    hole = AFTER[4]
+    world.later(AFTER[15], [d for d in AFTER[:16] if d != hole])
+    one = F.look(made["id"], world.store)
+    judged = [x["date"] for x in one["days"] if x["judged"]]
+    assert judged == [d.isoformat() for d in [*AFTER[:3], *AFTER[5:12]]], "neither the day that is missing nor the one before it, whose next close is not known"
+    assert [x["date"] for x in one["left_out"]] == [AFTER[3].isoformat(), hole.isoformat()]
+    assert one["aside"].startswith("Left out: ") and "4 Apr 2024" in one["aside"] and "5 Apr 2024" in one["aside"] and "no SPY prices were stored" in one["aside"]
+
+
+def test_trades_are_judged_in_the_order_they_were_entered(world, monkeypatch):  # noqa: F811
+    """Read off the record: the third trade ends first, and the first two are still waited for."""
+    made = F.start(_strategy(world), "x", after=10)
+    ex = FW.get(made["id"])
+    fill = lambda i: {"session": AFTER[i].isoformat(), "kind": "fill", "key": f"{AFTER[i]}|p|{1000 + i}", "body": {"time": f"{AFTER[i]}T09:35:00-04:00", "legs": []}}  # noqa: E731
+    end = lambda i, on, pnl: {"session": AFTER[on].isoformat(), "kind": "exit", "key": f"{AFTER[i]}|p|{1000 + i}", "body": {"entered": AFTER[i].isoformat(), "pnl": pnl, "how": "x"}}  # noqa: E731
+    events = [fill(i) for i in range(12)] + [end(i, i + 1, 100.0) for i in range(2, 12)] + [end(0, 13, -900.0), end(1, 13, -900.0)]
+    write = lambda n: FW._reconcile(ex, AFTER[:n], set(AFTER[:n]), [e for e in events if e["session"] <= AFTER[n - 1].isoformat()], {})  # noqa: E731
+    write(13)
+    one = F.stands(ex)
+    assert (one["tally"]["n"], one["state"], one["running"], one["early"], one["counted"]) == (0, "counting", 2, 8, 10)
+    assert "2 trades have begun and are not decided yet; 8 after the first of them are decided already" in one["why"]
+    write(14)
+    one = F.stands(ex)
+    assert one["state"] == "failed" and one["tally"]["net"] == -1000.0 and one["counted"] == 12
+
+
+def _strategy(world) -> str:  # noqa: F811
+    add(world.store, BEFORE, options=True)
+    return world.ask(CALL)
+
+
+def test_a_position_held_over_days_is_counted_when_looked_at_every_evening(world):  # noqa: F811
+    """Its end lies after the stored prices on the evening it is opened: the calculation leaves it out until then, the record keeps its place."""
+    add_dated(world.store, BEFORE[-20:])
+    rid = world.ask({**HELD, "period": {"start": BEFORE[-20].isoformat(), "end": "2024-03-28"}})
+    made = F.start(rid, "x", after=10)["id"]
+    for d in AFTER[:9]:
+        at(world, d)
+        add_dated(world.store, [d])
+        one = F.look(made, world.store)
+        assert one["failed"] is None and one["last"] == d.isoformat()
+    direct = L.record(world.ask({**HELD, "period": {"start": AFTER[0].isoformat(), "end": AFTER[8].isoformat()}}, "by itself"))
+    assert [(x["entered"], x["date"], x["pnl"]) for x in one["days"]] == [(t["entry_date"], t["exit_time"][:10], round(t["pnl"], 2)) for t in direct["_trades"]] and len(one["days"]) >= 3
+    assert [r for r in one["revisions"] if r["what"] in ("appeared", "orphan")] == []
+
+
+# ------------------------------------------------------------------------------------------------ 2: two at one moment
+def test_two_looks_at_one_moment_write_one_record(world, monkeypatch):  # noqa: F811
+    made = F.start(world.ask(FOLLOW), "x", after=10)["id"]
+    world.later(AFTER[7])
+    ready, real, wrong = threading.Barrier(2, timeout=60), FW._reconcile, []
+
+    def together(*a, **kw):
+        ready.wait()
+        return real(*a, **kw)
+    monkeypatch.setattr(FW, "_reconcile", together)
+
+    def go():
+        try:
+            F.look(made, world.store)
+        except Exception as e:  # noqa: BLE001
+            wrong.append(repr(e))
+    both = [threading.Thread(target=go) for _ in range(2)]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    monkeypatch.setattr(FW, "_reconcile", real)
+    one = F.one(made)
+    assert wrong == [] and one["sound"] and one["sessions"] == 8 and one["counted"] == len([v for v in by_hand(AFTER[:8]).values() if v])
+    assert len({(e["kind"], e["key"]) for e in FW.ledger(made)}) == len(FW.ledger(made))
+
+
+def test_two_freezes_at_one_moment_make_one_idea(world, monkeypatch):  # noqa: F811
+    rid = world.ask(FOLLOW)
+    ready, real, made = threading.Barrier(3, timeout=60), FW.create, []
+
+    def together(*a, **kw):
+        ready.wait()
+        return real(*a, **kw)
+    monkeypatch.setattr(FW, "create", together)
+    both = [threading.Thread(target=lambda: made.append(F.start(rid, "x"))) for _ in range(3)]
+    [t.start() for t in both]
+    [t.join() for t in both]
+    assert len(F.listing()) == 1 and len({m["id"] for m in made}) == 1 and sorted(m["already"] for m in made) == [False, True, True]
+
+
+def test_an_idea_that_was_stopped_takes_no_entry_any_more(world, monkeypatch):  # noqa: F811
+    made = F.start(world.ask(FOLLOW), "x")["id"]
+    world.later(AFTER[2])
+    F.look(made, world.store)
+    before = FW.ledger(made)
+    real = FW._reconcile
+
+    def stopped(*a, **kw):
+        FW.stop(made)
+        return real(*a, **kw)
+    world.later(AFTER[5])
+    monkeypatch.setattr(FW, "_reconcile", stopped)  # it is stopped while the days are calculated
+    F.look(made, world.store)
+    monkeypatch.setattr(FW, "_reconcile", real)
+    assert not F.look(made, world.store)["active"] and FW.ledger(made) == before
+
+
+# ------------------------------------------------------------------------------------------------ 3: no session without its trade, or its reason
+def test_a_day_without_option_trades_is_waited_for_and_then_named(world):  # noqa: F811
+    made = F.start(_strategy(world), "x", after=10)["id"]
+    minutes, _ = bars(AFTER)
+    opens = [d for d in AFTER[:14] if _green(minutes, d)]
+    gone = opens[2]
+    add(world.store, AFTER[:14])
+    for d in AFTER[:14]:
+        if d != gone:
+            world.store.write_option_bars("SPY", "alpaca", *calls(bars([d])[0]))
+    world.store.rebuild_manifest("SPY")
+    i = AFTER.index(gone)
+    at(world, gone)
+    _hide(world, AFTER[i + 1:14])
+    one = F.look(made, world.store)
+    assert one["last"] == AFTER[i - 1].isoformat() and one["held_back"] == {"date": gone.isoformat(), "why": "no option trades were stored"} and one["missing"] == []
+    _show(world)
+    at(world, AFTER[13])
+    one = F.look(made, world.store)
+    assert one["missing"] == [gone.isoformat()] and one["held_back"] is None and one["last"] == AFTER[13].isoformat()
+    assert one["aside"] == f"Left out: {gone.day} Apr 2024 (no option trades were stored)."
+    assert gone.isoformat() not in [x["entered"] for x in one["days"]] and [x["entered"] for x in one["days"]] == [d.isoformat() for d in opens if d != gone]
+    was = one["days"]
+    world.store.write_option_bars("SPY", "alpaca", *calls(bars([gone])[0]))
+    world.store.rebuild_manifest("SPY")
+    one = F.look(made, world.store)
+    assert one["days"] == was and one["late"] == [gone.isoformat()] and one["aside"].endswith(f"Prices of {gone.day} Apr 2024 have come since, and the record stays as it was written.")
+
+
+def _green(minutes: pl.DataFrame, d: date) -> bool:
+    o, c = (x.astimezone(timezone.utc) for x in cal.session_bounds(d))
+    day = minutes.filter((pl.col("ts") >= o) & (pl.col("ts") < c))
+    return day["close"][4] > day["open"][0]
+
+
+def _hide(world, days: list[date]) -> None:  # noqa: F811
+    """The sessions `days` have not come yet: the store as it was before them."""
+    world.kept = world.store.read_daily
+    world.store.read_daily = lambda sym, *a, **kw: (lambda df: df.filter(~pl.col("date").is_in(days)))(world.kept(sym, *a, **kw))
+
+
+def _show(world) -> None:  # noqa: F811
+    world.store.read_daily = world.kept
+
+
+def test_minutes_that_end_early_inside_the_history_are_named(world):  # noqa: F811
+    made = F.start(world.ask(FOLLOW), "x", after=10)["id"]
+    part, days = AFTER[2], AFTER[:12]
+    at(world, days[-1])
+    minutes, daily = bars(days)
+    noon = pl.col("ts").dt.convert_time_zone("America/New_York")
+    world.store.write_daily("SPY", daily, provider="yahoo")
+    world.store.write_bars("SPY", "1m", minutes.filter((noon.dt.date() != part) | (noon.dt.hour() < 12)), provider="alpaca")
+    world.store.rebuild_manifest("SPY")
+    one = F.look(made, world.store)
+    assert one["missing"] == [part.isoformat()] and part.isoformat() not in [x["date"] for x in one["days"]]
+    assert one["left_out"] == [{"date": part.isoformat(), "why": "the stored SPY prices end at 12:00 New York time"}]
+
+
+def test_a_missing_vix_value_is_named_for_the_day_that_reads_it(world):  # noqa: F811
+    from strata.plan import starters as ST
+    levels = {d: 15.0 + (i % 7) for i, d in enumerate(ALL)}
+    vix = lambda days: pl.DataFrame([(d, levels[d], levels[d], levels[d], levels[d], 0.0) for d in days], schema=["date", "open", "high", "low", "close", "volume"], orient="row")  # noqa: E731
+    world.store.upsert_symbol(world.store.symbol_meta("VIX"))
+    world.store.write_daily("VIX", vix(BEFORE), provider="cboe")
+    plan = {**SHARE, "where": [{"type": "compare", "left": {"type": "vix"}, "op": ">", "right": 17}]}
+    made = F.start(world.ask(plan), "x", after=10)["id"]
+    gone = AFTER[3]
+    world.later(AFTER[14])
+    world.store.write_daily("VIX", vix([d for d in AFTER[:15] if d != gone]), provider="cboe")
+    assert ST.stored(world.store)["symbols"].get("VIX")
+    one = F.look(made, world.store)
+    assert one["left_out"] == [{"date": AFTER[4].isoformat(), "why": "the VIX of the day before was not stored"}] and one["sessions"] == 15
+    asked = [d.isoformat() for d in AFTER[:15] if levels[ALL[ALL.index(d) - 1]] > 17 and d != AFTER[4]]
+    assert [x["date"] for x in one["days"]] == asked
+
+
+def _disagree(monkeypatch, world, bad):  # noqa: F811
+    """The two calculations of every stretch that holds a session of `bad` do not agree."""
+    from strata.api import plan_api
+    real, lines = plan_api._run_from, []
+
+    def run(kit, plan, *a, **kw):
+        out = real(kit, plan, *a, **kw)
+        a_, b_ = plan["period"]["start"], plan["period"]["end"]
+        lines.append((a_, b_))
+        if kw.get("who") == "follow" and any(a_ <= d.isoformat() <= b_ for d in bad):
+            withheld.add(out["result_id"])
+        return out
+    withheld, rec = set(), L.record
+    monkeypatch.setattr(plan_api, "_run_from", run)
+    monkeypatch.setattr(L, "record", lambda rid: {**rec(rid), "status": "withheld"} if rid in withheld else rec(rid))
+    return lines
+
+
+def test_days_whose_two_calculations_disagree_are_named_and_the_record_goes_on(world, monkeypatch):  # noqa: F811
+    made = F.start(world.ask(FOLLOW), "x", after=10)["id"]
+    lines = _disagree(monkeypatch, world, [AFTER[5]])
+    world.later(AFTER[8])
+    one = F.look(made, world.store)
+    assert one["last"] == AFTER[4].isoformat() and one["held_back"] == {"date": AFTER[5].isoformat(), "why": "its two calculations do not agree"}, "it may still be put right"
+    world.later(AFTER[13])
+    one = F.look(made, world.store)
+    assert one["missing"] == [AFTER[5].isoformat()] and one["sessions"] == 14 and one["failed"] is None and one["state"] in ("passed", "failed")
+    assert [x["date"] for x in one["days"]] == [d for d, v in by_hand([d for d in AFTER[:14] if d != AFTER[5]]).items() if v]
+    assert "the two calculations did not agree" in one["aside"]
+    lines.clear()
+    world.later(AFTER[15])
+    assert F.look(made, world.store)["sessions"] == 16 and lines == [(AFTER[6].isoformat(), AFTER[15].isoformat())], "from the next session on, and only that"
+
+
+def test_an_exit_is_matched_by_the_moment_of_its_entry_when_the_strike_moved(world):  # noqa: F811
+    made = F.start(_strategy(world), "x", after=10)["id"]
+    ex, d = FW.get(made), AFTER[0]
+    old = f"{d}|the position|{F._stamp(d.isoformat(), 575)}|buyC500.0@{d}"
+    FW._reconcile(ex, [d], {d}, [{"session": d.isoformat(), "kind": "fill", "key": old, "body": {"time": f"{d}T09:35:00-04:00", "legs": []}}], {})
+    trade = {"strategy": "the position", "signal_ts": F._stamp(d.isoformat(), 575), "entry_date": d.isoformat(), "exit_time": f"{AFTER[1]}T15:30:00-04:00", "exit_reason": "time_exit", "pnl": 5.0, "legs": [{"side": "buy", "right": "C", "strike": 501.0, "expiration": str(d)}]}
+    assert F._trade_key(trade) == F._head(old), "the strike is not part of the key, and a record that names it is read all the same"
