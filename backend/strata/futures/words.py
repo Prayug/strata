@@ -73,6 +73,13 @@ def _session(w: Any) -> str:
 
 
 # ----------------------------------------------------------------------------- the kinds of study
+def not_compared(r: dict) -> float | None:
+    """The driftless share of a stored study that its measured one must not be held against, because what single bars leave open could turn the answer round."""
+    base = next((v for k, v in (r.get("baseline") or {}).items() if k in ("break_even_percent", "driftless_continuation_percent") and v is not None), None)
+    said = conclusion(r) if base is not None else None
+    return base if said is not None and said["benchmark"] is None else None
+
+
 def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     side = m.get("side") or "long"
     g = f.get("all") or f.get(side) or {}

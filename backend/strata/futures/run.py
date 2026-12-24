@@ -384,7 +384,10 @@ def _headline(rec: dict) -> str:
              f"({p.get('entries')} entries, {ne} reached neither")
         s += f", {b_} reached both in one bar)" if b_ else ")"
         base = (rec.get("baseline") or {}).get("break_even_percent")
-        if base is not None:
+        from strata.futures.words import not_compared
+        if base is not None and not_compared(rec) is not None:
+            s += f"; those {b_} could turn the answer round, so it cannot be called more or less than the {_pct(base)} of a driftless path"
+        elif base is not None:
             s += f", against {_pct(base)} for a driftless path"
         else:
             s += f"; no driftless baseline: stop / (stop + target) assumes every entry is decided, and {_pct(p.get('neither_percent'))} were not"
@@ -463,6 +466,9 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
     used = (rec.get("trade_dates") or {}).get("used")
     if rec.get("kind") == "study" and used is not None and used < 20:
         out.append(f"Only {used} trade dates were usable: too few for a share or an average to mean much.")
+    from strata.futures.words import not_compared
+    if rec.get("kind") == "study" and (base := not_compared(rec)) is not None:
+        out.append(f"What single bars leave open could turn the answer round: this share cannot be called more or less than the {_pct(base)} of a price without drift.")
     if rec.get("kind") == "backtest":
         tr = (rec.get("figures") or {}).get("trades")
         if tr is not None and tr < 30:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import random
 from datetime import date, datetime, time, timedelta, timezone
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -394,6 +395,17 @@ def test_a_share_is_compared_with_chance_only_when_what_the_bars_leave_open_cann
     assert "about as often as" in words.conclusion(make(21, 37, 8, [24.0, 49.0], base=40.0))["lead"]
     # nothing open: as before
     assert "more often than" in words.conclusion(make(33, 14, 0, [55.2, 83.9]))["lead"] and words.conclusion(make(33, 14, 0, [55.2, 83.9]))["benchmark"] == 50.0
+
+
+def test_the_record_itself_does_not_hold_an_open_share_against_chance():
+    """The assistant reads the headline and the notes of a record, not its page, and is told the driftless share there."""
+    none = SimpleNamespace(limitations=())
+    open_, clear = ({**make(33, 14, n, iv), "trade_dates": {"used": 60}} for make, n, iv in ((passed, 47, [55.2, 83.9]), (passed, 3, [57.0, 83.9])))
+    assert "those 47 could turn the answer round, so it cannot be called more or less than the 50.0% of a driftless path" in R.headline(open_) and ", against" not in R.headline(open_)
+    assert ", against 50.0% for a driftless path" in R.headline(clear)
+    said = "What single bars leave open could turn the answer round: this share cannot be called more or less than the 50.0% of a price without drift."
+    assert said in R.notes(open_, none, {}) and said in R.notes({**broken(33, 14, 47, [55.2, 83.9]), "trade_dates": {"used": 60}}, none, {})
+    assert not [n for n in R.notes(clear, none, {}) + R.notes({**broken(33, 14, 3, [57.0, 83.9]), "trade_dates": {"used": 60}}, none, {}) if "turn the answer round" in n]
 
 
 def record_of(per_day: list[list[float]], **figures) -> dict:
