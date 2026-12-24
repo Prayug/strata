@@ -51,7 +51,7 @@ def test_an_account_whose_money_is_gone_is_over_even_with_no_drawdown_rule():
     assert [(x["start"], x["status"], x["rule"]) for x in r["starts_by_day"]] == [("2024-01-01", "failed", "no_money"), ("2024-01-02", "passed", None)]
     assert (r["conservative"]["passed"], r["conservative"]["failed"]) == (1, 1)
     # and in words, for an account with no target: Monday's start is over, Tuesday's is alive with 12,500
-    assert "survived to the end of the data 1 times and failed 1 times (1 with no money left; it failed on 1 Jan 2024)" in pass_rate({"starting_balance": 5000}, path)["answer"]
+    assert "survived to the end of the data 1 time and failed 1 time (1 with no money left; it failed on 1 Jan 2024)" in pass_rate({"starting_balance": 5000}, path)["answer"]
 
 
 def test_an_open_loss_that_takes_the_account_to_zero_ends_it_although_the_trade_recovered():
@@ -307,6 +307,17 @@ def test_a_trade_still_open_when_the_last_allowed_day_ends_can_have_ended_the_ac
     assert (near["decided"], near["rule"], near["day"]) == (True, "max_trading_days", "2024-01-02")
 
 
+def test_the_high_of_a_trade_still_open_can_have_raised_an_intraday_threshold_over_its_own_low():
+    # an intraday trailing $500: the first trade may have stood at +400 and then at -100 before 10:30, when a second contract broke the position
+    # limit. 50,400 - 500 = 49,900 = 50,000 - 100: the drawdown may have ended the account first, and the record cannot tell
+    rules = {"starting_balance": S, "drawdown": {"kind": "trailing_intraday", "amount": 500}, "position_limit": {"contracts": 1, "over_limit": "fail"}}
+    path = [trade("2024-01-01 10:00", "2024-01-01 15:00", 100, -100, 400), trade("2024-01-01 10:30", "2024-01-01 11:00", 50, 0, 50)]
+    o = simulate(rules, path)
+    assert (o["decided"], o["why_codes"], o["conservative"]["rule"]) == (False, ["held"], "position_limit")
+    path[0]["mfe"] = 399.0  # the threshold never passed 49,899, a dollar under the low
+    assert simulate(rules, path)["decided"] is True
+
+
 def test_the_warning_that_the_truth_can_be_worse_travels_with_the_answer():
     target = {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000}}
     for rules in (target, {k: v for k, v in target.items() if k != "profit_target"}):
@@ -321,6 +332,115 @@ def test_simulated_accounts_are_said_to_differ_only_when_they_end_differently():
     from strata.account.montecarlo import monte_carlo
     m = monte_carlo({"starting_balance": S, "profit_target": 1500, "drawdown": {"kind": "trailing_end_of_day", "amount": 1500}}, overnight(60), n_sims=200, horizon_days=60)
     assert m["accounts_where_the_two_readings_differ"] == 0 and m["accounts_not_decided_by"] == {"held": 200}
+
+
+# ----------------------------------------------------------------------------- A8: the interval of a pass rate
+ONE_DAY_EACH = {"starting_balance": S, "profit_target": 1000, "drawdown": static(1000)}
+
+
+def one_day_each(outcomes: str) -> list[dict]:
+    """A trade a day that ends the account opened that day: P passes it (+1,000), F fails it (-1,000), o leaves it open (+10)."""
+    result = {"P": 1000, "F": -1000, "o": 10}
+    return [day_trade(d, result[k]) for d, k in zip(weekdays_from("2020-01-01", len(outcomes)), outcomes)]
+
+
+def test_an_interval_never_reaches_a_rate_that_the_counted_starts_rule_out():
+    import math
+
+    import numpy as np
+    from scipy.stats import t as student
+    # 130 passes and 557 failures, the passes in two long runs: 18.92%. A true rate of 0% is impossible, since 130 starts did pass
+    runs = ("F" * 278 + "P" * 65) * 2 + "F"
+    assert (runs.count("P"), runs.count("F")) == (130, 557)
+    iv = pass_rate(ONE_DAY_EACH, one_day_each(runs), n_boot=1000, seed=7)["interval_95"]
+    assert 0 < iv["low_percent"] < 100 * 130 / 687 < iv["high_percent"] < 100
+    # the same interval by separate code: the standard error of whole blocks drawn again (sums of blocks, from running totals), put on the scale
+    # of the odds, ln(p / (1 - p)), where no limit can reach 0% or 100%
+    n, block = 687, iv["block_days"]
+    k = math.ceil(n / block)
+    first = np.random.default_rng(7).integers(0, n - block + 1, size=(1000, k))
+    total = np.concatenate([[0], np.cumsum([c == "P" for c in runs])])
+    length = np.array([block] * (k - 1) + [n - block * (k - 1)])
+    rates = (total[first + length] - total[first]).sum(axis=1) / n
+    p, pieces = 130 / 687, n / block
+    half = student.ppf(0.975, pieces - 1) * rates.std() * math.sqrt(pieces / (pieces - 1)) / (p * (1 - p))
+    odds = math.log(p / (1 - p))
+    assert (iv["low_percent"], iv["high_percent"]) == pytest.approx([100 / (1 + math.exp(-(odds - half))), 100 / (1 + math.exp(-(odds + half)))], abs=0.006)
+
+
+def test_the_limits_of_an_interval_worked_out_by_hand():
+    # the owner's 18.92% was printed as 0.0% to 44.9%: the error is 44.9 - 18.92 = 25.98 points either way. ln(0.1892 / 0.8108) = -1.4550;
+    # 0.2598 / (0.1892 x 0.8108) = 1.6933; so -3.1483 and 0.2383, which are 4.1% and 55.9%
+    from strata.account.passrate import _limits
+    assert _limits(100 * 130 / 687, 44.9 - 100 * 130 / 687) == pytest.approx((4.12, 55.93), abs=0.02)
+    # one pass among 687 starts: the low end is small and is not printed as the 0 it cannot be
+    iv = pass_rate(ONE_DAY_EACH, one_day_each("F" * 300 + "P" + "F" * 386), n_boot=200)["interval_95"]
+    assert 0.01 <= iv["low_percent"] < 100 / 687 < iv["high_percent"] < 5
+
+
+# ----------------------------------------------------------------------------- A17: a share is calculated once, from its counts
+def test_a_share_is_calculated_once_from_its_counts_with_one_decimal():
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from strata.account.passrate import share
+    assert (share(6, 13), share(145, 715), share(4, 4), share(0, 9)) == ("46.2%", "20.3%", "100.0%", "0.0%")
+    for n in range(1, 160):
+        for k in range(n + 1):
+            assert share(k, n) == f"{(Decimal(100 * k) / Decimal(n)).quantize(Decimal('0.1'), ROUND_HALF_UP)}%"
+    # one pass among 3,000 is not "0.0%", and one failure among them is not "100.0%"
+    assert (share(1, 3000), share(2999, 3000)) == ("under 0.1%", "over 99.9%")
+
+
+def test_the_sentences_give_the_share_of_the_counts_they_name():
+    six = pass_rate(ONE_DAY_EACH, one_day_each("PPPPPPFFFFFFF"))
+    assert "6 of the 13 starts that ended within the data passed, 46.2%" in six["answer"]
+    many = pass_rate(ONE_DAY_EACH, one_day_each("P" * 145 + "F" * 570 + "oo"), n_boot=50)
+    assert "145 of the 715 starts that ended within the data passed, 20.3%" in many["answer"]
+    # the two still running, counted as all failed or all passed: 145 of 717 = 20.22%, 147 of 717 = 20.50%
+    assert "all failed or all passed: 20.2% to 20.5%" in many["answer"]
+
+
+# ----------------------------------------------------------------------------- A18: a simulated share says what it is a share of
+def test_the_simulated_share_is_of_the_accounts_that_finished_and_says_so():
+    import random
+    rng = random.Random(31)
+    path = [day_trade(d, x := rng.choice([300, 280, 260, -270, -290]), min(x, 0) - 30, max(x, 0) + 30) for d in weekdays_from("2023-01-02", 420)]
+    from strata.account.montecarlo import monte_carlo
+    m = monte_carlo({"starting_balance": S, "profit_target": 9000, "drawdown": static(5000)}, path, n_sims=2000, horizon_days=250, block_days=5)
+    c = m["conservative"]
+    assert (c["passed"] + c["failed"] + c["still_open"], c["finished"]) == (2000, c["passed"] + c["failed"])
+    # counted by hand from the counts, not from the tool's own percentages: 99.9% of the 1,908 that finished, 4.6% of all still open
+    of_finished, open_ = round(100 * c["passed"] / (c["passed"] + c["failed"]), 1), round(100 * c["still_open"] / 2000, 1)
+    assert (of_finished, open_) == (99.9, 4.6)
+    assert f"{of_finished}% of the {c['finished']:,} that finished passed" in m["answer"] and f"{c['still_open']} ({open_}% of all)" in m["answer"]
+    assert f"{100 * c['passed'] / 2000:.1f}%" not in m["answer"]  # 95.3%, the share of all, is not put beside the history's rate of finished starts
+
+
+def test_simulated_accounts_with_no_target_are_said_to_fail_or_survive_never_to_pass():
+    from strata.account.montecarlo import monte_carlo
+    m = monte_carlo({"starting_balance": S, "drawdown": static(1500)}, one_day_each("PFFPFPPFFP" * 5), n_sims=400, horizon_days=20)
+    c = m["conservative"]
+    assert f"{c['failed']} failed" in m["answer"] and f"{c['still_open']} survived" in m["answer"]
+    assert "no profit target" in m["answer"] and "that finished passed" not in m["answer"]
+
+
+# ----------------------------------------------------------------------------- A22: a rate that is only the kinder one says so
+def test_a_rate_that_exists_only_in_the_kinder_reading_is_called_that():
+    path = one_day_each("PFPFPF")
+    del path[2]["mae"], path[2]["mfe"]  # one trade of six with no record of its ups and downs: a win, whose way there could have failed the account
+    out = pass_rate(ONE_DAY_EACH, path)
+    assert out["conservative"] is None and out["pass_rate"]["reading"] == "optimistic"
+    assert "kinder" in out["answer"].split(",")[0] and "cannot be given" in out["answer"].split(":")[0]
+    assert "kinder" in pass_rate({k: v for k, v in ONE_DAY_EACH.items() if k != "profit_target"}, path)["answer"].split(",")[0]
+
+
+def test_the_two_rates_are_not_said_to_be_over_the_same_starts():
+    # intraday trailing $1,000. Monday makes a new high of +600 and a low of -900 in one bar and ends at 0; Tuesday +10. High first: Monday's
+    # account fails; low first: it is still running. So one reading has 1 finished start and the other none
+    path = [day_trade("2024-01-01", 0, worst=-900, best=600), day_trade("2024-01-02", 10, worst=0, best=10)]
+    out = pass_rate({"starting_balance": S, "profit_target": 5000, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, path)
+    assert (out["conservative"]["failed"], out["optimistic"]["failed"]) == (1, 0)
+    assert "same starts" not in out["pass_rate"]["bounds_are"] and "each over the starts that finished under that reading" in out["pass_rate"]["bounds_are"]
 
 
 # ----------------------------------------------------------------------------- the stored backtests behind the page and the assistant's tools

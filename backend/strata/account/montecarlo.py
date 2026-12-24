@@ -31,7 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from strata.account.passrate import undecided_words
+from strata.account.passrate import KINDER_ONLY, share, undecided_words
 from strata.account.rules import parse_rules, reading
 from strata.account.simulate import WHY, Path, Trade, _R, compile_path, ending, judge, weekdays
 
@@ -128,20 +128,42 @@ def _tally(results: list[dict | None], n: int) -> dict | None:
     p = sum(r["status"] == "passed" for r in results)
     f = sum(r["status"] == "failed" for r in results)
     u = n - p - f
-    se = lambda k: round(100.0 * math.sqrt(k / n * (1 - k / n) / n), 3)
+    se = lambda k, of: round(100.0 * math.sqrt(k / of * (1 - k / of) / of), 3)
     rules: dict[str, int] = {}
     for r in results:
         if r["status"] == "failed":
             rules[r["rule"]] = rules.get(r["rule"], 0) + 1
-    return {"accounts": n, "pass_percent": round(100.0 * p / n, 3), "pass_se": se(p), "fail_percent": round(100.0 * f / n, 3), "fail_se": se(f),
+    return {"accounts": n, "passed": p, "failed": f, "still_open": u, "finished": p + f,
+            "pass_percent_of_resolved": round(100.0 * p / (p + f), 3) if p + f else None, "pass_se_of_resolved": se(p, p + f) if p + f else None,
+            "pass_percent": round(100.0 * p / n, 3), "pass_se": se(p, n), "fail_percent": round(100.0 * f / n, 3), "fail_se": se(f, n),
             "censored_percent": round(100.0 * u / n, 3),
-            "pass_percent_of_resolved": round(100.0 * p / (p + f), 3) if p + f else None,
             "risk_of_ruin_percent": round(100.0 * (rules.get("drawdown", 0) + rules.get("no_money", 0)) / n, 3),
             "failed_by_rule": rules,
             "trading_days_to_pass": _quant([r["trading_days"] for r in results if r["status"] == "passed"]),
             "trading_days_to_fail": _quant([r["trading_days"] for r in results if r["status"] == "failed"]),
             "mean_trading_days_to_resolve": round(float(np.mean(ends)), 3) if (ends := [r["trading_days"] for r in results if r["status"] != "unresolved"]) else None,
             "daily_limit_stops_per_account": round(float(np.mean([r["daily_limit_stops"] for r in results])), 3)}
+
+
+def _answer(con: dict | None, opt: dict, survival: bool, days: str) -> str:
+    """What the simulation says, with what each share is a share of. The rate is of the accounts that finished, as in the history: a share of
+    all simulated accounts beside it once made 99.9% read as 95.3%, and the difference was put down to the order of the days (V14 A18)."""
+    t = con or opt
+    n, f, u, done = t["accounts"], t["failed"], t["still_open"], t["finished"]
+    alike = con and (con["passed"], con["failed"]) == (opt["passed"], opt["failed"])
+    head = f"{'Of' if alike else 'Under the stricter reading, of' if con else 'Under ' + KINDER_ONLY + ', of'} {n:,} simulated accounts "
+    if survival:
+        said = (head + f"{f:,} failed ({share(f, n)}) and {u:,} survived all {days} ({share(u, n)}). The rules have no profit target, so no account can pass.")
+        return said + (f" Under the kinder reading {opt['failed']:,} failed ({share(opt['failed'], n)})." if con and opt["failed"] != f else "")
+    if not done:
+        return head + f"none finished within {days}: all were still open, so there is no rate."
+    who = "them" if done == n else f"the {done:,} that finished"
+    said = head + f"{'all' if done == n else format(done, ',')} finished within {days}: {share(t['passed'], done)} of {who} passed ({t['passed']:,} passed, {f:,} failed)."
+    if u:
+        said += f" The other {u:,} ({share(u, n)} of all) were still open and are left out of that rate, as the starts still running are in the history."
+    if con and opt["finished"] and share(opt["passed"], opt["finished"]) != share(t["passed"], done):
+        said += f" Under the kinder reading {share(opt['passed'], opt['finished'])} of the {opt['finished']:,} that finished passed."
+    return said
 
 
 class _Days:
@@ -179,7 +201,7 @@ FEW_TRADES = 30  # below this a resampled history mostly repeats its own few tra
 def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_sims: int = 2000, horizon_days: int = 250, block_days: int = 5,
                 size: float = 1.0, trades_per_day: int | None = None, win_rate: float | None = None, avg_win: float | None = None,
                 avg_loss: float | None = None, payoff_sd: float = 0.0, seed: int = 7, allow_iid_with_dependence: bool = False) -> dict:
-    """`n_sims` simulated accounts under `rules` by one `method` (see the module's text). Returns the share that passed, failed
+    """`n_sims` simulated accounts under `rules` by one `method` (see the module's text). Returns one sentence (`answer`), the share that passed, failed
     (by rule; `risk_of_ruin_percent` is the share ended by the drawdown or with no money left) and were censored at `horizon_days`, the trading days
     to pass and to fail, each with its Monte Carlo standard error, the assumptions, and for the resampling methods the
     measured dependence of the history. With trades whose unrealised path is known only as mae/mfe, both readings are given."""
@@ -303,12 +325,17 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         differ += con is not None and ending(con) != ending(opt)
         for code, _ in why:
             why_not[code] += 1
-    out["conservative"] = _tally(cons, n_sims)
-    out["optimistic"] = _tally(opts, n_sims)
+    con, opt = _tally(cons, n_sims), _tally(opts, n_sims)
+    days = f"{horizon_days:,} " + (("calendar days" if every_day else "weekdays") if calendar_rule and method != "parametric" else "days with a trade")
+    out["answer"] = _answer(con, opt, r.profit_target is None, days)
+    out["conservative"], out["optimistic"] = con, opt
+    out["shares_are"] = ("pass_percent_of_resolved is the share of the simulated accounts that finished, the basis of the historical pass rate: lead with `answer`. pass_percent, "
+                         "fail_percent, censored_percent and risk_of_ruin_percent are shares of all simulated accounts, the ones still open included")
     out["accounts_where_the_two_readings_differ"] = differ
     out["accounts_not_decided_by"] = {c: k for c, k in why_not.items() if k}
     if out["accounts_not_decided_by"]:
         out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account")
     out["status"] = "ok"
-    out["standard_errors"] = "pass_se and fail_se are the Monte Carlo standard errors in percent points (from the number of simulated accounts only; they do not cover the uncertainty of the history itself)."
+    out["standard_errors"] = ("pass_se, fail_se and pass_se_of_resolved are the Monte Carlo standard errors of those shares in percent points (from the number of simulated "
+                              "accounts only; they do not cover the uncertainty of the history itself).")
     return out

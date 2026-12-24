@@ -22,7 +22,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from strata.account.montecarlo import METHODS, monte_carlo
-from strata.account.passrate import pass_rate
+from strata.account.passrate import KINDER_ONLY, pass_rate, share
 from strata.account.rules import RulesError
 from strata.account.simulate import PathError, simulate
 
@@ -209,15 +209,17 @@ def _headline(out: dict) -> dict | None:
         return None
     p, f, u, n = main["passed"], main["failed"], main["unresolved_censored"], out["starts"]
     which = "stricter (conservative)" if out.get("conservative") else "optimistic (the stricter reading cannot be given: trades without a path)"
+    of = lambda r: share(r["passed"], r["passed"] + r["failed"])
+    both = [of(r) for r in sorted((r for r in (out.get("conservative"), out.get("optimistic")) if r and r["passed"] + r["failed"]), key=lambda r: r["passed"] / (r["passed"] + r["failed"]))]
     rate = None if p + f == 0 else round(100.0 * p / (p + f), 2)
     rates = [r["pass_rate_percent"] for r in (out.get("conservative"), out.get("optimistic")) if r and r.get("pass_rate_percent") is not None]
     bounds = [min(rates), max(rates)] if rates else None
     low, high = round(100.0 * p / n, 2), round(100.0 * (p + u) / n, 2)
     still = f"{u} start{'s' if u != 1 else ''} still running when the data ended ({', '.join(_open_starts(out))})" if u else ""
-    say = (f"Under the {which.split(' (')[0]} reading, of the {n} starts (one on every day a trade was entered) {p} passed, {f} failed and {u} were still running when the "
-           + ("data ended: " + (f"{rate:g}% of the {p + f} starts that finished passed" if rate is not None else "no start finished"))
-           + (f" ({low:g}% if every running start had failed, {high:g}% if every one had passed)" if u else "")
-           + (f"; between the stricter and the kinder reading the rate lies from {bounds[0]:g}% to {bounds[1]:g}%" if bounds and bounds[0] != bounds[1] else "")
+    say = (f"Under {'the stricter reading' if out.get('conservative') else KINDER_ONLY}, of the {n} starts (one on every day a trade was entered) {p} passed, {f} failed and {u} were still running when the "
+           + ("data ended: " + (f"{of(main)} of the {p + f} starts that finished passed" if p + f else "no start finished"))
+           + (f" ({share(p, n)} if every running start had failed, {share(p + u, n)} if every one had passed)" if u else "")
+           + (f"; between the stricter and the kinder reading the rate lies from {both[0]} to {both[-1]}" if both and both[0] != both[-1] else "")
            + ".")
     return {"say_first": say, "reading": which, "starts": n, "passed": p, "failed": f, "still_running": u, "still_running_starts": _open_starts(out) if u else [],
             "denominator": p + f, "pass_rate_percent": rate,
@@ -309,7 +311,8 @@ ACCOUNT_TOOLS: list[dict] = [
     {"name": "account_monte_carlo",
      "description": "Simulated accounts under the rules: block_days (whole historical days in blocks, the default), iid_trades (single trades drawn independently; run only "
                     "after the dependence of the history is measured, and refused when it is material), or parametric (win rate and payoffs). Each output states its assumptions. "
-                    "Returns pass / fail / censored shares with Monte Carlo errors, risk of ruin and the trading days to the target. Not a forecast.",
+                    "Lead with `answer`: its rate is of the simulated accounts that finished, as in the historical pass rate, and it names the ones still open. Also the shares with "
+                    "their Monte Carlo errors, risk of ruin and the trading days to the target. Not a forecast.",
      "parameters": {"type": "object", "properties": {"rules": _RULES, "trades": _TRADES, "result_id": _RESULT, "method": {"type": "string", "enum": list(METHODS)},
                                                      "n_sims": {"type": "integer"}, "horizon_days": {"type": "integer"}, "block_days": {"type": "integer"}, "size": {"type": "number"},
                                                      "trades_per_day": {"type": "integer"}, "win_rate": {"type": "number"}, "avg_win": {"type": "number"},

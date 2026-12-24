@@ -20,11 +20,12 @@ blocks of consecutive starts are drawn with replacement, so starts that share tr
 defaults to the longer of two spans over which outcomes are dependent: the 90th percentile of the trading days a resolved
 start took, and twice the lag at which the pass/fail series of the starts stops being autocorrelated (at least 5). With so
 long a block there are few independent blocks in a history, and a percentile interval from few blocks is too narrow, so the
-interval is the estimate plus or minus Student's t on (blocks - 1) degrees of freedom times the bootstrap standard error.
-Measured on synthetic dependent histories with a known truth (tests/test_v13_account_verify.py and the V13 verifier's
-notes): the median-length percentile interval used before covered the truth about 70% of the time for a nominal 95%; this
-one covered it 80% with 400 starts, 86% to 90% with 500 and 96% with 1,500. With few blocks it can still be too narrow: `effective_blocks`
-says how many there were.
+bootstrap standard error is widened by Student's t on (blocks - 1) degrees of freedom. The interval is made on the scale of the
+odds, ln(p / (1 - p)), so it never reaches a rate that the counted starts rule out: estimate plus or minus t standard errors, cut
+at 0 and 100, once printed 0.0% to 44.9% for a history in which 130 starts had passed (V14 A8).
+Measured on synthetic dependent histories with a known truth, at rates of 18%, 32% and 49% and 250 to 1,500 starts: it covered
+the truth 87% to 95% of the time for a nominal 95%, and the interval cut at 0 and 100 77% to 92%, less often in every one of those
+settings. With few blocks it can still be too narrow: `effective_blocks` says how many there were.
 """
 from __future__ import annotations
 
@@ -41,8 +42,8 @@ from strata.account.simulate import WHY, Path, _R, compile_path, ending, judge
 INDEPENDENCE_NOTE = ("Starts on neighbouring days share most of their trades, so they are not independent tries: counting them as separate tries would make the "
                      "interval far too narrow (a binomial interval does that; this is not a binomial interval). Strata instead redraws whole stretches of consecutive start days many times and widens the interval for how few "
                      "such stretches the history holds (a moving-block bootstrap, widened by Student's t on the number of blocks). A history holds only "
-                     "`effective_blocks` independent pieces: with fewer than about 10 the interval may still be too narrow (on made-up histories of 400 to 500 "
-                     "starts with a known answer it held the true rate 80% to 90% of the time, against the 95% it claims).")
+                     "`effective_blocks` independent pieces: with fewer than about 10 the interval may still be too narrow (on made-up histories of 250 to 1,500 "
+                     "starts with a known answer it held the true rate 87% to 95% of the time, against the 95% it claims).")
 
 
 def _starts(path: Path, R: _R) -> list[dict]:
@@ -55,6 +56,13 @@ def _starts(path: Path, R: _R) -> list[dict]:
                      "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"]),
                      "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"])})
     return rows
+
+
+def share(k: int, n: int) -> str:
+    """k of n in percent, for every sentence here and calculated once, from the counts: one decimal, halves up, as the page writes it (`share` in
+    pages/v13/account/words.ts). It never reads 0.0% when some did or 100.0% when not all did."""
+    tenths = (2000 * k + n) // (2 * n)
+    return "under 0.1%" if k and not tenths else "over 99.9%" if k < n and tenths == 1000 else f"{tenths // 10}.{tenths % 10}%"
 
 
 def _rate(outcomes: list) -> dict:
@@ -119,8 +127,8 @@ def _headline(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> di
             "denominator_is": (f"every start ({len(rows)}) less the {u} still running when the data ended (named in `still_running_starts`); "
                                "no other start is left out" if u else f"every start ({len(rows)}): none was still running when the data ended"),
             "bounds_percent": [min(rates), max(rates)] if len(rates) == 2 else None,
-            "bounds_are": ("the stricter and the kinder reading's rates over the same starts; the headline is the stricter one, so it lies inside them"
-                           if con_ok else "not given: the stricter reading cannot be computed (trades without a path), so this is the kinder reading alone"),
+            "bounds_are": ("the stricter and the kinder reading's rates, each over the starts that finished under that reading; the headline is the stricter one, "
+                           "so it is one of the two" if con_ok else "not given: the stricter reading cannot be computed (trades without a path), so this is the kinder reading alone"),
             "if_still_running_all_failed_or_all_passed_percent": main["pass_rate_range_over_censored_percent"]}
 
 
@@ -144,9 +152,17 @@ def _dependence_span(outcome: np.ndarray) -> int:
     return n // 2
 
 
+def _limits(rate: float, half: float) -> tuple[float, float]:
+    """The interval of a rate strictly between 0 and 100 whose error is `half` points either way: that error put on the scale of the odds,
+    where the limits come near 0 and 100 but never reach them."""
+    p = rate / 100.0
+    odds, h = math.log(p / (1 - p)), half / 100.0 / (p * (1 - p))
+    return tuple(100.0 / (1.0 + math.exp(min(700.0, -x))) for x in (odds - h, odds + h))
+
+
 def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot: int, seed: int) -> dict | None:
     """95% interval of passes / resolved over the start days, in percent: the moving-block bootstrap standard error, widened
-    by Student's t on (blocks - 1) degrees of freedom because a history holds few independent blocks."""
+    by Student's t on (blocks - 1) degrees of freedom because a history holds few independent blocks, on the scale of the odds."""
     n = len(passed)
     if n == 0 or resolved.sum() == 0:
         return None
@@ -172,15 +188,24 @@ def _block_interval(passed: np.ndarray, resolved: np.ndarray, block: int, n_boot
                 "method": (f"every resolved start {'passed' if passed.sum() else 'failed'}, so the bootstrap has no spread: a one-sided 95% bound from the "
                            f"{round(pieces, 1):g} independent blocks of resolved starts (the rate at which all of them would end this way with probability 0.05)")}
     blocks = max(2.0, n / block)
-    half = float(student.ppf(0.975, blocks - 1)) * float(rates.std()) * math.sqrt(blocks / (blocks - 1))
-    return {"low_percent": round(max(0.0, est - half), 2), "high_percent": round(min(100.0, est + half), 2), "block_days": block,
+    low, high = _limits(float(est), float(student.ppf(0.975, blocks - 1)) * float(rates.std()) * math.sqrt(blocks / (blocks - 1)))
+    # rounded, but never onto the 0 or the 100 that the counted starts rule out
+    return {"low_percent": max(0.01, round(low, 2)), "high_percent": min(99.99, round(high, 2)), "block_days": block,
             "effective_blocks": round(n / block, 1), "resamples": int(n_boot), "seed": seed,
-            "method": "estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error"}
+            "method": "estimate +/- Student t(blocks - 1) x moving-block bootstrap standard error, on the scale of the odds"}
 
 
 NO_INTERVAL_WITHOUT_TARGET = ("No interval is given: the rules have no profit target, so no start can pass and there is no pass rate to put an "
                               "interval on. The counts above are of what happened: failed, or still running when the data ended.")
 _RATE_KEYS = ("pass_rate_percent", "pass_rate_range_over_censored_percent")
+
+
+def _times(n: int) -> str:
+    return f"{n} time{'' if n == 1 else 's'}"
+
+
+def _started(n: int) -> str:
+    return f"started on {'the one day' if n == 1 else f'each of the {n} days'} a trade was entered"
 
 
 def _money(x: float) -> str:
@@ -190,6 +215,9 @@ def _money(x: float) -> str:
 def _day(iso: str) -> str:
     d = date.fromisoformat(iso)
     return f"{d.day} {d:%b %Y}"
+
+
+KINDER_ONLY = "the kinder (optimistic) reading alone (the stricter one cannot be given: some trades have no record of their ups and downs)"
 
 
 def _survival(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> dict:
@@ -207,8 +235,8 @@ def _survival(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> di
             by_rule[r[key][1]] = by_rule.get(r[key][1], 0) + 1
     rule_words = {"drawdown": "by the drawdown limit", "no_money": "with no money left", "daily_loss_limit": "by the daily loss limit",
                   "position_limit": "by the position limit", "max_trading_days": "by the maximum trading days", "max_calendar_days": "by the maximum calendar days"}
-    which = "Under the stricter (conservative) reading" if con_ok else "Under the optimistic reading (the stricter one cannot be given)"
-    words = f"{which}, the account, started on each of the {len(rows)} days a trade was entered, survived to the end of the data {u} times and failed {f} times"
+    which = "Under the stricter (conservative) reading" if con_ok else "Under " + KINDER_ONLY
+    words = f"{which}, the account, {_started(len(rows))}, survived to the end of the data {_times(u)} and failed {_times(f)}"
     if f:
         words += " (" + "; ".join(f"{v} {rule_words.get(k, 'by ' + k.replace('_', ' '))}" for k, v in sorted(by_rule.items(), key=lambda kv: -kv[1]))
         words += (f"; {'all ' + str(f) if f > 1 else 'it'} failed on {_day(ended[0])})" if len(ended) == 1 else ")")
@@ -428,22 +456,23 @@ def _survival_words(out: dict, h: dict) -> None:
 
 def _pass_rate_words(out: dict, h: dict) -> None:
     """The sentences of an account with a profit target: the pass rate the page leads with."""
-    which = "the stricter (conservative) reading" if h["reading"] == "conservative" else "the optimistic reading (the stricter one cannot be given)"
+    which = "the stricter (conservative) reading" if h["reading"] == "conservative" else KINDER_ONLY
+    rate_of = lambda x: share(x["passed"], x["passed"] + x["failed"])
     named = ""
     if h["still_running"]:
         days = ", ".join(h["still_running_starts"]) + ("" if h["still_running_starts_all_listed"] else ", ...")
         named = f" (started {days})" if h["still_running"] <= 10 else f" (the starts from {h['still_running_starts'][0]} on)" if h["still_running_starts_all_listed"] else ""
-    rate = ("no start ended within the data" if h["pass_rate_percent"] is None
-            else f"{h['passed']} of the {h['denominator']} starts that ended within the data passed, {h['pass_rate_percent']:g}%")
+    rate = ("no start ended within the data" if not h["denominator"]
+            else f"{h['passed']} of the {h['denominator']} starts that ended within the data passed, {rate_of(h)}")
     bounds = ""
-    if h["bounds_percent"] and h["bounds_percent"][0] != h["bounds_percent"][1]:
-        bounds = f"; the two readings put the rate between {h['bounds_percent'][0]:g}% and {h['bounds_percent'][1]:g}%"
-    elif h["bounds_percent"]:
-        bounds = "; the kinder reading gives the same rate"
-    rng = h["if_still_running_all_failed_or_all_passed_percent"]
-    cens = (f". Counting the {h['still_running']} still running as all failed or all passed: {rng[0]:g}% to {rng[1]:g}%" if h["still_running"] and rng else "")
-    out["answer"] = (f"Under {which}, the account, started on each of the {h['starts']} days a trade was entered, passed {h['passed']} times, failed {h['failed']} times "
-                     f"and was still running when the data ended {h['still_running']} times{named}: {rate}{bounds}{cens}. These are the figures the account page "
+    if h["bounds_percent"]:
+        two = [rate_of(x) for x in sorted((out["conservative"], out["optimistic"]), key=lambda x: x["pass_rate_percent"])]
+        bounds = "; the kinder reading gives the same rate" if two[0] == two[1] else f"; the two readings put the rate between {two[0]} and {two[1]}"
+    n = h["starts"]
+    cens = (f". Counting the {h['still_running']} still running as all failed or all passed: {share(h['passed'], n)} to {share(h['passed'] + h['still_running'], n)}"
+            if h["still_running"] else "")
+    out["answer"] = (f"Under {which}, the account, {_started(h['starts'])}, passed {_times(h['passed'])}, failed {_times(h['failed'])} "
+                     f"and was still running when the data ended {_times(h['still_running'])}{named}: {rate}{bounds}{cens}. These are the figures the account page "
                      "leads with; `decided` counts only the starts with nothing in doubt and gives no rate of its own.")
     out["censoring"] = (f"{(out['conservative'] or out['optimistic'])['unresolved_censored']} starts were still running when the data ended (censored): they are reported apart and not "
                         "counted as passes or failures. They are mostly the late starts, so the rate is of starts that resolved within the data; "

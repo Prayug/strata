@@ -13,7 +13,8 @@ export interface RuleSetsResponse { saved: RuleSet[]; examples: RuleSet[]; store
 export interface Rate { passed: number; failed: number; unresolved_censored: number; pass_rate_percent?: number | null; pass_rate_range_over_censored_percent?: [number, number] | null }
 export interface Interval { low_percent: number; high_percent: number; block_days: number; effective_blocks: number; resamples: number; seed: number; method: string }
 export interface Quantiles { median: number; p10: number; p25: number; p75: number; p90: number; min: number; max: number; counts: Record<string, number> }
-export interface StartRow { start: string; decided: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; optimistic_status: string }
+// decided: nothing about this start is in doubt; ends_differently: the stricter and the kinder reading end it differently (a start can be not decided although they agree)
+export interface StartRow { start: string; decided: boolean; why: string[]; ends_differently: boolean; status: "passed" | "failed" | "unresolved"; rule: string | null; trading_days: number; optimistic_status: string }
 export interface DailyRow { day: string; trades_taken: number; day_result: number; closing_balance: number; threshold: number | null; stopped_by_daily_limit: boolean }
 export interface ExampleAccount { label: string; start_day: string; trading_days: number; status: string; rule: string | null; decided: boolean; daily: DailyRow[]; daily_is_of: string; why_not_decided?: string[] | null }
 
@@ -34,6 +35,7 @@ export interface PassRate {
   size: number;
   starts: number;
   decided_starts: number;
+  ends_differently: number;
   // counts only (no rate over part of the starts: one once lay outside both readings' rates, users r1 verifier)
   decided: { passed: number; failed: number; unresolved_censored: number; not_decided: number; not_decided_with_the_same_ending_under_both: number; is: string };
   // the one pass rate to lead with: every start less those still running at the end of the data (named); inside its bounds by construction
@@ -59,20 +61,22 @@ export interface PassRate {
   // users r2 A6: what this page's drawdown follows, against the backtest page's largest fall from a peak (closed trades, end of day)
   drawdown_basis?: string;
   censoring: string;
-  not_decided?: string;
+  not_decided?: string; // one sentence for each reason some starts are not settled
   starts_by_day: StartRow[];
   example_accounts: ExampleAccount[];
   backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null };
 }
 
 export interface McTally {
-  accounts: number; pass_percent: number; pass_se: number; fail_percent: number; fail_se: number; censored_percent: number;
-  pass_percent_of_resolved: number | null; risk_of_ruin_percent: number; failed_by_rule: Record<string, number>;
+  accounts: number; passed: number; failed: number; still_open: number; finished: number;
+  pass_percent_of_resolved: number | null; pass_se_of_resolved: number | null; failed_by_rule: Record<string, number>;
   trading_days_to_pass: Record<string, number> | null; trading_days_to_fail: Record<string, number> | null;
 }
 export interface MonteCarlo {
   status: "ok" | "not_run";
   method: string;
+  answer?: string; // one sentence, with what its rate is a share of
+  not_decided?: string;
   what_this_is: string;
   simulated_accounts: number;
   horizon_trading_days: number;
@@ -84,8 +88,6 @@ export interface MonteCarlo {
   iid_warning?: string;
   conservative?: McTally | null;
   optimistic?: McTally;
-  accounts_where_the_two_readings_differ?: number;
-  standard_errors?: string;
   seed: number;
 }
 

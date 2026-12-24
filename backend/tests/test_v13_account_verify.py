@@ -439,6 +439,6 @@ def test_pass_rate_interval_is_not_understated_on_dependent_histories_with_a_kno
         se = 100 * math.sqrt(k / n * (1 - k / n) / n)
         binom += abs(100 * k / n - 50) <= 1.96 * se
     assert binom / H < 0.5          # the dependence is real: an interval that ignores it is badly too narrow
-    # measured here (400 starts, about 7 blocks): 80%; the median-block percentile interval used before: 67% (68% with the t widening
-    # alone). Longer histories cover better (86% to 90% at 500 starts, 96% at 1,500): few blocks still leave it somewhat narrow
-    assert cover / H >= 0.75
+    # measured here (400 starts, about 7 blocks): 87%. V13's interval, the same error cut at 0 and 100, held 80%, and the median-block
+    # percentile interval before it 67%. Few blocks still leave it somewhat narrow
+    assert cover / H > 0.8

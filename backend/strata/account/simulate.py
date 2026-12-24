@@ -50,8 +50,9 @@ failure on the closed balance is certain (the path could only have made it earli
 limit stops the day (an earlier stop could have spared the account later trades); anything else is not decided.
 Trades open at the same time: the closed balance is followed exactly, but their unrealised results are never added together,
 so an account that held two at once under a drawdown or a daily loss limit is reported as not decided (`together`). With
-neither rule only $0 is looked at while a trade is open, and the account is not decided only when the worst of the open trades
-together could have reached it. A day the daily limit stopped closes every trade open at that moment at a value nobody
+neither rule only $0 is looked at while a trade is open (a trade with no record of its ups and downs is taken never to have gone
+beyond its own result, which the output notes), and the account is not decided only when the worst of the open trades together could
+have reached it. A day the daily limit stopped closes every trade open at that moment at a value nobody
 recorded: the conservative run takes the worst of that trade's life, the optimistic run the best.
 Each reason an account is not decided has a code (`WHY`): the two readings bound the truth only for `order` and
 `forced_close`; for `together` and `held` the truth can be worse than both.
@@ -461,8 +462,10 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
             break
     if status is None and last <= max(days[len(days) - 1][0], data_end or date.min).toordinal():  # its last day is in the data, traded or not
         status, rule, end_day = "failed", "max_calendar_days", date.fromordinal(last)
-    # an account ended while a trade was open, and not by it, may have been ended or stopped before that by the trade's open loss
-    unseen = bool(still_open) and bal + sum(o.lo for o in still_open) <= max(floor, limit) + EPS
+    # an account ended while a trade was open, and not by it, may have been ended or stopped before that by the trade's open loss (measured,
+    # under an intraday trailing drawdown, from the highest equity the same trade can have made)
+    top = R.ends_at(max(peak, bal + sum(o.hi for o in still_open)))[0] if kind == 3 else floor
+    unseen = bool(still_open) and bal + sum(o.lo for o in still_open) <= max(top, limit) + EPS
     if entries is not None:
         skipped, rejected = entries.skipped, entries.rejected
     out = {"status": status or "unresolved", "rule": rule, "day": end_day.isoformat(), "trading_days": days_traded, "calendar_days": end_day.toordinal() - ord0 + 1,
@@ -591,6 +594,8 @@ def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float 
                      + (" Under a daily loss limit or an end-of-day trailing drawdown an account that took one is not decided." if R.dll is not None or R.kind == 2 else ""))
     if path.levels["mae_mfe"]:
         notes.append("Trades with mae/mfe only: whether the best or the worst unrealised value came first is not known, so two orders are followed.")
+    if opt["_unknown"] and not R.path_rules:
+        notes.append(f"{opt['_unknown']} of the trades taken have no record of their ups and downs: whether an open loss ever took the account to $0 is not known.")
     out["notes"] = notes
     return out
 
