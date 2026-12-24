@@ -53,6 +53,7 @@ function One({ id }: { id: string }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [ask, setAsk] = useState(false);
   if (!i) return <div className="pg flw">{q.isError && <Failed what="This idea" error={q.error} again={() => void q.refetch()} />}</div>;
   const act = async (f: typeof look) => { setBusy(true); setError(null); const r = await f(id); if ("error" in r) setError(r.error); setBusy(false); setAsk(false); };
+  const other = [...new Set(i.revisions.map((r) => r.session))].filter((d) => !i.late?.includes(d));   // a day whose prices came later is said beside the verdict
   const done = i.state === "passed" || i.state === "failed", since = i.last ? `since ${date(i.last)}` : "since it was frozen";
   return (
     <div className="pg flw" data-testid="followed" data-id={i.id} data-state={i.state}>
@@ -61,7 +62,9 @@ function One({ id }: { id: string }) {
       <p className="pg-sub">{i.title && i.title !== i.idea ? `${i.title}. ` : ""}Frozen {whenShort(i.frozen)} from <Link to={`/r/${i.source}`} data-testid="follow-source">an answer about {past(i)}</Link>.</p>
       <p className="flw-lead" data-testid="follow-lead">{i.lead}</p>
       {i.second && <p className="flw-second">{i.second}</p>}
+      {i.aside && <p className="flw-aside" data-testid="follow-left-out">{i.aside}</p>}
       {i.why && <p className="flw-why">{i.why}</p>}
+      {i.updated && <p className="flw-why" data-testid="follow-updated">Strata’s calculation was updated while the idea was followed: the days from {date(i.updated)} on are counted by the new version, those before by the one it was frozen with.</p>}
       <Ahead days={i.days} judge={i.judge} against={i.against} />
       <p className="flw-do">
         {i.active && i.ready > 0 && <button className="btn2 main" disabled={busy} onClick={() => void act(look)} data-testid="follow-look">{busy ? "Calculating…" : `Count the ${i.ready === 1 ? "session" : `${int(i.ready)} sessions`} ${since}`}</button>}
@@ -77,19 +80,20 @@ function One({ id }: { id: string }) {
         <dt>The rule</dt><dd data-testid="follow-rule">{i.rule}</dd>
         <dt>Before it was frozen</dt><dd>{before(i)}</dd>
         {i.costs && <><dt>Costs, frozen with it</dt><dd>{i.costs}</dd></>}
-        <dt>The first day that can count</dt><dd>{date(i.first_session)}{i.last ? `. Counted up to ${date(i.last)}, ${plural(i.sessions, "session")}` : ""}{i.missing.length ? `; no prices were stored for ${i.missing.length > 3 ? int(i.missing.length) + " of them" : listed(i.missing.map(date))}` : ""}.</dd>
+        <dt>The first day that can count</dt><dd>{date(i.first_session)}{i.last ? `. Counted up to ${date(i.last)}, ${plural(i.sessions, "session")}` : ""}.</dd>
+        {!!i.not_taken?.length && <><dt>Entries that were not taken</dt><dd data-testid="follow-not-taken">{i.not_taken.length > 6 ? int(i.not_taken.length) : listed(i.not_taken.map((x) => date(x.date)))}. {i.result ? <Link to={`/r/${i.result}`}>The calculated days say why</Link> : "The plan did not allow them"}.</dd></>}
         <dt>The record</dt><dd data-testid="follow-record">{i.sound ? `${plural(i.entries, "entry", "entries")}, each chained to the one before; none was changed.` : "It was changed after it was written, so nothing more is added to it and its numbers should not be relied on."}</dd>
       </dl>
       {i.days.length > 0 && <Fold plain q={i.judge.of === "trades" ? "Every trade that was counted" : "Every day that was counted"} testid="follow-days"><Days i={i} /></Fold>}
-      {i.revisions.length > 0 && <Fold plain q={`Prices corrected afterwards: ${plural(new Set(i.revisions.map((r) => r.session)).size, "day")}`} testid="follow-revisions">
-        <p className="note">On the prices stored now {listed([...new Set(i.revisions.map((r) => date(r.session)))].slice(0, 12))} would come out otherwise. What was written down stands: it is what could be known on the day.</p></Fold>}
+      {other.length > 0 && <Fold plain q={`${i.updated ? "What would come out otherwise now" : "Prices corrected afterwards"}: ${plural(other.length, "day")}`} testid="follow-revisions">
+        <p className="note">{i.updated ? "With the calculation as it is now, on the prices stored now," : "On the prices stored now"} {listed(other.slice(0, 12).map(date))}{other.length > 12 ? ` and ${plural(other.length - 12, "more day", "more days")}` : ""} would come out otherwise. What was written down stands: it is what could be known on the day.</p></Fold>}
       <Fold plain q="The exact plan" testid="follow-plan"><pre className="flw-plan">{JSON.stringify(i.plan, null, 2)}</pre><p className="note">Fingerprint {i.hash}; engine {i.engine}.</p></Fold>
     </div>
   );
 }
 
 function Days({ i }: { i: FullIdea }) {
-  const trades = i.judge.of === "trades", rest = i.days.some((d) => !d.judged);
+  const trades = i.judge.of === "trades", rest = i.days.some((d) => !d.judged), done = i.state === "passed" || i.state === "failed";
   return (
     <div className="flw-days"><table>
       <thead><tr><th>#</th><th>{trades ? "Closed" : "Day"}</th>{trades ? <><th>Entered</th><th className="r">After costs</th></> : <><th>The idea</th>{i.against && <th>{i.against}</th>}</>}{rest && <th />}</tr></thead>
@@ -98,7 +102,7 @@ function Days({ i }: { i: FullIdea }) {
           <td>{int(k + 1)}</td><td>{!trades && i.result ? <Link to={`/r/${i.result}?day=${d.date}`}>{date(d.date)}</Link> : date(d.date)}</td>
           {trades ? <><td>{date(d.entered)}</td><td className={`r ${(d.pnl ?? 0) > 0 ? "up" : (d.pnl ?? 0) < 0 ? "down" : ""}`}>{(d.pnl ?? 0) > 0 ? "+" : ""}{moneyTrade(d.pnl)}</td></>
             : <><td className={d.right ? "up" : "down"}>{d.right ? "right" : "wrong"}</td>{i.against && <td>{d.against == null ? "" : d.against ? "right" : "wrong"}</td>}</>}
-          {rest && <td>{d.judged ? "" : "after it was judged"}</td>}
+          {rest && <td>{d.judged ? "" : done ? "after it was judged" : "counts once those before it are decided"}</td>}
         </tr>
       ))}</tbody>
     </table></div>
@@ -106,7 +110,8 @@ function Days({ i }: { i: FullIdea }) {
 }
 
 function lacking(i: FullIdea): string {
-  const n = i.to_write - i.ready, one = n === 1;
+  const n = i.to_write - i.ready, one = n === 1, held = i.held_back;
+  if (held && !i.ready) return `${date(held.date)} ${one ? "is" : "and the days after it are"} not counted yet: ${held.why}.${held.soon ? "" : " If that stays so, it is left out by name once five later sessions are stored here."}`;
   return i.ready ? `The prices of ${plural(n, "later session")} are not stored here yet.`
     : `${plural(n, "session")} since ${i.last ? date(i.last) : "it was frozen"} ${one ? "is" : "are"} not counted: ${one ? "its" : "their"} prices are not stored here yet.`;
 }

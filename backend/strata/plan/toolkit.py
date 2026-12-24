@@ -236,18 +236,17 @@ class ResultStore:
 
     def create(self, rid: str, record: dict, head: dict) -> bool:
         """Store a NEW result: False, with nothing written, when a record of this id is already stored. A stored record is never
-        replaced (V13, saved-results-1). The record is put in place with a hard link, which fails when the name exists, so two
-        writers of one id (two processes, two threads) cannot both succeed and cannot leave a mixed record; the listing entry is
-        written after it, by the writer whose record it is."""
+        replaced (V13, saved-results-1). The record is written whole and then given its name, which fails when the name exists
+        (`strata.core.place`, also on a disk without hard links), so two writers of one id (two processes, two threads) cannot both
+        succeed and cannot leave a mixed record; the listing entry is written after it, by the writer whose record it is."""
         self.root.mkdir(parents=True, exist_ok=True)
         p = self._path(rid)
         fd, name = tempfile.mkstemp(dir=self.root, prefix=f".{rid}.", suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as f:
                 f.write(json.dumps(record, default=str, separators=(",", ":")))
-            try:
-                os.link(name, p)
-            except FileExistsError:
+            from strata.core import place
+            if not place.once(name, p):
                 return False
         finally:
             with contextlib.suppress(OSError):

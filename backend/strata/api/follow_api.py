@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -22,9 +22,9 @@ router = APIRouter()
 class FollowReq(BaseModel):
     result: str
     idea: Optional[str] = None
-    after: Optional[int] = None
+    after: Union[int, float, str, None] = None    # what is no number is refused by strata.plan.follow, in the words of the page
     than: Optional[str] = None
-    above: Optional[float] = None
+    above: Union[int, float, str, None] = None
 
 
 def _store():
@@ -33,7 +33,7 @@ def _store():
 
 
 @router.get("/api/follow/offer/{rid}")
-def follow_offer(rid: str, after: Optional[int] = None, than: Optional[str] = None, above: Optional[float] = None):
+def follow_offer(rid: str, after: Optional[str] = None, than: Optional[str] = None, above: Optional[str] = None):
     from strata.plan import follow as F
     return _answer(lambda: F.offer(rid, after, than, above))
 

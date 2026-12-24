@@ -8,17 +8,17 @@ import "./difference.css";
 
 const FIRST = 12;
 
-/** `words`: the sentence when the page already has it; the rows are then asked for only when they are opened. */
-export function Difference({ now, than, words = null }: { now: string; than: string; words?: string | null }) {
+/** `words`: the sentence when the page already has it, with whether days or trades are `listed`; the rows are then asked for only when they are opened. */
+export function Difference({ now, than, words = null, listed = false }: { now: string; than: string; words?: string | null; listed?: boolean }) {
   const [open, setOpen] = useState(false);
   const q = useDrift(now, than, words == null || open);
   const said = words ?? q.data?.words ?? null;
   if (said == null) return q.isError ? null : <span className="q">Comparing the two…</span>;
-  const listed = q.data ? q.data.rows.length > 0 : true;   // a sentence that came alone may have rows: they are asked for when opened
+  const some = q.data ? q.data.rows.length > 0 : listed;
   return (
     <span className="diff" data-testid="difference">
       <span data-testid="difference-words">{said}</span>{" "}
-      {listed && !/came out the same\.$|^Neither|^Both are|withheld/.test(said) && (
+      {some && (
         <button className="lnk" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="difference-open">{open ? "Hide them" : "Show them"}</button>
       )}
       {open && (q.data ? <Rows d={q.data} now={now} than={than} /> : <span className="q">{q.isError ? "They could not be read." : "Reading them…"}</span>)}
@@ -44,7 +44,7 @@ function total(d: Drift): string | null {
 function Rows({ d, now, than }: { d: Drift; now: string; than: string }) {
   const [all, setAll] = useState(false);
   const trades = d.unit === "trade", rows = all ? d.rows : d.rows.slice(0, FIRST), sum = total(d);
-  const more = (d.gone ?? 0) + (d.new ?? 0) + (d.changed ?? 0) - d.rows.length;
+  const more = (d.gone ?? 0) + (d.new ?? 0) + (d.changed ?? 0) + (d.moved ?? 0) - d.rows.length;
   return (
     <span className="diff-more">
       {sum && <span className="diff-sum" data-testid="difference-money">{sum}</span>}
@@ -53,7 +53,7 @@ function Rows({ d, now, than }: { d: Drift; now: string; than: string }) {
         <tbody>
           {rows.map((r, i) => (
             <tr key={i}>
-              <td><Link className="lnk" to={place(r, now, than)}>{date(r.date)}</Link></td>
+              <td><Link className="lnk" to={place(r, now, than)}>{date(r.date)}</Link>{r.what ? `, ${r.what}` : ""}</td>
               <td>{r.was ?? <span className="q">not there</span>}</td><td>{r.now ?? <span className="q">not there</span>}</td>
               {trades && <td className="r">{r.by == null ? "" : moneySigned(r.by, true)}</td>}
             </tr>

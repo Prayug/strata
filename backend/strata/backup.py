@@ -19,9 +19,11 @@ under the same relative path, so nothing is overwritten without a copy.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import shutil
 import sqlite3
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,7 +49,7 @@ def _files(root: Path, market: bool) -> list[Path]:
     out = []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
-        if not p.is_file() or p.is_symlink() or rel.parts[0] in SKIP_DIRS or p.name in SECRET_NAMES or p.name.startswith(".") and p.suffix in (".tmp", ".lock") or p.name == ".write.lock":
+        if not p.is_file() or p.is_symlink() or rel.parts[0] in SKIP_DIRS or p.name in SECRET_NAMES or p.name.startswith(".") and p.suffix in (".tmp", ".lock", ".claim"):
             continue
         if p.name.startswith("app.db"):
             continue  # the database is copied through SQLite, not as a file that may be mid-write
@@ -56,7 +58,17 @@ def _files(root: Path, market: bool) -> list[Path]:
         if not market and rel.parts[0] == "market":
             continue
         out.append(p)
-    return out
+    # the last line of a lab's file is covered by a small file beside it (`.head`), written after it: copied before it, it names a line that is there
+    return sorted(out, key=lambda p: ((*p.parts[:-1], p.name.removesuffix(".head")), not p.name.endswith(".head")))
+
+
+def _named_late(root: Path, market: bool, have: dict) -> Iterator[Path]:
+    """The returns and the calendars that a lab stored since the files were listed. Each is written before the line that names it: listed when this is
+    reached, after the lines were copied, every one they name is there."""
+    for p in _files(root, market):
+        rel = p.relative_to(root)
+        if rel.parts[0].startswith("lab") and {"vectors", "calendars"} & set(rel.parts[1:-1]) and rel.as_posix() not in have:
+            yield p
 
 
 def backup(dest: str | Path, market: bool = True, data_dir: Path | None = None, progress=None) -> dict:
@@ -78,7 +90,6 @@ def backup(dest: str | Path, market: bool = True, data_dir: Path | None = None, 
 
 def _backup(root: Path, out: Path, market: bool, progress) -> dict:
     from strata.config import ENGINE_VERSION
-    files = _files(root, market)
     manifest: dict = {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "engine_version": ENGINE_VERSION, "source": str(root), "market_data": market, "files": {}, "database": None,
                       "credentials": "not included: they stay in the credential store of the machine they were entered on"}
     db = root / "app.db"
@@ -94,9 +105,10 @@ def _backup(root: Path, out: Path, market: bool, progress) -> dict:
         if ok != "ok":
             raise RuntimeError(f"the copied database failed its integrity check: {ok}")
         manifest["database"] = {"file": "app.db", "bytes": (out / "app.db").stat().st_size, "sha256": _sha(out / "app.db"), "integrity_check": ok}
-    total = 0
+    files = _files(root, market)   # after the database: a file it names is there before the row that names it
+    total, before = 0, len(files)
     skipped: list[str] = []
-    for i, p in enumerate(files):
+    for i, p in enumerate(itertools.chain(files, _named_late(root, market, manifest["files"]))):
         rel = p.relative_to(root)
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -111,7 +123,7 @@ def _backup(root: Path, out: Path, market: bool, progress) -> dict:
         total += size
         manifest["files"][rel.as_posix()] = {"bytes": size, "sha256": _sha(out / rel)}
         if progress and i % 200 == 0:
-            progress(i / max(1, len(files)), f"{i:,} of {len(files):,} files")
+            progress(min(1.0, i / max(1, before)), f"{min(i, before):,} of {before:,} files")
     manifest["bytes"] = total + ((manifest["database"] or {}).get("bytes") or 0)
     manifest["skipped"] = skipped
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True))

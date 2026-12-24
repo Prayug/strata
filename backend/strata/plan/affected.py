@@ -1607,7 +1607,8 @@ def _all_at_close(plan: dict) -> bool:
 #  from it), "marks": {year: twelve six-character marks, "000000" without data}}]}
 # The part of the recorded option trades also has "entry" and "contracts", see `_contract_marks`.
 # A record without it (stored before) is judged only by what the store's own history of its files can decide: option prices by session,
-# and one-minute prices by whole years.
+# and one-minute prices by whole years. Of its daily prices nothing can be decided, unless nothing at all was stored since: then it is
+# said that this cannot be told (`_untold`), and its `stale` carries "untold".
 NO_DATA = "000000"
 READS_MINUTES = {"open", "high", "low", "highest", "lowest", "touches", "time_of", "first_time", "before", "race", "path", "vwap", "volume_between"}
 PERIOD_SESSIONS = {"week": 5, "month": 23, "quarter": 66, "year": 253}  # the most sessions a calendar period has
@@ -1952,6 +1953,24 @@ def same_data(rec: dict, store) -> bool | None:
     for symbol in {p["symbol"] for p in marks.get("parts") or []}:
         _stored_state(store, symbol, fresh=True)
     return not (_period_reasons(store, marks, _name_of(marks)) or _waited_for(store, marks, rec.get("kind")))
+
+
+def _untold(store, f: dict) -> str | None:
+    """What is said of a result that did not keep which prices it was calculated on (one stored before V14), when anything of its instrument
+    was stored since: a corrected price cannot be told from an added session then. None when it can be told, or nothing was stored since."""
+    if store is None or not f.get("unmarked"):
+        return None
+    try:
+        index = store.symbol_meta(f["symbol"]).vol_index or "VIX"
+
+        def now() -> str:  # as the toolkit marks a result it stores (`Toolkit._fingerprint`)
+            return hashlib.sha256("".join(f"{s}:{store.dataset_version(s)};" for s in (f["symbol"], index)).encode()).hexdigest()[:16]
+        if f["unmarked"] == _once(("all", str(store.root), f["symbol"], index), (_stored_state(store, f["symbol"]), _stored_state(store, index)), now):
+            return None
+    except Exception:  # noqa: BLE001  (an instrument that is no longer stored: nothing can be told of its prices either)
+        pass
+    made = _v(f["engine"])
+    return f"{'Strata 13' if made[:2] == (7, 2) else 'The version that made it'} did not keep which prices it used, so whether they were corrected since cannot be told."
 
 
 def _name_of(marks: dict | None) -> str:
@@ -2366,6 +2385,33 @@ def days_from(plan: Any, uses: Any = ()) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _lists(rec: dict) -> dict:
+    """Every list of days that another question can take from a result (`Toolkit._dates_of`), by its name."""
+    if rec.get("kind") == "backtest":
+        days = [(str(t.get("entry_date") or t.get("entry_time") or "")[:10], (t.get("pnl") or 0) > 0) for t in rec.get("_trades") or []]
+        return {won: {d for d, w in days if w == won} for won in (True, False)}
+    first = (rec.get("_raw") or {}).get("first") or {}
+    parts = [("", first), *((str(g.get("label") or g.get("group")), g) for g in [*(first.get("groups") or []), *(first.get("split") or [])])]
+    out = {}
+    for name, part in parts:
+        m = part.get("measure") or {}
+        kinds = m["dates"] if isinstance(m.get("dates"), dict) else {k: m.get(k) for k in ("hits", "misses", "unknown")}
+        out |= {(name, k): set(v or []) for k, v in {"all": part.get("selected") or part.get("dates"), "not_evaluable": part.get("not_evaluable"), **kinds}.items()}
+    return out
+
+
+def _run_since(folder: Path, rid: str, store) -> tuple[str | None, bool]:
+    """(the result that calculated this one's plan again since and is not out of date itself, whether every list of days in it is the same)."""
+    from strata.plan import library as L
+    if folder != L.results_dir():  # only the library knows which results are of one plan
+        return None, False
+    again = (L._beside_others()[1].get(rid) or {}).get("id")
+    f = facts_of(folder / f"{again}.json", None, store) if again else None
+    if f is None or f["status"] == "withheld" or f["changed_meanwhile"] or f["corrections"] or data_reasons(store, f):
+        return None, False
+    return again, _once(("again", str(folder), rid, again), (), lambda: _lists(L.record(rid)) == _lists(L.record(again)))  # records never change
+
+
 def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset = frozenset()) -> list[tuple[str, str]]:
     """(level, sentence) for each result the days come from that is not what it was: out of date in a way that can change its days,
     withheld, gone, or only of an earlier engine."""
@@ -2380,7 +2426,13 @@ def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset =
             out.append(("affected", f"Its days come from result {rid}, which is withheld: its two calculations do not agree."))
         else:
             old = stale_of_facts(f, store, seen | {rid})
-            if old and old["level"] in ("affected", "data"):
+            again, same = _run_since(folder, rid, store) if old and old["level"] in ("affected", "data") else (None, False)
+            if same:
+                continue
+            if again:
+                out.append((old["level"], f"Its days come from result {rid}, which has other days since it was calculated again (result {again}). Ask this question on the days "
+                                           "of that one: this one, run again, would keep the old days."))
+            elif old and old["level"] in ("affected", "data"):
                 out.append((old["level"], f"Its days come from result {rid}, which is out of date. Run that one again, then ask this question on the days of the new result: "
                                            "this one, run again, would keep the old days."))
             elif old:
@@ -2403,6 +2455,14 @@ _kept_lock = threading.Lock()
 _kept: dict = {}  # path -> (size, mtime_ns, {"corrections", "span", "symbol", "kind", ...})
 
 
+def _unmarked(rec: dict) -> str | None:
+    """The mark of the whole store a result was calculated on ("none" without one), where it keeps none of the prices of its period; None for
+    one that keeps them, and for futures, whose bars have a mark of their own in every record."""
+    if isinstance(rec.get("period_data"), dict) or rec.get("asset_class") == "future" or rec.get("kind") not in ("study", "backtest") or not rec.get("symbol"):
+        return None
+    return str(rec.get("data_fingerprint") or "none") if _v(rec.get("engine_version")) < (7, 3, 0) else None
+
+
 def _facts(rec: dict, store, folder: Path | None) -> dict:
     said = corrections(rec, store)
     marks = rec.get("period_data") if isinstance(rec.get("period_data"), dict) else None
@@ -2415,7 +2475,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
             "futures": _futures_facts(rec), "bars": _futures_bars(rec), "contract": _terms_used(rec), "instrument": instrument_used(rec), "folder": folder, "period_data": marks,
-            "period_name": _name_of(marks),
+            "period_name": _name_of(marks), "unmarked": _unmarked(rec),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
 
@@ -2455,8 +2515,11 @@ def stale_of_facts(f: dict | None, store=None, seen: frozenset = frozenset()) ->
     said += parent_reasons(f["folder"], f["days_from"], store, seen)
     if not said:
         return None
-    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said], "can_rerun": f["can_rerun"] and own,
-            "level": strongest([x for x, _ in said])}
+    level = strongest([x for x, _ in said])
+    # said only where nothing stronger is: what can change already is calculated again anyway
+    untold = _untold(store, f) if level in ("report", "older") else None
+    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said] + [untold] * bool(untold), "can_rerun": f["can_rerun"] and own,
+            "level": level, **({"untold": True} if untold else {})}
 
 
 def stale_at(path: Path, store=None, rec: dict | None = None) -> dict | None:

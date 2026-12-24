@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from strata.core import calendar as cal
 from strata.plan import drift, insight as I, library as L, work
 from strata.plan import words as W
 
@@ -31,7 +33,7 @@ CAN_CHANGE = ("affected", "data", "recheck")   # the levels of strata.plan.affec
 LEVELS = (*CAN_CHANGE, "report", "older", "unknown")
 KIND = "check"
 LOOK_SECONDS = 1.5   # what laying records side by side may take in one request; the page asks again for the rest
-SOON = 7             # days: a stored history that begins this soon after a period does begins with it (a holiday, a weekend)
+OTHERWISE = "This version of the calculation does not accept it the way it was written down."
 
 _said: dict[tuple[str, str], dict] = {}   # (earlier id, later id) -> what differs; records never change
 _failed: dict[str, str] = {}              # result id, or known id -> why it could not be calculated again
@@ -46,20 +48,39 @@ def _facts(rid: str) -> dict:
     return (L._record_facts(p, sig) if sig is not None else None) or {}
 
 
+def _earlier_looks(items: list[dict]) -> set[str]:
+    """What looks at a followed idea calculated, all but the latest look of each idea: each calculates the plan up to its day, and none of them was asked."""
+    from strata.plan import follow
+    looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0))
+    if not looks:
+        return set()
+    now = {str((x.get("latest") or {}).get("result")) for x in follow._all()}
+    stand = {e.get("_again") or e["_id"] for e in looks if e["_id"] in now}
+    last = {of: e["_id"] for e in looks if (of := e.get("_again") or e["_id"]) not in stand}   # of an idea whose record is not here: its newest look
+    return {e["_id"] for e in looks} - now - set(last.values())
+
+
 def _by_plan() -> dict[str, list[dict]]:
-    """The saved results of each plan, the earliest first."""
+    """The saved results of each plan, the earliest first; of a followed idea only what its latest look calculated."""
     out: dict[str, list[dict]] = {}
-    for e in L._all()[0]:
-        if e["kind"] in ("study", "backtest") and (same := _facts(e["_id"]).get("same")):
+    items = L._all()[0]
+    passed = _earlier_looks(items)
+    for e in items:
+        if e["kind"] in ("study", "backtest") and e["_id"] not in passed and (same := _facts(e["_id"]).get("same")):
             out.setdefault(same, []).append(e)
     for es in out.values():
-        es.sort(key=lambda e: (str(e["created"]), e["_id"]))
+        es.sort(key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0, e["_id"]))  # two of one second: in the order they were stored
     return out
 
 
 def _level(e: dict) -> str | None:
     s = e.get("stale")
     return None if not s else s.get("level") if s.get("level") in LEVELS else "unknown"
+
+
+def _may(stale: dict | None, level: str | None) -> bool:
+    """Whether a new run may say something else: a correction or other prices reach it, or it did not keep which prices it used."""
+    return level in CAN_CHANGE or bool((stale or {}).get("untold"))
 
 
 def _row(e: dict) -> dict:
@@ -76,26 +97,27 @@ def _difference(a: str, b: str, until: float) -> dict | None:
         try:
             then, now = L.record(a), L.record(b)
             d = drift.between(then, now)
-            _said[(a, b)] = d or {"words": _unlike(then, now), "differs": True, "rows": []}
+            _said[(a, b)] = d or _unlike(then, now)
         except Exception:  # noqa: BLE001  (two records that cannot be laid side by side are listed without it, never hidden)
             log.exception("the difference between %s and %s", a, b)
             _said[(a, b)] = {"words": "The two could not be compared day by day.", "differs": None, "rows": []}
     return _said[(a, b)]
 
 
-def _unlike(then: dict, now: dict) -> str:
+def _unlike(then: dict, now: dict) -> dict:
+    """What is said of two results that cannot be laid side by side. `differs` is None where there is nothing to compare: that is not "the same"."""
     held = lambda r: not (I.confirmed(r) or I.no_result(r))  # noqa: E731
     if held(then) and held(now):
-        return "Both are withheld: their two calculations did not agree."
+        return {"words": "Both were withheld: their two calculations did not agree, so neither shows a figure.", "differs": None, "rows": []}
     if held(then):
-        return "The earlier one was withheld because its two calculations did not agree. They agree now."
+        return {"words": "The earlier one was withheld because its two calculations did not agree. They agree now.", "differs": True, "apart": ["conclusion"], "rows": []}
     if held(now):
-        return "The new one is withheld: its two calculations did not agree, so it shows no figures."
-    return "They are results of two kinds and cannot be compared day by day."
+        return {"words": "The new one is withheld: its two calculations did not agree, so it shows no figures.", "differs": True, "apart": ["conclusion"], "rows": []}
+    return {"words": "They are results of two kinds and cannot be compared day by day.", "differs": None, "rows": []}
 
 
 def _differs(d: dict | None) -> bool | None:
-    return None if d is None else d["differs"] if "differs" in d else bool(d["gone"] or d["new"] or d["changed"])
+    return None if d is None else d["differs"] if "differs" in d else bool(d["apart"])
 
 
 def older(until: float | None = None) -> dict:
@@ -108,16 +130,21 @@ def older(until: float | None = None) -> dict:
         last, level = es[-1], _level(es[-1])
         if level is not None:
             stale = last["stale"]
-            rows.append({**_row(last), "state": "open", "level": level, "stale": stale, "can_rerun": bool(stale.get("can_rerun", True)), "failed": _failed.get(last["_id"])})
+            rows.append({**_row(last), "state": "open", "level": level, "stale": stale, "can_change": _may(stale, level), "can_rerun": bool(stale.get("can_rerun", True)),
+                         "failed": _failed.get(last["_id"])})
             continue
         before = next((e for e in reversed(es[:-1]) if _level(e) is not None), None)
         if before is not None:
             d = _difference(before["_id"], last["_id"], until)
-            rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words")})
+            rows.append({**_row(before), "state": "done", "level": _level(before), "now": _row(last), "differs": _differs(d), "words": (d or {}).get("words"),
+                         "apart": (d or {}).get("apart") or [], "listed": bool((d or {}).get("rows"))})
     rows.sort(key=lambda r: str(r["created"]), reverse=True)
-    rows.sort(key=lambda r: LEVELS.index(r["level"]))
+    first = ("conclusion", "days", "groups", "figures", "ranges")   # of those that were calculated again, what changes the reading comes first
+    rows.sort(key=lambda r: (min((first.index(x) for x in r["apart"]), default=len(first)) if r["state"] == "done" else not r["can_change"], LEVELS.index(r["level"])))
     todo = [r for r in rows if r["state"] == "open" and r["can_rerun"]]  # one that is out of date only by the days another result gave it would say the same
-    return {"rows": rows, "saved": count, "can_change": sum(r["level"] in CAN_CHANGE for r in todo), "open": len(todo),
+    return {"rows": rows, "saved": count, "can_change": sum(r["can_change"] for r in todo), "open": len(todo),
+            # of those that can change, the ones that did not keep which prices they used; and those whose figures stand while a new run says more
+            "untold": sum(r["can_change"] and r["level"] not in CAN_CHANGE for r in todo), "report": sum(r["level"] == "report" and not r["can_change"] for r in todo),
             "kept": sum(r["state"] == "open" for r in rows) - len(todo), "seconds": round(sum(_took(r["id"]) for r in todo), 1)}
 
 
@@ -198,9 +225,11 @@ def _lacks(a: dict, have: dict, futures: Callable[[], list[dict]]) -> str | None
 
 
 def _covers(a: str, b: str, first: str, last: str) -> bool:
-    from datetime import date
-    d = lambda x: date.fromisoformat(str(x)[:10])  # noqa: E731
-    return (d(a) - d(first)).days <= SOON and (d(last) - d(b)).days <= 0
+    """Whether what is stored from `a` to `b` holds every session of a period: a holiday or a weekend at its ends holds none."""
+    from datetime import date, timedelta
+    a, b, first, last = (date.fromisoformat(str(x)[:10]) for x in (a, b, first, last))
+    week = timedelta(days=9)  # no market was closed for longer
+    return a <= next(iter(cal.trading_days(first, first + week)), first) and b >= next(iter(cal.trading_days(last - week, last)[::-1]), last)
 
 
 def known(have: dict, futures: Callable[[], list[dict]]) -> dict:
@@ -242,7 +271,7 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
         if (_thread is not None and _thread.is_alive()) or running() is not None:
             raise L.LibraryError("busy", "A check is already running. It can be stopped here or in the list at the side.")
         if what == "older":
-            jobs = [(r["id"], r["title"]) for r in older()["rows"] if r["state"] == "open" and r["can_rerun"] and (scope == "all" or r["level"] in CAN_CHANGE)]
+            jobs = [(r["id"], r["title"]) for r in older()["rows"] if r["state"] == "open" and r["can_rerun"] and (scope == "all" or r["can_change"])]
             title = "Your earlier answers, calculated again"
         elif what == "known":
             jobs = [(r["id"], r["question"]) for r in known(have, futures)["rows"] if r["state"] == "open"]
@@ -257,10 +286,23 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
     return {"started": len(jobs), "work": w.id}
 
 
+def owners(text: str) -> str:
+    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan: what it tells the assistant to do, and what
+    only the assistant can look up, is left out; what stands in the way stays."""
+    kept = []
+    for said in re.split(r"(?<=[.!?])\s+", text.strip()):
+        if to_assistant := re.search(r"\b(?:tell|ask) the user\b", said, re.I):
+            head = re.sub(r"(?:[:;,]\s*)?\bdo not guess\s*$", "", said[:to_assistant.start()].rpartition(":")[0], flags=re.I)
+            said = f"{head}{')' * (head.count('(') - head.count(')'))}." if head.strip() else ""
+        if said and not re.search(r'`|\{"|\b[a-z]+_[a-z_]+\b|\bthe user\b', said):
+            kept.append(said)
+    return " ".join(kept) or OTHERWISE
+
+
 def _why(error: dict) -> str:
-    """What stands in the way, in the toolkit's own words: its sentence, and the first thing wrong with the plan when it names one."""
+    """What stands in the way: the first thing wrong with the plan when the toolkit names one, or its sentence."""
     first = next((str(p.get("message") or "") for p in error.get("problems") or [] if isinstance(p, dict)), "")
-    return first or str(error.get("message") or "It could not be calculated.")
+    return owners(first or str(error.get("message") or "It could not be calculated."))
 
 
 def _go(w: work.Work, what: str, jobs: list[tuple[str, str]], kit: Callable[[], Any], again: Callable[..., dict | None]) -> None:

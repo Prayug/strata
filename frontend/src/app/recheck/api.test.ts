@@ -11,8 +11,17 @@ test("where the saved answers stand is said in counts that add up", () => {
   assert.equal(olderLead(older({ saved: 12 })), "All 12 saved answers are up to date: calculated by this version, on the prices stored now.");
   assert.equal(olderLead(older({ saved: 1 })), "The one saved answer is up to date: calculated by this version, on the prices stored now.");
   assert.equal(olderLead(older({ saved: 24, open: 23, can_change: 18 })),
-    "18 of your 24 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 5 were made by an earlier version. No known mistake reaches them.");
-  assert.equal(olderLead(older({ saved: 3, open: 1, can_change: 0 })), "1 of your 3 saved answers was made by an earlier version. No known mistake reaches it.");
+    "18 of your 24 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 5 were made by an earlier version. No known mistake reaches them, and their prices are the ones stored now.");
+  assert.equal(olderLead(older({ saved: 3, open: 1, can_change: 0 })), "1 of your 3 saved answers was made by an earlier version. No known mistake reaches it, and its prices are the ones stored now.");
+});
+
+test("an answer that did not keep its prices is not called safe, and one whose figures stand is not said to be free of every correction", () => {
+  assert.equal(olderLead(older({ saved: 33, open: 29, can_change: 27, untold: 3, report: 1 })),
+    "24 of your 33 saved answers can change: a correction applies to them, or the stored prices have grown or changed since. Another 3 may change: the version that made them did not keep which prices it used, so whether they were corrected since cannot be told. "
+    + "Another 1 keeps its figures, and a new run says more about them. Another 1 was made by an earlier version. No known mistake reaches it, and its prices are the ones stored now.");
+  assert.equal(olderLead(older({ saved: 4, open: 1, can_change: 1, untold: 1 })),
+    "1 of your 4 saved answers may change: the version that made it did not keep which prices it used, so whether they were corrected since cannot be told.");
+  assert.equal(olderLead(older({ saved: 4, open: 2, report: 2 })), "2 of your 4 saved answers keep their figures, and a new run says more about them.");
 });
 
 test("an answer out of date only by another's days is not promised a new one, and is not called up to date", () => {
@@ -26,7 +35,16 @@ test("after a check the differing ones are said first, and an answer that could 
   assert.equal(olderLead(older({ saved: 20, rows: [done(true), done(false), done(false)] })), "3 earlier answers were calculated again: 1 came out differently, 2 the same. Nothing else is out of date.");
   assert.equal(olderLead(older({ saved: 20, rows: [done(false)] })), "1 earlier answer was calculated again: none came out differently. Nothing else is out of date.");
   assert.equal(olderLead(older({ saved: 20, rows: [done(true), done(null)], open: 2, can_change: 2 })),
-    "2 earlier answers were calculated again: 1 came out differently. 2 more of your 20 saved answers can change: a correction applies to them, or the stored prices have grown or changed since.");
+    "2 earlier answers were calculated again: 1 came out differently, 1 shows no figures to compare. 2 more of your 20 saved answers can change: a correction applies to them, or the stored prices have grown or changed since.");
+});
+
+test("an answer whose days are the same and whose likely range is another is not called the same", () => {
+  const done = (differs: boolean | null, apart: string[] = []) => row({ state: "done", differs, apart, now: row({}), words: "w" });
+  assert.equal(olderLead(older({ saved: 23, rows: [done(true, ["conclusion", "ranges"]), done(true, ["days"]), done(true, ["ranges"]), done(true, ["ranges"]), done(false)] })),
+    "5 earlier answers were calculated again: 2 came out differently, 2 only with another likely range, 1 the same. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [done(true, ["ranges"])] })), "1 earlier answer was calculated again: 1 only with another likely range. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [done(null), done(null)] })), "2 earlier answers were calculated again: 2 show no figures to compare. Nothing else is out of date.");
+  assert.equal(olderLead(older({ saved: 2, rows: [row({ state: "done", differs: null, words: null, now: row({}) })] })), "1 earlier answer was calculated again. Nothing else is out of date.", "not compared yet");
 });
 
 test("the questions with a known answer: what was asked, what can be, and what cannot", () => {

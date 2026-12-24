@@ -1,7 +1,7 @@
 """Files that must survive anything: written whole to a temporary file, flushed to the disk itself, and only then given their name.
 
-`once` gives the name with a hard link, which the file system refuses when the name is taken: of any number of writers at any moment exactly one succeeds, and
-what is there is never replaced. `latest` replaces: only for what can be calculated again.
+`once` gives the name only when it is free (`strata.core.place`, also on a disk without hard links): of any number of writers at any moment exactly one succeeds,
+and what is there is never replaced. `latest` replaces: only for what can be calculated again.
 """
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ import secrets
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+from strata.core import place
 
 try:
     import fcntl
@@ -58,11 +60,10 @@ def once(path: Path, data: dict) -> bool:
     tmp = None
     try:
         tmp = _temporary(path, data)
-        os.link(tmp, path)
+        if not place.once(tmp, path):
+            return False
         _flush_folder(path.parent)
         return True
-    except FileExistsError:
-        return False
     except OSError as e:
         raise NotSaved(type(e).__name__) from None
     finally:

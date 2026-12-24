@@ -65,13 +65,13 @@ test("a counted idea: its verdict, the line to it, every day, and a later correc
     lead: "It held up. It was right on 6 of the first 10 days (60.0%).", second: "“Always guess up” was right on 5 of them (50.0%).", why: "2 later days are written down too and do not change this.",
     tally: { n: 10, k: 6, percent: 60, against: { label: "Always guess up", k: 5, n: 10, percent: 50 } }, counted: 12, sessions: 13, first: "2026-11-02", last: "2026-11-18", waiting: 0, result: id.study, failed: null, awaiting_data: [] };
   await page.route("**/api/follow", (r) => r.fulfill({ json: { ideas: [idea] } }));
-  await page.route("**/api/follow/abc123", (r) => r.fulfill({ json: { ...idea, days, missing: ["2026-11-14"], revisions: [{ session: "2026-11-05", at: "2026-11-20T00:00:00+00:00", what: "changed" }], sound: true, entries: 40, to_write: 4, ready: 3, plan: {}, hash: "f00" } }));
+  await page.route("**/api/follow/abc123", (r) => r.fulfill({ json: { ...idea, days, aside: "Left out: 14 Nov 2026 (no SPY prices were stored).", missing: ["2026-11-14"], revisions: [{ session: "2026-11-05", at: "2026-11-20T00:00:00+00:00", what: "changed" }], sound: true, entries: 40, to_write: 4, ready: 3, plan: {}, hash: "f00" } }));
   await page.goto("/forward/abc123");
   await expect(at(page, "follow-lead")).toContainText("It held up. It was right on 6 of the first 10 days (60.0%).");
   await expect(at(page, "follow-look")).toHaveText("Count the 3 sessions since 18 Nov 2026");
   await expect(at(page, "follow-waiting")).toContainText("The prices of 1 later session are not stored here yet.");
   await expect(at(page, "followed")).toContainText("Right on 1,385 of 2,720 days (50.9%); “Always guess up” on 1,470 (54.0%).");
-  await expect(at(page, "followed")).toContainText("no prices were stored for 14 Nov 2026");
+  await expect(at(page, "follow-left-out")).toHaveText("Left out: 14 Nov 2026 (no SPY prices were stored).");
   await at(page, "follow-chart").locator("svg").hover({ position: { x: 120, y: 60 } });
   await expect(at(page, "follow-chart").locator("figcaption")).toContainText(/^Day \d+, \d+ Nov 2026: (right|wrong), “Always guess up” (right|wrong), so/);
   await at(page, "follow-days").locator("summary").click();
