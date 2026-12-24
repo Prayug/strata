@@ -37,11 +37,12 @@ NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.p
 
 
 def calculation_code() -> str:
-    """In a development tree (the package runs from a git checkout, as the installed application does) a hash of the calculation
-    sources AS THEY ARE ON DISK NOW; "" outside a checkout. The toolkit puts the value it worked out when it was imported on
-    every result (strata.plan.toolkit.code_fingerprint); a worker compares that value with this one before each job."""
-    from strata.config import REPO_ROOT
-    if not (REPO_ROOT / ".git").exists():
+    """In a development tree (the package runs from a git checkout, as the installed application does) and in an application that
+    carries its own code, a hash of the calculation sources AS THEY ARE ON DISK NOW; "" elsewhere. The toolkit puts the value it
+    worked out when it was imported on every result (strata.plan.toolkit.code_fingerprint); a worker compares that value with
+    this one before each job."""
+    from strata.config import CARRIED, REPO_ROOT
+    if not CARRIED and not (REPO_ROOT / ".git").exists():
         return ""
     root = Path(__file__).resolve().parents[1]
     h = hashlib.sha256()

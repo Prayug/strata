@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from strata.api import db
 from strata.api.jobs import JobManager
 from strata.api.results import _clean, delete_results, dumps, load_result, load_trades, run_dir, trade_replay
-from strata.config import ENGINE_VERSION, get_settings
+from strata.config import ENGINE_VERSION, REPO_ROOT, get_settings
 from strata.core import calendar as cal
 from strata.core import offline
 from strata.data.store import MarketStore
@@ -339,7 +339,7 @@ def health(request: Request, background_tasks: BackgroundTasks):
     # pid, started, desktop (V12.1): which process answers and since when, so that whoever started it (the Mac application)
     # can tell its own server from another, and code changed since from code that is running
     return {"ok": True, "engine_version": ENGINE_VERSION, "data_dir": str(get_settings().data_dir), "standby": s_ if s_.get("standby") else None,
-            "pid": os.getpid(), "started": STARTED, "offline": offline.offline(), "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
+            "pid": os.getpid(), "started": STARTED, "home": str(REPO_ROOT), "offline": offline.offline(), "desktop": os.environ.get("STRATA_DESKTOP") == "1"}
 
 
 def _warm_library() -> None:

@@ -66,12 +66,19 @@ from pathlib import Path
 ENGINE_VERSION = "7.2.4"
 
 
+REPO_ROOT = Path(__file__).resolve().parents[2]  # the code that runs
+# V14: an application can carry its own copy of the code and the pages (macos/build.sh --candidate). The Python environment, the .env
+# file and the data folder stay those of the installed copy, which it names here; everywhere else the two are one folder.
+HOME_ROOT = Path(os.environ["STRATA_HOME"]).expanduser().resolve() if os.environ.get("STRATA_HOME") else REPO_ROOT
+CARRIED = HOME_ROOT != REPO_ROOT
+
+
 def _load_dotenv() -> None:
     """Minimal .env loader so the app works without python-dotenv. STRATA_NO_DOTENV=1 skips it: the processes that serve
     research tools to a language model must not load provider keys at all."""
     if os.environ.get("STRATA_NO_DOTENV") == "1":
         return
-    for candidate in (Path.cwd() / ".env", Path(__file__).resolve().parents[2] / ".env"):
+    for candidate in (Path.cwd() / ".env", HOME_ROOT / ".env"):
         if candidate.is_file():
             for line in candidate.read_text().splitlines():
                 line = line.strip()
@@ -89,15 +96,12 @@ _offline.net()  # V14: after .env, which may hold the switch: from here on an of
 _instance.inherit()  # V14: nor does a process started by a server make the server's data folder again while it is away
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
 def _data_dir() -> Path:
     """STRATA_DATA_DIR; relative paths are resolved against the repository root so the
     API, CLI and workers agree regardless of the current working directory."""
     raw = os.environ.get("STRATA_DATA_DIR") or "data"
     p = Path(raw).expanduser()
-    return (p if p.is_absolute() else REPO_ROOT / p).resolve()
+    return (p if p.is_absolute() else HOME_ROOT / p).resolve()
 
 
 @dataclass(frozen=True)
