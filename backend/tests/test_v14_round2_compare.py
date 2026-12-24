@@ -593,3 +593,46 @@ def test_a_futures_name_keeps_its_symbol_and_never_says_every_day_of_a_plan_with
     assert v["conclusion"]["lead"].startswith("A, NQ buy at 09:30, made more")
     monday, daily = S.names([future("a", [], DAYS, symbol="NQ", weekdays=["mon"]), future("b", [], DAYS, symbol="NQ")]).values()
     assert "Mondays" in monday and "every day" not in monday and daily.endswith("every day"), (monday, daily)
+
+
+# ------------------------------------------------------------------------------------------------ pages 1, suspected saved 10: the days of a futures plan
+def ft(entry: dict, days: list[str], **more) -> str:
+    return W.title({"kind": "futures_backtest", "symbol": "NQ", "bar_minutes": 1, "entry": entry, "direction": "long", "exits": {"flat_at": {"clock": "16:00"}}, "weekdays": days, "costs": {}, **more})
+
+
+@pytest.mark.parametrize("clock, zone, days, said", [
+    ("18:30", "America/New_York", ["mon"], "on Sunday evenings (Monday's trading day)"),
+    ("23:59", "America/New_York", ["mon", "tue"], "on Sunday and Monday evenings (Monday's and Tuesday's trading days)"),
+    ("18:00", "America/New_York", ["fri"], "on Thursday evenings (Friday's trading day)"),
+    ("15:30", "America/Los_Angeles", ["wed"], "on Tuesday evenings (Wednesday's trading day)"),   # 18:30 in New York
+    ("09:00", "Asia/Tokyo", ["mon"], "on Sunday evenings (Monday's trading day)"),                 # 19:00 in winter, 20:00 in summer
+    ("08:00", "Asia/Tokyo", ["mon"], "on Sunday evenings (Monday's trading day)"),                 # 18:00 in winter, 19:00 in summer
+    ("17:59", "America/New_York", ["mon"], "on Mondays"), ("00:00", "America/New_York", ["mon"], "on Mondays"), ("09:30", "America/New_York", ["mon", "wed"], "on Mondays and Wednesdays"),
+    ("08:00", "Europe/London", ["mon"], "on Mondays"),                                             # 03:00 in New York
+])
+def test_an_evening_entry_is_named_by_the_evening_it_is_on(clock, zone, days, said):
+    """A trade date begins at 18:00 New York the evening before: "Monday" at 18:30 is a Sunday evening."""
+    name = ft({"type": "at_time", "at": {"clock": clock, "zone": zone}}, days)
+    assert f", {said}" in name and len(name) <= W.MAX, name
+    assert ("evenings" in name) == ("evenings" in said)
+
+
+def test_a_stretch_that_begins_in_the_evening_says_where_its_day_begins():
+    asia = {"type": "every", "minutes": 30, "window": {"session": "asia"}}
+    assert ft(asia, ["mon"]) == "NQ: Buy every 30 min in Asia, flat by 16:00, on Monday's trading day (from 18:00 the evening before)"
+    assert "on Monday's and Tuesday's trading days (from 18:00 the evening before)" in ft(asia, ["mon", "tue"])
+    assert ft({**asia, "window": {"session": "london"}}, ["mon"]).endswith("on Mondays")
+    of_asia = {"type": "on_break", "of": {"session": "asia"}, "side": "high", "watch": {"session": "london"}}   # the trade is in London, whatever the range is taken from
+    assert ft(of_asia, ["mon"], direction="follow").endswith("on Mondays")
+    study = lambda measure: W.title({"kind": "futures_study", "symbol": "NQ", "bar_minutes": 1, "weekdays": ["mon"], "measure": measure})  # noqa: E731
+    assert study({"type": "excursion", "entries": {"type": "at_time", "at": {"clock": "18:30"}}}).endswith("on Sunday evenings (Monday's trading day)")
+    assert study({"type": "time_profile", "bucket_minutes": 60, "window": {"session": "eth"}}).endswith("on Monday's trading day (from 18:00 the evening before)")
+    assert study({"type": "opening_range", "minutes": 30, "start": {"clock": "09:30"}}).endswith("on Mondays")
+
+
+def test_a_time_profile_of_a_part_of_the_day_says_which():
+    study = lambda **w: W.title({"kind": "futures_study", "symbol": "NQ", "bar_minutes": 1, "measure": {"type": "time_profile", "bucket_minutes": 60, "window": {"session": "eth", **w}}})  # noqa: E731
+    assert study() == "NQ: Movement by time of day"
+    assert study(start={"clock": "09:30"}) == "NQ: Movement by time of day from 09:30"
+    assert study(end={"clock": "12:00"}) == "NQ: Movement by time of day until 12:00"
+    assert study(start={"clock": "09:30"}, end={"clock": "12:00"}) == "NQ: Movement by time of day from 09:30 to 12:00"

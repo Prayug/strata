@@ -982,7 +982,10 @@ def _futures_measure(m: dict) -> list[str]:
     if kind == "relationship":
         return [f"How it moves with {m.get('other')}{_during(m.get('window'))}"]
     if kind == "time_profile":
-        return [f"Movement by time of day{_during(m.get('window')) if (m.get('window') or {}).get('session') != 'eth' else ''}"]
+        w = m.get("window") or {"session": "eth"}
+        a, b = _clock(w.get("start")), _clock(w.get("end"))
+        part = _during(w) if w.get("session") != "eth" else f" from {a} to {b}" if a and b else f" from {a}" if a else f" until {b}" if b else ""  # the whole day needs no word, a part of it does
+        return [f"Movement by time of day{part}"]
     if kind == "time_to_move":
         moves = _and([plain(float(x)) for x in m.get("moves") or []], "or")
         way = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
@@ -992,16 +995,52 @@ def _futures_measure(m: dict) -> list[str]:
     return ["Futures study"]
 
 
+_EVENING_OF = {"mon": "Sunday", "tue": "Monday", "wed": "Tuesday", "thu": "Wednesday", "fri": "Thursday"}
+_SESSION_START = {"asia": {"clock": "09:00", "zone": "Asia/Tokyo"}, "eth": {"clock": "18:00"}}  # the named sessions that begin in the evening in New York
+
+
+def _evening(at: Any) -> bool:
+    """Whether a clock time falls between 18:00 and midnight in New York, in winter or in summer."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    at = {"clock": at} if isinstance(at, str) else at or {}
+    try:
+        h, m = (int(x) for x in str(at["clock"]).split(":")[:2])
+        zone, here = ZoneInfo(at.get("zone") or "America/New_York"), ZoneInfo("America/New_York")
+        return any(datetime(2024, month, 10, h, m, tzinfo=zone).astimezone(here).hour >= 18 for month in (1, 7))
+    except Exception:  # noqa: BLE001  (no clock time, or a zone this computer does not know)
+        return False
+
+
+def _trade_days(weekdays: list, rule: dict) -> list[str]:
+    """The weekdays of a futures plan. They are trade dates, and a trade date begins at 18:00 New York the evening before: an entry at 18:30 "on
+    Mondays" is a Sunday evening, and is called so. `rule`: the plan's entry, or a study's measure."""
+    days = [d for d in weekdays or [] if d in DAYS]
+    if not days:
+        return [""]
+    rule = rule.get("entries") or rule
+    watch = rule.get("watch") or ({"start": (rule.get("of") or {}).get("end")} if rule.get("of") else None)
+    times = [rule["at"]] if rule.get("at") else [rule.get("start") or "09:30"] if rule.get("type") == "opening_range" else []
+    spans = [] if times else rule.get("windows") or ([rule["given"], rule["then"]] if rule.get("given") and rule.get("then") else [watch] if rule.get("of") else [rule.get("window") or {"session": "eth"}])
+    begins = [(w.get("start") or _SESSION_START.get(str(w.get("session"))), w.get("end")) for w in spans if isinstance(w, dict)]
+    own = f"{_and([DAYS[d] + chr(39) + 's' for d in days])} trading day{'s' if len(days) > 1 else ''}"
+    if any(_evening(t) for t in times) or (begins and all(_evening(a) and _evening(b) for a, b in begins)):
+        return [f"on {_and([_EVENING_OF[d] for d in days])} evenings ({own})", f"on {own}"]
+    if any(_evening(a) for a, _ in begins):
+        return [f"on {own} (from 18:00 the evening before)", f"on {own}"]
+    return ["on " + _and([f"{DAYS[d]}s" for d in days])]
+
+
 def _futures(p: dict) -> str:
-    days = "on " + _and([f"{DAYS[d]}s" for d in p.get("weekdays") or [] if d in DAYS]) if p.get("weekdays") else ""
+    days = _trade_days(p.get("weekdays") or [], p.get("entry") or p.get("measure") or {})
     say = lambda xs: f"{p.get('symbol') or ''}: " + ", ".join(x for x in xs if x)  # noqa: E731
     if p.get("kind") != "futures_backtest":
-        return _fit([_futures_measure(p.get("measure") or {}), [days]], (0,), say)
+        return _fit([_futures_measure(p.get("measure") or {}), days], (0, 1), say)
     side = {"long": "Buy", "short": "Sell short", "random": "Random long or short", "alternate": "Alternate long and short", "follow": "Follow", "fade": "Fade"}.get(str(p.get("direction")), "Trade")
     entry = _futures_entry(p.get("entry") or {})
     if side in ("Follow", "Fade"):
         entry = re.sub(r"^(after|on) ", "", entry)
-    return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), [days], _futures_costs(p.get("costs"))], (3, 1), say)
+    return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), days, _futures_costs(p.get("costs"))], (3, 1, 2), say)
 
 
 def title(plan: Any) -> str:
