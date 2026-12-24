@@ -773,3 +773,53 @@ def test_the_reason_reads_the_strikes_that_were_downloaded_not_those_that_traded
     st = fx.build(tmp_path, [D], lambda d, i: 550.0, prints, [(D, k, "P", D) for k in rng(540, 546)])
     r = fx.run(st, fx.plan(period=one_day(), legs=[leg(DELTA(.05), "put", "sell")], entry={"at": ["10:00"]}, exits={"time": "15:00"}), real_audit=True)
     assert taken(r) == [why] and r["coverage"].get("entries_strike_not_stored", 0) == 0
+
+
+# ============================================================================ A8: a calendar whose later option is silent on the earlier one's last day
+FRIDAY, MONDAY = date(2024, 11, 29), date(2024, 12, 2)  # the 28th is Thanksgiving; the exchange closes at 13:00 on the 29th
+
+
+def calendar_trade(root, far: dict, exits: dict, strikes=(100.0,), near=((D, "10:00", 1.00), (NEXT, "09:35", 0.50), (NEXT, "15:55", 0.50))) -> dict:
+    """Sold on Tuesday at 10:00: the 100 call that ends on Wednesday. Bought with it: a call that ends on Monday for each of `strikes`. SPY stands at
+    100.00 all along, so the sold call ends worth nothing. `far` gives the later calls' trades: {strike: [(session, minute, price)]}."""
+    prints = [(d, at, 100.0, "C", NEXT, px) for d, at, px in near] + [(d, at, k, "C", MONDAY, px) for k in strikes for d, at, px in far[k]]
+    silent = [(d, k, "C", MONDAY) for k in strikes for d in (NEXT, FRIDAY, MONDAY)]
+    st = fx.build(root, [D, NEXT, FRIDAY, MONDAY], lambda d, i: 100.0, prints, silent)
+    legs = [fixed_leg("near", "sell", 100, "C", days=1)] + [fixed_leg(f"far{int(k)}", "buy", k, "C", days=6) for k in strikes]
+    return fx.run(st, fx.plan(period=one_day(), legs=legs, entry={"at": ["10:00"], "max_open": 1}, exits=exits), real_audit=True)
+
+
+SILENT_DAY = {  # the later calls' strikes and trades, what the day makes, the minute at which the last option is sold
+    "it trades again two days later": ((100.0,), {100.0: [(D, "10:00", 2.00), (FRIDAY, "09:35", 1.20), (MONDAY, "09:35", 0.40)]}, 20.0, (FRIDAY, "09:35")),
+    "one of two is silent": ((100.0, 101.0), {100.0: [(D, "10:00", 2.00), (NEXT, "11:00", 1.50), (FRIDAY, "10:01", 1.20)], 101.0: [(D, "10:00", 1.00), (FRIDAY, "10:03", 0.70)]},
+                             -10.0, (FRIDAY, "10:03")),  # +1.00, then 1.20 - 2.00 and 0.70 - 1.00: both wait for the first minute at which both have a price
+    "silent on Friday too": ((100.0,), {100.0: [(D, "10:00", 2.00), (MONDAY, "09:35", 0.40)]}, -60.0, (MONDAY, "09:35")),
+    "never within five minutes on Friday": ((100.0, 101.0), {100.0: [(D, "10:00", 2.00), (FRIDAY, "10:00", 1.20)], 101.0: [(D, "10:00", 1.00), (FRIDAY, "12:00", 0.70)]},
+                                            -10.0, (FRIDAY, "13:00")),  # each traded that day: sold at its close at the last trades
+}
+
+
+@pytest.mark.parametrize("exits", [{"time": "15:30", "on_expiration_day": True}, {"time": "close", "on_expiration_day": True}, {"time": "15:30", "sessions_later": 1}], ids=["15:30", "the close", "one day later"])
+@pytest.mark.parametrize("name", SILENT_DAY)
+def test_a_calendar_whose_later_option_was_silent_that_day_is_confirmed(tmp_path, name, exits):
+    """The position is to be closed on Wednesday. The sold call ends that day and is settled at nothing: +1.00. The bought one does not trade at all that
+    day, so it cannot be sold: it is sold at the first minute afterwards at which every option left has a recent price."""
+    strikes, far, made, sold = SILENT_DAY[name]
+    r = calendar_trade(tmp_path, far, exits, strikes)
+    assert r["status"] == "confirmed", [(c["name"], c["examples"]) for c in r["check"]["checks"] if not c["ok"]]
+    (t,) = r["_trades"]
+    assert round(t["pnl"], 2) == made and t["exit_ts"] == et_epoch(*sold) and t["exit_kind"] == "settlement"
+    assert next(c for c in r["check"]["checks"] if c["name"] == "exits")["checked"] == 1
+
+
+@pytest.mark.parametrize("change,says", [({"exit_ts": et_epoch(FRIDAY, "10:00"), "exit_requested_ts": None}, None), ({"exit_ts": et_epoch(FRIDAY, "10:00")}, "2024-11-29 09:35")], ids=["no decision", "too late"])
+def test_the_independent_check_still_finds_a_later_option_sold_at_the_wrong_minute(tmp_path, change, says):
+    """The same trade, said to have been sold at 10:00 on Friday, when the bought call had traded at 09:35."""
+    strikes, far, _made, _sold = SILENT_DAY["it trades again two days later"]
+    r = calendar_trade(tmp_path, far, {"time": "15:30", "on_expiration_day": True}, strikes)
+    p = fx.plan(period=one_day(), legs=[fixed_leg("near", "sell", 100, "C", days=1), fixed_leg("far100", "buy", 100, "C", days=6)], entry={"at": ["10:00"], "max_open": 1},
+                exits={"time": "15:30", "on_expiration_day": True})
+    t = {**r["_trades"][0], **change}
+    out = AUDIT.audit(p, [t], [{"position": p.alternatives()[0].label, "date": D.isoformat(), "minute": 600}], store=MarketStore(tmp_path / "market"), prices="intraday")
+    c = next(c for c in out["checks"] if c["name"] == "exits")
+    assert not c["ok"] and (says is None or says in c["examples"][0])

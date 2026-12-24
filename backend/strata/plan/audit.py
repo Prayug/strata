@@ -1823,7 +1823,7 @@ def _exits(plan: S.Backtest, trades, per, info, data: _Data, policy: str = "keep
                        "that, at the close of a session that is no leg's last, the legs' last trades of that session when each traded "
                        "that session, else the next session; on a leg's last session its last trades are never an exit, so that leg is "
                        "settled at its expiration while a leg that expires later is closed at that close from its own last trade of the "
-                       "session if it traded) on every trade, with each leg's exit_print_ts and exit_print against the stored bar the "
+                       "session if it traded, and by the same rules on a later session if it did not) on every trade, with each leg's exit_print_ts and exit_print against the stored bar the "
                        "rules use.")
         lout = _late_new_detail(lout, n_new, kinds, new_timed)
     return c.out("each exit must be one the plan contains and happen when the plan says: a time exit decided at the plan's time on the "
@@ -1867,10 +1867,14 @@ def _scan_exit(data: _Data, legs: list[dict], d0: date, m0: int) -> dict:
     {"how": "b" (every leg had a price at most 300 seconds old at minute m; at m0 itself this is case a) | "c" (at the close of a
     session that is no leg's last, every leg had traded that session) | "settle" (still waiting at the close of a leg's last
     session, amendment A1; "prints" holds the last trades of that session of the legs that expire later) | "ends" (the
-    stored data ends first; "missing" says whether because a pair is not in the index) | "unread", "d", "m", "prints"}."""
+    stored data ends first; "missing" says whether because a pair is not in the index) | "unread", "d", "m", "prints"}.
+    When a leg that expires later did not trade on the session at whose close another is settled, the later ones cannot be sold there:
+    they go on together, and "settled" is that first session (V14; until then the whole position was expected to end there, and one
+    quiet day of a calendar's later option withheld the result)."""
     spec = [(_d(l["expiration"]), float(l["strike"]), str(l.get("right")), _session_on_or_before(_d(l["expiration"]))) for l in legs]
     last_ix = data.index_last() if data.index_full() else None
     d, m_start, n = d0, m0, 0
+    settled: date | None = None
     while n < SCAN_SESSIONS:
         if not cal.is_trading_day(d):
             d += timedelta(days=1)
@@ -1908,17 +1912,19 @@ def _scan_exit(data: _Data, legs: list[dict], d0: date, m0: int) -> dict:
                     break
                 got.append(p)
             else:
-                return {"how": "b", "d": d, "m": m, "prints": dict(zip(live, got))}
+                return {"how": "b", "d": d, "m": m, "prints": dict(zip(live, got)), "settled": settled}
         lasts = {i: _last_bar(ser[i], close_m) for i in live}
         if any(spec[i][3] == d for i in live):
             # amendment A1: on a leg's LAST session its last trades of the session are not an exit (rule c never closes it
-            # there): a waiting exit that reaches that close settles the leg. A leg of a later expiration is treated by c and d
-            # on its own: closed at this close from its last trade of the session when it traded this session ("prints"),
-            # otherwise carried on
-            return {"how": "settle", "d": d, "m": close_m,
-                    "prints": {i: p for i, p in lasts.items() if spec[i][3] > d and p is not None}}
-        if all(p is not None for p in lasts.values()):
-            return {"how": "c", "d": d, "m": close_m, "prints": lasts}
+            # there): a waiting exit that reaches that close settles the leg. The legs of a later expiration are treated by c and d
+            # among themselves: closed at this close from their last trades of the session when each traded this session ("prints"),
+            # otherwise all of them are carried on
+            later = {i: p for i, p in lasts.items() if spec[i][3] > d}
+            if all(p is not None for p in later.values()):
+                return {"how": "settle", "d": d, "m": close_m, "prints": later, "settled": settled}
+            settled = settled or d
+        elif all(p is not None for p in lasts.values()):
+            return {"how": "c", "d": d, "m": close_m, "prints": lasts, "settled": settled}
         d += timedelta(days=1)
         m_start = 570
     return {"how": "unread", "d": d}
@@ -1926,6 +1932,9 @@ def _scan_exit(data: _Data, legs: list[dict], d0: date, m0: int) -> dict:
 
 def _scan_words(res: dict, d0: date, m0: int) -> str:
     how, d = res["how"], res["d"]
+    if res.get("settled"):
+        return (f"a leg was settled at the close of {res['settled']}, its last session, on which a later option did not trade; of the options left, "
+                + _scan_words({**res, "settled": None}, d0, m0))
     if how == "b":
         if (d, res["m"]) == (d0, m0):
             return f"every leg had a recorded price at most {MAX_AGE} seconds old at the decision {d} {_hhmm(m0)}"
@@ -1944,6 +1953,8 @@ def _scan_words(res: dict, d0: date, m0: int) -> str:
 
 def _expected_kind(res: dict, d0: date, m0: int) -> tuple[str, int | None]:
     how, d = res["how"], res["d"]
+    if res.get("settled") and how in ("b", "c"):
+        return "settlement", _ts(d, res["m"])  # a leg was settled on the way: the kind is that, the end is where the others were sold
     if how == "b":
         if (d, res["m"]) == (d0, m0):
             return ("on_time" if all(e == m0 for _, e in res["prints"].values()) else "older_trade"), _ts(d, m0)
@@ -2050,10 +2061,13 @@ def _close_of_expiration(t: dict, T: int | None, kind: str, exit_ts: int, opts: 
     if kind != "settlement":
         probs.append(f"its exit was decided at the close of {at}, the last session of leg {expiring[0].get('id')}: that is the leg's "
                      f"expiration (ruling R1), so the kind is settlement, not {kind}")
-    if exit_ts != T:
+    # a leg that expires later and did not trade that session cannot be sold at its close: the position goes on with it, and the bars say
+    # until when (_kind_bars)
+    goes_on = exit_ts > T and len(expiring) < len(opts)
+    if exit_ts != T and not goes_on:
         probs.append(f"its exit was decided at the close of {at}, a leg's expiration, but it closed {_ny(exit_ts):%Y-%m-%d %H:%M}, "
                      "not at that close with the settlement")
-    if str(t.get("exit_reason") or "") != "expiration":
+    if str(t.get("exit_reason") or "") != "expiration" and not goes_on:
         probs.append(f"its exit was decided at the close of {at}, a leg's expiration, but its exit_reason is "
                      f"{t.get('exit_reason')!r}, not 'expiration'")
     for l in expiring:
@@ -2235,7 +2249,8 @@ def _kind_bars(t: dict, T: int, kind: str, exit_ts: int, opts: list[dict], data:
         return [], f"a contract-day from the decision on is not in the index ({_scan_words(res, d0, m0)}): judged under coverage"
     want, fill = _expected_kind(res, d0, m0)
     words = _scan_words(res, d0, m0)
-    if kind == "settlement" and any(m0 == _close_minute(d0) and _session_on_or_before(_d(l["expiration"])) == d0 for l in opts):
+    if kind == "settlement" and res["how"] == "settle" and res["d"] == d0 and exit_ts == T and any(
+            m0 == _close_minute(d0) and _session_on_or_before(_d(l["expiration"])) == d0 for l in opts):
         # an exit decided at the close of the session a leg expires on IS that expiration: the leg is settled, not sold
         return [], ""
     if want != kind:
