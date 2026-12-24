@@ -329,3 +329,119 @@ def test_data_stored_while_a_result_is_marked_is_not_said_to_be_what_it_read(kit
     assert len(made) == 2 and made[0] != made[1] == rec["headline"] and rec["data_fingerprint"] == kit._mark(rec["symbol"]) and not rec.get("data_changed_during_run")
     AF.clear()
     assert stale_now(kit, got["result_id"]) is None
+
+
+# ----------------------------------------------------------------------------- the rows of a futures study, as an assistant asks for them
+MORNING, LONDON = {"session": "ny_morning"}, {"session": "london"}
+STUDIES = {
+    "sessions": {"type": "sessions", "windows": [LONDON, MORNING]},
+    "first_passage": {"type": "first_passage", "entries": {"type": "every", "minutes": 60, "window": {"session": "ny_morning"}}, "target": 4, "stop": 2, "side": "both", "horizon": {"minutes": 60}},
+    "excursion": {"type": "excursion", "entries": {"type": "at_time", "at": "09:30"}, "horizon": {"minutes": 60}},
+    "time_to_move": {"type": "time_to_move", "entries": {"type": "at_time", "at": "09:30"}, "moves": [3, 9000]},
+    "session_conditional": {"type": "session_conditional", "given": LONDON, "move": {"op": ">=", "points": 0}, "then": MORNING},
+    "level_break": {"type": "level_break", "of": LONDON, "watch": MORNING, "continuation": 4},
+    "opening_range": {"type": "opening_range", "minutes": 30},
+    "time_profile": {"type": "time_profile", "bucket_minutes": 60, "window": MORNING},
+    "relationship": {"type": "relationship", "other": "ES", "lags": 0},
+}
+
+
+@pytest.fixture
+def studied(tmp_path_factory) -> tuple:
+    """A futures study of each kind on 23 trade dates whose days differ: (the toolkit, {kind: its stored record})."""
+    m = MarketStore(tmp_path_factory.mktemp("studied") / "market")
+    day = pl.col("ts").dt.ordinal_day()
+    bars = _bars(24).with_columns(*[(pl.col(c) + (pl.col("ts").dt.hour() - 12) * ((day * 7) % 11 - 5) + (0.25 if c == "high" else 0)).alias(c) for c in PRICES])
+    bars = bars.with_columns(pl.max_horizontal(*PRICES).alias("high"), pl.min_horizontal(*PRICES).alias("low"))
+    put_bars(m, "NQZ2026", "5m", bars)
+    put_bars(m, "ESZ2026", "5m", _bars(24))
+    root = m.root.parent
+    tk = T.Toolkit(store=m, results=root / "plan_results", runner=Inline(m.root), db_path=root / "app.db", runs_dir=root / "results", origin={"via": "website", "conversation": None})
+    return tk, {name: ask(tk, {"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "period": {"end": "2026-12-16"}, "measure": measure})[1] for name, measure in STUDIES.items()}
+
+
+def got_rows(tk, rec, **how) -> dict:
+    got = tk.call("get_rows", {"result_id": rec["result_id"], **how})
+    assert "error" not in got, got
+    return got
+
+
+def test_the_largest_smallest_and_latest_rows_of_a_futures_study_are_what_was_asked_for(studied):
+    tk, recs = studied
+    rec = recs["sessions"]
+    mornings = [r for r in rec["_rows"] if r["window"] == "ny_morning"]
+    assert len({r["range_points"] for r in mornings}) > 5 and len(mornings) >= 10, "days that differ"
+    for how in ({"which": "ny_morning"}, {"group": "ny_morning"}):
+        got = got_rows(tk, rec, **how, sort="value_desc", limit=5)
+        assert [r["range_points"] for r in got["items"]] == sorted((r["range_points"] for r in mornings), reverse=True)[:5]
+        assert got["sorted_by"] == "range_points" and got["total"] == len(mornings) and got["more"].startswith(f"{len(mornings) - 5} more")
+        got = got_rows(tk, rec, **how, sort="value", limit=5)
+        assert [r["range_points"] for r in got["items"]] == sorted(r["range_points"] for r in mornings)[:5]
+        got = got_rows(tk, rec, **how, sort="date_desc", limit=2)
+        assert [r["trade_date"] for r in got["items"]] == sorted((r["trade_date"] for r in mornings), reverse=True)[:2] and "sorted_by" not in got
+    got = got_rows(tk, rec, sort="value_desc", by="down_points", limit=3)
+    assert [r["down_points"] for r in got["items"]] == sorted((r["down_points"] for r in rec["_rows"]), reverse=True)[:3] and got["sorted_by"] == "down_points"
+    whole = got_rows(tk, rec, limit=500)
+    assert whole["items"] == rec["_rows"] and "more" not in whole and whole["returned"] == whole["total"] == len(rec["_rows"])
+
+
+def test_the_rows_of_every_futures_study_can_be_chosen_by_how_they_came_out_and_where(studied):
+    tk, recs = studied
+    say = {"first_passage": (lambda r: r["outcome"], lambda r: r["side"], "minutes"), "sessions": (None, lambda r: r["window"], "range_points"),
+           "time_to_move": (lambda r: "reached" if r["reached"] else "not_reached", lambda r: f"{r['move']:g}", "minutes"),
+           "session_conditional": (lambda r: "qualified" if r["qualifies"] else "not_qualified", None, "then_change_points"),
+           "level_break": (lambda r: r["outcome"] or "not_broken", lambda r: r["side"], "minutes"), "opening_range": (lambda r: r["first"] or "neither", None, "range_points"),
+           "excursion": (None, lambda r: r["entry_clock"], "up_points"), "time_profile": (None, lambda r: r["start_window_zone"], "abs_change"), "relationship": (None, None, "first_change")}
+    assert set(say) == set(recs)
+    for name, (came_out, where, value) in say.items():
+        rows, seen = recs[name]["_rows"], []
+        assert rows, name
+        for key, of in (("which", came_out), ("group", where)):
+            if of is None:
+                continue
+            labels = {of(r) for r in rows}
+            for label in labels:
+                mine = [r for r in rows if of(r) == label]
+                got = got_rows(tk, recs[name], **{key: label}, limit=500)
+                assert got["items"] == mine[:len(got["items"])] and got["total"] == len(mine), (name, key, label)
+            seen += labels
+        got = got_rows(tk, recs[name], sort="value_desc", limit=4)
+        with_value = sorted((r[value] for r in rows if r[value] is not None), reverse=True)
+        assert [r[value] for r in got["items"]] == (with_value + [None] * 4)[:min(4, len(rows))] and got["sorted_by"] == value, name
+        for key in ("which", "group", "sort", "by"):
+            said = tk.call("get_rows", {"result_id": recs[name]["result_id"], key: "nonsense", **({"sort": "value"} if key == "by" else {})})["error"]
+            assert said["kind"] == "invalid_arguments" and said["message"].startswith(f"`{key}` must be one of: ") and "'nonsense' was given" in said["message"], (name, key)
+            assert key not in ("which", "group") or all(x in said["message"] for x in ("all", *seen)), name
+    said = tk.call("get_rows", {"result_id": recs["first_passage"]["result_id"], "which": "hits"})["error"]["message"]
+    assert "target, stop, both_in_one_bar, neither" in said, "the words of an option study are refused with those of this one"
+    assert got_rows(tk, recs["first_passage"], which="target", group="long", limit=500)["items"] == [r for r in recs["first_passage"]["_rows"] if (r["outcome"], r["side"]) == ("target", "long")]
+    assert "one measure" in tk.call("get_rows", {"result_id": recs["sessions"]["result_id"], "measure": 2})["error"]["message"]
+
+
+def test_the_chart_of_a_long_futures_study_says_how_many_rows_it_leaves_out(studied):
+    tk, recs = studied
+    long = recs["relationship"]
+    got = tk.call("chart_data", {"result_id": long["result_id"]})
+    n = len(long["_rows"])
+    assert n > 1000 and got["total"] == n and got["rows"] == long["_rows"][:got["returned"]] and got["more"].startswith(f"{n - got['returned']:,} more")
+    short = tk.call("chart_data", {"result_id": recs["sessions"]["result_id"]})
+    assert short["total"] == short["returned"] == len(recs["sessions"]["_rows"]) and "more" not in short
+
+
+def test_the_rows_of_an_option_study_can_be_sorted_by_any_of_their_columns(kit):
+    from datetime import date
+    days = kit.store.read_daily(SYM).sort("date")
+    kit.store.write_daily(SYM, days.with_columns(high=pl.col("high") + (pl.int_range(pl.len()) * 7) % 13, close=pl.col("close") + (pl.int_range(pl.len()) * 5) % 9), provider="import")
+    kit.store.rebuild_manifest(SYM)
+    columns = [{"label": "Close", "value": {"type": "close"}}, {"label": "High", "value": {"type": "high"}}]
+    rid = kit.call("run_study", {"plan": {"kind": "study", "symbol": SYM, "measure": {"type": "rows", "columns": columns}}})["result_id"]
+    whole = kit.call("get_rows", {"result_id": rid, "limit": 500})
+    names = [c["label"] for c in whole["columns"]]
+    stored = {str(d): (c, h) for d, c, h in kit.store.read_daily(SYM).select("date", "close", "high").iter_rows()}
+    assert len(names) >= 2 and len(stored) == 60 and isinstance(date.fromisoformat(whole["rows"][0]["date"]), date) and "sorted_by" not in whole
+    first = kit.call("get_rows", {"result_id": rid, "sort": "value_desc", "limit": 5})
+    assert [r["values"][0] for r in first["rows"]] == pytest.approx(sorted((v[0] for v in stored.values()), reverse=True)[:5]) and first["sorted_by"] == names[0]
+    high = next(n for n in names if "high" in n.lower())
+    got = kit.call("get_rows", {"result_id": rid, "sort": "value_desc", "limit": 5, "by": high.upper()})
+    assert [r["values"][names.index(high)] for r in got["rows"]] == pytest.approx(sorted((v[1] for v in stored.values()), reverse=True)[:5]) and got["sorted_by"] == high
+    assert high.lower() in kit.call("get_rows", {"result_id": rid, "sort": "value", "by": "volume"})["error"]["message"]

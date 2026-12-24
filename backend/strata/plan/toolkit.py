@@ -1815,15 +1815,22 @@ class Toolkit:
                                         "Run its plan again and list the sessions of the new result; this one stays as it is.")
 
     def tool_get_rows(self, result_id: str, which: str | None = None, group: str | None = None, sort: str | None = None, offset: int | None = None,
-                      limit: int | None = None, measure: int | None = None) -> dict:
+                      limit: int | None = None, measure: int | None = None, by: str | None = None) -> dict:
         rec = self.results.load(result_id)
         if rec.get("kind") != "study":
             raise ToolError("invalid_arguments", "This is a backtest result: its trades are listed by get_trades.")
         if _is_future(rec):
             if rec.get("status") == "withheld":
                 raise ToolError("unconfirmed", "This result is withheld: its two calculations do not agree, so there is no confirmed list of rows to show.")
-            return self._marked(_ft().rows(rec, which or "all", "time", _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)),
-                                self._stale(rec))
+            if _int(measure, "measure", 1, 1_000, 1) != 1:
+                raise ToolError("invalid_arguments", "A futures study has one measure: leave `measure` out.")
+            got = _ft().rows(rec, which, group, sort, by)
+            if "error" in got:
+                raise ToolError(got["error"]["kind"], got["error"]["message"])
+            offset, limit, total = _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50), len(got["items"])
+            page = _fits(got["items"][offset:offset + limit])
+            return self._marked({"result_id": result_id, "total": total, "offset": offset, "returned": len(page), **{k: v for k, v in got.items() if k == "sorted_by"}, "items": page,
+                                 **_more(total, offset, len(page))}, self._stale(rec))
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: the two calculations do not agree on it, so there is no confirmed list of sessions to show.")
         stale = self._stale(rec)
@@ -1853,15 +1860,18 @@ class Toolkit:
         if which == "not_evaluable":  # users r2 B5: each left-out session with the condition it could not check and the value it lacks
             why = RS.not_evaluable_why(plan, ev, by_date, dates, gi)
             rows = [{**r, "why": why.get(r["date"])} for r in rows]
+        labels, sorted_by = [c.label for c in ev.measure.columns], None
         if sort in ("value", "value_desc") and kinds_:
-            raw0 = {d: (by_date.get(d) or [None])[0] for d in dates}
+            c0 = [x.lower() for x in labels].index(_choice(by, "by", tuple(x.lower() for x in labels), labels[0].lower()))
+            sorted_by = labels[c0]
+            raw0 = {d: (by_date.get(d) or [None] * len(labels))[c0] for d in dates}
             have = sorted((r for r in rows if raw0[r["date"]] is not None), key=lambda r: (raw0[r["date"]], r["date"]) if sort == "value" else (-raw0[r["date"]], r["date"]))
             rows = have + [r for r in rows if raw0[r["date"]] is None]
         elif sort == "date_desc":
             rows = rows[::-1]
         page = _fits(rows[offset:offset + limit])
         read_now = self._still_says(rec, plan, group, [r["date"] for r in page])
-        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}),
+        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}), **({"sorted_by": sorted_by} if sorted_by else {}),
                "columns": [{"label": c.label, "what": R.value(c.value), "unit": UNIT.get(k, "")} for c, k in zip(ev.measure.columns, kinds_)], "rows": page}
         if group:
             out["group"] = group
@@ -1928,7 +1938,11 @@ class Toolkit:
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: there is no confirmed figure to draw.")
         if _is_future(rec):
-            return _ft().chart(rec)
+            got = _ft().chart(rec)
+            if "rows" in got:  # a table: as many of its rows as one answer holds, and how many there are
+                page, total = _fits(got["rows"][:self.limits.rows_per_call]), len(got["rows"])
+                got.update({"total": total, "returned": len(page), "rows": page, **({"more": f"{total - len(page):,} more rows by date: `get_rows` gives them, or the largest."} if total > len(page) else {})})
+            return got
         if rec.get("kind") != "study":
             return {"result_id": result_id, **{k: v for k, v in _backtest().chart(rec).items() if k != "result_id"}}
         rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
@@ -2592,9 +2606,10 @@ TOOLS: list[dict] = [
                     "(for example a size worked out from a budget, an exit on a move of the underlying, a daily loss limit, exits in stages, shares). Futures backtests are compared with futures backtests only (over the trade dates all of them traded; no cost grid).",
      "parameters": {"type": "object", "properties": {"result_ids": {"type": "array", "items": {"type": "string"}, "description": "The `result_id`s to compare."}}, "required": ["result_ids"]}},
     {"name": "get_rows",
-     "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable (each row carries `why`: what could not be checked). `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column). At most 500 rows a call; use `offset` for more.",
+     "description": "The sessions behind a study result, one row each, with the observed values the figures rest on (prices, changes, times). `which`: all | hits | misses | unknown (a frequency) | a_first | b_first | same_minute | neither (a race) | not_evaluable (each row carries `why`: what could not be checked). `group`: the label of one group of a comparison or split. `sort`: date | date_desc | value | value_desc (by the first column, or by the one named in `by`; the answer's `sorted_by` says which). At most 500 rows a call; use `offset` for more. "
+                    "Of a futures study `which` is how a row came out (target | stop | continuation | reached ...), `group` its window, side, move or time (ny_morning, long, high ...) and `by` a value of its rows (range_points, down_points, minutes ...); a word it does not have is answered with those it has.",
      "parameters": {"type": "object", "properties": {"result_id": _RID, "which": {"type": "string"}, "group": {"type": "string"}, "sort": {"type": "string", "enum": ["date", "date_desc", "value", "value_desc"]},
-                                                     "offset": {"type": "integer"}, "limit": {"type": "integer"},
+                                                     "by": {"type": "string", "description": "Which value `sort` goes by, when a row has several."}, "offset": {"type": "integer"}, "limit": {"type": "integer"},
                                                      "measure": {"type": "integer", "description": "For a study with several measures: which one (1 = the first)."}}, "required": ["result_id"]}},
     {"name": "get_bars",
      "description": "The recorded prices of one session of one instrument: the session's open, high, low, close and previous close, and its bars between two moments (`start`, `end`: \"10:30\", \"open\", \"close\"; New York time) at `step_minutes` (default 5). For looking at what happened on a particular day.",
