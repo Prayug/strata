@@ -1,7 +1,8 @@
 /* What a finished data job stored and what it left out, in sentences. Every number is the job's own (the summary it is stored with); of a kind
    of job whose summary is not read here only that it has finished is said. */
 import { dateRange, int, listed, plural } from "@/pages/v12/format";
-import { leftWords, plainly } from "./found";
+import { failureSentence } from "@/lib/failure";
+import { leftWords } from "./found";
 
 export interface DataJob { kind: string; status: string; message?: string | null; summary?: any }
 
@@ -17,7 +18,7 @@ function lacking(x: any, at = ""): string[] {
 /** The first sentence says what is stored now, the others what is not. */
 export function doneWords(j: DataJob): string[] {
   const s = j.summary ?? {}, out: string[] = [];
-  if (j.status === "error") return [`It did not finish. ${plainly(j.message)}`.trim()];
+  if (j.status === "error") return [`It did not finish.${j.message?.trim() ? ` ${failureSentence(j.message)}` : ""}`];
   if (j.status === "cancelled") return ["It was stopped. What had been stored by then is kept."];
   if (j.kind === "import") {
     const left = Number(s.rejected) || 0, days = Number(s.sessions) || 0, short = (s.sessions_without_daily_bar ?? []).length;

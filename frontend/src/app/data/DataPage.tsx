@@ -15,7 +15,7 @@ import { barSizes, spanOf, symbolsOf } from "../futures/forms";
 import { Access, Bars, Quotes, UseCase } from "./Access";
 import { CollectorPanel } from "./Collection";
 import { doneWords, type DataJob } from "./done";
-import { plainly } from "./found";
+import { failureSentence } from "@/lib/failure";
 import { BulkImportPanel, ImportForm } from "./Import";
 import { Marketplace } from "./Marketplace";
 import { ChainPicker, Datasets, DemoForm, EachSource, FreeHistory, Providers, refreshData } from "./Panels";
@@ -123,7 +123,7 @@ export default function DataPage() {
   const [jobId, setJobId] = useState<string | null>(null);
   const last = useJob(jobId, (s) => {
     if (s.status === "done") toast.success("The data job has finished.");
-    if (s.status === "error") toast.error(`The data job did not finish. ${plainly(s.message)}`);
+    if (s.status === "error") toast.error(`The data job did not finish.${s.message?.trim() ? ` ${failureSentence(s.message)}` : ""}`);
     refreshData();
     for (const k of ["readiness", "alpaca-access", "databento-access", "usecase", "bars-audit"]) queryClient.invalidateQueries({ queryKey: [k] });
   });

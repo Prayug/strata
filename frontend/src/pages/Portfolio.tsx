@@ -8,7 +8,7 @@ import { LWChart, dayTime } from "@/components/charts/LWChart";
 import { cancelJob, Empty, ErrorBox, JobBar, Loading, PageHeader, Panel, StatusDot, SyntheticBadge, Warnings } from "@/components/common";
 import { DayInput } from "@/components/DayInput";
 import { Button, Field, NumInput, Select } from "@/components/ui";
-import { plainFailure } from "@/lib/failure";
+import { failureSentence } from "@/lib/failure";
 import { api, queryClient, useJob, useRun } from "@/lib/api";
 import { ago, cn, money, num, pct } from "@/lib/format";
 import { useBuilder, usesSandbox } from "@/lib/store";
@@ -126,7 +126,7 @@ function PortfolioRun({ id }: { id: string }) {
   if (run.isLoading) return <Loading />;
   const r = run.data!;
   if (["queued", "running"].includes(r.status)) return <div className="flex h-full items-center justify-center"><JobBar job={job || { id, status: r.status, progress: r.progress, message: r.message }} onCancel={() => cancelJob(id)} /></div>;
-  if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${plainFailure(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
+  if (r.status !== "done") return <ErrorBox className="m-3" error={r.status === "error" ? `This run did not finish. ${failureSentence(r.error || r.message)}` : `This run is ${r.status}. ${r.message || ""}`} />;
   return <PortfolioResult run={r} />;
 }
 

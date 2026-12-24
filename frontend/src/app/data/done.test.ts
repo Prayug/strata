@@ -14,7 +14,7 @@ test("a file read by reason says each reason, and a reading that stored nothing 
   assert.deepEqual(doneWords({ kind: "import", status: "done", summary: { symbol: "SPY", input_rows: 1000, rows: 960, rejected: 30, outside_session: 10, sessions: 3, left_out: { "a price is zero or below": 30, "it is outside the regular session (before 09:30, or at or after the close)": 10 }, note: "10 rows were …" } }), [
     "Stored 960 rows of 1,000 for SPY, 3 days.", "40 of the 1,000 rows are left out: a price is zero or below (30); it is outside the regular session (before 09:30, or at or after the close) (10)."]);
   assert.deepEqual(doneWords({ kind: "bulk_import", status: "done", summary: { dry: true, rows_written: 5 } }), ["5 rows were read. Nothing was stored."]);
-  assert.deepEqual(doneWords({ kind: "import", status: "error", message: "ValueError: the file is empty" }), ["It did not finish. the file is empty"]);
+  assert.deepEqual(doneWords({ kind: "import", status: "error", message: "ValueError: the file is empty" }), ["It did not finish. The file is empty."]);
 });
 
 test("an archive names its symbols, its dates, what was left out and why, and the files that were skipped", () => {
@@ -27,6 +27,6 @@ test("a download that lacks a part says so, and a failed or stopped job never sa
   assert.deepEqual(doneWords({ kind: "quickstart", status: "done", summary: { steps: [{ source: "cboe", symbols: { VIX: { daily_bars: 9000 } } }, { source: "yahoo", symbols: { SPY: { "60m": 5000, "5m": "unavailable: HTTP 429" }, QQQ: { "60m": 5000 } } }] } }),
     ["It has finished.", "Not available from the source just now: SPY 5m."]);
   assert.deepEqual(doneWords({ kind: "quickstart", status: "done", summary: null }), ["It has finished."]);
-  assert.deepEqual(doneWords({ kind: "import", status: "error", message: "missing required columns ['bid']" }), ["It did not finish. missing required columns ['bid']"]);
+  assert.deepEqual(doneWords({ kind: "import", status: "error", message: "missing required columns ['bid']" }), ["It did not finish. Missing required columns ['bid']."]);
   assert.deepEqual(doneWords({ kind: "bulk_import", status: "cancelled" }), ["It was stopped. What had been stored by then is kept."]);
 });
