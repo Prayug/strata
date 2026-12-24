@@ -2,6 +2,7 @@
 .set { max-width: 900px; }
 .set-top { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -26px 0 0; padding: 22px 0 12px; background: var(--ink-0); }
 .set-top > span { display: flex; align-items: center; gap: 14px; }
+.pg .set-not { font-size: 13px; color: var(--paper-2); }
 .set > section { margin: 10px 0 0; padding: 16px 0 22px; border-top: 1px solid var(--rule); }
 .set section > h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--paper); }
 .set h3 { margin: 22px 0 8px; font-size: 13.5px; font-weight: 600; color: var(--paper); }
