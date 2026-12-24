@@ -199,6 +199,15 @@ def test_the_layouts_of_common_programs_are_read_as_they_are_meant(tmp_path, wha
     assert same(bars, rows), (what, got["first"], got["last"], got["quality"]["warnings"])
 
 
+def test_a_file_saved_by_a_spreadsheet_is_read_whatever_ends_its_lines(tmp_path):
+    rows = world()
+    lines = ["Date,Open,High,Low,Close,Volume"] + [f"{ny(r):%-m/%-d/%y %-H:%M},{prices(r)},{r['volume']}" for r in rows]
+    for what, body in {"two marks at each line's end": "\r\n".join(lines).encode(), "the old mark alone": "\r".join(lines).encode(), "a mark at the start": b"\xef\xbb\xbf" + "\r\n".join(lines).encode(),
+                       "two bytes a letter, tabs": "\r\n".join(x.replace(",", "\t") for x in lines).encode("utf-16"), "empty columns and rows at the end": "\n".join([f"{x},," for x in lines] + [",,,,,,,"] * 3).encode()}.items():
+        got, bars = read_in(tmp_path, body)
+        assert same(bars, rows), (what, got["bars"])
+
+
 def test_a_date_that_can_be_read_both_ways_is_read_the_way_its_days_follow_one_another_and_that_is_said(tmp_path):
     rows = world("2026-11-02", "2026-11-12")
     head = "DateTime,Open,High,Low,Close\n"
@@ -221,6 +230,7 @@ def test_a_date_that_can_be_read_both_ways_is_read_the_way_its_days_follow_one_a
     ("11/16/2026,09:30,21000.25,21001,20999,21000,5\n11/16/2026,09:31,21000.25,21001,20999,21000,5\n", ["no line that names its columns", "Date,Time,Open,High,Low,Close,Volume"]),
     ("time,open,high,low,close\n2026-11-16 09:30,21000,25,21001,25,20999,25,21000,25\n", ["more values than", "semicolons"]),
     ("Date;Open;High;Low;Close\n16.11.2026 09:30;21,000;21,001;20,999;21,000\n16.11.2026 09:31;21,000;21,001;20,999;21,000\n", ["21,000", "21000.25"]),
+    ("NQ in 5 minutes\nTime,Open,High,Low,Close\n2026-11-16 09:30,21000,21001,20999,21000\n", ["The first line must name the columns", "NQ in 5 minutes"]),
     ("time,open,high,low,close\nMonday half past nine,21000,21001,20999,21000\n", ["data row 1", "Monday half past nine", "2026-12-01 09:30"]),
     ("time,open,high,low,close\n1.2.3,21000,21001,20999,21000\n", ["data row 1", "2026-12-01 09:30"]),
     ("time,open,high,low,close\n09:30,21000,21001,20999,21000\n09:31,21000,21001,20999,21000\n", ["a time but no date"]),

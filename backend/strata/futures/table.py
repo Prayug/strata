@@ -49,6 +49,8 @@ def read(path: str, typed: bool = False) -> pl.DataFrame:
     data = p.read_bytes()
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):  # a spreadsheet's "Unicode text"
         data = data.decode("utf-16", "replace").encode()
+    if b"\n" not in data:  # the ends of lines of old Mac programs, which some spreadsheets still offer
+        data = data.replace(b"\r", b"\n")
     head = data[:65536].decode("utf-8-sig", "replace").splitlines()
     line = next((x for x in head if x.strip()), "")
     sep = _separator(line)
@@ -58,7 +60,7 @@ def read(path: str, typed: bool = False) -> pl.DataFrame:
     try:
         df = pl.read_csv(io.BytesIO(data), separator=sep, infer_schema=typed, infer_schema_length=10000, try_parse_dates=False)
     except Exception:  # noqa: BLE001
-        raise ValueError("some of its rows have more values than its first line has names for them"
+        raise ValueError(f"some of its rows have more values than its first line has names for them. The first line must name the columns, and it says {line.strip()[:60]!r}"
                          + ("; prices written with a decimal comma need semicolons between the columns" if sep == "," else "")) from None
     if typed:
         return df
