@@ -105,7 +105,7 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 - **By hand:** a futures file of five made-up days, 1,955 bars, was worked out on paper first. Every figure of eleven questions on it matches and is a
   permanent test.
 - **Account rules:** 81,990 random accounts against a simulator written by the reviewer; 2 differ, both where two trades share a minute, and are explained.
-- **The fast calculation** gives the same complete records as the slow one for ‹identity› kinds of plan, and 21 deliberate mistakes in it are all noticed.
+- **The fast calculation** gives the same complete records as the slow one for 38 of 38 kinds of plan, and 21 deliberate mistakes in it are all noticed.
 - **Saved results:** 2,660 questions asked again on 75 invented markets that keep changing: no wrong one was handed back as current.
 - **Comparison pages:** 248,852 figures recomputed separately, none different.
 - **Typed futures questions:** 80,000 generated ones, none read as something else. What is not fully understood is refused and the text kept.
@@ -217,7 +217,17 @@ Two rules of the brief were broken by helpers, both on 23 and 24 December, both 
 
 ## Tests
 
-‹tests›
+Run on 24 December on copies of the finished code that nothing else touched. What each kind of test is worth is said beside it.
+
+| What was run | What it is | Result |
+|---|---|---|
+| Strata 14, engine and data | direct calls, offline | 7,760 passed, none failed, 298 skipped: they need your stored history (285), a live provider (12) or Linux (1) |
+| Strata 14, pages | clicks in Chrome on the real pages and engine, invented market, a stand-in for Claude | ‹browser› |
+| Strata 14, page logic | small tests without a browser | 197 passed |
+| Strata 14, the Mac application | test copies opened and quit by macOS itself | 69 of 70 passed. The last expected the wrong program name for this Mac's Python, and fails here in Strata 13 too; the test is corrected and passes |
+| Strata 13, untouched, for comparison | the same, on this Mac | engine 4,926 passed, 1 failed (it fails only from 22 to 28 December; corrected); pages 164 passed |
+| Strata 13 on a library Strata 14 had worked in | both, one after the other | earlier results unchanged, new ones open, calculates on |
+| Questions answered by the real Claude | | none: it is not signed in on this Mac |
 
 ## The application and the way back
 
@@ -232,4 +242,4 @@ Python environment, the `.env` file and the data folder, and it never changes th
   signed by a registered developer: double-click it, press *Done*, then System Settings, *Privacy & Security*, near the bottom *Open Anyway*. (Before macOS 15:
   Control-click it, then *Open*.) If the project folder is somewhere else, it asks for it. This step could not be tried here.
 - **Tried, on copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full disk, a
-  missing data folder, an interrupted update, quitting while something runs. ‹lifecycle›
+  missing data folder, an interrupted update, quitting while something runs.

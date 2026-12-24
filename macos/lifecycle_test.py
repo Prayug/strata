@@ -27,6 +27,7 @@ the Claude Code program for its version and whether it is signed in; no question
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -173,6 +174,13 @@ def born(pid: int) -> float:
     """When a process was started (seconds since 1970, to the second)."""
     out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, env={"LC_ALL": "C"}).stdout.strip()
     return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+
+
+def program_of(pid: int) -> str:
+    """The program a process runs, as the system names it. Not always the file it was started by: the Python of python.org and
+    of Homebrew begins with a small launcher and goes on as the program inside its Python.app."""
+    name = ctypes.create_string_buffer(4096)
+    return name.value.decode() if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidpath(pid, name, len(name)) > 0 else ""
 
 
 # --------------------------------------------------------------------------------------------- the stand-in engine
@@ -2546,7 +2554,12 @@ def stub_leftovers_of_a_dead_engine_are_ended_and_nothing_else(w: World):
         lead.wait()
         return lead.pid, t, [p for p, cmd in kids if "sleep 600" not in cmd][0], [p for p, cmd in kids if "sleep 600" in cmd][0]
 
-    python = os.path.realpath(REALPY)   # the program itself, behind the environment's link: what the system says a process runs
+    one = subprocess.Popen([str(REALPY), "-c", "import time; print('up', flush=True); time.sleep(600)"], stdout=subprocess.PIPE, text=True)
+    one.stdout.readline()
+    python = program_of(one.pid)   # what the system says this Python runs
+    one.kill()
+    one.wait()
+    expect(python, "the system does not say what a Python runs")
 
     def opened_after(record: dict) -> tuple[Copy, int, int, int]:
         """The application opened with the record of an engine that has gone and left a group behind."""
