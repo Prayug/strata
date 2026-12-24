@@ -9,7 +9,7 @@ const stop = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`
 const DASH = "—";
 
 /* ------------------------------------------------------------------------------------------------ shared words */
-/** One leg as a trade row may carry it (engine 7.1.0 view models; absent before). */
+/** One leg as a trade row may carry it (engine 7.1.0 view models; absent before). `contracts` counts the whole trade, every unit of it. */
 export interface RowLeg { side?: string; contracts?: number; strike?: number; right?: string; kind?: string }
 /** A trade row with the optional fields a later view model may add: how late the exit was, how old its price was, the legs. */
 export type Row = TradeRow & {
@@ -124,7 +124,7 @@ export function tradedWords(r: Row): string {
   const legs = (r.legs ?? []).filter(Boolean);
   if (legs.length > 1) {
     return legs.map((l) => {
-      const q = ok(l.contracts) ? Math.abs(l.contracts) * (ok(r.units) ? r.units : 1) : null;
+      const q = ok(l.contracts) ? Math.abs(l.contracts) : null;
       if (l.kind && l.kind !== "option") return `${q !== null ? int(q) : ""} shares ${l.side === "sell" ? "sold" : "bought"}`.trim();
       return `${q !== null ? `${int(q)} x ` : ""}${num(l.strike, 2)} ${rightWord(l.right)} ${l.side === "sell" ? "sold" : "bought"}`;
     }).join(", ");
@@ -142,11 +142,10 @@ export function tradedWords(r: Row): string {
 /* ------------------------------------------------------------------------------------------------ one trade */
 type Leg = TradeView["legs"][number];
 
-/** How many contracts of a leg the trade held (the row's count for a single leg, else the leg's own count). */
+/** How many contracts of a leg the trade held: the leg's own count, which is of every unit of the position already. */
 export function countOf(v: TradeView, leg: Leg): number {
-  const units = ok((v.row as Row).units) ? (v.row as Row).units! : ok(leg.units) ? leg.units : 1;
   if (v.legs.length === 1 && ok(v.row.contracts)) return v.row.contracts;
-  const c = Math.abs(Number(leg.contracts)) * units;
+  const c = Math.abs(Number(leg.contracts));
   return ok(c) ? c : 1;
 }
 
