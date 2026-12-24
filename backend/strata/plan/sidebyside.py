@@ -385,13 +385,16 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
         if p["every"]:
             p["every"]["words"] = _pair_words(p["every"], called[p["a"]], called[p["b"]])
             p["every"]["day_words"] = _day_words(p["every"], called[p["a"]], called[p["b"]])
+    shared = set.intersection(*(set(pnl[i]) for i in ids))
     for it in v["items"]:
         r = by[it["id"]]
         skipped = [s for s in (r.get("entries") or {}).get("skipped") or [] if isinstance(s, dict)]
         f = v["scopes"]["full"]["items"][it["id"]]
         it.update({"unpaid": W.unpaid(r.get("entries")), "letter": called[it["id"]], "name": named[it["id"]], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
                    "trades": f["trades"], "could_not": {"count": sum(int(s.get("count") or 0) for s in skipped), "reasons": [{"words": _reason(s.get("reason") or ""), "count": s.get("count")} for s in skipped[:4]]},
-                   "what_if": whatif.rows(r)})
+                   "what_if": whatif.rows(r, costs)})
+        for scope, days in (("full", None), ("common", shared)):  # the same trades with fewer of them, and at other costs, for the days that are looked at
+            v["scopes"][scope]["items"][it["id"]]["what_if"] = it["what_if"] if days is None else whatif.rows(r, costs, days)
     union = sorted(set().union(*[set(pnl[i]) | could_not[i][0] for i in ids]))
     mark = lambda i, d: "t" if d in pnl[i] else "x" if d in could_not[i][0] else "n" if could_not[i][1] else "u"  # noqa: E731
     v["days"] = {"dates": union, "pnl": {i: [None if d not in pnl[i] else round(pnl[i][d], 2) for d in union] for i in ids}, "state": {i: "".join(mark(i, d) for d in union) for i in ids}}
