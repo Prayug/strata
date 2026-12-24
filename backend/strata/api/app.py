@@ -298,6 +298,10 @@ from strata.api.account_api import router as account_router  # noqa: E402
 
 app.include_router(account_router)  # V13: the account pages (rule sets, pass rate, Monte Carlo over a stored backtest)
 
+from strata.api.practice_api import router as practice_router  # noqa: E402
+
+app.include_router(practice_router)  # V14: the practice pages (Blind Replay: hidden past futures sessions)
+
 
 def J(o) -> JSONResponse:
     return JSONResponse(content=json.loads(dumps(o)))
