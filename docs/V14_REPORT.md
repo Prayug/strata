@@ -150,7 +150,7 @@ In the pages, Strata 14 in Chrome on this Mac, a library of 61 entries:
 **Goals missed on this Mac:** the first options test on 713 days (5.4 s, goal 5), 100 related tests on 713 days (116 s, goal 30 to 60), and the first page in one start of
 five (3.4 s, goal 3). The slowest
 saved answers (0.7 s, 3 of 28) came when the test went on to the next one while a futures page was still working out its comparison of long and short; apart from
-that none of 56 took longer than 0.17 s. **Not measured:** the time a real Claude takes, since it is not signed in here.
+that none of 56 took longer than 0.17 s. *Stop* itself appears about a second after a calculation begins; what takes less is finished first. **Not measured:** the time a real Claude takes, since it is not signed in here.
 
 Where the time went: for every day and every variation V13 built the whole option chain, a row for every contract at every minute, of which a test reads the few that
 it trades. V14 keeps a day's recorded prices once, shares them between the variations of a run and makes a row only when it is read
@@ -258,13 +258,13 @@ Two rules of the brief were broken by helpers, both on 23 and 24 December, both 
 
 ## Tests
 
-Run on 24 December on copies of the finished code that nothing else touched: the engine on `245260b`, the pages on `d89030d`. Between the two only pages, tests and
+Run on 24 December on copies of the finished code that nothing else touched: the engine on `245260b`, the pages on `76fe219`. Between the two only pages, tests and
 documents changed. What each kind of test is worth is said beside it; the reason of every skipped one is in [v14_evidence](v14_evidence/README.md).
 
 | What was run | What it is | Result |
 |---|---|---|
 | Strata 14, engine and data | direct calls, offline | 7,760 passed, none failed, 298 skipped: they need your stored history (285), a live provider (12) or Linux (1) |
-| Strata 14, pages | clicks in Chrome on the real pages and engine, invented market, a stand-in for Claude | 226 of 226 passed |
+| Strata 14, pages | clicks in Chrome on the real pages and engine, invented market, a stand-in for Claude | 227 of 227 passed |
 | Strata 14, page logic | small tests without a browser | 197 passed |
 | Strata 14, the Mac application | test copies opened and quit by macOS itself | 69 of 70 passed. The last expected the wrong program name for this Mac's Python, and fails here in Strata 13 too; the test is corrected and passes |
 | Strata 13, untouched, for comparison | the same, on this Mac | engine 4,926 passed, 1 failed (it fails only from 22 to 28 December; corrected); pages 164 passed |

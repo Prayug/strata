@@ -1,7 +1,7 @@
 # V14 status (checkpoint, kept short)
 
 **Window:** ends Thursday 2026-12-24 13:00 Pacific. Final checks start 12:00, done by 12:40. Check the clock first.
-**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 11:52.
+**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 12:10.
 
 **This is not the Mac V13 ran on** (that was an Apple M5; this is an M1, 8 GB). There is no `data/`, no installed Strata.app, no lab record and no
 futures sample here, and Claude Code is not signed in, so nothing can be checked against the owner's records and no real Claude question can be asked.
@@ -32,7 +32,7 @@ V14 `c2223d4` (09:56): the whole backend suite, 7 of 8,036 failed; all seven exp
 V14 `245260b` (10:35 to 10:50): the whole backend suite, 7,760 passed, none failed, 298 skipped (they need the owner's data or live providers).
 V14 `7e38cc1` (10:30): the whole browser suite, 219 of 226; one test read a page before its charts were drawn and stopped its file, corrected in `529915f`, 14 of 14 since.
 
-V14 `24c3870` (11:10) and `d89030d` (11:44): the whole browser suite, 226 of 226 each. Mac application, 70 scenarios: 69 passed, the last one's expectation corrected in `a024e09`
+V14 `24c3870` (11:10) and `d89030d` (11:44): the whole browser suite, 226 of 226 each; `76fe219` (12:02), the last change of a page: 227 of 227. Mac application, 70 scenarios: 69 passed, the last one's expectation corrected in `a024e09`
 (it fails in V13 too on this Mac). Page logic 197 of 197. The fast calculation against the slow one: 38 of 38 plan shapes the same.
 
 **Next, only on the Mac with the data:** open Strata 14 there, *Library*, *Check the numbers*, first button; then the 17 known questions on the same page. With a signed-in
