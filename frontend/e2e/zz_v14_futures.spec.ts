@@ -84,10 +84,14 @@ test("+40 before -20 is counted as by hand, and so is +50", async ({ page }) => 
   await says(page, "result-why", "1 entry reached neither level in time.");
 });
 
+/** Until it is known who answers, Enter sends nothing: the page asks for it once more. */
+const answers = (page: Page) => expect(page.getByTestId("answered-by-reader").or(page.getByTestId("claude-code-offer"))).toBeVisible();
+
 test("the same question typed is the same calculation, on Futures and on Ask, and one that is not understood is sent nowhere", async ({ page }) => {
   const id = await ask(page, "/futures"), typed = "How often does NQ go +40 before -20 from 09:30 to 16:00 New York?";
   for (const [address, box] of [["/futures", "futures-ask-input"], ["/", "home-ask"]]) {
     await page.goto(address);
+    if (address === "/") await answers(page);
     await page.getByTestId(box).fill(typed);
     await page.getByTestId(box).press("Enter");
     await page.waitForURL(new RegExp(`/r/${id}`), { timeout: 60_000 });
@@ -95,6 +99,7 @@ test("the same question typed is the same calculation, on Futures and on Ask, an
   const runs: string[] = [];
   page.on("request", (r) => { if (r.method() === "POST" && /plan\/(run|batch)|claude-code\/ask|\/ask\//.test(r.url())) runs.push(r.url()); });
   await page.goto("/");
+  await answers(page);
   await page.getByTestId("home-ask").fill("How long does NQ usually take to move 10 points after 09:30?");
   await page.getByTestId("home-ask").press("Enter");
   await expect(page.getByTestId("ask-note")).toContainText("but not this one. Your question is still here.");
