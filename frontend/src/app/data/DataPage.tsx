@@ -81,7 +81,7 @@ function Stored({ rows }: { rows: Row[] }) {
 function More({ at, empty, busy, onJob }: { at: string; empty: boolean; busy: boolean; onJob: (id: string) => void }) {
   return (
     <div className="folds" key={at}>
-      <Fold plain q="Free price history, without an account" open={at === "free" || !at} testid="more-free"><FreeHistory onJob={onJob} busy={busy} />{empty && <p className="note">A minute or two after pressing Download, the questions on the first page can be asked.</p>}</Fold>
+      <Fold plain q="Free price history, without an account" open={at === "free" || !at} testid="more-free"><FreeHistory onJob={onJob} busy={busy} />{empty && <p className="note">A minute or two after pressing Download, the ready questions under Ask can be run.</p>}</Fold>
       <Fold plain q="Years of minute prices and option trades, with a free Alpaca key" open={at === "alpaca"} testid="more-alpaca"><div className="lab"><Access onJob={onJob} /></div></Fold>
       <Fold plain q="Past option bids and offers, from Databento (paid after a free credit)" open={at === "quotes"} testid="more-quotes"><div className="lab"><Quotes onJob={onJob} /></div></Fold>
       <Fold plain q="One source at a time, with the dates you choose" open={at === "each"} testid="more-each"><EachSource onJob={onJob} busy={busy} /></Fold>

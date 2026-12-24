@@ -140,7 +140,7 @@ export default function Library() {
         : !list.length ? (
           <div className="find-none" data-testid="library-empty">
             {asked || kind || narrowed ? <p>Nothing here matches{asked ? <> “{asked}”</> : ""}. {kind === "conversation" && !asked && !narrowed ? "A question you ask Claude becomes a conversation." : "Try fewer words, or show everything."}</p>
-              : <p>Nothing has been saved yet. Run a ready question or ask your own on <Link to="/">Home</Link>; every answer is kept here.</p>}
+              : <p>Nothing has been saved yet. Run a ready question, or type your own, under <Link to="/">Ask</Link>. Every answer is kept here.</p>}
           </div>
         ) : (
           <div className="lib-list" aria-busy={entries.isPlaceholderData || undefined}>

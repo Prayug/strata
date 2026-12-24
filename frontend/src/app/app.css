@@ -68,6 +68,8 @@
 .pg { padding: 26px 34px 60px; max-width: 1240px; }
 .pg-h { font-family: var(--serif); font-size: 25px; line-height: 1.25; font-weight: 500; margin: 0; text-wrap: balance; }
 .pg-sub { color: var(--paper-2); max-width: 720px; margin: 6px 0 0; }
+/* A link inside a sentence is underlined on every page; rows and lists of links are not, and each says so itself. */
+:where(.pg) :where(p, dd, figcaption) > a:where(:not(.btn2, .lnk)) { text-decoration: underline; text-decoration-color: var(--mute); text-underline-offset: 3px; }
 .tools-group { margin-top: 28px; }
 .tools-group h2 { font-size: 14px; font-weight: 600; margin: 0; }
 .tools-group p { margin: 1px 0 8px; color: var(--mute); font-size: 13px; }

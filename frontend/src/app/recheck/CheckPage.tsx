@@ -134,7 +134,7 @@ function KnownOnes({ c }: { c: Checkup }) {
   return (
     <section aria-labelledby="chk-known" data-testid="check-known">
       <h2 id="chk-known">Questions with a known answer</h2>
-      <p>A separate program worked out the answers to {int(k.rows.length)} questions from the raw price files on {date(k.recorded)}. Their days are fixed: on the same prices the same numbers must come out.</p>
+      <p>Strata 13 answered these {int(k.rows.length)} questions on {date(k.recorded)}, and a separate program worked each one out again from the raw price files. The few days on which the two differed were found and explained. The dates asked about are fixed, so on the same prices the same numbers must come out.</p>
       <p data-testid="check-known-lead">{knownLead(k)}</p>
       {k.open > 0 && <p className="chk-go"><Start what="known" main={!c.older.open} busy={!!c.running} testid="check-known-run">{k.open === 1 ? "Ask it" : `Ask ${k.open === k.rows.length ? "all" : "these"} ${int(k.open)}`}</Start></p>}
       {(k.differs > 0 || k.withheld > 0) && <p className="q">A number that differs has a cause: stored prices that were corrected since, or a mistake in Strata. Open its result to see the days it counted.</p>}

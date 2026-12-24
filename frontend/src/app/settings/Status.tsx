@@ -1,7 +1,7 @@
 /* The Status page (route /status, V12.1): two questions at a glance, each a section of its own.
    Connections (#connections): whether Strata's engine is running, its version, since when and who started it (GET
-   /api/health, GET /api/desktop); whether Claude Code is installed, signed in and chosen to answer the home page's
-   questions (GET /api/ask/status), with the same offer the home page makes; which market data keys are set and where
+   /api/health, GET /api/desktop); whether Claude Code is installed, signed in and chosen to answer what is typed under
+   Ask (GET /api/ask/status), with the same offer that page makes; which market data keys are set and where
    they are kept (GET /api/settings: the label and the place only, never a hint of the key); the last saved Alpaca access
    report (GET /api/data/access/alpaca only reads what was saved: this page starts no check of its own; a report saved as
    blocked before a key was entered is said to be out of date, not repeated as "no key is stored").
@@ -16,10 +16,11 @@ import { Link, useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { api, queryClient } from "@/lib/api";
 import { bytes } from "@/lib/format";
-import { useAskStatus, useChooseClaudeCode } from "./v12/api";
-import { when } from "./v12/format";
-import { SignInClaude } from "./v12/SignIn";
-import { Page, Problem, Section } from "./v12/ui";
+import { useAskStatus, useChooseClaudeCode } from "@/pages/v12/api";
+import { when } from "@/pages/v12/format";
+import { SignInClaude } from "@/pages/v12/SignIn";
+import { Problem } from "@/pages/v12/ui";
+import "./status.css";
 
 interface WhenClosed {
   value: "stop" | "keep";
@@ -62,18 +63,12 @@ function keyPlace(source: string | null | undefined): string {
 
 const CYCLE_ENDED: Record<string, string> = { done: "finished", error: "ended with an error", cancelled: "was cancelled", running: "is still running", partial: "finished in part" };
 
-/** One topic of a section: a small heading, then its sentences. */
+/** One topic of a part: its name on the left, what there is to say on the right. */
 function Topic({ title, testid, children }: { title: string; testid: string; children: ReactNode }) {
-  return (
-    <div className="mt-9 first:mt-0" data-testid={testid}>
-      <h3 className="kicker mb-2">{title}</h3>
-      <div className="flex flex-col gap-1.5">{children}</div>
-    </div>
-  );
+  return <div className="st-row" data-testid={testid}><h3>{title}</h3><div>{children}</div></div>;
 }
-/** A sentence of a topic (the size and colour of the V12 pages' plain sentences). */
-const Line = ({ children, testid }: { children: ReactNode; testid?: string }) => <p className="v12-empty" data-testid={testid}>{children}</p>;
-const Quiet = ({ children }: { children: ReactNode }) => <p className="v12-under !mt-0">{children}</p>;
+const Line = ({ children, testid }: { children: ReactNode; testid?: string }) => <p data-testid={testid}>{children}</p>;
+const Quiet = ({ children }: { children: ReactNode }) => <p className="note">{children}</p>;
 
 function Engine({ health, desktop }: { health: ReturnType<typeof useHealth>; desktop: ReturnType<typeof useDesktop> }) {
   const h = health.data;
@@ -112,16 +107,16 @@ function ClaudeCode() {
           {cc.found && !cc.problem && cc.what_to_do && <Quiet>{cc.what_to_do}</Quiet>}
           {cc.found && cc.signed_in === false && <SignInClaude status={st} always />}
           {st.chosen ? (
-            <Quiet>It is chosen to answer the questions asked on the home page.</Quiet>
+            <Quiet>It is chosen to answer what you type under Ask.</Quiet>
           ) : (
-            <p className="v12-under !mt-0" data-testid="claude-code-offer">
-              It is not chosen to answer the questions asked on the home page.{" "}
+            <p className="note" data-testid="claude-code-offer">
+              It is not chosen to answer what you type under Ask.{" "}
               {cc.found && (
                 <>
-                  <button className="v12-action" onClick={() => choose.mutate(undefined, { onError: (e: any) => toast.error(e?.message ?? String(e)) })} disabled={choose.isPending} data-testid="choose-claude-code">
+                  Answers from it use your own login and count toward your Claude plan.{" "}
+                  <button className="lnk" onClick={() => choose.mutate(undefined, { onError: (e: any) => toast.error(e?.message ?? String(e)) })} disabled={choose.isPending} data-testid="choose-claude-code">
                     {choose.isPending ? "Choosing…" : "Answer with Claude Code"}
                   </button>
-                  <small>Questions then go through it with your own login and count toward your Claude plan.</small>
                 </>
               )}
             </p>
@@ -143,13 +138,13 @@ function Keys({ settings }: { settings: ReturnType<typeof useSettings> }) {
       {settings.data && (
         <>
           {set.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {set.map((k) => <li key={k} className="v12-empty" data-testid={`key-${k}`}>{secrets[k].label}: {keyPlace(secrets[k].source)}</li>)}
+            <ul>
+              {set.map((k) => <li key={k} data-testid={`key-${k}`}>{secrets[k].label}: {keyPlace(secrets[k].source)}</li>)}
             </ul>
           )}
           {!alpaca && <Line testid="no-alpaca-key">No Alpaca key is set, so the minute bars and option trades Alpaca provides cannot be fetched.</Line>}
           {set.length === 0 && <Quiet>No other market data key is set either.</Quiet>}
-          <Quiet><Link className="link" to="/settings" data-testid="status-settings-link">Keys are entered in Settings</Link></Quiet>
+          <Quiet><Link to="/settings#data-keys" data-testid="status-settings-link">Keys are entered in Settings</Link></Quiet>
         </>
       )}
     </Topic>
@@ -171,7 +166,7 @@ function Access({ q }: { q: ReturnType<typeof useAccess> }) {
         </Line>
       )}
       {r && !outdated && <Line>Last saved report: {state}{r.run_at ? <>, checked {when(r.run_at)}</> : null}.</Line>}
-      <Quiet><Link className="link" to="/data?tab=alpaca" data-testid="check-data-access">Check data access</Link></Quiet>
+      <Quiet><Link to="/data?tab=alpaca" data-testid="check-data-access">Check data access</Link></Quiet>
     </Topic>
   );
 }
@@ -194,7 +189,7 @@ function Collector({ q }: { q: ReturnType<typeof useCollector> }) {
             {last ? <>Last cycle: {when(last.started_at)}, {CYCLE_ENDED[last.status] ?? last.status}.</> : "No cycle has run yet."}{" "}
             {d.next_due ? <>Next cycle due {when(d.next_due)}.</> : cfg.enabled ? "No cycle is due." : "It collects only when started under Data."}
           </Quiet>
-          <Quiet><Link className="link" to="/data?tab=collector" data-testid="status-collector-link">Open the collector</Link></Quiet>
+          <Quiet><Link to="/data?tab=collector" data-testid="status-collector-link">Open the collector</Link></Quiet>
         </>
       )}
     </Topic>
@@ -215,7 +210,7 @@ function Storage({ q }: { q: ReturnType<typeof useStorage> }) {
           <Line testid="status-storage-line">
             Market data: {bytes(market)}{named.length ? <> ({named.map(([k, v]) => `${k} ${bytes(v)}`).join(", ")})</> : null}. Saved results: {bytes(d.results)}. Download cache: {bytes(d.cache)}.
           </Line>
-          <Quiet><Link className="link" to="/data?tab=coverage" data-testid="status-coverage-link">What the stored data covers</Link></Quiet>
+          <Quiet><Link to="/data?tab=coverage" data-testid="status-coverage-link">What the stored data covers</Link></Quiet>
         </>
       )}
     </Topic>
@@ -251,10 +246,10 @@ function WhenClosedChoice({ q }: { q: ReturnType<typeof useDesktop> }) {
           <Line testid="when-closed-collecting">{wc.collecting}</Line>
           <Line testid="when-closed-engine">{wc.engine}</Line>
           {applies && !wc.chosen && <Quiet>Nothing has been chosen yet, so the engine stops with the application.</Quiet>}
-          {applies && <fieldset className="mt-2 flex flex-col gap-1.5" data-testid="when-closed-choice" disabled={save.isPending}>
+          {applies && <fieldset data-testid="when-closed-choice" disabled={save.isPending}>
             <legend className="sr-only">What happens when Strata is closed</legend>
             {wc.options.map((o) => (
-              <label key={o.value} className="v12-empty flex items-center gap-2.5" style={{ cursor: "pointer" }}>
+              <label key={o.value}>
                 <input type="radio" name="when-closed" value={o.value} checked={picked === o.value} onChange={() => pick(o.value)} data-testid={`when-closed-${o.value}`} />
                 {o.label}
               </label>
@@ -297,24 +292,22 @@ export default function Status() {
   }, [loc.key, loc.hash, top, below]);
 
   return (
-    <Page testid="status">
-      <h1 className="v12-title">Status</h1>
-      <p className="lede mt-2 v12-prose">What Strata is connected to, and what happens to the collection of historical data.</p>
-      <Section q="Connections" id="connections" testid="status-connections">
-        <div className="v12-prose">
-          <Engine health={health} desktop={desktop} />
-          <ClaudeCode />
-          <Keys settings={settings} />
-          <Access q={access} />
-        </div>
-      </Section>
-      <Section q="Historical data" id="data" testid="status-data" ruled>
-        <div className="v12-prose">
-          <Collector q={collector} />
-          <Storage q={storage} />
-          <WhenClosedChoice q={desktop} />
-        </div>
-      </Section>
-    </Page>
+    <div className="pg st" data-testid="status">
+      <h1 className="pg-h">Status</h1>
+      <p className="pg-sub">What Strata is connected to, and what happens to the collection of historical data.</p>
+      <section id="connections" data-testid="status-connections">
+        <h2>Connections</h2>
+        <Engine health={health} desktop={desktop} />
+        <ClaudeCode />
+        <Keys settings={settings} />
+        <Access q={access} />
+      </section>
+      <section id="data" data-testid="status-data">
+        <h2>Historical data</h2>
+        <Collector q={collector} />
+        <Storage q={storage} />
+        <WhenClosedChoice q={desktop} />
+      </section>
+    </div>
   );
 }

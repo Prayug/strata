@@ -36,7 +36,7 @@ export function PageError({ alone }: { alone?: boolean }) {
       <div className="v12-narrow">
         <h1 className="display">This page could not be shown.</h1>
         <p className="lede mt-4">{gone ? "Its file could not be read. If Strata was just updated, choose Strata, Restart Strata in the menu bar." : "Something on it failed. Nothing you saved was changed."}</p>
-        <p className="mt-6"><button className="btn2" onClick={() => location.reload()} data-testid="page-reload">Load it again</button>{alone && <> <a className="lnk" href="/">Go to the first page</a></>}</p>
+        <p className="mt-6"><button className="btn2" onClick={() => location.reload()} data-testid="page-reload">Load it again</button>{alone && <> <a className="lnk" href="/">Go to Ask</a></>}</p>
         <details className="more mt-6"><summary>What went wrong</summary><p>{msg}</p></details>
       </div>
     </div>

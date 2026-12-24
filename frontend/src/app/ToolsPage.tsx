@@ -6,7 +6,7 @@ export default function ToolsPage() {
   return (
     <div className="pg" data-testid="tools">
       <h1 className="pg-h">All tools</h1>
-      <p className="pg-sub">You rarely need these: a question on the first page picks the right calculation by itself. They are here for when you want to set every detail by hand.</p>
+      <p className="pg-sub">You rarely need these: a question under Ask picks the right calculation by itself. They are here for when you want to set every detail by hand.</p>
       {TOOLS.map((g) => (
         <section key={g.id} className="tools-group" data-testid={`tools-${g.id}`}>
           <h2>{g.label}</h2>

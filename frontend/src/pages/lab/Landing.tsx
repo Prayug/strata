@@ -227,7 +227,7 @@ export function Landing() {
       <div className="mx-auto w-full max-w-[960px] px-[34px] pb-16 pt-[26px]">
         <h1 tabIndex={-1}>Notebook</h1>
         <p className="mt-1.5 max-w-[660px] text-[14px] soft">
-          Strata’s own reader turns a question into a study or a backtest here and keeps every step on one page. For a conversation with Claude Code, ask on the first page.
+          Strata’s own reader turns a question into a study or a backtest here and keeps every step on one page. For a conversation with Claude Code, use Ask.
         </p>
         <div className="mt-6">
           <Composer ref={comp} big autoFocus onSend={start} busy={busy} mode={mode} onMode={setMode} placeholder="e.g. Does SPY tend to recover after large down days, even after controlling for volatility?" />

@@ -33,7 +33,7 @@ const Explorer = page(() => import("@/pages/Explorer"));
 const Settings = page(() => import("@/app/settings/SettingsPage"));
 const Practice = page(() => import("@/app/practice/StartPage"));
 const PracticeSet = page(() => import("@/app/practice/RoundPage"));
-const Status = page(() => import("@/pages/Status"));
+const Status = page(() => import("@/app/settings/Status"));
 const Builder = page(() => import("@/pages/builder/Builder"));
 const Results = page(() => import("@/pages/results/Results"));
 const Replay = page(() => import("@/pages/Replay"));
