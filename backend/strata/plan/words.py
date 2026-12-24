@@ -1019,8 +1019,11 @@ def _trade_days(weekdays: list, rule: dict) -> list[str]:
     spans = [] if times else rule.get("windows") or ([rule["given"], rule["then"]] if rule.get("given") and rule.get("then") else [watch] if rule.get("of") else [rule.get("window") or {"session": "eth"}])
     begins = [(w.get("start") or _SESSION_START.get(str(w.get("session"))), w.get("end")) for w in spans if isinstance(w, dict)]
     own = f"{_and([DAYS[d] + chr(39) + 's' for d in days])} trading day{'s' if len(days) > 1 else ''}"
+    abroad = [c for c in (_clock(t) for t in times) if c.endswith((" London", " Tokyo"))]  # written on that city's clock, which can show another day than New York's
+    if any(c.endswith(" Tokyo") and c < "08" for c in abroad):  # 05:00 in Tokyo is Tuesday there and still Monday's trading day
+        return [f"on {own}"]
     if any(_evening(t) for t in times) or (begins and all(_evening(a) and _evening(b) for a, b in begins)):
-        return [f"on {_and([_EVENING_OF[d] for d in days])} evenings ({own})", f"on {own}"]
+        return [f"on {_and([_EVENING_OF[d] for d in days])} evenings{' in New York' if abroad else ''} ({own})", f"on {own}"]
     if any(_evening(a) for a, _ in begins):
         return [f"on {own} (from 18:00 the evening before)", f"on {own}"]
     return ["on " + _and([f"{DAYS[d]}s" for d in days])]

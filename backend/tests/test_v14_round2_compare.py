@@ -624,8 +624,9 @@ def ft(entry: dict, days: list[str], **more) -> str:
     ("23:59", "America/New_York", ["mon", "tue"], "on Sunday and Monday evenings (Monday's and Tuesday's trading days)"),
     ("18:00", "America/New_York", ["fri"], "on Thursday evenings (Friday's trading day)"),
     ("15:30", "America/Los_Angeles", ["wed"], "on Tuesday evenings (Wednesday's trading day)"),   # 18:30 in New York
-    ("09:00", "Asia/Tokyo", ["mon"], "on Sunday evenings (Monday's trading day)"),                 # 19:00 in winter, 20:00 in summer
-    ("08:00", "Asia/Tokyo", ["mon"], "on Sunday evenings (Monday's trading day)"),                 # 18:00 in winter, 19:00 in summer
+    ("09:00", "Asia/Tokyo", ["mon"], "on Sunday evenings in New York (Monday's trading day)"),                 # 19:00 in winter, 20:00 in summer
+    ("05:00", "Asia/Tokyo", ["mon"], "on Monday's trading day"),                                   # 15:00 on Monday in New York, and Tuesday in Tokyo
+    ("08:00", "Asia/Tokyo", ["mon"], "on Sunday evenings in New York (Monday's trading day)"),                 # 18:00 in winter, 19:00 in summer
     ("17:59", "America/New_York", ["mon"], "on Mondays"), ("00:00", "America/New_York", ["mon"], "on Mondays"), ("09:30", "America/New_York", ["mon", "wed"], "on Mondays and Wednesdays"),
     ("08:00", "Europe/London", ["mon"], "on Mondays"),                                             # 03:00 in New York
 ])

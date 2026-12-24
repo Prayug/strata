@@ -192,3 +192,53 @@ def test_an_older_run_on_recorded_option_trades(mode, engine, told):
     assert len(got) == int(told) and all(x.startswith("May be affected: ") for x in got)
     run["config"]["strategies"][0]["legs"][0]["kind"] = "stock"
     assert not [x for x in AF.notices(run) if "a strike that was downloaded" in x]
+
+
+# ============================================================================ futures: joined histories without a roll table, and ranges from a few trades
+def futures_13(rec: dict | None = None, **changes) -> dict:
+    """A futures record of Strata 13 with the few fields these two notices are read from."""
+    base = {"kind": "backtest", "asset_class": "future", "status": "confirmed", "symbol": "NQ", "engine_version": "7.2.4",
+            "series": {"kind": "provider_continuous", "rolls": "detected"},
+            "plan": {"kind": "futures_backtest", "symbol": "NQ", "bar_minutes": 1, "entry": {"type": "at_time", "at": {"clock": "09:30"}}, "exits": {"flat_at": {"clock": "16:00"}}},
+            "figures": {"trades": 30}, "equity": [{"trade_date": f"2026-10-{d:02d}", "trades": 1, "realised": 1.0} for d in range(1, 31)], "intervals": {}}
+    return {**base, **(rec or {}), **changes}
+
+
+def told_of_futures(rec: dict, about: str) -> list[tuple[str, str]]:
+    return [(f.changes, said) for f, said in ((f, f.test(rec)) for f in AF.FIXES if f.key == about) if said is not False]
+
+
+@pytest.mark.parametrize("series, exits, told", [
+    ({"kind": "provider_continuous", "rolls": "detected"}, {"overnight": True}, True),
+    ({"kind": "provider_continuous", "rolls": "detected"}, {"flat_at": {"clock": "16:00"}}, False),        # nothing is held over a night
+    ({"kind": "provider_continuous", "rolls": "detected"}, {"flat_at": {"clock": "16:00"}, "stop": {"unit": "atr", "value": 2}}, True),  # its distance is measured over nights
+    ({"kind": "provider_continuous", "rolls": "declared"}, {"overnight": True}, False),                     # the file said when it changes
+    ({"kind": "contract", "rolls": "none"}, {"overnight": True}, False), ({"kind": "built_continuous", "rolls": "known"}, {"overnight": True}, False)])
+def test_a_joined_history_whose_changes_were_found_by_size(series, exits, told):
+    rec = futures_13(series=series)
+    rec["plan"]["exits"] = exits
+    got = told_of_futures(rec, "v14-futures-change-by-size")
+    assert got == ([("figures", None)] if told else []), got  # None: it may be affected, it is not known to be
+
+
+@pytest.mark.parametrize("with_a_trade, interval, told", [(9, [-10.0, 12.0], True), (10, [-10.0, 12.0], False), (2, [-10.0, 12.0], True), (2, None, False)])
+def test_a_range_from_a_few_trades(with_a_trade, interval, told):
+    days = [{"trade_date": f"2026-10-{d:02d}", "trades": int(d <= with_a_trade), "realised": 1.0} for d in range(1, 31)]
+    rec = futures_13(equity=days, intervals={"net_pnl": interval} if interval else {})
+    got = told_of_futures(rec, "v14-futures-few-trades")
+    assert got == ([("report", True)] if told else []), got
+    assert not told_of_futures({**rec, "kind": "study"}, "v14-futures-few-trades")  # a study counts days, not trades
+    assert bool(told_of_futures(rec, "v14-futures-interval")) == (interval is not None and not told)  # one figure, one sentence: wider now, or no longer given
+
+
+@pytest.mark.parametrize("key", ["v14-futures-change-by-size", "v14-futures-few-trades"])
+def test_the_new_futures_notices_reach_the_page(key, after_a_split):  # noqa: F811
+    """Through the whole path: from the stored record to the sentence and the level its page shows."""
+    if key.endswith("size"):
+        rec, level, words = futures_13(), "affected", "history joins contract months without saying when one follows the other"
+        rec["plan"]["exits"] = {"overnight": True}
+    else:
+        rec, level, words = futures_13(equity=[{"trades": 1, "realised": 1.0}] * 4, figures={"trades": 4}, intervals={"net_pnl": [-1.0, 2.0]}, series={"kind": "contract"}), "report", "Its trades came on fewer than ten trading days"
+    [got] = said(rec, after_a_split, words)
+    assert got[0] == level, got
+    assert ("May be affected: " in got[1]) == key.endswith("size")

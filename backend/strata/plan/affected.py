@@ -625,6 +625,26 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
     return None if unsure else False
 
 
+def _futures_change_by_size(rec: dict) -> bool | None:
+    """A joined history whose changes of contract were found by the size of a gap: what its plan holds, or measures, over a night can differ."""
+    s, p = rec.get("series") or {}, _plan(rec)
+    if s.get("kind") != "provider_continuous" or s.get("rolls") != "detected":
+        return False
+    return None if (p.get("exits") or {}).get("overnight") or '"atr"' in json.dumps(p) else False
+
+
+def _futures_range(rec: dict) -> bool:
+    """A likely range is stored with it: what a result without a trade was given is none."""
+    return rec.get("status") != "empty" and any(isinstance(x, list) for x in (rec.get("intervals") or {}).values())
+
+
+def _futures_few_trades(rec: dict) -> bool:
+    """A range worked out from fewer trade dates with a trade than now give one."""
+    from strata.futures.intervals import LEAST_TRADED
+    from strata.futures.run import trade_days
+    return rec.get("kind") == "backtest" and _futures_range(rec) and trade_days(rec) < LEAST_TRADED
+
+
 # ----------------------------------------------------------------------------- 7.3.0, options backtests (V14; tests/test_v14_options.py)
 def _options(t: dict) -> list[dict]:
     return [l for l in t.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option" and isinstance(l.get("strike"), (int, float))]
@@ -1139,9 +1159,14 @@ FIXES: tuple[Fix, ...] = (
     Fix("v14-futures-cut-undecided", "7.3.0", ("future",), _futures_cut_undecided,
         "An entry that had reached neither level when its trade date's bars ended early is now left out by name; before, it was counted as neither. The share that reached the "
         "target first is of the decided entries only and stays the same."),
-    Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: rec.get("status") != "empty" and any(isinstance(x, list) for x in (rec.get("intervals") or {}).values()),
+    Fix("v14-futures-interval", "7.3.0", ("future",), lambda rec: _futures_range(rec) and not _futures_few_trades(rec),
         "Its likely range came from a rule that was too narrow, the more so the fewer the trade dates; it is wider now, and is not given under 15 trade dates. No other figure "
         "changes by that."),
+    Fix("v14-futures-change-by-size", "7.3.0", ("future",), _futures_change_by_size,
+        "Its history joins contract months without saying when one follows the other. An ordinary weekend could be taken for that change, and the real one was then paid as a night's "
+        "profit or loss. Now nothing is held over a night on which the change cannot be told from another gap, so its trades and figures can differ."),
+    Fix("v14-futures-few-trades", "7.3.0", ("future",), _futures_few_trades,
+        "Its trades came on fewer than ten trading days, and a likely range from so few was far too narrow; it is no longer given. No other figure changes by that.", changes="report"),
     # 7.2.1, the futures engine's review (fixes/w3-FX-futures.md)
     Fix("futures-F1", "7.2.1", ("future",), _futures_loss_limit_overnight,
         "Its daily loss limit now counts a trade carried overnight against the trade date it is in, so trades and figures can differ."),
