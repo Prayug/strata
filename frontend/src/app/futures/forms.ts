@@ -134,15 +134,17 @@ export function fieldOf(form: FormId, path: string): string | null {
 const points = (s: string) => `${s.trim()} point${num(s) === 1 ? "" : "s"}`;
 const timeWords = (v: Values) => `${clock(v.at)}${v.clock === NY ? "" : ` ${clockName(v.clock)} time`}`;
 
-const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], dayAt = (v: Values) => v.days.split(",").map((d) => WEEKDAYS.findIndex(([k]) => k === d) + 1).filter((i) => i > 0);
-/** The weekdays chosen for an entry made the day before: a trading day begins at 18:00 New York the evening before, so "Mon" with an entry at 18:30 is
-    entered on Sunday evenings. Null when no weekday is chosen, or when the entry falls on the day itself on the clock it is given on. */
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], dayAt = (v: Values) => v.days.split(",").map((d) => WEEKDAYS.findIndex(([k]) => k === d) + 1).filter((i) => i > 0);
+/** The weekdays chosen for an entry made on another day than the trading day it belongs to: that begins at 18:00 New York the evening before, so "Mon" with an
+    entry at 18:30 is entered on Sunday evenings, and at 05:00 on Tokyo's clock on Tuesday mornings. Null when no weekday is chosen, or when the entry falls on
+    the day itself on the clock it is given on. */
 export function eveningsOf(v: Values): string | null {
   const days = dayAt(v);
   if (!days.length || !isClock(v.at)) return null;
   // Monday 5 January and Monday 6 July 2026: the clocks of two cities are further apart in one half of the year than in the other
-  const before = [["2026-01-04", "2026-01-05"], ["2026-07-05", "2026-07-06"]].some(([sunday, monday]) => { const at = instant(sunday, clock(v.at), v.clock); return at >= instant(sunday, "18:00", NY) && at < instant(monday, "00:00", v.clock); });
-  return before ? `on ${listed(days.map((d) => DAY_NAMES[d - 1]))} ${clock(v.at) < "18:00" ? "afternoons" : "evenings"} (${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} trading day${days.length > 1 ? "s" : ""})` : null;
+  const weeks = [["2026-01-04", "2026-01-05", "2026-01-06"], ["2026-07-05", "2026-07-06", "2026-07-07"]], at = clock(v.at);
+  const other = weeks.some(([sunday]) => instant(sunday, at, v.clock) >= instant(sunday, "18:00", NY)) ? -1 : weeks.some(([, monday, tuesday]) => instant(tuesday, at, v.clock) < instant(monday, "17:00", NY)) ? 1 : 0;
+  return other ? `on ${listed(days.map((d) => DAY_NAMES[d + other]))} ${other > 0 ? "mornings" : at < "18:00" ? "afternoons" : "evenings"} (${listed(days.map((d) => `${DAY_NAMES[d]}’s`))} trading day${days.length > 1 ? "s" : ""})` : null;
 }
 /** " on Mondays and Fridays", with the entry's own evenings where it is made before midnight; nothing when every day is asked. */
 const daysOf = (form: FormId, v: Values) => { const days = dayAt(v), eve = form === "first" || form === "test" ? eveningsOf(v) : null; return eve ? ` ${eve}` : days.length ? ` on ${listed(days.map((d) => `${DAY_NAMES[d]}s`))}` : ""; };

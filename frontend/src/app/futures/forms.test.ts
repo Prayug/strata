@@ -102,6 +102,11 @@ test("an entry in the evening belongs to the next trading day, and is called by 
   assert.equal(at("17:59", NY, "mon"), null);
   assert.equal(at("00:30", NY, "mon"), null);                                                 // Monday itself
   assert.equal(at("08:30", TOKYO, "mon"), null);                                              // Sunday evening in New York, but Monday on the clock chosen
+  // on Tokyo's clock the end of a trading day is the next morning
+  assert.equal(at("05:00", TOKYO, "mon"), "on Tuesday mornings (Monday’s trading day)");     // Monday 15:00 or 16:00 in New York
+  assert.equal(at("06:30", TOKYO, "wed,fri"), "on Thursday and Saturday mornings (Wednesday’s and Friday’s trading days)");
+  assert.equal(at("07:00", TOKYO, "mon"), null);                                              // Sunday 18:00 in New York in summer, Monday in Tokyo
+  assert.equal(at("22:00", LONDON, "mon"), null);
   assert.equal(sentence("test", values("test", "at=18:30&days=mon")), "What would 1 NQ contract have made, long at 18:30 on Sunday evenings (Monday’s trading day) with a 20-point stop and a 40-point target, flat by 16:00?");
   assert.equal(sentence("test", values("test", "at=18:30")), "What would 1 NQ contract have made, long at 18:30 every day with a 20-point stop and a 40-point target, flat by 16:00?");
 });
