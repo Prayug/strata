@@ -452,12 +452,13 @@ class Copy:
     """One test copy of the application, its channel and its folders."""
 
     def __init__(self, work: Path, name: str, ports: list[int], env: dict[str, str], checkout: Path | None = None,
-                 times: dict[str, float] | None = None, carry: bool = False):
-        """`carry`: the code and a page are inside the application, and `checkout` is only used for its Python and its data."""
+                 times: dict[str, float] | None = None, carry: bool = False, own_pages: bool = False):
+        """`carry`: the code and a page are inside the application, and `checkout` is only used for its Python and its data. `own_pages`: Strata's
+        own pages, built for the test, in place of the one-line page of the others."""
         self.name, self.ports, self.env, self.checkout, self.times, self.carry = name, ports, env, checkout, times or {}, carry
         self.bundle_id = BUNDLE_ID + ("14" if carry else "")
         self.app_name = "Strata Lifecycle Test 14" if carry else "Strata"   # what it calls itself in its menus
-        self.pages = work / "pages"
+        self.own_pages, self.pages = own_pages, work / ("strata-pages" if own_pages else "pages")
         self.out = work / "build"   # where macos/build.sh works: not the checkout's own macos/build.noindex
         self.dir = work / name
         self.app = self.dir / f"{name}.app"
@@ -480,8 +481,12 @@ class Copy:
         if self.checkout:
             cmd += ["--checkout", str(self.checkout)]
         if self.carry:  # a page of the test's own: what the application carries is what its window shows
+            if self.own_pages:
+                r = subprocess.run([str(ROOT / "frontend/node_modules/.bin/vite"), "build", "--outDir", str(self.pages), "--emptyOutDir"], cwd=ROOT / "frontend", capture_output=True, text=True)
+                expect(r.returncode == 0, f"the pages could not be built: {(r.stderr or r.stdout)[-600:]}")
             self.pages.mkdir(exist_ok=True)
-            (self.pages / "index.html").write_text("<!doctype html><html><head><title>Carried</title></head><body><h1>the page this application carries</h1></body></html>")
+            if not self.own_pages:
+                (self.pages / "index.html").write_text("<!doctype html><html><head><title>Carried</title></head><body><h1>the page this application carries</h1></body></html>")
             cmd += ["--carry", "--pages", str(self.pages)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode != 0:
@@ -629,9 +634,11 @@ class World:
         self.installed = work / "installed"
         self.carried_data = work / "carriedreal" / "data"
         self.carried_real = Copy(work, "carriedreal", REAL_PORTS, {**real_env, "STRATA_DATA_DIR": str(self.carried_data)}, checkout=self.installed, carry=True)
-        self.copies = [self.real, self.stub, self.online, self.carried, self.carried_real]
+        self.tryout_data = work / "tryout" / "data"
+        self.tryout = Copy(work, "tryout", REAL_PORTS, {**real_env, "STRATA_DATA_DIR": str(self.tryout_data)}, checkout=self.installed, carry=True, own_pages=True)
+        self.copies = [self.real, self.stub, self.online, self.carried, self.carried_real, self.tryout]
         # every process this test starts has one of these folders on its command line; nothing else is ever looked for
-        self.own = [str(work / n) + "/" for n in ("real", "stub", "online", "lost", "inst", "build", "carried", "carriedreal", "installed")]
+        self.own = [str(work / n) + "/" for n in ("real", "stub", "online", "lost", "inst", "build", "carried", "carriedreal", "installed", "tryout")]
 
     # ---- the real engine's data folder: a copy of a seeded template
     def seed(self) -> None:
@@ -663,19 +670,32 @@ class World:
         shutil.copytree(self.template, self.online_data)
         return self.online
 
+    def fresh_tryout(self) -> Copy:
+        """The application as it is first opened on a Mac that has Strata's Python environment and no library."""
+        self.empty_installed()
+        self.tryout.build()
+        self.tryout.stop_everything()
+        self.tryout.forget()
+        shutil.rmtree(self.tryout_data, ignore_errors=True)
+        self.tryout_data.mkdir(parents=True)   # the usual folder would be made by itself; one that is named, as a test's must be, has to be there
+        return self.tryout
+
     def fresh_carried_real(self) -> Copy:
         c = self.carried_real
         self.seed()
         c.build()
         c.stop_everything()
         c.forget()
+        self.empty_installed()
+        shutil.rmtree(self.carried_data, ignore_errors=True)
+        shutil.copytree(self.template, self.carried_data)
+        return c
+
+    def empty_installed(self) -> None:
         shutil.rmtree(self.installed, ignore_errors=True)
         (self.installed / "backend" / "strata").mkdir(parents=True)
         (self.installed / "backend" / "strata" / "desktop.py").write_text("raise SystemExit('the installed copy ran instead of the code the application carries')\n")
         (self.installed / "backend" / ".venv").symlink_to(REALPY.parents[1])
-        shutil.rmtree(self.carried_data, ignore_errors=True)
-        shutil.copytree(self.template, self.carried_data)
-        return c
 
     # ---- the stand-in
     def ctl(self, **kw) -> None:
@@ -2758,6 +2778,52 @@ def carried_application_runs_its_own_code_on_an_existing_library(w: World):
     expect(gone([s["pid"]], 10), "the engine is still running")
     expect(files(w.installed) == installed, "something in the installed copy was changed")
     expect(files(c.app) == inside and signed(c.app), "something was written into the application")
+
+
+@scenario
+def carried_application_tries_out_the_made_up_market(w: World):
+    """V14, the way it is first tried on a Mac without prices, with Strata's own engine and pages: an empty library, Choose Data Folder...
+    with the invented market, a ready question, one of its days; closed and opened again it shows the same day, and Use the Usual
+    Data Folder goes back to a library in which nothing of it has arrived."""
+    c = w.fresh_tryout()
+    market = w.work / "Made-up market"
+    shutil.rmtree(market, ignore_errors=True)
+    r = subprocess.run([str(REALPY), str(ROOT / "scripts" / "made_up_market.py"), str(market), "--start", "2026-06-01", "--no-options", "--no-futures"], capture_output=True, text=True,
+                       env={"HOME": str(HOME), "PATH": "/usr/bin:/bin", "STRATA_NO_DOTENV": "1", "STRATA_OFFLINE": "1", "STRATA_SECRET_STORE": "file"})
+    expect(r.returncode == 0, f"the invented market could not be made: {r.stderr[-600:]}")
+    says = lambda text, seconds, what: expect(until(lambda: text in (c.eval("return document.body.innerText") or ""), seconds), f"{what}: the page does not say {text!r}")  # noqa: E731
+    c.launch()
+    c.up(120, data_dir=str(w.tryout_data))
+    says("There is no market history on this Mac yet", 20, "the empty library")
+    c.answers(data_folder=str(market))
+    expect(c.cmd("menu", "choose_data")["enabled"], "Choose Data Folder is not offered")
+    c.up(90, data_dir=str(market))
+    says("A made-up market, for trying Strata out.", 20, "the invented market")
+    run = "document.querySelector('[data-testid=ready-row][data-id=opening-candle] [data-testid=ready-run]')"
+    expect(until(lambda: c.eval(f"return !!{run}"), 20), "the ready question is not offered")
+    c.eval(f"{run}.click(); return true")
+    lead = "(document.querySelector('[data-testid=result-lead]') || {}).textContent"
+    said = until(lambda: c.eval(f"return {lead}"), 60)
+    expect(said and " days (" in said, f"the ready question was not answered: {said}")
+    expect(until(lambda: c.eval("const r = document.querySelectorAll('[data-testid=session-row]'); if (r.length < 3) return false; r[2].click(); return true"), 20), "the days are not listed")
+    at = until(lambda: (lambda u: u if "day=" in u else None)(c.eval("return location.pathname + location.search")), 10)
+    expect(at and at.startswith("/r/"), f"the day that was opened is not in the address: {at}")
+    time.sleep(1.5)   # the application notes the place it is at
+    s = c.state()
+    c.quit()
+    expect(gone([s["pid"]], 10), "the engine is still running")
+    c.launch()
+    c.up(90, data_dir=str(market))
+    expect(until(lambda: c.eval("return location.pathname + location.search") == at and c.eval(f"return {lead}") == said, 20),
+           f"opened again it shows {c.eval('return location.pathname + location.search')} and {c.eval(f'return {lead}')!r}, not {at} and {said!r}")
+    expect(len(list((market / "plan_results").glob("*.json"))) >= 1 and not list(w.tryout_data.glob("plan_results/*.json")), "the answer was not kept in the invented market's own library")
+    expect(c.cmd("menu", "usual_data")["enabled"], "going back to the usual folder is not offered")
+    c.up(90, data_dir=str(w.tryout_data))
+    c.eval("location.href = '/'; return true")
+    says("There is no market history on this Mac yet", 20, "the usual library again")
+    expect("made-up market" not in c.eval("return document.body.innerText"), "the usual library is called a made-up market")
+    c.quit()
+    expect(signed(c.app), "something was written into the application")
 
 
 @scenario
