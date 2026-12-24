@@ -103,3 +103,38 @@ def test_the_price_of_shares_with_a_call_sold_on_them_is_a_price_a_share():
     for leg in old["legs"]:
         del leg["multiplier"]
     assert L._unit_price(old, "entry_price") == pytest.approx(1.0)
+
+
+def _none(kind="study", **more):
+    return {"result_id": "dddddddddddd", "kind": kind, "asset_class": "future", "status": "empty", "symbol": "NQ", "check": {"agree": True}, "created": "2026-12-24T14:37:38+00:00",
+            "headline": "Target first on n/a of the 0 entries decided by one level first.", "question": "From 09:30, does NQ go 40 points up before 20 down?", "plan": {},
+            "trade_dates": {"in_period": 1, "used": 0}, "left_out": {"path_incomplete": 1}, "figures": {}, "notes": [], "_rows": [], "period": {"first": "2026-11-26", "last": "2026-11-26"}, **more}
+
+
+def test_a_futures_question_no_day_could_answer_is_not_said_to_be_withheld():
+    v = L._base_view(_none())
+    assert v["status"] == "confirmed" and v["empty"] is True
+    assert v["conclusion"]["lead"] == "No trading day could be measured."
+    assert v["conclusion"]["second"] == "1 trading day was left out: the stored bars stop before the end of the time measured."
+    assert v["futures"]["empty_lead"] == "Change the dates, the times or the rule, and run it again."
+
+
+def test_the_reasons_are_counted_the_most_frequent_first_and_in_the_singular():
+    many = L._none_counted(_none(left_out={"path_incomplete": 2, "holiday": 1, "no_bars": 4}))
+    assert many["second"] == ("7 trading days were left out: 4 because no bars are stored for it; 2 because the stored bars stop before the end of the time measured; "
+                              "1 because it is a holiday or short session.")
+    one = L._none_counted(_none("backtest", entries={"trades": 0, "skipped": {"no_bar": 1}}))
+    assert one == {**one, "lead": "No trade was made.", "second": "1 entry was not made: no bar starts within five minutes of it."}
+    assert L._none_counted(_none(left_out={}))["second"] is None
+
+
+def test_the_lists_say_none_in_words_and_never_a_headline_of_nothing():
+    assert L._lead_of(_none()) == "No trading day could be measured."
+    assert L._lead_of({**_none(), "check": {"agree": False}}) == ""
+
+
+def test_days_of_a_futures_test_are_dates_in_words():
+    me = {"id": "a", "parts": {"instrument": "NQ (E-mini Nasdaq-100, 1-minute bars, trade dates 2026-11-26 to 2026-11-26)"}, "tested": ["2026-11-26", "2026-11-26"], "costs": {}}
+    other = {"id": "b", "parts": {"instrument": "NQ (E-mini Nasdaq-100, 1-minute bars, trade dates 2026-09-10 to 2026-12-11)"}, "tested": ["2026-09-10", "2026-12-11"], "costs": {}}
+    assert L.subtitle_between(other, me) == "10 Sep 2026 to 11 Dec 2026"
+    assert L.subtitle_between(me, other) == "26 Nov 2026 only"

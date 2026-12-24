@@ -631,8 +631,28 @@ def _plan_key(plan: dict) -> str:
     return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
 
 
+def _none_counted(rec: dict) -> dict:
+    """What a futures answer in which nothing qualified says first, and why."""
+    from strata.futures import tools as FT
+    trades = rec.get("kind") == "backtest"
+    held = ((rec.get("entries") or {}).get("skipped") if trades else rec.get("left_out")) or {}
+    whys = FT.SKIP_WORDS if trades else FT.LEFT_OUT_WORDS
+    out = sorted(((whys.get(k, str(k).replace("_", " ")), int(n)) for k, n in held.items() if _num(n)) if isinstance(held, dict) else (), key=lambda x: -x[1])
+    total, second = sum(n for _, n in out), None
+    one = lambda w, n: w.replace("minutes of them", "minutes of it").replace("they come", "it comes") if n == 1 else w  # noqa: E731
+    if out:
+        what = ("entry was not made" if total == 1 else "entries were not made") if trades else ("trading day was left out" if total == 1 else "trading days were left out")
+        second = f"{total:,} {what}: " + (one(*out[0]) if len(out) == 1 else "; ".join(f"{n:,} because {one(w, n)}" for w, n in out[:3])) + "."
+    return {"lead": "No trade was made." if trades else "No trading day could be measured.", "second": second, "why": None, "asked": None, "benchmark": None, "gap_points": None, "paired": None}
+
+
 def _lead_of(rec: dict) -> str:
     """The sentence a result's page leads with, for the lists; "" when it has none (its headline is shown then)."""
+    if I.no_result(rec):
+        try:
+            return _none_counted(rec)["lead"] if rec.get("asset_class") == "future" else str((I.answer(rec).get("short") or [""])[0])
+        except Exception:  # noqa: BLE001  (a record of another version is listed by its headline)
+            return ""
     if rec.get("status") != "confirmed":
         return ""
     try:
@@ -754,14 +774,17 @@ def _where_they_part(mine: str, theirs: str) -> str:
     """The clause in which two texts that begin alike first say something else."""
     at = next((i for i, (a, b) in enumerate(zip(mine, theirs)) if a != b), min(len(mine), len(theirs)))
     begins = max([m.end() for m in re.finditer(r"[,:;] |\(", mine) if m.end() <= at], default=0)
-    return _short(mine[begins:], 72) if mine[begins:].strip() else ""
+    out = _short(mine[begins:], 72) if mine[begins:].strip() else ""
+    return out[:-1] if out.endswith(")") and "(" not in out else out
 
 
 def _phrase(path: str, me: dict, other: dict) -> list[str]:
     text = me["parts"].get(path)
-    if path == "period" and me.get("tested") and text:
+    theirs = other["parts"].get(path)
+    if me.get("tested") and text and (path == "period" or path == "instrument" and theirs and _where_they_part(text, theirs).startswith("trade dates")):
         # the days that were counted, not the ones asked for: "since 2020" stood on a test that begins where the stored prices do, in 2025 (V14)
-        days = f"{I.day_words(me['tested'][0])} to {I.day_words(me['tested'][1])}"
+        a, z = me["tested"]
+        days = f"{I.day_words(a)} to {I.day_words(z)}" if a != z else f"{I.day_words(a)} only"
         return [f"{days}, all that is stored of what was asked" if me["tested"] == other.get("tested") else days]
     if path == "costs":
         return _cost_phrases(me, other) or ([_short(text)] if text else [])
@@ -780,7 +803,6 @@ def _phrase(path: str, me: dict, other: dict) -> list[str]:
     if path == "size" and sz.get("type") == "contracts" and isinstance(sz.get("value"), (int, float)):
         v = float(sz["value"])
         return [f"{v:g} contract{'s' if v != 1 else ''}"]
-    theirs = other["parts"].get(path)
     said_ = _where_they_part(_in_new_york(text), _in_new_york(theirs)) if theirs and _short(text) == _short(theirs) else ""
     return [ISO_DAY.sub(lambda m: I.day_words(m.group()), said_ or _short(text))]
 
@@ -1031,6 +1053,11 @@ def _base_view(rec: dict) -> dict:
         # a futures record has its own layout (series, entries, intervals; no option trades): the futures module's view of it
         from strata.futures import tools as FT, words as FW
         view = FT.library_view(rec)
+        if I.no_result(rec):
+            # both calculations agree that there was nothing to count: an answer of "none" with its reasons, as for shares and options. The page
+            # called it withheld because "its two calculations did not agree" (V14)
+            page = {**(view.get("futures") or {}), "empty_lead": "Change the dates, the times or the rule, and run it again."}
+            return {**base, **view, "status": "confirmed", "empty": True, "conclusion": _none_counted(rec), "futures": page}
         return {**base, **view, "conclusion": FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})}
     if not I.confirmed(rec) and not I.no_result(rec):
         brief = _withheld_brief(rec)
