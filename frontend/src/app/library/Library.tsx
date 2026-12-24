@@ -39,15 +39,19 @@ function Head({ g, shown }: { g: Group; shown: number }) {
   );
 }
 
-function Row({ e, fresh, ticked, tick, full }: { e: Entry; fresh: boolean; ticked: boolean; tick: ((on: boolean) => void) | null; full: boolean }) {
+/** What was typed for a result that stands alone, when its own title does not already say it. */
+const typed = (g: Group, e: Entry) => { const s = (g.how === "time" ? "" : g.title || "").trim(); return s && s !== (e.title || "").trim() ? s : null; };
+
+function Row({ e, asked, twin, fresh, ticked, tick, full }: { e: Entry; asked?: string | null; twin: boolean; fresh: boolean; ticked: boolean; tick: ((on: boolean) => void) | null; full: boolean }) {
   const old = staleOf(e.stale), sim = isSimulatedSymbol(e.symbol);
   const line = e.status === "withheld" ? "Withheld: its two calculations did not agree, so no figures are shown." : e.figure || e.headline;
   return (
     <div className="lib-row" data-testid="entry" data-kind={e.kind} data-fresh={fresh || undefined}>
       {tick ? <input type="checkbox" checked={ticked} disabled={!ticked && full} onChange={(x) => tick(x.target.checked)} aria-label={`Compare: ${e.title}`} title={!ticked && full ? "Twelve is the most that fit side by side" : "Tick two or more to compare them"} data-testid="compare-check" /> : <span />}
       <Link to={e.href} className="lib-what">
+        {asked && <span className="lib-asked" data-testid="entry-asked">{asked}</span>}
         <b>{e.title || "(no question recorded)"}</b>
-        {e.subtitle && <em data-testid="entry-subtitle">{e.subtitle}</em>}
+        {twin && e.subtitle && <em data-testid="entry-subtitle">{e.subtitle}</em>}
         {line && <span className="lib-line">{line}</span>}
         {sim && <span className="lib-mark" data-testid="entry-simulated">Simulated market ({e.symbol}), not history</span>}
         {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
@@ -90,6 +94,8 @@ export default function Library() {
     const of = new Map((entries.data?.groups ?? []).map((g) => [g.id, g]));
     return [...by].map(([id, es]) => ({ id, g: of.get(id), es }));
   }, [list, entries.data]);
+  // what tells two entries of the same title apart is said only where there are two
+  const named = useMemo(() => { const n = new Map<string, number>(); for (const e of all) n.set(e.title, (n.get(e.title) ?? 0) + 1); return n; }, [all]);
   const find = useRef<HTMLInputElement>(null), came = useNavigationType();
   useEffect(() => { if (came === "PUSH") find.current?.focus({ preventScroll: true }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- on arriving only; Back keeps its place
 
@@ -143,16 +149,17 @@ export default function Library() {
           </div>
         ) : (
           <div className="lib-list" aria-busy={entries.isPlaceholderData || undefined}>
-            {groups.map(({ id, g, es }) => (
-              <section key={id} data-testid="library-group">
-                {g && <Head g={g} shown={es.length} />}
+            {groups.map(({ id, g, es }) => {
+              const alone = !!g && g.count === 1 && es.length === 1;   // one answer needs no heading that says the same again
+              return <section key={id} data-testid="library-group" data-alone={alone || undefined}>
+                {g && !alone && <Head g={g} shown={es.length} />}
                 {es.map((e) => {
                   const rid = refId(e.ref);
-                  return <Row key={e.ref} e={e} fresh={fresh.has(e.ref)} full={picked.length >= MOST} ticked={picked.includes(rid)}
+                  return <Row key={e.ref} e={e} asked={alone ? typed(g, e) : null} twin={(named.get(e.title) ?? 0) > 1} fresh={fresh.has(e.ref)} full={picked.length >= MOST} ticked={picked.includes(rid)}
                     tick={comparable(e) ? (on) => pick(on ? [...picked.filter((x) => x !== rid), rid] : picked.filter((x) => x !== rid)) : null} />;
                 })}
-              </section>
-            ))}
+              </section>;
+            })}
           </div>
         )}
       {asked && entries.isSuccess && <p className="find-none"><Link to={`/discover?q=${encodeURIComponent(asked)}`} data-testid="search-lab">Look for “{asked}” in what the lab tried</Link></p>}

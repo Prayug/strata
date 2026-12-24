@@ -39,7 +39,7 @@ function Capabilities() {
           <tbody>
             {(cur.capabilities || []).map((c: any) => (
               <tr key={c.id} data-capability={c.id} data-ready={c.ready ? "yes" : "no"}>
-                <td><div className="w-[330px] whitespace-normal"><div className="font-medium">{c.title}</div><div className="mt-0.5 text-xs dim">{c.answers}</div>
+                <td><div className="w-[290px] whitespace-normal"><div className="font-medium">{c.title}</div><div className="mt-0.5 text-xs dim">{c.answers}</div>
                   {c.partial_sessions > 0 && <div className="mt-1 text-xs text-warn">{c.partial_sessions} partial session{c.partial_sessions === 1 ? "" : "s"} ({(c.partial_sample || []).join(", ")}): {c.partial_note}</div>}
                 </div></td>
                 <td><span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", c.ready ? "text-up" : "text-down")}>{c.ready ? <Check className="size-3.5" strokeWidth={3} /> : <X className="size-3.5" strokeWidth={3} />}{c.ready ? "yes" : "no"}</span></td>
@@ -53,8 +53,8 @@ function Capabilities() {
                       return <Tip key={y} content={`${y}: ${n.toLocaleString()} session${n === 1 ? "" : "s"}`}><div className={cn("w-[7px] rounded-[1px]", n ? CAP_TONE[c.id] : "bg-bg-3")} style={{ height: n ? Math.max(3, Math.min(22, (n / 252) * 22)) : 2 }} /></Tip>;
                     })}
                   </div>
-                  {c.by_resolution && <div className="mt-1 text-xs dim">{Object.entries(c.by_resolution).map(([k, v]: any) => `${v.toLocaleString()} at ${k}`).join(" · ")}</div>}
-                  {!c.by_resolution && c.detail && <div className="mt-1 text-xs dim">{c.detail}</div>}
+                  {c.by_resolution && <div className="mt-1 whitespace-normal text-xs dim">{Object.entries(c.by_resolution).map(([k, v]: any) => `${v.toLocaleString()} at ${k}`).join(" · ")}</div>}
+                  {!c.by_resolution && c.detail && <div className="mt-1 min-w-[150px] whitespace-normal text-xs dim">{c.detail}</div>}
                 </td>
               </tr>
             ))}

@@ -23,7 +23,32 @@ def _remove_upload(path: str | None) -> None:
         pass
 
 
+AWAY = "Strata's data folder went away while this was running. Run it again."
+
+
+def data_folder_back(jobs) -> None:
+    """The data folder went away under the running server and is there again (strata.core.instance): it is brought up to date as at
+    a start, and what ended meanwhile, which could not be written down then, is recorded."""
+    from strata.data.catalog import invalidate
+    from strata.data.store import MarketStore
+    db.init_db()
+    invalidate(MarketStore())
+    with jobs.lock:
+        here = {*jobs.running, *jobs.cancelling, *(rid for rid, *_ in jobs.pending)}
+        ended = [rid for rid, s in jobs.state.items() if s.get("status") in ("queued", "running") and rid not in here]
+    for rid in ended:
+        row = db.get_run(rid) or {}
+        if row.get("status") in ("queued", "running"):
+            jobs._closed(rid, AWAY)
+        else:  # it had recorded its end; only its last word to the server was lost
+            jobs.state[rid] = {**jobs.state[rid], "status": row.get("status") or "error", "message": row.get("message") or ""}
+        jobs._publish(rid)
+
+
 def execute(rid: str, kind: str, payload: dict, progress, should_cancel) -> dict:
+    from strata.core import offline as OFF
+    if kind in OFF.JOBS or (kind == "nl_eval" and payload.get("llm")):
+        OFF.refuse(OFF.JOBS.get(kind, OFF.MODEL_EVALUATION))  # offline mode: before anything is read, least of all a key
     if kind == "backtest":
         from strata.engine.engine import run_backtest
         from strata.engine.models import BacktestConfig

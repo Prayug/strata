@@ -21,6 +21,8 @@ struct Health {
     let pid: pid_t
     let started: String
     let standby: [String: Any]?
+    let home: String    // the folder whose code it runs ("" from an engine before Strata 14)
+    let desktop: Bool   // an application started it, not a terminal
 
     var startedEpoch: Double? { ISO8601DateFormatter().date(from: started)?.timeIntervalSince1970 }
 }
@@ -34,11 +36,22 @@ struct Record: Codable {
     var exe: String?   // the program the engine runs (the Python itself): what it left behind runs the same one
 }
 
+/// What the view over the page offers besides Try Again, the logs and Quit. (The name is the button's.)
+enum Offer: String {
+    case finish      // finish an update that was cut off
+    case setup       // set up what Strata runs on, in Terminal
+    case setupAnew   // the same, after the one that is there and does not work was put aside
+    case data        // choose the data folder
+    case usual       // back to the usual data folder
+    case empty       // start with an empty library
+    case locate      // the copy of Strata is in another folder
+}
+
 enum Phase: Equatable {
-    case working(String, String)                     // title, detail: a spinner
-    case running                                     // the page can be shown
-    case failed(String, String, canLocate: Bool)     // title, detail: buttons
-    case slow(String, String)                        // an engine that has been starting for minutes: buttons, and it is still waited for
+    case working(String, String, offers: [Offer] = [])   // title, detail: a spinner (with offers: buttons at once)
+    case running                                         // the page can be shown
+    case failed(String, String, offers: [Offer])         // title, detail: buttons
+    case slow(String, String)                            // an engine that has been starting for minutes: buttons, and it is still waited for
 }
 
 /// What the main thread knows about the engine.
@@ -209,12 +222,15 @@ final class Engine {
 
     func describe() -> [String] {
         let s = shown
-        var out = ["application \(Config.version) (\(Config.build)), sources \(Config.sourceStamp.isEmpty ? "unknown" : Config.sourceStamp)"]
+        var out = ["application \(Config.appName) \(Config.version) (\(Config.build)), "
+                   + (Config.carried == nil ? "sources \(Config.sourceStamp.isEmpty ? "unknown" : Config.sourceStamp)"
+                      : "carries \(Config.string("StrataCommit") ?? "code of no commit"), \(Config.string("StrataCodeStamp") ?? "")")]
+        if let chosen = Config.dataFolder { out.append("data folder chosen in the menu: \(Config.tilde(chosen))") }
         switch s.phase {
         case .running:
             out.append("engine \(s.version): running on port \(s.port), process \(s.pid), "
                        + (s.owned ? "started by this application" : "started outside this application") + ", since \(s.started)")
-        case .working(let t, let d): out.append("engine: \(t) \(d)")
+        case .working(let t, let d, _): out.append("engine: \(t) \(d)")
         case .failed(let t, let d, _): out.append("engine: FAILED. \(t). \(d.replacingOccurrences(of: "\n", with: " | "))")
         case .slow(let t, let d): out.append("engine: NOT ANSWERING YET. \(t). \(d.replacingOccurrences(of: "\n", with: " | "))")
         }
@@ -323,7 +339,8 @@ final class Engine {
         guard let r = Engine.request("GET", port: port, path: "/api/health", timeout: timeout), r.status == 200, r.json["ok"] as? Bool == true,
               let dir = r.json["data_dir"] as? String else { return nil }
         return Health(version: r.json["engine_version"] as? String ?? "", dataDir: dir, pid: pid_t(r.json["pid"] as? Int ?? 0),
-                      started: r.json["started"] as? String ?? "", standby: r.json["standby"] as? [String: Any])
+                      started: r.json["started"] as? String ?? "", standby: r.json["standby"] as? [String: Any],
+                      home: r.json["home"] as? String ?? "", desktop: r.json["desktop"] as? Bool == true)
     }
 
     // MARK: finding or starting the engine
@@ -339,18 +356,28 @@ final class Engine {
         let running: [Running]
         let codeChanged: Double
         let updating: Bool      // an update of this copy is running (here or in a terminal)
+        let unfinished: String  // why its code cannot be run as it stands: an update that was cut off, packages that are missing
     }
 
+    private var whereState = ""   // what kind of answer the last one was ("data_missing", "data_unknown"): the work queue's own
+
     private func whereNow() -> Outcome<Where> {
+        whereState = ""
         switch Helper.run(["where"], seconds: 45) {
         case .failure(let why): return .failure(why)
         case .success(let r):
+            whereState = r.json["state"] as? String ?? ""
+            if r.json["new_library"] as? Bool == true, let dir = r.json["data_dir"] as? String, Config.opened.contains(dir) {
+                whereState = "data_unknown"  // the helper sees no trace of a library there, and this application has shown one
+                return .failure(r.json["question"] as? String ?? "Strata's data folder \(Config.tilde(dir)) is not there.")
+            }
             guard r.json["ok"] as? Bool == true, let dir = r.json["data_dir"] as? String else {
                 return .failure(r.json["error"] as? String ?? "The engine's code did not say where its data folder is.")
             }
             let running = (r.json["running"] as? [[String: Any]] ?? []).map { Running(pid: pid_t($0["pid"] as? Int ?? 0), port: $0["port"] as? Int) }
             return .success(Where(dataDir: dir, home: r.json["home"] as? String ?? "", running: running,
-                                  codeChanged: r.json["code_changed"] as? Double ?? 0, updating: r.json["updating"] as? Bool == true))
+                                  codeChanged: r.json["code_changed"] as? Double ?? 0, updating: r.json["updating"] as? Bool == true,
+                                  unfinished: r.json["unfinished"] as? String ?? ""))
         }
     }
 
@@ -408,7 +435,7 @@ final class Engine {
         case running
         case again(skip: Int?)
         case asked              // its owner asked for a new start while it was starting: it was stopped
-        case failed(String, String)
+        case failed(String, String, [Offer])
         case quit
     }
 
@@ -419,7 +446,11 @@ final class Engine {
         if isQuitting { return }
         Log.say("bringing Strata up (\(why))")
         if let p = Config.checkoutProblem() {
-            fail(p.title, p.detail, canLocate: true)
+            fail(p.title, p.detail, p.offers)
+            return
+        }
+        if let why = Config.placeCode() {
+            fail("\(Config.appName) could not be made ready", "The Strata it carries could not be copied to \(Config.tilde(Config.codeDir)): \(why)")
             return
         }
         phase(.working("Starting Strata…", ""))
@@ -432,26 +463,33 @@ final class Engine {
             switch whereNow() {
             case .failure(let why):
                 if isQuitting { return }
-                if why.hasPrefix("Strata's data folder ") {
-                    // a folder named in .env that is not there (a disk not connected): nothing is started or created (macos-app-4)
-                    fail("Strata's data folder is not there", why)
+                if whereState == "data_missing" {
+                    // a folder named in .env or chosen in the menu that is not there (a disk not connected): nothing is started or created (macos-app-4)
+                    fail("Strata's data folder is not there", why, dataOffers)
+                } else if whereState == "data_unknown" {
+                    // the usual folder is not there, and there was a library in it before, or that cannot be told: its owner decides (V14)
+                    fail("Where is your Strata library?", why, [.data, .empty])
+                } else if why.contains("No module named"), !why.contains("No module named strata"), !why.contains("No module named 'strata") {
+                    fail("Strata's Python environment is not complete", "Something Strata runs on is missing in \(Config.tilde(Config.checkout))/backend/.venv. \(Config.setupAdvice(anew: false))\n\n\(why)", [.setup])
                 } else if why.contains("No module named") {
                     fail("Strata's Python environment does not find Strata",
                          "The Python environment in \(Config.tilde(Config.checkout))/backend/.venv cannot load Strata's code. That happens when the folder was "
-                         + "moved or renamed after it was set up. Run scripts/setup.sh in that folder once (the one step that needs a terminal), "
-                         + "or choose Locate if Strata is in another folder.\n\n\(why)", canLocate: true)
+                         + "moved or renamed after it was set up. \(Config.setupAdvice(anew: true)) If Strata is in another folder, choose Locate.\n\n\(why)", [.setupAnew, .locate])
+                } else if why.contains("could not be started (") || why.contains("Library not loaded") {
+                    fail("Strata's Python environment does not work on this Mac", "The Python in \(Config.tilde(Config.checkout))/backend/.venv cannot be run. "
+                         + "\(Config.setupAdvice(anew: true))\n\n\(why)", [.setupAnew])
                 } else {
                     fail("Strata could not be started", "Its engine could not be asked where its data is. \(why)")
                 }
                 return
             case .success(let x): w = x
             }
-            if !w.home.isEmpty, !sameFolder(w.home, Config.checkout) {
+            if !w.home.isEmpty, !sameFolder(w.home, Config.codeRoot) {
                 // the environment was made for another folder (this one is a copy of it, or was moved): starting it would run that other copy
                 fail("Strata's Python environment belongs to another folder",
                      "The Python environment in \(Config.tilde(Config.checkout))/backend/.venv runs the copy of Strata in \(Config.tilde(w.home)), not the one in "
-                     + "this folder. That happens when a folder is copied or moved after it was set up. Run scripts/setup.sh in this folder once "
-                     + "(the one step that needs a terminal), or choose Locate and point to the folder the environment belongs to.", canLocate: true)
+                     + "this folder. That happens when a folder is copied or moved after it was set up. \(Config.setupAdvice(anew: true)) Or choose Locate and "
+                     + "point to the folder the environment belongs to.", [.setupAnew, .locate])
                 return
             }
             if w.updating {
@@ -604,7 +642,18 @@ final class Engine {
             }
 
             // nobody holds the data folder: start the engine
+            if !w.unfinished.isEmpty {  // an engine that runs was never kept from it, but none is started on code that is not whole
+                if Config.carried == nil {
+                    fail("Strata is not completely installed", "\(w.unfinished) Finish the Update installs what is missing: it takes about a minute and needs the internet. "
+                         + "Your data is not touched.", [.finish])
+                } else {
+                    fail("Strata's Python environment is not complete", "\(w.unfinished) \(Config.setupAdvice(anew: false))", [.setup])
+                }
+                return
+            }
+            if !firstBackup() { return }
             cleanLeftovers()
+            Config.clearOldCode()
             prepareInterface()
             if isQuitting { return }
             guard let p = Config.ports.first(where: { !skip.contains($0) && Proc.portIsFree($0) }) else {
@@ -618,12 +667,51 @@ final class Engine {
             case .asked:
                 round -= 1  // its owner asked for a new start: not a failed attempt
                 phase(.working("Starting Strata…", ""))
-            case .failed(let title, let detail):
-                fail(title, detail)
+            case .failed(let title, let detail, let offers):
+                fail(title, detail, offers)
                 return
             }
         }
         fail("Strata could not be started", "Starting was tried several times and each time something else took its place. The diagnostic log has the steps.")
+    }
+
+    /// An application that carries a newer Strata makes one copy of the library before that Strata first opens it, so that the
+    /// library as the installed one left it can be put back. Never again for the same library. False: it could not be made,
+    /// and nothing is started.
+    private func firstBackup() -> Bool {
+        guard Config.carried != nil, Config.firstBackups[dataDir] == nil else { return true }
+        phase(.working("Making a copy of your library…", "\(Config.appName) opens this library for the first time. It first copies your research, without the market files, "
+                       + "so that you can go back. This happens once."))
+        var why = ""
+        switch Helper.run(["first-backup", "--into", Config.backupDir], seconds: 7200) {
+        case .success(let r):
+            if r.json["ok"] as? Bool == true {
+                let path = r.json["backup"] as? String ?? ""
+                Log.say(path.isEmpty ? "there was nothing to copy before the first opening of \(dataDir)" : "a copy of the library in \(dataDir), as it was before its first opening here, is in \(path)")
+                phase(.working("Starting Strata…", ""))
+                return true
+            }
+            why = r.json["error"] as? String ?? ""
+        case .failure(let w): why = w
+        }
+        if !isQuitting {
+            fail("\(Config.appName) has not opened your library", "Before it opens a library for the first time it makes a copy of it in \(Config.tilde(Config.backupDir)), and that did not work: \(why) "
+                 + "Your library was not changed.")
+        }
+        return false
+    }
+
+    private var dataOffers: [Offer] { Config.dataFolder == nil ? [.data] : [.data, .usual] }
+
+    /// Whose engine answers, when it does not run the code this application runs: a sentence's subject, or nil. One before
+    /// Strata 14 does not say which code it runs: the usual application takes it for its own copy's, as before, and one that
+    /// carries its code knows that it is not.
+    private func otherCopy(_ h: Health) -> String? {
+        if h.home.isEmpty { return Config.carried == nil ? nil : "The installed Strata" }
+        if sameFolder(h.home, Config.codeRoot) || h.home.hasPrefix(Config.codeDir + "/") { return nil }
+        let carrier = h.home.components(separatedBy: "/Library/Application Support/")  // the code an application carries runs from its support folder: it goes by that name
+        if carrier.count == 2, let at = carrier[1].range(of: "/Code/") { return String(carrier[1][..<at.lowerBound]) }
+        return "The Strata in \(Config.tilde(h.home))"
     }
 
     /// Use an engine that answers. True when it is being used; false when it was this application's own engine running
@@ -640,12 +728,22 @@ final class Engine {
             stopOwnedNow(budget: 25)
             stopping = false
         }
+        if !mine, let other = otherCopy(h) {
+            // the engine of another copy is neither used (its pages and calculations are not this one's) nor stopped (work may be running in it)
+            Log.say("process \(h.pid) on port \(p) is the engine of another copy of Strata (\(h.home.isEmpty ? "one before 14" : h.home), engine \(h.version)): it is not used and not stopped")
+            fail("Another Strata is open",
+                 "\(other) (engine \(h.version)) is using your data folder \(Config.tilde(dataDir)). Only one Strata can use it at a time, so \(Config.appName) has not started and has changed nothing. "
+                 + (h.desktop ? "Open the other one and quit it from its Strata menu: with Quit and Stop Background Collection when that is there, otherwise with Quit Strata."
+                    : "It was started from a terminal: stop it there with Control-C.") + " Then choose Try Again.")
+            return true
+        }
         port = p
         health = h
         owned = mine
         enginePid = h.pid
         everHealthy = true
-        if mine, let started = h.startedEpoch, codeChanged > started + 2, idle(port: p) {
+        let older = !h.home.isEmpty && !sameFolder(h.home, Config.codeRoot)  // started by an earlier build of this application
+        if mine, let started = h.startedEpoch, older || codeChanged > started + 2, idle(port: p) {
             Log.say("the engine (process \(h.pid)) was started before Strata's code was last changed: it is started again")
             phase(.working("Starting Strata…", "Strata's code has changed since its engine was started, so the engine is started again."))
             stopOwnedNow(budget: 25)
@@ -685,7 +783,7 @@ final class Engine {
                                  env: Config.childEnv(port: p), cwd: Config.checkout, output: .appendTo(Config.engineLog))
         let pid: pid_t
         switch started {
-        case .failure(let why): return .failed("Strata's engine could not be started", "\(Config.tilde(Config.python)): \(why)")
+        case .failure(let why): return .failed("Strata's engine could not be started", "\(Config.tilde(Config.python)): \(why). \(Config.setupAdvice(anew: true))", [.setupAnew])
         case .success(let s): pid = s.pid
         }
         _ = takeExit(pid)  // what an earlier process with this number left behind is not this one's end
@@ -717,8 +815,13 @@ final class Engine {
                 if isQuitting { return .quit }
                 if code == 4 || text.contains("NOT STARTED.") { return .again(skip: nil) }  // another server took the data folder first: use that one
                 if text.lowercased().contains("address already in use") { return .again(skip: p) }
-                return .failed("Strata's engine stopped while it was starting",
-                               "It ended with code \(code). The last lines it wrote:\n\n" + tail.suffix(8).map(Scrub.clean).joined(separator: "\n"))
+                let last = tail.suffix(8).map(Scrub.clean).joined(separator: "\n")
+                if text.contains("ModuleNotFoundError: ") || text.contains("ImportError: ") {
+                    // a part that is there and cannot be loaded (made for another kind of Mac, or for a Python that has changed) is not put right by adding to it
+                    let bad = text.contains("dlopen(") || text.contains("Library not loaded")
+                    return .failed("Strata's Python environment does not work", "Something Strata runs on is missing there or does not fit. \(Config.setupAdvice(anew: bad))\n\n" + last, [bad ? .setupAnew : .setup])
+                }
+                return .failed("Strata's engine stopped while it was starting", "It ended with code \(code). The last lines it wrote:\n\n" + last, [])
             }
             if isQuitting { return .quit }
             if askedAgain() {
@@ -771,8 +874,10 @@ final class Engine {
         if let s = health?.standby {
             let starting = s["starting"] as? Bool == true
             let msg = s["message"] as? String ?? "Another copy of Strata holds the data folder."
-            phase(.working(starting ? "Starting Strata…" : "Waiting for Strata's data folder…", msg))
+            // a folder that went away while the engine runs (V14) is waited for, and its owner can choose another one meanwhile
+            phase(.working(starting ? "Starting Strata…" : "Waiting for Strata's data folder…", msg, offers: s["gone"] as? Bool == true ? dataOffers : []))
         } else {
+            if !Config.opened.contains(dataDir) { Config.opened.append(dataDir) }
             phase(.running)
         }
     }
@@ -877,6 +982,8 @@ final class Engine {
         if let h = got, sameFolder(h.dataDir, dataDir) {
             if h.pid == enginePid {
                 good = Proc.alive(enginePid)
+            } else if otherCopy(h) != nil {
+                good = false  // another copy of Strata took the port and the folder: its pages are not shown here (adopt says so)
             } else if let b = believed(port, h) {
                 good = b
             } else {
@@ -945,9 +1052,11 @@ final class Engine {
     private func lookAtCode(_ pid: pid_t) {
         guard let r = Engine.request("GET", port: port, path: "/api/desktop", timeout: 3), r.status == 200,
               let code = r.json["code"] as? [String: Any] else { return }  // an older engine says nothing about it
-        let changed = code["changed"] as? Bool == true
+        let older = owned && health.map { !$0.home.isEmpty && !sameFolder($0.home, Config.codeRoot) } == true  // it was working when a newer build of the application was opened
+        let changed = older || code["changed"] as? Bool == true
         let text: String? = changed
-            ? (owned ? (code["sentence"] as? String ?? "Strata's files changed after it started: restart Strata to use them.")
+            ? (older ? "This application is newer than the engine that was still working when it was opened: restart Strata to use the new one."
+                     : owned ? (code["sentence"] as? String ?? "Strata's files changed after it started: restart Strata to use them.")
                      : "Strata's files changed after its engine was started from a terminal: restart it there to use them.")
             : nil
         if text != codeNotice {
@@ -1099,9 +1208,9 @@ final class Engine {
         onChange?(shown)
     }
 
-    private func fail(_ title: String, _ detail: String, canLocate: Bool = false) {
+    private func fail(_ title: String, _ detail: String, _ offers: [Offer] = []) {
         Log.say("FAILED: \(title). \(detail.replacingOccurrences(of: "\n", with: " | "))")
-        phase(.failed(title, detail, canLocate: canLocate))
+        phase(.failed(title, detail, offers: offers))
     }
 
     private func setNotice(_ text: String?) {

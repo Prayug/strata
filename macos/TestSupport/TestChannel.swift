@@ -83,7 +83,7 @@ enum TestChannel {
         var phase = "running", title = "", detail = ""
         switch s.phase {
         case .running: break
-        case .working(let t, let d): (phase, title, detail) = ("working", t, d)
+        case .working(let t, let d, _): (phase, title, detail) = ("working", t, d)
         case .failed(let t, let d, _): (phase, title, detail) = ("failed", t, d)
         case .slow(let t, let d): (phase, title, detail) = ("slow", t, d)
         }
@@ -164,6 +164,7 @@ enum TestChannel {
                 "reload": #selector(AppDelegate.reloadPage(_:)), "zoom_in": #selector(AppDelegate.zoomIn(_:)), "zoom_reset": #selector(AppDelegate.zoomReset(_:)),
                 "browser": #selector(AppDelegate.openInBrowser(_:)), "about": #selector(AppDelegate.about(_:)),
                 "back": #selector(AppDelegate.goBack(_:)), "forward": #selector(AppDelegate.goForward(_:)),
+                "choose_data": #selector(AppDelegate.chooseDataFolder(_:)), "usual_data": #selector(AppDelegate.useUsualDataFolder(_:)),
             ]
             guard let sel = actions[text] else { done(["error": "no such menu item"]); return }
             let item = NSMenuItem(title: text, action: sel, keyEquivalent: "")

@@ -61,7 +61,7 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
 
       <section data-testid="review-skipping">
         <h2>Did skipping help?</h2>
-        <p>{k.lead} {k.second}</p>
+        <p>{[k.lead, k.second].filter(Boolean).join(" ")}</p>
         {k.limits && k.skipped > 0 && <p className="note">{k.limits}</p>}
         {k.skipped > 0 && (
           <table className="prac-sums four">

@@ -154,6 +154,9 @@ def ai_evaluation():
 @router.post("/api/ai/evaluation")
 def ai_evaluation_run(llm: bool = False):
     """Run the 150-sentence interpretation evaluation. With llm=true the configured language model reads the sentences (refused, not faked, when none is configured)."""
+    if llm:
+        from strata.core import offline
+        offline.refuse(offline.MODEL_EVALUATION)
     rid = db.create_run("nl_eval", "Interpretation evaluation" + (" (language model)" if llm else ""), {"llm": llm})
     _jobs().submit(rid, "nl_eval", {"llm": llm})
     return {"run_id": rid}

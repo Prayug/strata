@@ -91,11 +91,13 @@ final class Overlay: NSView {
         lines.isSelectable = true
         buttons.orientation = .horizontal
         buttons.spacing = 10
-        for (name, label) in [("retry", retryTitle), ("locate", "Locate…"), ("logs", "View Logs"), ("copy", "Copy Diagnostics"), ("quit", "Quit")] {
+        let offers: [(Offer, String)] = [(.finish, "Finish the Update"), (.setup, "Set It Up in Terminal"), (.setupAnew, "Set It Up in Terminal"), (.data, "Choose Data Folder…"), (.usual, "Use the Usual Data Folder"),
+                                         (.empty, "Start with an Empty Library")]
+        for (name, label) in offers.map({ ($0.0.rawValue, $0.1) })
+            + [("retry", retryTitle), (Offer.locate.rawValue, "Locate…"), ("logs", "View Logs"), ("copy", "Copy Diagnostics"), ("quit", "Quit")] {
             let b = NSButton(title: label, target: self, action: #selector(pressed(_:)))
             b.bezelStyle = .rounded
             b.identifier = NSUserInterfaceItemIdentifier(name)
-            if name == "retry" { b.keyEquivalent = "\r" }
             buttons.addArrangedSubview(b)
         }
         let stack = NSStackView(views: [icon, title, spinner, detail, lines, buttons])
@@ -148,22 +150,37 @@ final class Overlay: NSView {
         isHidden = false
     }
 
+    /// Shows these buttons and no others. Return presses the one that is the way on: what is missing is put in place, or
+    /// Strata tries again. It never presses one that decides where the library is.
+    private func show(buttons names: [String]) {
+        let first = names.first { [Offer.finish, .setup, .setupAnew].map { $0.rawValue }.contains($0) || $0 == "retry" }
+        for case let b as NSButton in buttons.arrangedSubviews {
+            let name = b.identifier?.rawValue ?? ""
+            b.isHidden = !names.contains(name)
+            b.keyEquivalent = name == first ? "\r" : ""
+        }
+        buttons.isHidden = false
+    }
+
     private var workingTimer: Timer?
+    private static let always = ["logs", "copy", "quit"]
 
     /// A wait that goes on for a minute gets the buttons that need no engine (the logs, the diagnostics, Quit): its
-    /// owner is not left with a spinner and nothing to press.
-    func showWorking(_ t: String, _ d: String) {
+    /// owner is not left with a spinner and nothing to press. A wait that comes with offers gets its buttons at once.
+    func showWorking(_ t: String, _ d: String, offers: [Offer] = []) {
         set(t, d)
         spinner.isHidden = false
         spinner.startAnimation(nil)
+        if !offers.isEmpty {
+            endWorking()
+            show(buttons: offers.map { $0.rawValue } + Overlay.always)
+            return
+        }
         if workingTimer != nil { return }  // the wait goes on: the buttons stay as they are, or come when the minute is over
         buttons.isHidden = true
         let timer = Timer(timeInterval: Config.time("working_buttons", 60), repeats: false) { [weak self] _ in
             guard let self = self, self.workingTimer != nil, !self.isHidden else { return }
-            for b in self.buttons.arrangedSubviews {
-                b.isHidden = !["logs", "copy", "quit"].contains(b.identifier?.rawValue ?? "")
-            }
-            self.buttons.isHidden = false
+            self.show(buttons: Overlay.always)
         }
         RunLoop.main.add(timer, forMode: .common)
         workingTimer = timer
@@ -174,17 +191,14 @@ final class Overlay: NSView {
         workingTimer = nil
     }
 
-    /// `retry`: what the first button says (it is the one Return presses).
-    func showFailed(_ t: String, _ d: String, canLocate: Bool, retry: String? = nil) {
+    /// `retry`: what the button that tries again says.
+    func showFailed(_ t: String, _ d: String, offers: [Offer] = [], retry: String? = nil) {
         endWorking()
         set(t, d)
         spinner.stopAnimation(nil)
         spinner.isHidden = true
-        buttons.isHidden = false
-        for b in buttons.arrangedSubviews {
-            b.isHidden = b.identifier?.rawValue == "locate" && !canLocate
-            if b.identifier?.rawValue == "retry" { (b as? NSButton)?.title = retry ?? retryTitle }
-        }
+        show(buttons: offers.map { $0.rawValue } + ["retry"] + Overlay.always)
+        for case let b as NSButton in buttons.arrangedSubviews where b.identifier?.rawValue == "retry" { b.title = retry ?? retryTitle }
         window?.makeFirstResponder(self)
     }
 
@@ -287,7 +301,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         web = WKWebView(frame: .zero, configuration: conf)
         super.init()
 
-        window.title = "Strata"
+        window.title = Config.appName
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 900, height: 600)
         window.appearance = NSAppearance(named: .darkAqua)
@@ -353,12 +367,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         shown = s
         banner.show(s.notice, offerRestart: s.codeChanged && s.owned)
         switch s.phase {
-        case .working(let t, let d):
-            overlay.showWorking(t, d)
-        case .failed(let t, let d, let canLocate):
-            overlay.showFailed(t, d, canLocate: canLocate)
+        case .working(let t, let d, let offers):
+            overlay.showWorking(t, d, offers: offers)
+        case .failed(let t, let d, let offers):
+            overlay.showFailed(t, d, offers: offers)
         case .slow(let t, let d):
-            overlay.showFailed(t, d, canLocate: false, retry: "Start Again")
+            overlay.showFailed(t, d, retry: "Start Again")
         case .running:
             if s.generation != loadedGeneration {
                 loadedGeneration = s.generation
@@ -603,7 +617,7 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
                 if generation == self.loadedGeneration && !self.pageReady && self.shown.phase == .running { self.loadPage() }
             }
         } else {
-            overlay.showFailed("Strata's page could not be loaded", "The engine is running, but its page did not load. \(e.localizedDescription)", canLocate: false)
+            overlay.showFailed("Strata's page could not be loaded", "The engine is running, but its page did not load. \(e.localizedDescription)")
         }
     }
 

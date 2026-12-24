@@ -448,9 +448,9 @@ def _expand(r: list) -> list[str]:
 def execute_action(store: MarketStore, action: dict, progress=None, should_cancel=None) -> dict:
     """Run one acquisition. Only free (or free-key) sources are ever executed here."""
     src = S.get_source(action["source"], store)
-    import os
-    if os.environ.get("STRATA_OFFLINE", "") in ("1", "true", "yes"):
-        raise S.SourceError("offline mode: automatic downloads are turned off (STRATA_OFFLINE)")
+    from strata.core import offline
+    if offline.offline():
+        raise S.SourceError(offline.sentence("the download"))
     if src.tier not in ("free", "free_key"):
         raise S.SourceError(f"{src.label} is a paid provider and is never called automatically")
     ok, msg = src.available()

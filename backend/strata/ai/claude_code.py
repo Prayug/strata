@@ -419,8 +419,12 @@ def write_mcp_config(data_dir: Path, sid: str) -> Path:
     cfg = {"mcpServers": {"strata": {"type": "stdio", "command": sys.executable,
                                      "args": ["-m", "strata.mcp_server", "--data-dir", str(data_dir), "--conversation", sid,
                                               "--owner-pid", str(os.getpid())]}}}
-    if os.environ.get("STRATA_ENGINE_CODE"):  # V13 (macos-app-1): the tool server compares its code with the engine's (strata.desktop.code_check)
-        cfg["mcpServers"]["strata"]["env"] = {"STRATA_ENGINE_CODE": os.environ["STRATA_ENGINE_CODE"]}
+    # V13 (macos-app-1): the tool server compares its code with the engine's (strata.desktop.code_check). V14: an application that
+    # carries its own code says where that is, or the server would load the installed copy's
+    names = ("STRATA_ENGINE_CODE",) + (("STRATA_HOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE") if os.environ.get("STRATA_HOME") else ())
+    env = {k: os.environ[k] for k in names if os.environ.get(k)}
+    if env:
+        cfg["mcpServers"]["strata"]["env"] = env
     p = work / f"strata-mcp-{sid}.json"
     tmp = work / f".strata-mcp-{sid}.{uuid.uuid4().hex[:8]}.tmp"
     tmp.write_text(json.dumps(cfg, indent=2))

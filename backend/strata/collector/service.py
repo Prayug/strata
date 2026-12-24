@@ -170,7 +170,7 @@ def listing_universe(cfg: dict) -> tuple[float, int]:
     return float(o["strike_pct"]), max([int(x) for x in o["dte"]] or [0])
 
 
-def listed_contracts(store: MarketStore, src, sym: str, sessions: list[date], cfg: dict) -> tuple[dict[date, list], dict]:
+def listed_contracts(store: MarketStore, src, sym: str, sessions: list[date], cfg: dict, line: "Line | None" = None) -> tuple[dict[date, list], dict]:
     """For a provider with a contract listing: every LISTED contract within `strike_pct` of the previous close that expires
     within the largest configured number of days. It is the same selection as `strata download ... option_trades --band N
     --max-dte M` (one function serves both), so a collected session is indistinguishable from a downloaded one.
@@ -186,16 +186,24 @@ def listed_contracts(store: MarketStore, src, sym: str, sessions: list[date], cf
     daily = store.read_daily(sym)
     known = set(daily["date"].to_list()) if not daily.is_empty() else set()
     failed = info["failed"]  # keyed by the session's ISO date: the report is stored as JSON
+    silent = ""
     with S._client() as client:
         for d in sessions:
             prev = cal.next_trading_day(d, -1)
             if prev not in known:
                 failed[d.isoformat()] = f"the close of {prev} is not stored, so the strike range of {d} cannot be chosen without guessing"
                 continue
+            if silent:
+                failed[d.isoformat()] = silent
+                continue
             try:
                 cs = [c for c in src.bulk_contracts(client, sym, d, band, max_dte) if c.right in rights]
             except S.SourceError as e:
+                if line is not None:
+                    line.check(e)
                 failed[d.isoformat()] = f"the contract listing failed ({str(e)[:140]})"
+                if isinstance(e, S.Unreachable):
+                    silent = failed[d.isoformat()]  # nobody there: the other sessions are not asked for in turn
                 continue
             if not cs:
                 failed[d.isoformat()] = "the contract listing returned nothing for this session"
@@ -292,6 +300,66 @@ def due_sessions(symbol: str, now: datetime | None = None) -> list[date]:
 
 
 # ----------------------------------------------------------------------------- health and integrity
+class Silent(Exception):
+    """A source stopped answering: `everyone` when none of this cycle's sources can be reached (this computer has no
+    connection), else only the one that was asked. Not a SourceError: a download under way goes on after one of those, and
+    would wait for each of its remaining requests in turn."""
+
+    def __init__(self, everyone: bool):
+        super().__init__("nobody answers" if everyone else "it does not answer")
+        self.everyone = everyone
+
+
+class Line:
+    """Whether anybody can be reached, asked when a request got no answer at all (V14: with no internet one cycle made 3,348
+    requests, waited 2.4 hours, and counted a failed attempt against sessions it had not been able to ask for)."""
+    IN_A_ROW = 3  # requests of one source without any answer, each tried several times, while others can be reached
+
+    def __init__(self, sources: list):
+        from strata.data.providers import sources as S
+        self.S, self.at = S, {}
+        for src in sources:
+            address = {"yahoo": S.Yahoo.BASE, "yahoo_options": S.YahooOptions.BASE, "alpaca": S.Alpaca.DATA, "massive": S.Massive.API}.get(getattr(src, "name", ""))
+            if address:
+                self.at.setdefault(address, getattr(src, "label", src.name))
+
+    def gone(self, silent: str = "") -> bool:
+        """No source of this cycle answers. `silent`: an address that has just been asked and did not."""
+        return not any(self.S.reachable(a) for a in self.at if a != silent)
+
+    def check(self, e: Exception) -> None:
+        """After a failed request: when it failed because there is no connection, the cycle ends here."""
+        if isinstance(e, self.S.Unreachable) and self.gone():
+            raise Silent(True) from e
+
+    def watch(self, src) -> None:
+        """The same between the batches of a download."""
+        fetch, silent = getattr(src, "fetch_batch", None), 0
+        if fetch is None:
+            return
+
+        def fetch_batch(*a, **k):
+            nonlocal silent
+            try:
+                got = fetch(*a, **k)
+            except self.S.Unreachable as e:
+                self.check(e)
+                silent += 1
+                if silent >= self.IN_A_ROW:
+                    raise Silent(False) from e
+                raise
+            silent = 0
+            return got
+        src.fetch_batch = fetch_batch
+
+    def sentence(self, begun: bool) -> str:
+        who = list(self.at.values()) or ["the source"]
+        nobody = f"{who[0]} could not" if len(who) == 1 else f"neither {' nor '.join(who)} could" if len(who) == 2 else f"none of {', '.join(who)} could"
+        return (f"The collection stopped, because {nobody} be reached any longer: this computer may have lost its internet connection. What had arrived is kept, "
+                "no session counts as failed, and the next cycle goes on from there." if begun else
+                f"Nothing was collected, because {nobody} be reached: this computer may have no internet connection. No session counts as failed; the next cycle collects them.")
+
+
 def health(src) -> dict:
     """One small request to a provider before it is used. A source without a probe is assumed reachable."""
     fn = getattr(src, "health", None)
@@ -302,7 +370,9 @@ def health(src) -> dict:
         info = fn() or {}
         return {"source": src.name, "ok": True, "seconds": round(time.time() - t0, 2), "detail": info.get("detail", "reachable")}
     except Exception as e:  # noqa: BLE001
-        return {"source": src.name, "ok": False, "seconds": round(time.time() - t0, 2), "detail": f"{type(e).__name__}: {e}"[:200]}
+        from strata.data.providers.sources import Unreachable
+        silent = isinstance(e, Unreachable)
+        return {"source": src.name, "ok": False, "seconds": round(time.time() - t0, 2), "detail": "no answer" if silent else f"{type(e).__name__}: {e}"[:200], "no_answer": silent}
 
 
 def integrity(store: MarketStore, sym: str, provider: str, sessions: list[date]) -> dict:
@@ -395,6 +465,8 @@ def refresh_vol_index(store: MarketStore, syms: list[str], last_done: date, rep:
 
 def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: MarketStore | None = None, today: date | None = None) -> dict:
     """One collection cycle. Returns the report that is also stored in the collection history."""
+    from strata.core import offline
+    offline.refuse(offline.JOBS["collector"])  # before a cycle is recorded: no session has been asked for, so none has failed
     from strata.data.catalog import invalidate
     from strata.data.providers import sources as S
     if not _lock.acquire(blocking=False):
@@ -443,9 +515,18 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
         ysrc = S.get_source("yahoo", store)
         opt_src = next((s for s in S.option_bar_sources(store) if s.name == cfg["options"]["provider"]), None)
         budget = int(cfg["max_requests_per_cycle"])
+        asrc = S.get_source("alpaca", store)
+        minute_bars = "1m" in cfg["bar_resolutions"] and getattr(asrc, "name", "") == "alpaca" and asrc.available()[0]
+        use_options = opt_src is not None and cfg["options"]["enabled"] and opt_src.available()[0]
+        line = Line([ysrc] + ([opt_src] if use_options else []) + ([asrc] if minute_bars else []))
         hy = health(ysrc)
-        ho = health(opt_src) if opt_src is not None and cfg["options"]["enabled"] and opt_src.available()[0] else None
+        if hy.get("no_answer") and line.gone(S.Yahoo.BASE):
+            rep["health"], rep["notes"] = [hy], []
+            raise Silent(True)
+        ho = health(opt_src) if use_options else None
         rep["health"] = [h for h in (hy, ho) if h and h.get("detail") != "no probe"]
+        if use_options:
+            line.watch(opt_src)
         for i, sym in enumerate(syms):
             if should_cancel and should_cancel():
                 raise S.Cancelled()
@@ -464,9 +545,9 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                     one["underlying"][ds] = {k: v for k, v in (r.get("symbols", {}).get(sym) or r).items() if isinstance(v, (int, float, str, list)) and k != "symbol"} if isinstance(r, dict) else {}
                     rep["requests"] += 1 if ds == "daily" else 3
                 except S.SourceError as e:
+                    line.check(e)
                     rep["errors"].append(f"{sym} {ds} bars: {str(e)[:160]}")
-            asrc = S.get_source("alpaca", store)
-            if "1m" in cfg["bar_resolutions"] and getattr(asrc, "name", "") == "alpaca" and asrc.available()[0]:
+            if minute_bars:
                 # the consolidated tape's minute bars, continued from the last stored session (the free feed above keeps a month)
                 try:
                     have_ = store.datasets(sym, "underlying", res="1m", provider="alpaca")
@@ -478,6 +559,7 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                     rep["requests"] += int(r.get("pages") or 0)
                     rep["underlying_bars"] = rep.get("underlying_bars", 0) + int(r.get("bars") or 0)
                 except S.SourceError as e:
+                    line.check(e)
                     rep["errors"].append(f"{sym} 1-minute bars (alpaca): {str(e)[:160]}")
             if not cfg["options"]["enabled"]:
                 continue
@@ -501,7 +583,7 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                 if extra:
                     rep["notes"].append(f"{sym}: {len(extra)} earlier session{'s' if len(extra) != 1 else ''} since the last stored one ({extra[0]} to {extra[-1]}) {'are' if len(extra) != 1 else 'is'} collected too; {opt_src.name} still serves expired contracts.")
                 target = sorted(set(target) | set(behind))
-                wanted, info = listed_contracts(store, opt_src, sym, [d for d in target if a <= d <= b], cfg)
+                wanted, info = listed_contracts(store, opt_src, sym, [d for d in target if a <= d <= b], cfg, line)
                 rep["requests"] += len(wanted) + len(info["failed"])
                 for d, why in info["failed"].items():
                     rep["errors"].append(f"{sym} {d}: {why}; queued for retry")
@@ -562,6 +644,13 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                         rep["errors"].append(f"{sym}: integrity check found {len(chk['problems'])} problem(s): {chk['problems'][0]}")
             except S.Cancelled:
                 raise
+            except Silent as e:
+                if e.everyone:
+                    raise
+                one["options"] = {**info, "error": f"{opt_src.label} stopped answering"}
+                rep["errors"].append(f"{sym} options: {opt_src.label} stopped answering; what had arrived is kept and the sessions are queued for retry")
+                for d in wanted:
+                    enqueue("options", sym, d, opt_src.name, "the source stopped answering", cfg["max_attempts"])
             except S.SourceError as e:
                 one["options"] = {**info, "error": str(e)[:200]}
                 rep["errors"].append(f"{sym} options: {str(e)[:160]}")
@@ -575,6 +664,10 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
         invalidate(store)
         if rep["errors"]:
             status = "partial"
+        return rep
+    except Silent:  # neither counts as a cycle that was done, so the schedule tries again in an hour
+        status = "error" if rep["symbols"] else "skipped"
+        rep["notes"].insert(0, line.sentence(bool(rep["symbols"])))
         return rep
     except Exception as e:  # noqa: BLE001
         status = "cancelled" if type(e).__name__ in ("Cancelled", "BacktestCancelled") else "error"
@@ -608,6 +701,12 @@ def run_once(progress=None, should_cancel=None, trigger: str = "manual", store: 
                 progress(1.0, "done")
 
 
+def _said_before(status: str, rep: dict) -> bool:
+    """The cycle before this one ended the same way for the same reason (a computer without a connection tries every hour)."""
+    before = history(2)[1:]
+    return bool(rep.get("notes")) and bool(before) and before[0]["status"] == status and (before[0]["report"].get("notes") or [])[:1] == rep["notes"][:1]
+
+
 def _notify(rep: dict, status: str) -> None:
     """One note per cycle in the interface; a second one when something needs attention."""
     try:
@@ -617,7 +716,7 @@ def _notify(rep: dict, status: str) -> None:
             N.add("collector", f"Collected {rep.get('bars', 0):,} option bars ({syms})", f"{rep.get('requests', 0)} requests in {rep.get('seconds', 0)} s." + (f" Recovered {len(rep['recovered'])} earlier session(s)." if rep.get("recovered") else ""), "info", "/data?tab=collector")
         elif status == "partial":
             N.add("collector", f"Collection finished with {len(rep.get('errors') or [])} problem(s)", "; ".join((rep.get("errors") or [])[:3]) + ". Failed sessions are queued and retried.", "warn", "/data?tab=collector")
-        elif status in ("error", "skipped"):
+        elif status in ("error", "skipped") and not _said_before(status, rep):
             N.add("collector", "Collection did not run" if status == "skipped" else "Collection failed", "; ".join((rep.get("notes") or [])[:1] + (rep.get("errors") or [])[:2]), "error", "/data?tab=collector")
         if rep.get("unrecoverable"):
             u = rep["unrecoverable"]
@@ -878,6 +977,9 @@ class Scheduler(threading.Thread):
         self._stop.set()
 
     def tick(self) -> str | None:
+        from strata.core.offline import refused
+        if refused():
+            return None  # offline mode: no run is recorded and no attempt is counted against a session nobody asked for
         cfg = load_config()
         if not cfg["enabled"] or running():
             return None

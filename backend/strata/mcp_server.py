@@ -67,6 +67,8 @@ def seal_environment() -> list[str]:
     os.environ["STRATA_NO_DOTENV"] = "1"
     os.environ["STRATA_SEALED"] = "1"
     os.environ["STRATA_OFFLINE"] = "1"
+    from strata.core import offline
+    offline.net()
     os.environ["STRATA_INSTANCE_GUARD"] = "0"  # a reader takes no lease on the data folder; the application may be running beside it
     return gone
 
@@ -381,6 +383,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.owner_pid is not None:
         watch_owner(a.owner_pid, stop_self=lambda: _stop_self(held))
     toolkit, pool = build_toolkit(a)
+    from strata.config import get_settings
+    from strata.core import instance
+    instance.opened(get_settings().data_dir)  # nor is the folder made again when it goes away during a conversation
     held["pool"] = pool
     pool.warm()  # the assistant reads the question for some seconds before its first plan: a worker is ready by then
     try:
