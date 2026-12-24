@@ -1676,13 +1676,15 @@ def same_ground(raw: dict | None) -> dict | None:
     own = [_outcomes(g) for g in groups]
     if len(groups) < 2 or any(not isinstance(g.get("not_evaluable"), list) for g in groups) or any(not o for o in own) or len({(g.get("measure") or {}).get("type") for g in groups}) > 1:
         return None
-    blind = {str(d) for g in groups for d in g["not_evaluable"]}
+    asked = {str(d) for d in raw.get("selected") or []}   # the days that meet the conditions the groups share; a day outside them is no loss to any group
+    unjudged = [asked & {str(d) for d in g["not_evaluable"]} for g in groups]
+    blind = set().union(*unjudged)
     kept = [{d: v for d, v in o.items() if d not in blind} for o in own]
     if max(1 - len(k) / len(o) for k, o in zip(kept, own)) <= NOT_THE_SAME_DAYS:
         return None
-    asked, shares = {str(d) for d in raw.get("selected") or []}, groups[0]["measure"]["type"] == "frequency"
+    shares = groups[0]["measure"]["type"] == "frequency"
     figure = lambda o: {"n": len(o), **({"k": sum(o.values()), "percent": 100 * sum(o.values()) / len(o)} if shares else {"mean": sum(o.values()) / len(o)})}  # noqa: E731
-    return {"unjudged": [(str(g.get("label")), len(g["not_evaluable"])) for g in groups if g["not_evaluable"]], "of": len(asked), "days": len(asked - blind), "shares": shares,
+    return {"unjudged": [(str(g.get("label")), len(u)) for g, u in zip(groups, unjudged) if u], "of": len(asked), "days": len(asked - blind), "shares": shares,
             "rows": [{"label": str(g.get("label")), **(figure(o) if o else {"n": 0})} for g, o in zip(groups, kept)], "outcomes": kept}
 
 
@@ -1690,7 +1692,10 @@ def ground_words(ground: dict, value: Callable[[int, float], str]) -> str:
     """What `same_ground` found, in two sentences. `value(i, mean)` writes the average of group i in its unit."""
     from strata.plan import words as W
     rows, all_ = ground["rows"], "both" if len(ground["rows"]) == 2 else "all of them"
-    said = W._and([f"\u201c{label}\u201d could not be judged on {n:,} of the {ground['of']:,} days" for label, n in ground["unjudged"]]) + ", so the groups do not rest on the same days."
+    by: dict = defaultdict(list)
+    for label, n in ground["unjudged"]:
+        by[n].append(f"\u201c{label}\u201d")
+    said = W._and([f"{W._and(who)} could not be judged on {n:,}" for n, who in by.items()]) + f" of the {ground['of']:,} days, so the groups do not rest on the same days."
     if any(not r["n"] for r in rows):
         return said + f" There is no day on which {all_} could be, so they are not set against each other."
     figures = W._and([f"{r['label']} {pct(r['percent'])} ({_of(r['k'], r['n'])})" if ground["shares"] else f"{r['label']} {value(i, r['mean'])} ({W._n(r['n'], 'day')})" for i, r in enumerate(rows)])

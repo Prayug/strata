@@ -295,7 +295,7 @@ def headline(plan: S.Study, a: dict) -> str:
         if ground:
             diff = " " + insight.ground_words(ground, lambda i, x: fmt_measure(x, plan.groups[i].measure or plan.measure, plan))
         elif len(ms) == 2 and all(x.get("type") == "frequency" and x["n"] for x in ms):
-            diff = f" The difference is {abs(ms[0]['percent'] - ms[1]['percent']):.1f} percentage points."
+            diff = f" The difference is {abs(insight._points(ms[0]['percent'], ms[1]['percent'])):.1f} percentage points."   # of the two shares as they stand there
         return f"{sym}. " + "; ".join(bits) + "." + diff
     if plan.split_by is not None:
         rows = a.get("split") or []

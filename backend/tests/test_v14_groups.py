@@ -42,12 +42,30 @@ def test_a_group_that_begins_later_is_compared_on_the_days_both_could_be_judged_
     assert d["difference_points"] == pytest.approx(0) and d["on_days"] == 36 and d["p_value"] == pytest.approx(1)
 
 
+def test_days_outside_the_conditions_the_groups_share_are_not_counted_as_days_that_could_not_be_judged():
+    """The shared condition could be judged from day 100 on and holds on every second of them; one group knows its own condition on two thirds of those."""
+    asked = DAYS[100::2]
+    up = {d: i % 2 for i, d in enumerate(asked)}
+    a = {**raw(group("a", {d: up[d] for d in asked[40:]}, blind=[*DAYS[:100], *asked[:40]]), group("b", up, blind=DAYS[:100])), "selected": asked}
+    g = I.same_ground(a)
+    assert (g["unjudged"], g["of"], g["days"]) == ([("a", 40)], 118, 78) and I.ground_words(g, lambda i, x: "").startswith("\u201ca\u201d could not be judged on 40 of the 118 days")
+    assert I.same_ground({**raw(group("a", {d: up[d] for d in asked[::2]}, blind=DAYS[:100]), group("b", up, blind=DAYS[:100])), "selected": asked}) is None
+
+
 def test_a_day_or_two_that_could_not_be_judged_change_nothing_and_no_day_in_common_is_said():
     up = {d: i % 2 for i, d in enumerate(DAYS)}
     assert I.same_ground(raw(group("a", {d: up[d] for d in DAYS[2::2]}, blind=DAYS[:2]), group("every day", up))) is None
     apart = I.same_ground(raw(group("a", {d: up[d] for d in DAYS[:100]}, blind=DAYS[100:]), group("b", {d: up[d] for d in DAYS[100:]}, blind=DAYS[:100])))
     assert I.ground_words(apart, lambda i, x: "").endswith("There is no day on which both could be, so they are not set against each other.")
     assert I.groups_apart(raw(group("a", {d: up[d] for d in DAYS[:100]}, blind=DAYS[100:]), group("b", {d: up[d] for d in DAYS[100:]}, blind=DAYS[:100]))) is None
+
+
+def test_groups_that_miss_the_same_number_of_days_are_named_together():
+    up = {d: i % 2 for i, d in enumerate(DAYS)}
+    late = lambda label, n: group(label, {d: up[d] for d in DAYS[n:]}, blind=DAYS[:n])  # noqa: E731
+    say = lambda *g: I.ground_words(I.same_ground(raw(*g, group("every day", up))), lambda i, x: "").split(", so")[0]  # noqa: E731
+    assert say(late("a", 100), late("b", 100)) == "\u201ca\u201d and \u201cb\u201d could not be judged on 100 of the 336 days"
+    assert say(late("a", 100), late("b", 120)) == "\u201ca\u201d could not be judged on 100 and \u201cb\u201d could not be judged on 120 of the 336 days"
 
 
 def test_averages_are_compared_on_the_same_days_too():
