@@ -291,6 +291,13 @@ class FuturesStore:
     def _state(self, key: DatasetKey) -> tuple:
         return tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted((self.m.dataset_dir(key) / "data").glob("*.parquet")))
 
+    def finest(self, info: T.SeriesInfo) -> str | None:
+        """The finest bar size below info.bar_seconds that is stored of the same source for the series, or for every contract it is joined from."""
+        names = info.contracts if info.kind == "built_continuous" else (info.series_id,)
+        have = [{k.res for k in self.keys() if k.symbol == n and k.provider == info.provider and T.BAR_SIZES[k.res] < info.bar_seconds
+                 and info.bar_seconds % T.BAR_SIZES[k.res] == 0} for n in names]
+        return min(set.intersection(*have), key=T.BAR_SIZES.get, default=None) if have else None
+
     def finer(self, info: T.SeriesInfo, start: date, end: date, frame: pl.DataFrame | None = None) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
         """The finest stored bars below info.bar_seconds that divide it, of the same series and source. For a series joined from contracts
         (`frame`: the bars read) those of each contract on the trade dates it is read for, at the one size most of them are stored at;

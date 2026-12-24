@@ -148,6 +148,8 @@ def _study(rec, node, frame, info, spec, fs, read) -> None:
                 "baseline": a.get("baseline"), "intervals": out.get("intervals") or {}, "_rows": a["rows"], "study_notes": a.get("notes") or []})
     if a.get("difference"):
         rec["difference"] = a["difference"]
+    if node.measure.type == "first_passage" and ((a["figures"] or {}).get("all") or {}).get("both_in_one_bar") and (finer_res := fs.finest(info)):
+        rec["finer_stored"] = finer_res  # this study reads the bars it is given only: what they leave open, the finer ones stored would settle
     rec["headline"] = headline(rec)
     rec["notes"] = notes(rec, info, rec["quality"])
 
@@ -227,9 +229,27 @@ def backtest_intervals(equity: list[dict]) -> dict:
     """T.INTERVAL of a backtest's net result and of its average trade (F7), from each trade date's realised result and number of trades."""
     real = np.array([float(e.get("realised") or 0.0) for e in equity])
     count = np.array([int(e.get("trades") or 0) for e in equity])
+    if (count > 0).sum() < intervals.LEAST_TRADED:
+        return {}
     got = {"net_pnl": intervals.interval(len(equity), lambda pick: float(real[pick].sum())),
            "average_trade": intervals.interval(len(equity), lambda pick: float(real[pick].sum() / count[pick].sum()) if count[pick].sum() else None)}
     return {k: v for k, v in got.items() if v is not None}
+
+
+def trade_days(rec: dict) -> int:
+    """On how many trade dates of a stored backtest a trade was closed; a record without its daily values has at most one date a trade."""
+    eq = rec.get("equity") or []
+    return sum(1 for e in eq if e.get("trades")) if eq else int((rec.get("figures") or {}).get("trades") or 0)
+
+
+def no_range(rec: dict) -> str | None:
+    """Why a stored backtest has no 95% range to be read with: "dates" (too few of them), "trades" (too few dates with a trade, also for a result stored
+    before that rule, which carries a range) or "alike" (every date came out the same); None when it has one."""
+    if trade_days(rec) < intervals.LEAST_TRADED:
+        return "dates" if 0 < len(rec.get("equity") or []) < intervals.LEAST_DATES else "trades"
+    if (rec.get("intervals") or {}).get("average_trade"):
+        return None
+    return "alike" if len(rec.get("equity") or []) >= intervals.LEAST_DATES else "dates"
 
 
 # the named windows in words for a headline; a custom window keeps its own label
@@ -511,6 +531,9 @@ def _no_interval(rec: dict) -> str | None:
         return None
     if n is not None and n < intervals.LEAST_DATES:
         return f"No 95% interval is given: {n} trade date{'s are' if n != 1 else ' is'} too few to tell how much the figures can vary (it takes {intervals.LEAST_DATES})."
+    if rec.get("kind") == "backtest" and no_range(rec) == "trades":
+        k = trade_days(rec)
+        return f"No 95% interval is given: {k} trade date{'s' if k != 1 else ''} with a trade {'are' if k != 1 else 'is'} too few to tell how much the figures can vary (it takes {intervals.LEAST_TRADED})."
     return "No 95% interval is given: the trade dates came out alike, so they do not show how much the figures can vary."
 
 

@@ -80,6 +80,8 @@ export interface FResult {
   unconfirmed_note?: string;
   /** each distance of the plan in dollars a contract, for the contract and its mini or micro (absent on older servers) */
   distance_dollars?: { part: string; label?: string; points: number | null; per_contract: { root: string; dollars: number }[]; words: string }[];
+  /** why the average trade has no 95% range: too few days, too few of them with a trade, or all of them alike */
+  no_range?: "dates" | "trades" | "alike" | null;
   /** nothing qualified and every check passed (status "empty"): the lead to print, which says so and why */
   empty?: boolean; empty_lead?: string | null; engine_version?: string | null;
   // backtest

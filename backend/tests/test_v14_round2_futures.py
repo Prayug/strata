@@ -353,3 +353,94 @@ def test_storing_never_replaces_more_than_the_preview_said(data):
     with pytest.raises(W.WebError):
         W.commit_import(again["token"], False)
     assert W.commit_import(again["token"], True)["merged"]["replaced_bars"] == len(rows) - half and stored() == [(r["ts"], *(r[k] for k in P4)) for r in rows]
+
+
+# ----------------------------------------------------------------------------- what the figures allow to be said
+def broken(on: int, back: int, open_: int, iv, base=50.0, minutes=5) -> dict:
+    """The stored record of a breakout study, its shares worked out here."""
+    n = on + back + open_
+    g = {"broken": n, "dates": 60, "broken_percent": 100 * n / 60, "continuation_first": on, "reversal_first": back, "both_in_one_bar": 0, "undecided_in_break_bar": open_,
+         "continuation_percent": 100 * on / (on + back), "continuation_percent_low": 100 * on / n, "continuation_percent_high": 100 * (on + open_) / n}
+    return {"status": "confirmed", "kind": "study", "symbol": "NQ", "figures": {"all": g, "high": g}, "baseline": {"driftless_continuation_percent": base},
+            "intervals": {"continuation_percent": iv, "reversal_percent": [100 - iv[1], 100 - iv[0]] if iv else None},
+            "plan": {"bar_minutes": minutes, "measure": {"type": "level_break", "of": {"start": {"clock": "09:30"}, "end": {"clock": "10:00"}}, "continuation": {"points": 20}, "reversal": {"points": 20}}}}
+
+
+def passed(hit: int, stopped: int, both: int, iv, base=50.0, minutes=5) -> dict:
+    n = hit + stopped + both
+    g = {"entries": n, "target_first": hit, "stop_first": stopped, "both_in_one_bar": both, "neither": 0, "target_first_percent": 100 * hit / (hit + stopped),
+         "target_first_percent_low": 100 * hit / n, "target_first_percent_high": 100 * (hit + both) / n}
+    return {"status": "confirmed", "kind": "study", "symbol": "NQ", "figures": {"all": g, "long": g}, "baseline": {"break_even_percent": base}, "intervals": {"target_first_percent": iv},
+            "plan": {"bar_minutes": minutes, "measure": {"type": "first_passage", "side": "long", "target": {"points": 20}, "stop": {"points": 20}}}}
+
+
+@pytest.mark.parametrize("make, what", [(broken, "breaks"), (passed, "entries")])
+def test_a_share_is_compared_with_chance_only_when_what_the_bars_leave_open_cannot_turn_the_answer(make, what):
+    # 33 went on, 14 turned back, 47 cannot be told: the true share lies anywhere from 33 in 94 (35.1%) to 80 in 94 (85.1%), so 50% is not ruled out
+    said = words.conclusion(make(33, 14, 47, [55.2, 83.9]))
+    assert "33 times in 47 (70.2%)." in said["lead"] and "drift" not in said["lead"] + said["second"]
+    assert f"47 of 94 {what}" in said["why"] and "cannot be compared with chance" in said["why"] and "finer bars" in said["why"]
+    assert said["benchmark"] is None and said["gap_points"] is None and said["asked"] == pytest.approx(100 * 33 / 47)
+    # three open ones cannot: at worst 33 in 50 (66%), and the 95% range moved down by as much still begins above 50%
+    said = words.conclusion(make(33, 14, 3, [57.0, 83.9]))
+    assert "more often than a price without any drift" in said["lead"] and said["benchmark"] == 50.0
+    # they can: the range moved down by as much (70.2% to 66.0%) begins at 49.8%
+    said = words.conclusion(make(33, 14, 3, [54.0, 83.9]))
+    assert "drift" not in said["lead"] and "cannot be compared with chance" in said["why"] and said["benchmark"] is None
+    # the same on the other side
+    assert "less often than" in words.conclusion(make(14, 33, 3, [16.1, 43.0]))["lead"]
+    assert "drift" not in words.conclusion(make(14, 33, 47, [16.1, 44.8]))["lead"]
+    # what is open lies inside the 95% range: "about as often" stands, as in the owner's 21 targets, 37 stops and 8 open against 40%
+    assert "about as often as" in words.conclusion(make(21, 37, 8, [24.0, 49.0], base=40.0))["lead"]
+    # nothing open: as before
+    assert "more often than" in words.conclusion(make(33, 14, 0, [55.2, 83.9]))["lead"] and words.conclusion(make(33, 14, 0, [55.2, 83.9]))["benchmark"] == 50.0
+
+
+def record_of(per_day: list[list[float]], **figures) -> dict:
+    """The stored record of a backtest with these results of trades on each trade date, its ranges by the engine's own rule."""
+    flat = [x for d in per_day for x in d]
+    equity = [{"trade_date": str(d), "equity": 0.0, "realised": sum(x), "trades": len(x)} for d, x in zip(days("2026-06-01", "2026-12-04"), per_day)]
+    return {"status": "confirmed", "kind": "backtest", "symbol": "NQ", "plan": {}, "equity": equity, "intervals": R.backtest_intervals(equity), "notes": [],
+            "figures": {"trades": len(flat), "net_pnl": sum(flat), "average_trade": sum(flat) / len(flat), "total_costs": 5.0 * len(flat), "before_costs": sum(flat) + 5.0 * len(flat), **figures}}
+
+
+def test_a_few_trades_are_never_said_to_be_more_than_chance():
+    rec = record_of([[1290.0] if k == 7 else [2020.0] if k == 40 else [] for k in range(60)])
+    assert rec["intervals"].get("average_trade") is None
+    said = words.conclusion(rec)
+    assert "It made $3,310 after costs on 2 trades." in said["lead"] and said["why"] == "2 days with a trade are too few to tell this from luck."
+    # a result stored before this rule carries a range: it is not leaned on
+    old = {**rec, "intervals": {"net_pnl": [900.0, 6000.0], "average_trade": [1227.0, 2083.0]}}
+    assert words.conclusion(old)["why"] == said["why"]
+    # nine days are too few, ten are not; thirty trades on two days are still two days
+    r = random.Random(5)
+    for k, few in ((9, True), (10, False)):
+        rec = record_of([[100.0 + r.randrange(200)] if i % 5 == 0 and i < 5 * k else [] for i in range(60)])
+        assert (rec["intervals"].get("average_trade") is None) is few and ("too few" in words.conclusion(rec)["why"]) is few, k
+    rec = record_of([[50.0 + r.randrange(9) for _ in range(15)] if i in (3, 30) else [] for i in range(60)])
+    assert rec["intervals"].get("average_trade") is None and "2 days with a trade are too few" in words.conclusion(rec)["why"]
+
+
+def test_without_a_range_the_right_reason_is_given():
+    alike = record_of([[20.0]] * 52)
+    assert alike["intervals"] == {} and words.conclusion(alike)["why"] == "Its trades came out alike, so they do not show how much such a result can vary."
+    short = record_of([[20.0 + k] for k in range(12)])
+    assert words.conclusion(short)["why"] == "It covers too few days to tell this from luck."
+    assert R.no_range(alike) == "alike" and R.no_range(short) == "dates" and R.no_range(record_of([[20.0 + k] for k in range(40)])) is None
+    assert R.no_range(record_of([[9.0 + k] if k < 4 else [] for k in range(40)])) == "trades"
+
+
+def test_entries_the_stored_finer_bars_would_settle_are_not_said_to_be_unknowable(tmp_path):
+    """At 30 minutes every 09:30 bar holds both levels; the one-minute bars show the target first. The study reads the bars it is given only, and says which would settle it."""
+    m, ds = MarketStore(tmp_path), days("2026-11-02", "2026-11-13")
+    df = flat_bars(ds, minutes=1)
+    at = pl.col("ts").dt.convert_time_zone("America/New_York").dt.time()
+    df = df.with_columns(pl.when(at == time(9, 40)).then(21030.0).otherwise(pl.col("high")).alias("high"), pl.when(at == time(9, 50)).then(20970.0).otherwise(pl.col("low")).alias("low"))
+    FuturesStore(m).write_bars("import", "NQZ2026", "1m", df, series_kind="contract", adjustment="none", source_stamp="start")
+    ask = lambda minutes: ran(study({"type": "first_passage", "entries": {"type": "at_time", "at": "09:30"}, "side": "long", "target": 20, "stop": 20,  # noqa: E731
+                                     "horizon": {"until": "16:00"}}, bar_minutes=minutes), m)
+    fine, coarse = ask(1), ask(30)
+    assert fine["figures"]["all"]["target_first"] == len(ds) and "finer_stored" not in fine
+    assert coarse["figures"]["all"]["both_in_one_bar"] == len(ds) and coarse["finer_stored"] == "1m"
+    assert words._unknown(3, 10, 20.0, 50.0, 30, "1m") == ("In 3 of 10 entries one bar held both levels, and 30-minute bars cannot say which came first, so they are left out of that share. "
+                                                           "Counting all of them as stops it is 20.0%, all as targets 50.0%. 1-minute bars are stored: choose them to settle most of these.")

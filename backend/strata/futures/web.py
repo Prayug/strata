@@ -595,6 +595,11 @@ def result_page(rid: str) -> dict:
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
     head["intervals"] = (rec.get("intervals") or {}) if rec.get("status") != "withheld" else {}
+    if rec.get("kind") == "backtest" and rec.get("status") == "confirmed":
+        from strata.futures.run import no_range
+        head["no_range"] = no_range(rec)
+        if head["no_range"]:  # also a range stored before the rule that a few trades give none
+            head["intervals"] = {}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
     head.update(bars_since=changed.of_file(_file(rid), _fs().m, rec), cautions=rec.get("cautions") or [], skipped_dates=rec.get("skipped_dates") or {})
     try:

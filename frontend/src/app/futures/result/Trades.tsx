@@ -21,6 +21,7 @@ const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite
 const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : x > 0 ? "up" : "down");
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const whole = (x: number) => moneyWhole(x, true);
+const NO_RANGE: Record<string, string> = { dates: "too few days to give a range", trades: "too few trades to give a range", alike: "all came out alike, so no range" };
 const nights = (t: FTrade) => (t.entry_ny && t.exit_ny ? Math.round((Date.parse(t.exit_ny.slice(0, 10)) - Date.parse(t.entry_ny.slice(0, 10))) / 86_400_000) : 0);
 
 export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
@@ -104,7 +105,7 @@ function Facts({ r }: { r: FResult }) {
     <>
       <dl className="facts" data-testid="futures-figures">
         <div><dt>Trades that made money</dt><dd>{pct(f.win_rate_percent)}</dd><small>{int(f.winners)} of {plural(f.trades ?? 0, "trade")}{ok(r.bounds?.win_rate_percent_optimistic) && (r.ambiguous?.trades ?? 0) > 0 ? `; ${pct(r.bounds!.win_rate_percent_optimistic)} the other way round` : ""}</small></div>
-        <div><dt>Average trade</dt><dd className={tone(f.average_trade)}>{moneySigned(f.average_trade, true)}</dd><small>{iv ? <>95% range <span className="nb">{moneySigned(iv[0], true)}</span> to <span className="nb">{moneySigned(iv[1], true)}</span></> : "too few to give a range"}</small></div>
+        <div><dt>Average trade</dt><dd className={tone(f.average_trade)}>{moneySigned(f.average_trade, true)}</dd><small>{iv ? <>95% range <span className="nb">{moneySigned(iv[0], true)}</span> to <span className="nb">{moneySigned(iv[1], true)}</span></> : NO_RANGE[r.no_range ?? "trades"]}</small></div>
         <div><dt>Largest fall from a peak</dt><dd className="down">{ok(f.max_drawdown_dollars) ? moneySigned(-Math.abs(f.max_drawdown_dollars)) : "—"}</dd><small>{ok(a?.drawdown_percent) ? `${pct(a!.drawdown_percent)} of the starting account` : ""}</small></div>
         <div><dt>Best and worst trade</dt><dd>{ok(f.largest_winner) ? <span className={tone(f.largest_winner)}>{whole(f.largest_winner)}</span> : "—"} <i>/</i> {ok(f.largest_loser) ? <span className={tone(f.largest_loser)}>{whole(f.largest_loser)}</span> : "—"}</dd><small>{ok(f.average_minutes) ? `open ${f.average_minutes < 90 ? `${Math.max(1, Math.round(f.average_minutes))} min` : `${(f.average_minutes / 60).toFixed(1)} hours`} on average` : ""}</small></div>
       </dl>
