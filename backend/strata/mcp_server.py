@@ -396,6 +396,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.owner_pid is not None:
         watch_owner(a.owner_pid, stop_self=lambda: _stop_self(held))
     toolkit, pool = build_toolkit(a)
+    from strata.config import get_settings
+    from strata.core import instance
+    instance.opened(get_settings().data_dir)  # nor is the folder made again when it goes away during a conversation
     held["pool"] = pool
     try:
         anyio.run(serve, toolkit)

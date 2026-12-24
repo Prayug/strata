@@ -204,6 +204,7 @@ def cmd_collect(a):
     from strata.api import db
     from strata.collector import service as CS
     from strata.config import get_settings
+    from strata.core import instance
     if a.health:
         # for a container health check: is the daemon loop alive (collecting, or waiting on standby)? Reads one file's age, nothing else.
         import time as _t
@@ -233,7 +234,15 @@ def cmd_collect(a):
             print("enabled by STRATA_COLLECTOR_ENABLE=1", flush=True)
         for rid in CS.recover_interrupted():
             print(f"cycle {rid} was cut off by a restart; continuing from what it stored", flush=True)
+        away = ""
         while True:
+            if instance.gone():
+                if instance.gone() != away:
+                    away = instance.gone()
+                    print(away, flush=True)
+                _t.sleep(5)
+                continue
+            away = ""
             beat.parent.mkdir(parents=True, exist_ok=True)
             beat.write_text(_dt.now(cal.ET).isoformat())
             try:  # one bad cycle (an outage, a full disk, another process mid-cycle) must not stop the daemon
@@ -796,9 +805,13 @@ def main(argv=None):
                     time.sleep(5.0)
         elif a.cmd not in ("serve", "validate", "bench") and not health:  # those two work in a directory of their own; the server goes on standby by itself
             instance.ensure()  # before anything is read or written: one machine at a time on a data directory
+        if a.cmd in ("collect", "download"):  # these run for hours: a folder that goes away meanwhile is not made anew
+            from strata.config import get_settings
+            instance.opened(get_settings().data_dir, back=(lambda: None) if getattr(a, "daemon", False) else None)
         a.fn(a)
     except instance.Busy as e:
-        hint = (f"The command can be run inside that copy: docker compose exec strata strata {a.cmd} ..." if "container" in str(e.holder.get("where", ""))
+        hint = ("Run the command again when it is back." if isinstance(e, instance.Gone) else "Run the command there, or quit Strata there first." if e.holder.get("elsewhere")
+                else f"The command can be run inside that copy: docker compose exec strata strata {a.cmd} ..." if "container" in str(e.holder.get("where", ""))
                 else "Run the command where that copy is running (on the computer itself, outside the container).")
         print(f"\nNOT RUN. {e}\n{hint}", file=sys.stderr)
         sys.exit(3)

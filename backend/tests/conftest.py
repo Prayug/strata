@@ -93,6 +93,8 @@ def _nothing_got_past_the_application():
     """What only the last line above stopped is a failed test, also when the code under test swallowed the refusal."""
     STOPPED.clear()
     yield
+    from strata.core import instance
+    instance.closed()  # a server's data folder is one test's
     assert STOPPED == [], "stopped by the tests' own block, below the application: " + "; ".join(STOPPED)
 
 
