@@ -2,8 +2,10 @@
 
 `title(plan)` names a result by its plan: the instrument, what was counted or traded, and when. The question somebody typed is
 kept with the result and shown as "You asked", but it never names it: a plan changed from "no commission" to $1 a contract
-would otherwise still be called "no commission". A label an author gave to a group or a position is used only when the plan's
-own words are too long and it states no number and no cost, because such a label can be left behind by a change in the same way.
+would otherwise still be called "no commission". A label an author gave to a group is used only when the plan's own words are
+too long and it states no number and no cost, because such a label can be left behind by a change in the same way; one given to a
+position only where its condition cannot be read here, and only when it names no other option and no other side than the position.
+A name never leaves out shares, a sold side, a second position or that there is a condition.
 A title is at most MAX characters. What does not fit is said shorter, and a condition that does not fit is counted ("under 2
 conditions"): a title cut at its end read as if every day counted.
 
