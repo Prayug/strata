@@ -1136,7 +1136,7 @@ def update(expect_remote: str | None = None) -> dict:
         import fcntl
     except ImportError:  # Windows: no lock
         return _update(expect_remote)
-    path = _update_lock_file()
+    path = None if _carried() else _update_lock_file()  # carried code refuses, and leaves nothing in the installed copy
     if path is None:
         return _update(expect_remote)
     try:
