@@ -4,6 +4,9 @@ SPY's opening candle was right on 497 of 978 days and QQQ's on 494 of 974: two s
 them counts can move only one of them. Like for like is the share of each on the days both counted. Those days, and which of them each
 was right on, are in the stored records: nothing is calculated again and no price is read.
 
+A question held against itself with a condition added counts the same days the same way, so on the common days nothing can differ. What
+there is to see then is each one's own share, and what came of the days the condition left out (`left_out`).
+
 `view(records)` is what the comparison page shows and what the assistant is given (`compare_results`)."""
 from __future__ import annotations
 
@@ -13,24 +16,36 @@ from typing import Any
 from strata.plan import stats as ST
 from strata.plan import words as W
 
-LETTERS = "ABCDEFGHIJKL"
+LETTERS = "ABCDEFGHJKLM"      # without I: "I was right on 151" reads as the reader
 
 
 def counts(rec: dict) -> list[dict]:
-    """What a study counts a share of its days for: [{"name", "n", "right", "wrong"}], what was asked first, then the simpler rule it is held against on
-    the same days ("Always guess up"). [] for a study that counts no share."""
+    """What a study counts a share of its days for: [{"name", "n", "right", "wrong", "span"}], what was asked first, then the simpler rule it is held
+    against on the same days ("Always guess up"); `span`: how many sessions the outcome of one day reaches over. [] for a study that counts no share."""
     first = (rec.get("_raw") or {}).get("first") or {}
     if (first.get("measure") or {}).get("type") != "frequency":
         return []
     groups = [{"label": g.get("label"), "figure": g.get("measure") or {}} for g in first.get("groups") or [] if isinstance(g, dict)]
     pair = W._benchmark(groups)
     rows = [(str(g["label"]), g["figure"]) for g in pair] if pair else [(None, first["measure"])]
-    return [{"name": name, "n": m.get("n"), "right": set(m.get("hits") or []), "wrong": set(m.get("misses") or [])} for name, m in rows]
+    plan = rec.get("plan") or {}
+    spans = {str(g.get("label")): ST.horizon(g.get("measure") or plan.get("measure")) for g in plan.get("groups") or [] if isinstance(g, dict)}
+    return [{"name": name, "n": m.get("n"), "right": set(m.get("hits") or []), "wrong": set(m.get("misses") or []), "span": spans.get(name) or ST.horizon(plan.get("measure"))} for name, m in rows]
 
 
-def _share(right: set, days: set) -> dict:
-    k, n = len(right & days), len(days)
-    return {"k": k, "n": n, "percent": 100 * k / n if n else None, "range": list(ST.wilson(k, n)) if n else None}
+def _range(right: set, days: set, span: int) -> list | None:
+    """The 95% range of a share as the study's own page gives it (`stats.allow_for_overlap`): days whose outcomes reach over their neighbours'
+    are no independent draws, so whole blocks of weeks are; None where those are too few."""
+    if not days or span < ST.OVERLAP_SPAN:
+        return list(ST.wilson(len(right & days), len(days))) if days else None
+    xs = sorted(days)
+    r = ST.block_mean_interval([1.0 if d in right else 0.0 for d in xs], xs, span)
+    return None if r["low"] is None else [100 * max(0.0, r["low"]), 100 * min(1.0, r["high"])]
+
+
+def _share(count: dict, days: set) -> dict:
+    k, n = len(count["right"] & days), len(days)
+    return {"k": k, "n": n, "percent": 100 * k / n if n else None, "range": _range(count["right"], days, count["span"])}
 
 
 def _parted(only_a: int, only_b: int, span: int) -> dict:
@@ -39,6 +54,18 @@ def _parted(only_a: int, only_b: int, span: int) -> dict:
     n = only_a + only_b
     p = None if span >= ST.OVERLAP_SPAN else min(1.0, 2 * sum(comb(n, i) for i in range(min(only_a, only_b) + 1)) / 2 ** n) if n else 1.0
     return {"only_first": only_a, "only_second": only_b, "p_value": p}
+
+
+def _left_out(own: list[set], counted: list[list[dict]], span: int) -> dict | None:
+    """For two that agree on every common day, one of which counts only some of the other's days: the shares on the days it leaves out, and how often
+    chance alone would part the kept from the left out that far. The two sets share no day."""
+    for kept, every in ((0, 1), (1, 0)):
+        if own[kept] and own[kept] < own[every]:
+            rest = own[every] - own[kept]
+            shares = [{"name": c["name"], **_share(c, rest)} for c in counted[every]]
+            test = ST.two_proportions(len(counted[kept][0]["right"]), len(own[kept]), shares[0]["k"], shares[0]["n"]) if span < ST.OVERLAP_SPAN else None
+            return {"kept_by": kept, "days": len(rest), "shares": shares, "p_value": test["p_value"] if test else None}
+    return None
 
 
 def _span(rec: dict) -> int:
@@ -59,12 +86,13 @@ def view(recs: list[dict]) -> dict:
     both = set.intersection(*own)
     days = sorted(both, reverse=True)
     items = [{"id": r.get("result_id"), "letter": LETTERS[i], "who": who[i], "symbol": symbols[i], "title": W.title(r.get("plan")),
-              "counts": [{"name": c["name"], "own": _share(c["right"], c["right"] | c["wrong"]), "common": _share(c["right"], both)} for c in counted[i]],
+              "counts": [{"name": c["name"], "own": _share(c, c["right"] | c["wrong"]), "common": _share(c, both)} for c in counted[i]],
               "only_here": len(own[i] - both)} for i, r in enumerate(recs)]
     out = {"kind": "study", "items": items, "common": {"days": len(both), "first": days[-1] if days else None, "last": days[0] if days else None}, "pair": None}
     if len(recs) == 2:
         x, y = (c[0]["right"] & both for c in counted)
-        out["pair"] = {"both": len(x & y), "neither": len(both - x - y), **_parted(len(x - y), len(y - x), max(_span(r) for r in recs))}
+        span = max(_span(r) for r in recs)
+        out["pair"] = {"both": len(x & y), "neither": len(both - x - y), **_parted(len(x - y), len(y - x), span), "left_out": _left_out(own, counted, span) if x == y else None}
     out["conclusion"] = _said(out)
     out["rows"] = [[d, *(1 if d in c[0]["right"] else 0 for c in counted)] for d in days]
     return out
@@ -74,6 +102,9 @@ def _said(v: dict) -> dict:
     items, n = v["items"], v["common"]["days"]
     if not n:
         return {"lead": f"{'These two' if len(items) == 2 else 'These'} counted no day in common, so there is nothing to hold against each other.", "second": None, "why": None}
+
+    if v["pair"] and v["pair"]["left_out"]:
+        return _filtered(items, v["pair"]["left_out"])
 
     def line(at: int, there: str = "") -> str | None:
         """One share of each: "“Always guess up” was right there on 498 for SPY (51.3%) and on 500 for QQQ (51.5%).\""""
@@ -100,3 +131,23 @@ def _said(v: dict) -> dict:
                 why += (" A split that even is what chance alone would give, so neither is shown to be better." if two["p_value"] > 0.05 else
                         " Chance alone would rarely split them that unevenly. It is still one past period.")
     return {"lead": lead, "second": f"{second}." if second else None, "why": why}
+
+
+def _filtered(items: list[dict], left: dict) -> dict:
+    """The words for a question beside itself with a condition added: each one's own share, then the days the condition left out."""
+    kept, every = items[left["kept_by"]], items[1 - left["kept_by"]]
+
+    def line(at: int) -> str | None:
+        if any(len(i["counts"]) <= at for i in items):
+            return None
+        a, b = kept["counts"][at], every["counts"][at]
+        did = f"\u201c{W._cap(a['name'])}\u201d was right" if a["name"] else "It happened"
+        return (f"{did} on {a['own']['k']:,} of the {W._n(a['own']['n'], 'day')} {kept['who']} counted ({W.percent(a['own']['percent'])}) "
+                f"and on {b['own']['k']:,} of the {b['own']['n']:,} {every['who']} counted ({W.percent(b['own']['percent'])}).")
+    rest, named = left["shares"][0], bool(kept["counts"][0]["name"])
+    why = (f"{kept['who']} counted only some of {every['who']}'s days, and both came out the same on them. On the {W._n(left['days'], 'day')} it left out, "
+           f"{'the rule was right' if named else 'it happened'} on {rest['k']:,} ({W.percent(rest['percent'])}).")
+    if left["p_value"] is not None:
+        why += (" Chance alone often gives a gap like that, so it is not shown to matter which days are left out." if left["p_value"] > 0.05 else
+                " Chance alone would rarely give a gap that wide. It is still one past period.")
+    return {"lead": line(0), "second": line(1), "why": why}

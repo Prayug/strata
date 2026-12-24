@@ -49,7 +49,9 @@ export interface StudySide {
 }
 export interface Together {
   kind: "study"; items: StudySide[]; common: { days: number; first: string | null; last: string | null };
-  pair: { both: number; neither: number; only_first: number; only_second: number; p_value: number | null } | null;
+  pair: { both: number; neither: number; only_first: number; only_second: number; p_value: number | null;
+    /** one of the two is the other with a condition added: the days the condition leaves out */
+    left_out: { kept_by: 0 | 1; days: number; shares: ({ name: string | null } & Share)[]; p_value: number | null } | null } | null;
   conclusion: { lead: string; second: string | null; why: string | null };
   /** newest first: the day, then 1 or 0 for each: was it right */
   rows: [string, ...(0 | 1)[]][];

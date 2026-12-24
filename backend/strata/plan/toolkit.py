@@ -1753,7 +1753,7 @@ class Toolkit:
             if types == {"frequency"} and all(r.get("status") == "confirmed" for r in recs):
                 from strata.plan import together
                 tv = together.view(recs)  # V14: "compare only the dates both had": like for like, and the page that shows it
-                out["on_common_days"] = {**tv["common"], "results": [{"result_id": i["id"], "called": i["who"], "shares": [{"name": c["name"], **c["common"]} for c in i["counts"]], "days_only_here": i["only_here"]} for i in tv["items"]],
+                out["on_common_days"] = {**tv["common"], "results": [{"result_id": i["id"], "called": i["who"], "shares": [{"name": c["name"], **c["common"], "on_all_its_own_days": c["own"]} for c in i["counts"]], "days_only_here": i["only_here"]} for i in tv["items"]],
                                          **({"right_and_wrong": tv["pair"]} if tv["pair"] else {}), "words": " ".join(x for x in tv["conclusion"].values() if x)}
             if isinstance(out.get("difference"), dict):
                 # V13 (statistics-review S5): the same rule as run_study: no independent-samples test for an outcome several sessions

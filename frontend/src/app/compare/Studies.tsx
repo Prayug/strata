@@ -1,5 +1,6 @@
 /* Questions of "how often", held against each other on the days all of them counted (/compare with the ids of studies): each one's share there and
    on all of its own days, on one scale each; then the days themselves, those on which two of them part first, with the prices of the open day.
+   For a question beside itself with a condition added: each one's own share, and that of the days the condition left out.
    Which days are listed, their order and the open one live in the address. */
 import { useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -29,7 +30,11 @@ function odds(v: Together, of: "own" | "common"): Odd[] {
 }
 
 export function Studies({ v, choosing, choose, toggle }: { v: Together; choosing: boolean; choose: ReactNode; toggle: () => void }) {
-  const old = v.items.filter((i) => ["affected", "data"].includes(levelOf(i.stale) ?? "")), two = v.items.length === 2, [a, b] = v.items;
+  const old = v.items.filter((i) => ["affected", "data"].includes(levelOf(i.stale) ?? "")), two = v.items.length === 2, [a, b] = v.items, left = v.pair?.left_out;
+  const line = "The line through each dot is its 95% range.";
+  const own = (
+    <section><h2 className="pane-t">On all of its own days</h2><Odds testid="odds-own" rows={odds(v, "own")}
+      note={left ? line : two ? (a.only_here || b.only_here ? `${listed([a, b].filter((i) => i.only_here).map((i) => `${i.who} counted ${plural(i.only_here, "day")} that ${i === a ? b.who : a.who} did not`))}.` : "They counted the same days.") : undefined} /></section>);
   return (
     <div className="pg res" data-testid="compare" data-kind="study">
       <header className="ans">
@@ -47,9 +52,9 @@ export function Studies({ v, choosing, choose, toggle }: { v: Together; choosing
       </div>
       {v.common.days > 0 && <>
         <div className="two cmp-two">
-          <section><h2 className="pane-t">On the {plural(v.common.days, "day")} {two ? "both" : "all of them"} counted</h2><Odds testid="odds-common" rows={odds(v, "common")} note="The line through each dot is its 95% range." /></section>
-          <section><h2 className="pane-t">On all of its own days</h2><Odds testid="odds-own" rows={odds(v, "own")}
-            note={two ? (a.only_here || b.only_here ? `${listed([a, b].filter((i) => i.only_here).map((i) => `${i.who} counted ${plural(i.only_here, "day")} that ${i === a ? b.who : a.who} did not`))}.` : "They counted the same days.") : undefined} /></section>
+          {left ? <>{own}<section><h2 className="pane-t">On the {plural(left.days, "day")} {v.items[left.kept_by].who} left out</h2><Odds testid="odds-left-out"
+            rows={left.shares.flatMap((s, at): Odd[] => (s.percent === null ? [] : [{ key: String(at), label: s.name ?? "It happened", k: s.k, n: s.n, percent: s.percent, role: at ? "base" : "asked", range: s.range }]))} /></section></>
+            : <><section><h2 className="pane-t">On the {plural(v.common.days, "day")} {two ? "both" : "all of them"} counted</h2><Odds testid="odds-common" rows={odds(v, "common")} note={line} /></section>{own}</>}
         </div>
         <Days v={v} />
       </>}
@@ -78,7 +83,7 @@ function Days({ v }: { v: Together }) {
     <section className="desk pair" data-testid="both-days" aria-label="The days all of them counted">
       <div className="desk-bar">
         <h2>Day by day</h2>
-        {two && <div className="opts" role="group" aria-label="Which days">{SHOWS.map(([k, label]) => (
+        {two && v.pair!.only_first + v.pair!.only_second > 0 && <div className="opts" role="group" aria-label="Which days">{SHOWS.map(([k, label]) => (
           <button key={k} aria-pressed={show === k} onClick={() => choose({ show: k === "part" ? null : k })} data-testid={`both-${k}`}>{label(v)} <span>{int(studyRows(v.rows, k).length)}</span></button>))}</div>}
         <input type="search" value={find} onChange={(e) => later({ day: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="both-search" />
       </div>

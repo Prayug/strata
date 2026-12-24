@@ -34,7 +34,7 @@ def test_only_the_days_both_counted_are_held_against_each_other():
     assert (b["counts"][0]["own"]["k"], b["counts"][0]["own"]["n"]) == (4, 8) and (b["counts"][0]["common"]["k"], b["counts"][0]["common"]["n"]) == (3, 6)
     assert (a["counts"][1]["common"]["k"], b["counts"][1]["common"]["k"]) == (2, 2) and (a["only_here"], b["only_here"]) == (2, 2)
     # 2: SPY alone; 3 and 4: both; 5: QQQ alone; 6 and 7: neither
-    assert v["pair"] == {"both": 2, "neither": 2, "only_first": 1, "only_second": 1, "p_value": 1.0}
+    assert v["pair"] == {"both": 2, "neither": 2, "only_first": 1, "only_second": 1, "p_value": 1.0, "left_out": None}
     assert v["rows"] == [[D[7], 0, 0], [D[6], 0, 0], [D[5], 0, 1], [D[4], 1, 1], [D[3], 1, 1], [D[2], 1, 0]]
     assert v["conclusion"] == {
         "lead": "On the 6 days both counted, \u201cFollow the opening candle\u201d was right on 3 for SPY (50.0%) and on 3 for QQQ (50.0%).",
@@ -64,6 +64,28 @@ def test_two_rules_on_one_symbol_go_by_their_letters_and_three_studies_have_no_p
     assert same["conclusion"]["why"] == "They were right and wrong on the same days."
 
 
+def test_a_question_beside_itself_with_a_condition_added_is_told_by_the_days_the_condition_left_out():
+    """On the days both counted the two can only agree; V14's first version led with that and said nothing of what the condition does."""
+    every = rec("a" * 12, D[0:12], D[12:24], base=(D[6:20], D[0:6] + D[20:24]))                 # right on 12 of 24; up on 14
+    some = rec("b" * 12, D[4:10], D[12:14], base=(D[6:10] + D[12:14], D[4:6]))                  # kept 8 of them: right on 6; up on 6
+    v = TG.view([every, some])
+    left = v["pair"]["left_out"]
+    assert (left["kept_by"], left["days"]) == (1, 16) and [(s["name"], s["k"], s["n"]) for s in left["shares"]] == [("Follow the opening candle", 6, 16), ("Always guess up", 8, 16)]
+    from scipy.stats import fisher_exact
+    assert left["p_value"] == pytest.approx(fisher_exact([[6, 2], [6, 10]])[1])                  # the kept against the left out, which share no day
+    assert v["conclusion"] == {
+        "lead": "\u201cFollow the opening candle\u201d was right on 6 of the 8 days B counted (75.0%) and on 12 of the 24 A counted (50.0%).",
+        "second": "\u201cAlways guess up\u201d was right on 6 of the 8 days B counted (75.0%) and on 14 of the 24 A counted (58.3%).",
+        "why": "B counted only some of A's days, and both came out the same on them. On the 16 days it left out, the rule was right on 6 (37.5%). "
+               "Chance alone often gives a gap like that, so it is not shown to matter which days are left out."}
+    assert TG.view([some, every])["pair"]["left_out"]["kept_by"] == 0                            # whichever comes first
+    bare = TG.view([rec("c" * 12, D[0:1], D[12:24]), rec("d" * 12, D[0:12], D[12:24])])["conclusion"]
+    assert bare["lead"] == "It happened on 1 of the 13 days A counted (7.7%) and on 12 of the 24 B counted (50.0%)."
+    assert bare["why"].endswith("On the 11 days it left out, it happened on 11 (100.0%). Chance alone would rarely give a gap that wide. It is still one past period.")
+    part = TG.view([every, rec("e" * 12, D[4:9], D[9:10] + D[12:14])])                          # one common day came out another way: like for like again
+    assert part["pair"]["left_out"] is None and part["conclusion"]["lead"].startswith("On the 8 days both counted, ")
+
+
 def test_what_cannot_be_held_against_each_other_says_so():
     v = TG.view([rec("a" * 12, D[0:4], D[4:8]), rec("b" * 12, D[10:14], D[14:18])])
     assert v["conclusion"] == {"lead": "These two counted no day in common, so there is nothing to hold against each other.", "second": None, "why": None}
@@ -86,6 +108,29 @@ def test_an_outcome_several_days_long_gets_no_chance_figure():
         r["plan"]["measure"]["outcome"] = {"type": "compare", "left": {"type": "close", "day": 5}, "op": ">", "right": {"type": "close", "day": 0}}
     v = TG.view(long)
     assert v["pair"]["p_value"] is None and v["conclusion"]["why"] == "They parted on 11 days: A alone had it on 11, B alone on 0."
+
+
+def test_the_range_of_an_outcome_several_days_long_is_the_one_its_own_page_gives():
+    """Wilson's range takes days as independent draws; here each day's outcome reaches over the next four (found by review: 52.1 to 58.3 beside 49.8 to 60.6)."""
+    from datetime import date, timedelta
+
+    from strata.plan import schema as S
+    from strata.plan.result import figures
+    from strata.plan.stats import allow_for_overlap, horizon, wilson
+    days = [d.isoformat() for d in (date(2023, 1, 2) + timedelta(i) for i in range(420)) if d.weekday() < 5]
+    right, wrong = [d for i, d in enumerate(days) if i // 25 % 2 == 0 or i % 11 == 0], [d for i, d in enumerate(days) if not (i // 25 % 2 == 0 or i % 11 == 0)]
+    r = rec("a" * 12, right, wrong)
+    r["plan"] = {**copy.deepcopy(r["plan"]), "measure": {"type": "frequency", "outcome": {"type": "compare", "left": {"type": "close", "day": 5}, "op": ">", "right": {"type": "close", "day": 0}}}}
+    span = horizon(r["plan"]["measure"])
+    raw = r["_raw"]["first"]["measure"]
+    own = allow_for_overlap(figures({**raw, "type": "frequency", "percent": 100 * len(right) / len(days)}, None), raw, span)["interval_95"]
+    v = TG.view([r, {**r, "result_id": "b" * 12}])
+    got = v["items"][0]["counts"][0]
+    assert span == 5 and got["own"]["range"] == pytest.approx(own, abs=1e-3) and got["common"]["range"] == got["own"]["range"]
+    assert got["own"]["range"][1] - got["own"]["range"][0] > 1.3 * (wilson(len(right), len(days))[1] - wilson(len(right), len(days))[0])
+    few = rec("c" * 12, days[:6], days[6:12])                                                    # too few weeks for a range: none, not a narrow one
+    few["plan"] = r["plan"]
+    assert TG.view([few, {**few, "result_id": "d" * 12}])["items"][0]["counts"][0]["own"]["range"] is None
 
 
 def test_the_comparison_page_takes_two_studies_and_refuses_a_study_beside_a_backtest(api):  # noqa: F811
