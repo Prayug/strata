@@ -281,7 +281,7 @@ export default function Forward() {
   const nav = useNavigate();
   const { id } = useParams();
   const q = useQuery({ queryKey: ["forward", "list"], queryFn: () => api.get<{ experiments: any[]; min_forward: number }>("/api/forward"), refetchInterval: 60_000 });
-  const list = q.data?.experiments || [];
+  const list = (q.data?.experiments || []).filter((e) => e.kind !== "plan");   // an answer followed forward has a page of its own (src/app/follow)
   const cur = id || list[0]?.id;
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="forward">

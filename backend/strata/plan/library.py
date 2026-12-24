@@ -53,6 +53,7 @@ SOURCE_LABELS = {
     "website": "the website's own research assistant",
     "website_page": "you, from a page of this website",  # origin.by "page": a button on a page (users r2 A9); `source` stays "website"
     "website_check": "you, with the page Check the numbers",  # origin.by "check" (strata.plan.checkup)
+    "website_follow": "an idea you follow",  # origin.by "follow" (strata.plan.follow)
     "command_line": "the strata.plan command line",
     "not_recorded": "not recorded: results stored before Strata kept where they came from do not say",
     "older_notebook": "a notebook in the website",
@@ -259,7 +260,7 @@ def _source_of(origin: Any) -> tuple[str, str]:
     via = origin.get("via")
     if via == "mcp":
         return "claude_code", ASKED_FROM_WEBSITE if origin.get("conversation") else SOURCE_LABELS["claude_code"]
-    if via == "website" and origin.get("by") in ("page", "check"):
+    if via == "website" and origin.get("by") in ("page", "check", "follow"):
         return "website", SOURCE_LABELS[f"website_{origin['by']}"]
     if via in ("website", "command_line"):
         return via, SOURCE_LABELS[via]
@@ -300,7 +301,7 @@ def _result_entry(h: dict) -> dict:
             "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid),
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
-            "check": (origin or {}).get("by") == "check",
+            "check": (origin or {}).get("by") in ("check", "follow"),  # made by a page of Strata's own accord, not asked: left out of the short lists
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
             "asset_class": h.get("asset_class") or None, "_plan_kind": f"{h.get('asset_class') or ''} {h.get('kind') or ''}"}
 
@@ -522,7 +523,7 @@ def _group_all(items: list[dict]) -> list[dict]:
             put("p" + e["_id"], e, "practice")
         elif e["kind"] in ("study", "backtest") and o and o.get("by") == "check" and not e.get("_again"):
             put("k" + str(e["created"])[:10].replace("-", ""), e, "check")
-        elif e["kind"] in ("study", "backtest") and o and o.get("by") in ("page", "check"):
+        elif e["kind"] in ("study", "backtest") and o and o.get("by") in ("page", "check", "follow"):
             by_page.append(e)  # V13 fix9: grouped below by the result it was run again from, never by the browser's session
         elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
             put("c" + str(o["conversation"]), e, "conversation")
@@ -850,7 +851,7 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
     both kinds of result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
-    with its full count. `recent` leaves out what the page Check the numbers calculated: a short list of the last answers is for what was asked."""
+    with its full count. `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
@@ -910,7 +911,7 @@ def _neighbours(rid: str) -> dict:
             "used_by": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"])) if rid in e["uses"]],
             "run_again_from": _public(src) if src is not None and src.get("_plan_kind") == me.get("_plan_kind") else None,
             "run_again_as": [_public(e) for e in sorted(by_id.values(), key=lambda e: str(e["created"]), reverse=True)
-                             if e.get("_again") == rid and e.get("_plan_kind") == me.get("_plan_kind")]}
+                             if e.get("_again") == rid and e.get("_plan_kind") == me.get("_plan_kind") and (e.get("_origin") or {}).get("by") != "follow"]}
 
 
 # ----------------------------------------------------------------------------- one result
@@ -1092,7 +1093,16 @@ def result_view(rid: str) -> dict:
     if "view" not in derived:
         derived["view"] = _base_view(rec)
     return {**derived["view"], "neighbours": _neighbours(rid), "stale": stale_of(rid, rec), "asked_again": _asked_again(rid),
-            "subtitle": subtitles().get(rid, ""), "newer": _beside_others()[1].get(rid), "batch": batch_view(rec)}
+            "subtitle": subtitles().get(rid, ""), "newer": _beside_others()[1].get(rid), "batch": batch_view(rec), "followed": _followed(rid)}
+
+
+def _followed(rid: str) -> list[dict]:
+    """The ideas that were frozen from this result, or whose days since it holds (strata.plan.follow)."""
+    from strata.plan import follow
+    try:
+        return follow.about(rid)
+    except Exception:  # noqa: BLE001  (a database that is locked or older must not keep a saved result from being read)
+        return []
 
 
 COMPARE_MOST = 12  # a comparison takes 2 to 12 backtests (plan/compare.py)

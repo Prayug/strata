@@ -47,7 +47,7 @@ const Patterns = page(() => import("@/pages/explore/Patterns"));
 const Findings = page(() => import("@/pages/explore/Findings"));
 const MlLab = page(() => import("@/pages/explore/MlLab"));
 const Ide = page(() => import("@/pages/build/Ide"));
-const Forward = page(() => import("@/pages/validate/Forward"));
+const Forward = page(() => import("@/app/follow/ForwardPage"));
 const Registry = page(() => import("@/pages/validate/Registry"));
 
 /* A page's code is loaded when the page is first opened (React.lazy). On the first load of the application this cost

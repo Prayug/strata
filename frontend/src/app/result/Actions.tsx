@@ -6,15 +6,16 @@ import { followUpText } from "../plan/edit";
 import { AskBox } from "../AskBox";
 import { Picker } from "../compare/Picker";
 import { Change } from "./Change";
+import { FollowPanel } from "../follow/FollowPanel";
 import { patch } from "../choice";
 
-type Do = "change" | "ask" | "compare";
+type Do = "change" | "ask" | "compare" | "follow";
 
 export function Actions({ v }: { v: ResultView }) {
   const [params, setParams] = useSearchParams();
   const confirmed = v.status === "confirmed", trades = v.kind === "backtest" && confirmed && !v.empty;
-  const raw = params.get("do");
-  const open: Do | null = raw === "change" || raw === "ask" || (raw === "compare" && trades) ? raw : null;
+  const raw = params.get("do"), follows = confirmed && !v.empty && (v as { asset_class?: string | null }).asset_class !== "future";
+  const open: Do | null = raw === "change" || raw === "ask" || (raw === "compare" && trades) || (raw === "follow" && follows) ? raw : null;
   const toggle = (d: Do) => setParams(patch(params, { do: open === d ? null : d }), { replace: true, state: history.state?.usr });
   const but = (d: Do, label: string) => (
     <button className="btn2" aria-expanded={open === d} aria-controls="result-do" onClick={() => toggle(d)} data-testid={`do-${d}`}>{label}</button>
@@ -27,12 +28,13 @@ export function Actions({ v }: { v: ResultView }) {
         {but("ask", "Ask about this")}
         {trades && but("compare", "Compare with…")}
         {trades && <Link className="btn2" to={`/account?backtest=${v.id}`} data-testid="do-account">Check against account rules</Link>}
+        {follows && but("follow", "Follow it forward")}
         {confirmed && !v.empty && <a className="lnk quiet" href={`/api/lib/results/${v.id}/${file}.csv`} download data-testid="do-csv">{v.kind === "backtest" ? "Trades" : "Days"} as CSV</a>}
         {confirmed && !v.empty && <a className="lnk quiet" href={`/api/lib/results/${v.id}/about.txt`} download data-testid="do-about" title="What was calculated, on which stored prices, and the exact plan">How it was made</a>}
       </div>
       {open && (
-        <section className="acts-open" id="result-do" data-testid={`panel-${open}`} aria-label={open === "change" ? "Change and run again" : open === "ask" ? "Ask about this result" : "Compare with"}>
-          {open === "change" ? <Change v={v} /> : open === "ask" ? <Ask v={v} /> : <Compare v={v} />}
+        <section className="acts-open" id="result-do" data-testid={`panel-${open}`} aria-label={open === "change" ? "Change and run again" : open === "ask" ? "Ask about this result" : open === "follow" ? "Follow it forward" : "Compare with"}>
+          {open === "change" ? <Change v={v} /> : open === "ask" ? <Ask v={v} /> : open === "follow" ? <FollowPanel rid={v.id} /> : <Compare v={v} />}
         </section>
       )}
     </div>

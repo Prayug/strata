@@ -41,7 +41,7 @@ STOPPED_WAITING = "Stopped. This was waiting for the same calculation, which is 
 WAITING = "Waiting for the same calculation, which is already running"
 CODE_PACKAGES = ("plan", "engine", "research", "analytics", "futures", "data", "core")  # the sources a stored figure comes from
 NOT_CALCULATION = frozenset({"plan/library.py", "plan/guide.py", "plan/insight.py", "plan/affected.py", "plan/__main__.py", "plan/work.py", "plan/words.py", "plan/starters.py", "plan/moves.py", "plan/whatif.py",
-                             "plan/sidebyside.py", "plan/followup.py", "plan/drift.py", "plan/checkup.py", "futures/words.py", "core/machine.py", "core/offline.py", "core/instance.py", "core/single.py"})  # read-time only
+                             "plan/sidebyside.py", "plan/followup.py", "plan/drift.py", "plan/checkup.py", "plan/follow.py", "futures/words.py", "core/machine.py", "core/offline.py", "core/instance.py", "core/single.py"})  # read-time only
 
 
 def calculation_code() -> str:

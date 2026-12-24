@@ -267,6 +267,8 @@ export interface ResultView {
   batch?: { size: number; stored: number; compare: string | null } | null;
   /** V14: the same plan calculated again since, on other data or by corrected code */
   newer?: { id: string; href: string; created: string; status: string; text: string } | null;
+  /** V14: ideas frozen from this answer ("source"), and those whose days since it holds ("days") */
+  followed?: { of: "source" | "days"; id: string; idea: string; active: boolean; state: string; lead: string; frozen: string; first_session: string }[];
   /** V14: what was changed from the result it was made from, in words */
   changes?: string[];
 }

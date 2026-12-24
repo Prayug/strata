@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { refId, useResult, type Entry, type ResultView } from "@/pages/v12/api";
-import { when } from "@/pages/v12/format";
+import { date, when } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
@@ -71,13 +71,16 @@ function Lineage({ v }: { v: ResultView }) {
   // the newer calculation the notice above already leads to is not said a second time
   const later = (v.neighbours?.run_again_as ?? []).filter((e) => !(staleOf(v.stale) && isResult(e) && refId(e.ref) === v.newer?.id));
   const st = useLocation().state as { reused?: boolean; id?: string } | null;
-  const reused = !!st?.reused && st.id === v.id;
-  if (!from && !later.length && !reused) return null;
+  const reused = !!st?.reused && st.id === v.id, ideas = v.followed ?? [];
+  if (!from && !later.length && !reused && !ideas.length) return null;
   return (
     <div className="lin" data-testid="result-lineage">
       {reused && <p data-testid="result-reused">This exact question was calculated on {when(v.created)}, and nothing it rests on has changed since. This is that saved result.</p>}
       {from && isResult(from) && <ChangedFrom v={v} from={from} />}
       {later.length > 0 && <Later v={v} later={later} />}
+      {ideas.map((i) => <p key={i.id} data-testid="result-followed" data-of={i.of}>
+        {i.of === "days" ? <>These are the days since “{i.idea}” was frozen.</> : <>Followed forward: only days from {date(i.first_session)} on count. {i.lead}</>}{" "}
+        <Link className="lnk" to={`/forward/${i.id}`}>{i.of === "days" ? "Open the idea" : "See where it stands"}</Link></p>)}
     </div>
   );
 }

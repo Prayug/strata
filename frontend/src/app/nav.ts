@@ -40,7 +40,7 @@ export const TOOLS: { id: string; label: string; what: string; items: Place[] }[
   { id: "validate", label: "Check a strategy harder", what: "Older runs, optimisation and forward tests", items: [
     { to: "/check", label: "Check the numbers", icon: BadgeCheck, key: "z", what: "Calculate your earlier answers again, and see what came out differently" },
     { to: "/results", label: "Builder backtests", icon: BarChart3, key: "r", what: "Results of the builder and the code page" },
-    { to: "/forward", label: "Forward tests", icon: Snowflake, key: "f", what: "Freeze a strategy today and follow it on later data" },
+    { to: "/forward", label: "Forward tests", icon: Snowflake, key: "f", what: "Freeze an idea today and judge it only on the days that follow" },
     { to: "/optimize", label: "Optimisation", icon: Sigma, key: "o", what: "Try many settings, with the penalty for having tried them" },
     { to: "/registry", label: "Experiment record", icon: Scale, key: "x", what: "Every experiment, including the ones that failed" },
     { to: "/replay", label: "Trade replay", icon: PlayCircle, key: "t", what: "Step through a builder backtest's trade minute by minute" },

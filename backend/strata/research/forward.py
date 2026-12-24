@@ -43,6 +43,9 @@ experiment was frozen, an `engine_change` entry says from which session on, befo
 session is sealed under the new one.
 
 A market study has no account; its sessions are evaluated from the data once and sealed.
+
+Since V14 an answer of a research plan can be followed as well (kind "plan"): what is frozen, how its days are calculated and
+when it is judged are in strata.plan.follow; the dates, the ledger and the revisions are the ones of this module.
 """
 from __future__ import annotations
 
@@ -211,8 +214,8 @@ def _root(con, ex: dict) -> None:
 
 def create(kind: str, symbol: str, config: dict, name: str, benchmark: dict | None = None, assumptions: dict | None = None, session_id: str | None = None, source_run_id: str | None = None,
            parent_id: str | None = None, store: MarketStore | None = None) -> dict:
-    if kind not in ("strategy", "study"):
-        raise ValueError("an experiment freezes a strategy or a market study")
+    if kind not in ("strategy", "study", "plan"):
+        raise ValueError("an experiment freezes a strategy, a market study or a research plan")
     from strata.config import ENGINE_VERSION
     store = store or MarketStore()
     eid = uuid.uuid4().hex[:10]
@@ -261,6 +264,8 @@ def new_version(eid: str, config: dict, name: str | None = None, store: MarketSt
     old = get(eid)
     if old is None:
         raise LookupError("experiment not found")
+    if old["kind"] == "plan":
+        raise ValueError("an idea that is followed is not changed: change the answer it came from and follow the new one")
     if _hash(config) == old["config_hash"]:
         raise ValueError("this configuration is identical to the frozen one, so there is nothing to version")
     return create(old["kind"], old["symbol"], config, name or old["name"], {"note": f"version {old['version'] + 1}: no historical benchmark was recorded for the changed configuration", "previous_version": eid},
@@ -399,6 +404,9 @@ def evaluate(eid: str, store: MarketStore | None = None, refresh: bool = False) 
         rep["status"] = "waiting"
         rep["notes"].append(f"No session since activation has closed yet. The first session that can count is {ex['first_session']}; nothing earlier can count, whenever its data is stored.")
         return _store(eid, rep)
+    if ex["kind"] == "plan":
+        from strata.plan import follow
+        return follow.evaluate(ex, rep, days, store)
     if refresh:
         rep["refresh"] = _refresh(ex, days, store)
     stored = _stored_days(store, ex["symbol"])
@@ -444,14 +452,8 @@ def evaluate(eid: str, store: MarketStore | None = None, refresh: bool = False) 
                                                                     "open_positions": len(state.get("positions") or []), "cash": state.get("cash")})
         rep["notes"].append(f"The account state through {sealed[-1]} was rebuilt once from the sealed sessions; from now on each session continues from the stored state.")
     new_days = [d for d in window if d.isoformat() not in set(sealed)]
-    pinned = str(ex.get("engine_version") or "")
-    if new_days and pinned and not pinned.startswith("unrecorded") and pinned != ENGINE_VERSION:
-        with db.connect() as con:
-            if not con.execute("SELECT 1 FROM forward_ledger WHERE experiment_id=? AND kind='engine_change' AND key=?", (eid, ENGINE_VERSION)).fetchone():
-                _root(con, ex)
-                _append(con, eid, new_days[0].isoformat(), "engine_change", ENGINE_VERSION, {"frozen_under": pinned, "now": ENGINE_VERSION, "from_session": new_days[0].isoformat(),
-                                                                                           "note": f"The experiment was frozen under engine {pinned}. Sessions from {new_days[0]} on are evaluated by engine {ENGINE_VERSION}; "
-                                                                                                   "sessions sealed earlier keep the result of the engine that sealed them."})
+    if new_days:
+        note_engine(ex, new_days[0])
     newly: list[str] = []
     for d in new_days:
         events, ex1 = _strategy_events(ex, [d], store, state, incremental=True)
@@ -480,6 +482,21 @@ def evaluate(eid: str, store: MarketStore | None = None, refresh: bool = False) 
     rep["revisions_new"] = rec["revisions_new"]
     rep["reconciliation"] = {k: rec[k] for k in ("checked", "changed", "revisions_new")}
     return _store(eid, _report(ex, rep, window, extra))
+
+
+def note_engine(ex: dict, first: date) -> None:
+    """When the engine is no longer the one the experiment was frozen under: from which session on, written before any session is sealed under
+    the new one."""
+    from strata.config import ENGINE_VERSION
+    eid, pinned = ex["id"], str(ex.get("engine_version") or "")
+    if not pinned or pinned.startswith("unrecorded") or pinned == ENGINE_VERSION:
+        return
+    with db.connect() as con:
+        if not con.execute("SELECT 1 FROM forward_ledger WHERE experiment_id=? AND kind='engine_change' AND key=?", (eid, ENGINE_VERSION)).fetchone():
+            _root(con, ex)
+            _append(con, eid, first.isoformat(), "engine_change", ENGINE_VERSION, {"frozen_under": pinned, "now": ENGINE_VERSION, "from_session": first.isoformat(),
+                                                                                 "note": f"The experiment was frozen under engine {pinned}. Sessions from {first} on are evaluated by engine {ENGINE_VERSION}; "
+                                                                                         "sessions sealed earlier keep the result of the engine that sealed them."})
 
 
 def reconcile(eid: str, store: MarketStore | None = None, force: bool = False, _evaluating: bool = False) -> dict:

@@ -21,8 +21,9 @@ started when you quit.
 
 **Reading an answer.** The first sentence says what happened, with its count and what it is out of. The second compares it with
 doing something simple, such as always guessing up. A line underneath says when chance alone would often give the same. Click any
-day or trade to see its chart. **Change it** runs the same thing with one number different and says what changed; **Compare** puts
-several side by side; **Check against account rules** takes a backtest to that page.
+day or trade to see its chart. **Change and run again** runs the same thing with one number different and says what changed;
+**Compare with** puts several side by side; **Check against account rules** takes a backtest to that page. **Follow it forward** freezes
+the idea today and judges it only on trading days that have not happened yet (*Forward tests* in *All tools* shows where each one stands).
 
 **When something is missing.** A page says what is not there and has the button for it. **Data** shows what is stored and gets more
 (some of it free). **Futures** can load a sample of one quarter with one click. **Settings** says which assistant answers and what
