@@ -11,6 +11,7 @@ import { date } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { startNotebook } from "@/pages/v8/data";
 import { AskBox, type AskBoxHandle } from "./AskBox";
+import { useOverview, type Overview } from "./futures/api";
 import { Fields, type Field } from "./Fields";
 import { useRun } from "./run";
 import { Running } from "./Running";
@@ -20,7 +21,6 @@ export interface Starter { id: string; question: string; fields: Field[]; plans:
 type Span = [string, string, number | null];
 export interface Starters { groups: { id: string; label: string; items: Starter[] }[]; stored: Record<string, { daily?: Span; minutes?: Span; options?: Span }> }
 export interface BuiltStarter { id: string | null; question: string; plans: any[]; labels: string[] | null; values: Record<string, any> }
-interface FuturesOverview { loaded: boolean; sample?: { files?: number; available?: boolean } | null; instruments?: { root: string }[]; series?: { root?: string; kind?: string; first?: string; last?: string }[] }
 
 const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
@@ -36,7 +36,7 @@ export function storedLines(stored: Starters["stored"] | undefined, futures: str
   return out;
 }
 
-const roots = (o?: FuturesOverview) => {
+const roots = (o?: Overview) => {
   const held = new Set((o?.series ?? []).filter((x) => x.kind === "contract" && x.root).map((x) => x.root as string));
   return (o?.instruments ?? []).map((i) => i.root).filter((r) => held.has(r));
 };
@@ -45,7 +45,7 @@ export default function Home() {
   const nav = useNavigate();
   const box = useRef<AskBoxHandle>(null);
   const starters = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000 });
-  const futures = useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<FuturesOverview>("/api/futures/overview"), retry: false, staleTime: 60_000 });
+  const futures = useOverview();
   const entries = useEntries({ limit: 12 });
   const fresh = useLibraryLive();
   const run = useRun();

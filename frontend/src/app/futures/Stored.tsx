@@ -1,11 +1,9 @@
 /* What is known about the futures data on this Mac: the stored series, what they can and cannot answer, when each session trades on
    the reader's own clock, and what a point is worth. Every figure is the server's (GET /api/futures/overview). */
 import { dateRange, int, moneyTrade, num } from "@/pages/v12/format";
-import { type Overview, type StoredSeries } from "@/pages/v13/futures/api";
-import { MY_ZONES, setMyZone, useMyZone, zoneWord } from "@/pages/v13/futures/common";
-import { ImportForm } from "@/pages/v13/futures/ImportForm";
-import "@/pages/v13/futures/futures.css";
+import { type Overview, type StoredSeries } from "./api";
 import { clockName, elsewhere, NY } from "./forms";
+import { MY_ZONES, setMyZone, useMyZone, zoneWord } from "./zones";
 
 const MONTH: Record<string, string> = { F: "January", G: "February", H: "March", J: "April", K: "May", M: "June", N: "July", Q: "August", U: "September", V: "October", X: "November", Z: "December" };
 /** "NQZ2026" is "NQ, December 2026"; a joined history or a spot price keeps its own name. */
@@ -123,5 +121,3 @@ export function Clocks({ o }: { o: Overview }) {
     </div>
   );
 }
-
-export const Import = ({ o }: { o: Overview }) => <ImportForm instruments={o.instruments} />;

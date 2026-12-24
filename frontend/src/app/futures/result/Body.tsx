@@ -1,6 +1,6 @@
 /* The part of a result page under its conclusion, for a futures result: read from its own record, drawn like every other result. */
 import type { ResultView } from "@/pages/v12/api";
-import { useFuturesResult } from "@/pages/v13/futures/api";
+import { useFuturesResult } from "../api";
 import "../futures.css";
 import { StudyBody } from "./Study";
 import { TradesBody } from "./Trades";

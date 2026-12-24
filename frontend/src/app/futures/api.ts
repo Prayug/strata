@@ -1,4 +1,4 @@
-// V13: the futures pages' data (strata/api/futures_api.py). Keys start with "v13-futures"; results are immutable (a re-run gets a new id).
+/* What the server says about futures (strata/api/futures_api.py). Results are immutable: a re-run gets a new id. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { CandleBar } from "@/pages/v12/charts/Candles";
@@ -23,17 +23,19 @@ export interface Overview {
 }
 export interface QualityReport {
   series: string; provider: string; res: string; kind: string; bars: number; first: string | null; last: string | null; trade_dates: number;
-  first_trade_date?: string; last_trade_date?: string; warnings: string[]; usable_for: string[]; duplicates_dropped?: number | null;
-  bad_bars?: { count: number; examples: string[] }; off_tick?: { count: number; share: number }; missing_bars_inside_sessions?: number;
-  short_sessions?: { date: string; last_bar_ends_ny: string }[]; weekdays_without_bars?: { date: string; label: string }[];
+  first_trade_date?: string; last_trade_date?: string; warnings: string[]; usable_for: string[];
+  /** what was found in the bars, the ones that can make a figure wrong before the others; `warnings` are the same words alone */
+  findings?: { kind: string; count: number; words: string }[];
   timezone_check?: { busiest_ny_hour: number | null; ok: boolean | null };
 }
-// S2-3: what the store already holds under the dataset id the import writes to (null: nothing); an import merges into it
-export interface ImportExisting { dataset: string; series_id: string; res: string; stored_bars: number; replaced_bars: number | null; added_bars: number | null;
-  first: string | null; last: string | null; source_file?: string | null }
+/** what is already stored under the name an import writes to (null: nothing): the file's bars are merged into it */
+export interface ImportExisting { series_id: string; res: string; stored_bars: number; replaced_bars: number | null; added_bars: number | null; other_prices?: number;
+  other_prices_examples?: { time: string; stored: number[]; file: number[] }[] }
 export interface ImportMerged { stored_before: number; bars_now: number; added_bars: number; replaced_bars: number; previous_source_file?: string | null }
 export interface ImportPreview { token?: string; filename?: string; bars: number; first: string | null; last: string | null; quality: QualityReport; committed: boolean; dataset?: string;
-  existing?: ImportExisting | null; merged?: ImportMerged | null }
+  existing?: ImportExisting | null; merged?: ImportMerged | null;
+  /** exactly what storing the file does, in the server's words */
+  will_store?: string }
 
 export interface FTrade {
   id: number; trade_date: string; contract: string | null; side: string; contracts: number; entry_exchange: string | null; exit_exchange: string | null;
@@ -41,10 +43,10 @@ export interface FTrade {
   stop_price: number | null; target_prices: number[]; points: number | null; ticks: number | null; pnl: number; gross: number | null; costs: number | null;
   commission: number | null; slippage: number | null; mfe: number | null; mae: number | null; exit_reason: string | null; entry_reason: string | null;
   ambiguous: boolean; linked_to: number | null; minutes: number | null; session: string; weekday: string; before_costs?: number | null;
-  /** C-5: entered after closed trades took the account to zero or below; it could not have been placed (still in the figures) */
+  /** entered after closed trades took the account to zero or below; it could not have been placed (still in the figures) */
   after_wiped_out?: boolean;
 }
-/** C-5 (users r2 A2): the account of a futures backtest, worked out by the server when the record is read; absent on older servers */
+/** The account of a futures backtest, worked out by the server when the record is read; absent on older servers */
 export interface FAccount {
   start: number; start_is_default: boolean; start_known?: boolean; start_words: string; ended: number | null;
   drawdown_dollars: number | null; drawdown_percent: number | null; drawdown_basis: string;
@@ -64,9 +66,9 @@ export interface FResult {
   finer?: { used: boolean; res: string | null } | null;
   sizing?: { contracts_min: number; contracts_max: number; multiplier: number; tick_value: number; risk_dollars_mean?: number } | null;
   unconfirmed_note?: string;
-  /** users r2 B5: each distance of the plan in dollars a contract, for the contract and its mini or micro (absent on older servers) */
+  /** each distance of the plan in dollars a contract, for the contract and its mini or micro (absent on older servers) */
   distance_dollars?: { part: string; label?: string; points: number | null; per_contract: { root: string; dollars: number }[]; words: string }[];
-  /** nothing qualified and every check passed (status "empty"): the lead to print, which says so and why (w6-FIELDS) */
+  /** nothing qualified and every check passed (status "empty"): the lead to print, which says so and why */
   empty?: boolean; empty_lead?: string | null; engine_version?: string | null;
   // backtest
   figures?: Record<string, any>; bounds?: { net_pnl_optimistic?: number; win_rate_percent_optimistic?: number } | null;
@@ -81,13 +83,13 @@ export interface FResult {
 }
 export interface DayBars { symbol: string; series: string; provider: string; trade_date: string; bar_minutes: number; bars: CandleBar[] }
 
-export const useOverview = (enabled = true) => useQuery({ queryKey: ["v13-futures", "overview"], queryFn: () => api.get<Overview>("/api/futures/overview"), retry: false, staleTime: 30_000, enabled });
+export const useOverview = (enabled = true) => useQuery({ queryKey: ["futures", "overview"], queryFn: () => api.get<Overview>("/api/futures/overview"), retry: false, staleTime: 30_000, enabled });
 
 export function useLoadSample() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<{ datasets_written: number; new: number; updated: number; roots?: string[]; files_note?: string | null }>("/api/futures/sample/load", { confirm: true }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["v13-futures"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["futures"] }),
   });
 }
 
@@ -95,10 +97,10 @@ export const previewImport = (f: FormData) => api.form<ImportPreview>("/api/futu
 export const commitImport = (token: string, replace = false) => api.post<ImportPreview>("/api/futures/import/commit", { token, replace });
 
 export const useFuturesResult = (id: string | undefined) =>
-  useQuery({ queryKey: ["v13-futures", "result", id], queryFn: () => api.get<FResult>(`/api/futures/results/${id}`), enabled: !!id, retry: false, staleTime: 300_000 });
+  useQuery({ queryKey: ["futures", "result", id], queryFn: () => api.get<FResult>(`/api/futures/results/${id}`), enabled: !!id, retry: false, staleTime: 300_000 });
 
 export const useDayBars = (id: string | undefined, date: string | null) =>
-  useQuery({ queryKey: ["v13-futures", "bars", id, date], queryFn: () => api.get<DayBars>(`/api/futures/results/${id}/bars?date=${date}`),
+  useQuery({ queryKey: ["futures", "bars", id, date], queryFn: () => api.get<DayBars>(`/api/futures/results/${id}/bars?date=${date}`),
              enabled: !!id && !!date, retry: false, staleTime: 1_800_000 });
 
 /** "2026-09-10T13:30:00Z" -> unix seconds. */
