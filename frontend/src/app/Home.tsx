@@ -49,6 +49,7 @@ export default function Home() {
   const starters = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000 });
   const futures = useOverview();
   const entries = useEntries({ limit: 12, recent: true });
+  const strategies = useEntries({ kind: "backtest", limit: 12, recent: true });      // the newest one can be older than the newest answers of other kinds
   const fresh = useLibraryLive();
   const run = useRun();
   const chosen = useAskStatus().data?.chosen;
@@ -57,7 +58,7 @@ export default function Home() {
   const lines = storedLines(starters.data?.stored, has);
   const none = starters.isSuccess && futures.isFetched && lines.length === 0;
   const recent = (entries.data?.entries ?? []).slice(0, 3);
-  const tested = (entries.data?.entries ?? []).filter((e) => e.kind === "backtest" && e.status === "confirmed"), last = tested[0], row = futuresRow(has[0]);
+  const tested = (strategies.data?.entries ?? []).filter((e) => e.kind === "backtest" && e.status === "confirmed"), last = tested[0], row = futuresRow(has[0]);
 
   const ask = async (text: string, request: string) => { const r = await askClaudeCode(text, null, request); nav(`/c/${r.conversation}`); };
   // without an assistant a question is read as one of the ready ones, or not at all: where else it could go is the owner's choice
