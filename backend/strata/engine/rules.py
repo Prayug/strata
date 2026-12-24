@@ -166,7 +166,7 @@ class RuleStrategy(Strategy):
         if pos.units >= orig:
             return pnl
         if value is None:
-            value = pos.mark_value if use_mid else pos.rec_close_value
+            value = pos.mid_value if use_mid else pos.rec_close_value
         return pos.trigger_entry_cash(use_mid) * pos.units / orig + value
 
     def _price_rules(self, pos: Position, pnl: float, open_pnl: float, commit: bool) -> tuple[list, float | None, float | None, float]:

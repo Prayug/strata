@@ -956,6 +956,44 @@ def _even_trades(rec: dict) -> bool | str:
             "winners, losers and share of winning trades change; its result in dollars does not.") if n else False
 
 
+def _beyond_its_worth(rec: dict) -> bool | str:
+    """V14, round 3: a worst or a best while open, or an account at a close, that options which expire together (and shares held with them) cannot be
+    worth together: each stood at its own last trade."""
+    from strata.engine.margin import stood_between
+    if rec.get("kind") != "backtest" or rec.get("status") == "withheld":
+        return False
+    p, of = _plan(rec), _trades(rec)
+    costs, acc, size = ((p.get(k) if isinstance(p.get(k), dict) else {}) for k in ("costs", "account", "size"))
+    held = [(t, stood_between(t, float(costs.get("commission_per_contract") or 0))) for t in of]
+    held = [(t, b) for t, b in held if b is not None]
+    out = [t for t, (lo, hi) in held if (t.get("mae") is not None and t["mae"] < lo - 0.01) or (t.get("mfe") is not None and t["mfe"] > hi + 0.01)]
+    day = lambda t, k: str(t.get(f"{k}_time") or t.get(f"{k}_date"))[:10]  # noqa: E731
+    ends = sorted((day(t, "exit"), float(t.get("pnl") or 0)) for t in of)
+    made, dates, total = [0.0], [d for d, _ in ends], 0.0
+    for _, x in ends:
+        total += x
+        made.append(total)
+    over, closes = [(day(t, "entry"), day(t, "exit"), b) for t, b in held if day(t, "entry") < day(t, "exit")], []
+    bounded = {(day(t, "entry"), day(t, "exit"), id(t)) for t, _ in held}
+    others = [(day(t, "entry"), day(t, "exit")) for t in of if day(t, "entry") < day(t, "exit") and (day(t, "entry"), day(t, "exit"), id(t)) not in bounded]
+    for d, v in ((rec.get("_raw") or {}).get("equity") or []) if over else []:
+        now = [b for a, z, b in over if a <= d < z]
+        if now and not any(a <= d < z for a, z in others):
+            base = float(acc.get("capital") or 100_000) + made[bisect_right(dates, d)]
+            if v < base + sum(lo for lo, _ in now) - 0.01 or v > base + sum(hi for _, hi in now) + 0.01:
+                closes.append(d)
+    if not out and not closes:
+        return False
+    n, m = len(out), len(closes)
+    said = [f"In {f'{n:,} of its {len(of):,} trades' if len(of) > 1 else 'its only trade'} {_first(out)} the worst or best while open is more than the position could lose or make"] if out else []
+    said += [f"{'on' if out else 'On'} {m:,} close{'s' if m != 1 else ''} ({'the first ' if m > 1 else ''}on {closes[0]}) the account stood where its open positions could not have brought it"] if closes else []
+    resized = str(size.get("type") or "").endswith("percent") and acc.get("reinvest", True) and any(
+        a is not b and str(a.get("entry_time")) < str(b.get("entry_time")) < str(a.get("exit_time")) for a in out for b in of)
+    return (f"{', and '.join(said)}: each option stood at its own last trade, and one of them had not traded for a while. A position is now held to what its options can be worth "
+            f"together, so worst and best while open can change{', and with them the largest fall of the account' if closes else ''}. "
+            + ("The size of a trade entered while such a one was open can change too." if resized else "What each trade made stays as it is."))
+
+
 def _price_exit_slipped(rec: dict) -> bool | None | str:
     """users r1 A1 (engine 7.2.3): a backtest with a profit target or a stop and slippage other than zero. Until 7.2.3 those were checked
     on the position's value after slippage against its entry after slippage, so every one of its trades could have closed at another
@@ -1234,6 +1272,9 @@ FIXES: tuple[Fix, ...] = (
         "An entry near the end of the stored option prices is now a trade when its option ends inside them; before, it was left out."),
     Fix("options-even-trades", "7.3.0", ("backtest",), _even_trades,
         "A trade that comes out exactly even is neither a winner nor a loser."),
+    # 7.3.0, the third review of V14 (tests/test_v14_round3_numbers.py)
+    Fix("options-held-to-worth", "7.3.0", ("backtest",), _beyond_its_worth,
+        "An open position is now held between the least and the most its options can be worth together, so worst and best while open and the account's largest fall can change."),
 )
 
 

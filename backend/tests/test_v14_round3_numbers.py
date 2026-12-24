@@ -9,12 +9,16 @@ from datetime import date, timedelta
 
 import pytest
 
+from strata.account import tools as AT
+from strata.engine import margin as M
+from strata.plan import affected as A
 from strata.plan import compare as CP
 from strata.plan import insight as I
 from strata.plan import schema as Sch
 from strata.plan import sidebyside as S
 from strata.plan import stats
 from strata.plan import words as W
+from tests import fix_a_fixture as fx
 from tests.test_v12_compare import _leg, _record, _trade
 
 
@@ -202,3 +206,117 @@ def test_the_reason_of_an_exit_says_what_kind_of_price_it_was(source, said_):
     assert I.exit_detail(t)["note"].endswith(said_)
     f = {x["id"]: x["text"] for x in I.backtest({**ran("a", [50.0]), "_trades": [{**t, "legs": [leg]}, {**t, "id": 2, "exit_kind": "delayed", "exit_ts": at + 86400, "exit_sessions_late": 1}]})["findings"]}
     assert said_[:-1] in f["exits"] and ("trade recorded" in f["exits"]) == (source == "trade_print") and ("recent trade" in f["exits"]) == (source == "trade_print")
+
+
+# ----------------------------------------------------------------------------- 4: what legs that settle together can be worth
+def spread_store(tmp_path):
+    """SPY at 100 on Wednesday 26 June 2024 until 13:30 and at 92 from then to Friday. Two-day puts trade every minute, but the 97 put not once after
+    13:20 on Wednesday, when it cost 0.40. The 100 put costs 0.90 at 10:00 and 8.00 at the close: with the 97 put at its last trade the spread sold
+    for 0.50 stands at 7.60, though it is $3 wide and can never cost more than 3.00. From 13:31 the 92 and 89 puts trade too, at 0.90 and 0.40."""
+    wed, thu, fri = date(2024, 6, 26), date(2024, 6, 27), date(2024, 6, 28)
+    spot = lambda d, i: 100.0 if d < wed or (d == wed and i < 240) else 92.0  # noqa: E731
+    prints = []
+    for d in (wed, thu, fri):
+        for q in range(571, 961):
+            s = 100.0 if d == wed and q <= 810 else 92.0
+            prints.append((d, fx.hm(q), 100, "P", fri, 0.90 if s == 100 else 8.0))
+            if d != wed or q <= 800:
+                prints.append((d, fx.hm(q), 97, "P", fri, 0.40 if s == 100 else 5.0))
+            if s == 92:
+                prints += [(d, fx.hm(q), 92, "P", fri, 0.90), (d, fx.hm(q), 89, "P", fri, 0.40)]
+    return fx.build(tmp_path, [wed, thu, fri], spot, prints)
+
+
+PUTS = [{"id": "a", "side": "sell", "right": "put", "strike": {"type": "atm"}, "expiration": {"days": 2}},
+        {"id": "b", "side": "buy", "right": "put", "strike": {"type": "from_leg", "leg": "a", "points": -3}, "expiration": {"days": 2}}]
+
+
+@pytest.mark.parametrize("plain", ["0", "1"])
+def test_a_spread_is_never_worth_less_than_its_width_allows_though_one_leg_has_not_traded(tmp_path, monkeypatch, plain):
+    monkeypatch.setenv("STRATA_ENGINE_PLAIN_LOOP", plain)
+    rec = fx.run(spread_store(tmp_path), fx.plan(period={"start": "2024-06-26", "end": "2024-06-28"}, entry={"at": ["10:00"], "max_open": 1}, exits={"hold_to_expiration": True},
+                                                 account={"capital": 10000}, legs=PUTS), real_audit=True)
+    t = rec["_trades"][0]
+    # sold for 50 dollars, and 300 is the most it can cost: 250 is the most it can lose
+    assert rec["status"] == "confirmed" and len(rec["_trades"]) == 1 and t["pnl"] == pytest.approx(-250.0)
+    assert t["mae"] == pytest.approx(-250.0) and [(d, round(v, 2)) for d, v in rec["_raw"]["equity"]] == [("2024-06-26", 9750.0), ("2024-06-27", 9750.0), ("2024-06-28", 9750.0)]
+    assert rec["figures"]["max_drawdown_dollars"] == pytest.approx(250.0)
+
+
+@pytest.mark.parametrize("plain", ["0", "1"])
+def test_the_account_pays_for_a_second_spread_when_the_first_cannot_cost_what_its_last_trades_say(tmp_path, monkeypatch, plain):
+    monkeypatch.setenv("STRATA_ENGINE_PLAIN_LOOP", plain)
+    st = spread_store(tmp_path)
+    # $1,100: the first spread has lost 250, all it can, so 850 are left, and each of the two ties up 250. At its last trades (7.60 a share) the
+    # account would stand at 390, too little for the second
+    rec = fx.run(st, fx.plan(period={"start": "2024-06-26", "end": "2024-06-26"}, entry={"at": ["10:00", "14:00"], "max_open": 2}, exits={"hold_to_expiration": True},
+                             account={"capital": 1100}, legs=PUTS), real_audit=True)
+    assert rec["status"] == "confirmed" and [round(t["pnl"], 2) for t in rec["_trades"]] == [-250.0, 50.0]
+    assert [round(v, 2) for _, v in rec["_raw"]["equity"]][-1] == 900.0
+
+
+def test_shares_and_the_call_sold_on_them_are_never_worth_more_than_the_strike(tmp_path):
+    """100 shares at 100 and the same-day 101 call sold for 0.60 at 10:00, which does not trade again. The share is at 110 from noon: with the call at
+    its last trade the pair stands at 109.40 a share, and it can never bring more than the strike, 101."""
+    d = date(2024, 6, 26)
+    st = fx.build(tmp_path, [d], lambda x, i: 100.0 if x < d or i < 150 else 110.0, [(d, fx.hm(q), 101, "C", d, 0.60) for q in range(571, 601)])
+    call = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "fixed", "strike": 101}, "expiration": {"days": 0}}
+    rec = fx.run(st, fx.plan(period={"start": "2024-06-26", "end": "2024-06-26"}, entry={"at": ["10:00"]}, exits={"hold_to_expiration": True}, shares=100, legs=[call]))
+    t = rec["_trades"][0]
+    assert t["pnl"] == pytest.approx(160.0) and t["mfe"] == pytest.approx(160.0)     # 101 - 100 + 0.60 a share is the most it can make
+
+
+def test_the_least_and_the_most_by_hand():
+    L = lambda right, k, q: M.MLeg(right == "C", k, q, 100.0, 0.0)  # noqa: E731
+    inf = float("inf")
+    assert M.least_and_most([L("P", 100, -1), L("P", 97, 1)], 0) == (-300.0, 0.0)
+    assert M.least_and_most([L("P", 95, 1), L("P", 98, -1), L("C", 102, -1), L("C", 105, 1)], 0) == (-300.0, 0.0)
+    assert M.least_and_most([L("C", 100, 1), L("C", 105, -2), L("C", 110, 1)], 0) == (0.0, 500.0)
+    assert M.least_and_most([L("C", 100, 1), L("P", 100, 1)], 0) == (0.0, inf)
+    assert M.least_and_most([L("C", 100, 1), L("C", 105, -2)], 0) == (-inf, 500.0)
+    assert M.least_and_most([L("P", 100, 2), L("P", 95, -1)], 0) == (0.0, 10500.0)
+    assert M.least_and_most([L("C", 101, -1)], 100) == (0.0, 10100.0)
+    assert M.least_and_most([L("P", 95, 1), L("C", 105, -1)], 100) == (9500.0, 10500.0)
+    # a year before: $9,500 that are certain are worth up to 8% less; dividends that shares pay until then are not known; within the day both hold
+    assert M.worth_now(9500.0, 10500.0, 365 * 86400, True) == (pytest.approx(8740.0), inf)
+    assert M.worth_now(9500.0, 10500.0, 3600, True) == (pytest.approx(9500.0, abs=0.1), 10500.0)
+    assert M.worth_now(-300.0, 0.0, 365 * 86400, False) == (-300.0, 0.0)
+    assert M.worth_now(-1000.0, -1000.0, 365 * 86400, False) == (-1000.0, pytest.approx(-920.0))
+
+
+def stored_spread(mae, mfe=30.0, equity=(), **more):
+    """A record made before: 100/97 put spread sold for 0.50 on Wednesday, held to Friday and lost whole: at most 250 to lose, 50 to make."""
+    leg = lambda side, k, price, end: {"kind": "option", "side": side, "right": "P", "strike": k, "contracts": 1, "multiplier": 100.0, "expiration": "2024-06-28",  # noqa: E731
+                                       "entry_price": price, "exit_price": end, "exit_mid": end}
+    t = {"id": 1, "entry_time": "2024-06-26T10:00:00-04:00", "exit_time": "2024-06-28T16:00:00-04:00", "entry_date": "2024-06-26", "exit_date": "2024-06-28", "units": 1,
+         "entry_cash": 50.0, "pnl": -250.0, "mae": mae, "mfe": mfe, "commissions": 0.0, "legs": [leg("sell", 100.0, .9, 8.0), leg("buy", 97.0, .4, 5.0)]}
+    return {"kind": "backtest", "status": "confirmed", "engine_version": "7.2.4", "symbol": "SPY", "prices": {"used": "intraday"}, "_trades": [t],
+            "plan": {"symbol": "SPY", "account": {"capital": 10000.0, "reinvest": True}, "costs": {"commission_per_contract": 0.0}, "legs": []}, "_raw": {"equity": list(equity)}, **more}
+
+
+def test_a_stored_result_is_marked_exactly_when_a_worst_a_best_or_a_close_cannot_be():
+    said = A._beyond_its_worth
+    inside = [["2024-06-26", 9750.0], ["2024-06-27", 9760.0], ["2024-06-28", 9750.0]]
+    assert said(stored_spread(-250.0, 50.0, inside)) is False
+    worst = said(stored_spread(-710.0, 30.0, inside))
+    assert worst.startswith("In its only trade (on 2024-06-26 at 10:00) the worst or best while open is more than the position could lose or make:")
+    assert "largest fall" not in worst and worst.endswith("What each trade made stays as it is.")
+    assert "In its only trade" in said(stored_spread(-10.0, 90.0, inside))
+    close = said(stored_spread(-250.0, 50.0, [["2024-06-26", 9290.0], ["2024-06-27", 9750.0], ["2024-06-28", 9750.0]]))
+    assert close.startswith("On 1 close (on 2024-06-26) the account stood where its open positions could not have brought it") and "the largest fall of the account" in close
+    # the day it is closed on is what it made, whatever that was; and the current engine's own results are not asked
+    assert said(stored_spread(-250.0, 50.0, [["2024-06-28", 9000.0]])) is False
+    assert not [s for _, s in A.corrections(stored_spread(-710.0, engine_version="7.3.0"))]
+    assert any("held to what its options can be worth together" in s for _, s in A.corrections(stored_spread(-710.0)))
+
+
+def test_an_account_is_not_failed_on_a_loss_no_position_could_have():
+    rec = stored_spread(-710.0)
+    path = AT.trades_from_stored(rec["_trades"])
+    assert path[0]["mae"] == -250.0 and path[0]["mfe"] == 30.0
+    assert AT._held_words(rec["_trades"], 0.0) == ("In its only trade the stored worst or best while open is more than the position could lose or make, because each option was taken at its "
+                                                   "own last trade. Here it counts as the most that was possible.")
+    assert AT._held_words(stored_spread(-250.0)["_trades"], 0.0) == ""
+    # a trade that was closed at a price better than its strikes allow keeps it: it was sold there
+    t = {**rec["_trades"][0], "pnl": 80.0, "mfe": 80.0, "mae": -20.0, "legs": [{**rec["_trades"][0]["legs"][0], "exit_mid": 0.0}, {**rec["_trades"][0]["legs"][1], "exit_mid": 0.30}]}
+    assert AT._possible(t, 0.0) == (80.0, -20.0, False)

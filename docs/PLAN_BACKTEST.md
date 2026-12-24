@@ -666,7 +666,7 @@ Money is in dollars, after commissions and slippage unless said otherwise. A "un
 | `best_pnl`, `worst_pnl` | the largest and the smallest profit or loss of one trade |
 | `average_winner`, `average_loser` | mean of the winners (positive), of the losers (negative) |
 | `profit_factor` | sum of the winners divided by minus the sum of the losers; null with no loser |
-| `average_pnl_interval_95` | 95% interval of the average (Student's t); null with fewer than 2 trades |
+| `average_pnl_interval_95` | 95% interval of the average (Student's t); null with fewer than 10 trades (V14; before, 2) |
 | `t_stat`, `p_value` | the average against zero, with the same t distribution |
 | `commissions` | total commissions |
 | `slippage` | total distance between the fills and the recorded prices they were taken from (the print; the ask when buying, the bid when selling), `x 100 x contracts`; settlements excluded |
@@ -692,6 +692,15 @@ The maximum loss is the most a position can lose AT EXPIRATION. A position close
 leg's own last recorded trade, which were not made at the same moment, made worse by the slippage, and can lose more.
 Such trades are counted (`trades_beyond_max_loss`) and said in a note; a trade held to expiration that lost more fails
 the audit.
+
+**While a trade is open** it stands at each leg's last recorded price: its worst and best while open (`mae`, `mfe`), the
+account's value at each close, the largest fall, and the balance a percent size is taken from all rest on that. Those prices
+were made at different moments, so legs that expire together (and shares held with them) are held between the least and the
+most they can be worth together at expiration, wherever the underlying ends (V14, round 3): a $3 wide spread sold for $0.50
+never stands at a loss of more than $250, however old the last trade of one leg is. Two allowances: an amount that is certain
+at expiration may be worth less now by interest (at most 8% a year), and shares held overnight with a put have no upper bound,
+because dividends that are not stored are in the put's price. Targets, stops and fills use the recorded prices as before, and
+a position closed at them was worth just that in that minute.
 
 Beside the figures a result records, on intraday trades, `coverage` (section 10), and on every backtest
 `early_closes` (section 7).
