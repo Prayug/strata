@@ -1769,7 +1769,7 @@ def test_the_same_futures_plan_asked_twice_at_one_moment_is_calculated_once(tmp_
         one, two = one.result(20), two.result(20)
     assert gate.calls == ["futures_study"] and one["result_id"] == two["result_id"]
     assert "reused" not in one and "reused" in two
-    # bars stored after the first one read them, and before the second took its turn: the second is about the bars as they are now
+    # bars stored after the first one read them: it is calculated again on the bars as they are now, and the second is given that result
     gate = tk.runner = Gate(tk.store.root, after=lambda: put(8))
     later = {**ST, "bar_minutes": 10}
     with at_once(gate) as ask_now:
@@ -1779,7 +1779,8 @@ def test_the_same_futures_plan_asked_twice_at_one_moment_is_calculated_once(tmp_
         assert within(5, lambda: waiting(tk))
         gate.go.set()
         one, two = one.result(20), two.result(20)
-    assert len(gate.calls) == 2 and one["result_id"] != two["result_id"] and "reused" not in two
+    assert len(gate.calls) == 2 and one["result_id"] == two["result_id"] and "reused" in two
+    assert tk.results.load(one["result_id"])["period"]["last"] == "2026-12-07", "Sunday evening's bars were stored while it was calculated"
 
 
 def test_a_folder_that_is_a_record_of_its_own_gets_no_locks(kit, tmp_path):

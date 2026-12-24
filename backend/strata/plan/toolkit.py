@@ -289,6 +289,13 @@ class ResultStore:
                 continue
         return total
 
+    def says(self, rid: str) -> str | None:
+        """What the record stored under this id says was calculated (`_said_by`); None when it cannot be read."""
+        try:
+            return _said_by(json.loads(self._path(rid).read_text()))
+        except (OSError, ValueError):
+            return None
+
     def load(self, rid: str) -> dict:
         p = self._path(rid)
         if not p.is_file():
@@ -330,6 +337,17 @@ class ResultStore:
 
 
 _HEADS: dict = {}  # head file -> ((size, mtime_ns), parsed head): heads are small and never change once written
+
+CALCULATED = ("status", "headline", "figures", "unconfirmed", "intervals", "period", "entries", "sessions", "selected", "not_evaluable", "conditions", "measure", "more", "groups",
+              "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved")
+
+
+def _said_by(rec: dict) -> str:
+    """Everything a result says was calculated, in one text to compare: not when it was made, in how many seconds, or what is noted beside it. A stored
+    result is handed back in place of a calculation just made only when both say the same (V14), so that nothing a result depends on can be
+    forgotten in its id and an old answer be given for a new one."""
+    as_stored = json.loads(json.dumps({k: rec.get(k) for k in CALCULATED}, default=str))
+    return json.dumps(as_stored, sort_keys=True)
 
 
 # ----------------------------------------------------------------------------- what a calculation is (V13, saved-results-1)
@@ -711,9 +729,9 @@ class Toolkit:
         """Store one NEW result and its listing entry, with its provenance, and return the record as stored (V13).
 
         A stored record is never replaced. When its id is taken (the same plan, data and code were stored by another writer
-        meanwhile), the stored one is returned if it may be reused; otherwise (it is withheld, reuse is switched off, or this is
-        a run_again that always calculates) this result is stored under a new id, the plan's id with the identity and a count,
-        beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
+        meanwhile), the stored one is returned if it may be reused and says what this one says; otherwise (it is withheld, its figures are
+        others, reuse is switched off, or this is a run_again that always calculates) this result is stored under a new id, the plan's id
+        with the identity and a count, beside the old one. `reuse` as in `_run` (None: reuse only when this is not a run again)."""
         from strata.config import ENGINE_VERSION
         origin = self._origin(uses, batch, again, changes)
         rec["engine_version"] = ENGINE_VERSION
@@ -736,7 +754,7 @@ class Toolkit:
                 return rec
             if (again is None if reuse is None else reuse) and not _reuse_off():
                 old = self._reusable(rid)
-                if old is not None:
+                if old is not None and self.results.says(rid) == _said_by(rec):
                     return self._reused(old, question, uses, batch, again, changes)
             n += 1
             if node is None or n > 1000:
@@ -1372,8 +1390,8 @@ class Toolkit:
         return {**rec, "_not_linked": not_linked} if not_linked else rec
 
     def _run_futures(self, node, question: Any, uses: list[str], batch: dict | None = None, again: str | None = None, changes: list[str] | None = None) -> dict:
-        """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is
-        the plan's (the series choice included), the bars' fingerprint and the engine version. `again` and `changes` as in `_run`:
+        """Run one checked futures plan in a worker (hook P5), store it like any result and return the stored record. Its id is the plan's (the
+        series choice included), that of all it read (`futures.tools.identity`) and the engine version. `again` and `changes` as in `_run`:
         the result it was changed from on a page, and what was changed (V14, A15: before, a changed futures plan lost that link)."""
         from strata.config import ENGINE_VERSION
         from strata.futures import plan as _fp
@@ -1384,19 +1402,27 @@ class Toolkit:
         seconds = self.limits.study_seconds if node.kind == "futures_study" else self.limits.backtest_seconds
         code = code_fingerprint()  # R2-2: the code that calculates is the code at the start of the run (a worker refuses any other)
         by = "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
-        # the bars' fingerprint is known only once the run has read them, so a futures plan is calculated each time (an identical one
-        # already stored is returned in place of the new calculation, never written over), but for a request that waited for the same
-        # plan: it is told which result that made
+        # what it reads is known only once the run has read it, so a futures plan is calculated each time (an identical one already
+        # stored is returned in place of the new calculation when it says the same, never written over), but for a request that waited
+        # for the same plan: it is told which result that made
         with self.working(node.kind, words.title(_fp.job_payload(node).get("plan"))) as w, self._turn(RS.plan_id(node, by), seconds) as mine:
             old = self._just_made(mine.before)
             if old is not None:
                 rec = self._reused(old, question, uses, batch, again, changes)
             else:
-                raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+                for _ in range(DATA_CHANGE_TRIES):
+                    raw = self.runner.run(node.kind, _fp.job_payload(node), seconds)
+                    marks = self._period_data(raw, node.symbol)
+                    steady = _ft().still_stored(raw, self.store)  # read, and marked, as it is stored now (as `_run` does for the others: R2-1)
+                    if steady:
+                        break
                 raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-                key = raw["series"]["fingerprint"] + by
+                key = _ft().identity(raw, self.store) + by
+                if not steady:
+                    raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + raw["notes"]
+                    marks, key = {"data_changed_during_run": True}, f"{key}|data changed during the run"
                 rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                       "code_fingerprint": code, **self._period_data(raw, node.symbol)}
+                       "code_fingerprint": code, **marks}
                 rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
             mine.leave(rec["result_id"])
             w.step(add=0 if batch else 1, result=rec["result_id"])

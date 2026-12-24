@@ -8,10 +8,13 @@ problems that name their place in the plan, as the toolkit does.
 from __future__ import annotations
 
 import hashlib
+import json
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from strata.data.store import DatasetKey
 from strata.futures import plan as P
 from strata.futures import render as R
 from strata.futures import sessions, specs
@@ -442,6 +445,21 @@ def compare(recs: list[dict]) -> dict:
                     "so the gap between them is not the side alone."}
 
 
+def identity(rec: dict, store) -> str:
+    """What a futures result is a calculation of, besides its plan: every stored dataset it read with the version it read (its own bars, the finer
+    ones inside them, the other instrument's), how those series were chosen and joined, and what is set for its contract. Part of its id: before
+    V14 only its own series was, so a plan asked again on finer bars, or beside other prices, was answered with the result of the old ones."""
+    read = sorted([x["for"], x["dataset"], x["version"]] for x in rec["bars_read"])
+    said = {k: v for k, v in rec["series"].items() if k not in ("left_out", "stored_trade_dates")}  # the other instrument's series is in it too
+    return hashlib.sha256(json.dumps([read, said, asdict(specs.get(rec["symbol"], _fs(store).m))], sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def still_stored(rec: dict, store) -> bool:
+    """Is every dataset a futures result read stored in the version it read? Not when one was written to while it was calculated."""
+    fs = _fs(store)
+    return all(x["days"] is not None and fs.m.head(DatasetKey.parse(x["dataset"])).get("version", "") == x["version"] for x in rec["bars_read"])
+
+
 def mark(store) -> str:
     fs = _fs(store)
     h = hashlib.sha256()
@@ -507,7 +525,7 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     # V13 (saved-results, w2-RS F1): the id carries the engine and the code fingerprint like every other result, so a plan run by
     # other code is stored beside the old record instead of being taken for it
     code = code_fingerprint()
-    key = raw["series"]["fingerprint"] + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+    key = identity(raw, store) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
     rec = {"result_id": RS.plan_id(node, key), "created": datetime.now(timezone.utc).strftime(T.ISO_FORMAT),
            "question": (question or "")[:2000], **raw, "code_fingerprint": code}
     if results is not None:

@@ -1,0 +1,254 @@
+"""Saved results, second round (V14): a plan asked again is answered from the data as it is stored now, whatever part of it changed; what an
+assistant reads of a futures study is what it asked for; a finished result is not lost, and what changed between two plans is said rightly."""
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+
+import polars as pl
+import pytest
+
+from strata.data.store import MarketStore
+from strata.futures import specs
+from strata.futures import tools as FT
+from strata.futures.store import FuturesStore
+from strata.plan import affected as AF
+from strata.plan import library as L
+from strata.plan import toolkit as T
+from strata.plan.worker import Inline
+from tests.test_v13_futures_plan_tools import BT, ST, _bars
+from tests.test_v14_results import PLAN, _nothing_kept, closed, kit, put_daily, stale_now  # noqa: F401  (fixtures, and a small options kit)
+
+PRICES = ("open", "high", "low", "close")
+FREE = {"commission_per_side": 0, "slippage_ticks": 0}
+# long at the open of the bar at 10:00 New York: it first falls 1 point and closes 6 higher, or first rises: a five-minute bar cannot say
+OPEN_BAR = {**BT, "direction": "long", "entry": {"type": "at_time", "at": "10:00"}, "exits": {"stop": 1, "targets": [{"distance": 4}], "flat_at": "16:00"}, "costs": FREE}
+
+
+def minutes_of(five: pl.DataFrame) -> pl.DataFrame:
+    """Five one-minute bars inside each five-minute one: at its open, up to its high, down to its low, back to its close, and there."""
+    legs = [("open", "open"), ("open", "high"), ("high", "low"), ("low", "close"), ("close", "close")]
+    return pl.concat([five.select((pl.col("ts") + pl.duration(minutes=k)).alias("ts"), pl.col(a).alias("open"), pl.max_horizontal(a, b).alias("high"),
+                                  pl.min_horizontal(a, b).alias("low"), pl.col(b).alias("close"), pl.lit(20.0).alias("volume"), pl.col("open_interest"))
+                      for k, (a, b) in enumerate(legs)]).sort("ts")
+
+
+def whole(df: pl.DataFrame, minutes: int) -> pl.DataFrame:
+    """The same prices in bars of `minutes`."""
+    return df.with_columns(pl.col("ts").dt.truncate(f"{minutes}m").alias("b")).group_by("b", maintain_order=True).agg(
+        pl.col("open").first(), pl.col("high").max(), pl.col("low").min(), pl.col("close").last(), pl.col("volume").sum()).rename({"b": "ts"})
+
+
+def put_bars(store: MarketStore, series: str, res: str, df: pl.DataFrame, provider: str = "synthetic", expires: str = "2026-12-18") -> None:
+    FuturesStore(store).write_bars(provider, series, res, df, root=series[:2], asset_class="future", series_kind="contract", contract=series, expiration=expires,
+                                   synthetic=True, adjustment="none")
+    AF.clear()
+
+
+@pytest.fixture
+def futures(tmp_path) -> T.Toolkit:
+    """Five trade dates of five-minute NQ bars, 30 November to 4 December 2026."""
+    m = MarketStore(tmp_path / "market")
+    put_bars(m, "NQZ2026", "5m", _bars(6))
+    return T.Toolkit(store=m, results=tmp_path / "plan_results", runner=Inline(m.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results",
+                     origin={"via": "website", "conversation": None})
+
+
+def ask(tk, plan: dict) -> tuple[dict, dict]:
+    """(the answer, the stored record) of a futures plan."""
+    got = tk.call("run_study" if plan["kind"] == "futures_study" else "run_backtest", {"plan": plan, "question": "asked"})
+    assert "error" not in got, got
+    return got, json.loads((tk.results.root / f"{got['result_id']}.json").read_text())
+
+
+# ----------------------------------------------------------------------------- what a futures result is a calculation of
+def test_a_futures_test_asked_again_after_finer_bars_were_stored_is_calculated_with_them(futures):
+    first, was = ask(futures, OPEN_BAR)
+    assert was["ambiguous"]["bars"] == 5 and was["figures"]["net_pnl"] == 5 * -1 * 20, "the stop is assumed on each of the five dates"
+    before = (futures.results.root / f"{first['result_id']}.json").read_bytes()
+    put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))  # each bar rises first: the target came first
+    again, now = ask(futures, OPEN_BAR)
+    assert now["figures"]["net_pnl"] == 5 * 4 * 20 and again["result_id"] != first["result_id"] and "reused" not in again
+    third, _ = ask(futures, OPEN_BAR)
+    assert third["result_id"] == again["result_id"] and "reused" in third, "asked once more on the same bars, the stored one is handed back"
+    assert (futures.results.root / f"{first['result_id']}.json").read_bytes() == before
+
+
+def test_a_study_beside_another_instrument_is_calculated_again_when_that_one_s_bars_are_others(futures):
+    plan = {"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "period": {"start": "2026-11-30"}, "measure": {"type": "relationship", "other": "ES", "lags": 0}}
+    nq = _bars(6)
+    put_bars(futures.store, "ESZ2026", "5m", nq)
+    first, was = ask(futures, plan)
+    assert was["figures"]["correlation"] == pytest.approx(1.0), "the same bars under two names"
+    base = nq["open"][0]
+    turned = nq.with_columns(*[(2 * base - pl.col(b)).alias(a) for a, b in zip(PRICES, ("open", "low", "high", "close"))])
+    put_bars(futures.store, "ESZ2026", "5m", turned)
+    again, now = ask(futures, plan)
+    assert now["figures"]["correlation"] == pytest.approx(-1.0, abs=0.001) and again["result_id"] != first["result_id"] and "reused" not in again
+    assert stale_now(futures, first["result_id"])["level"] == "data"
+    assert ask(futures, plan)[0]["result_id"] == again["result_id"]
+
+
+def test_a_contract_that_is_worth_another_amount_a_point_gives_a_new_result(futures):
+    """A micro without bars of its own reads its mini's: the bars, and all that is set for the mini, stay the same."""
+    plan = {**OPEN_BAR, "symbol": "MNQ"}
+    first, was = ask(futures, plan)
+    from dataclasses import replace
+    specs.save_user_spec(futures.store, replace(specs.get("MNQ", futures.store), multiplier=5.0))
+    again, now = ask(futures, plan)
+    assert (was["figures"]["net_pnl"], now["figures"]["net_pnl"]) == (5 * -1 * 2, 5 * -1 * 5)
+    assert again["result_id"] != first["result_id"] and "reused" not in again
+
+
+def test_the_futures_tools_of_their_own_name_a_result_by_all_it_read_too(futures, tmp_path):
+    results = tmp_path / "own"
+    one = FT.run(OPEN_BAR, futures.store, results=results)["record"]
+    assert FT.run(OPEN_BAR, futures.store, results=results)["record"]["result_id"] == one["result_id"]
+    put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))
+    two = FT.run(OPEN_BAR, futures.store, results=results)["record"]
+    assert two["result_id"] != one["result_id"] and (one["figures"]["net_pnl"], two["figures"]["net_pnl"]) == (-100, 400)
+
+
+def test_a_stored_answer_is_not_handed_back_when_the_calculation_just_made_says_another(futures):
+    """Whatever it was that changed: a futures plan is calculated each time it is asked, so the two answers can be compared."""
+    first, was = ask(futures, OPEN_BAR)
+    p = futures.results.root / f"{first['result_id']}.json"
+    was["figures"]["net_pnl"] = 12345.0
+    p.write_text(json.dumps(was))
+    again, now = ask(futures, OPEN_BAR)
+    assert again["result_id"] != first["result_id"] and now["figures"]["net_pnl"] == -100 and "reused" not in again
+    assert json.loads(p.read_text())["figures"]["net_pnl"] == 12345.0, "what is stored is never written over"
+    assert ask(futures, OPEN_BAR)[0]["result_id"] == again["result_id"]
+
+
+def test_the_same_futures_plan_on_the_same_bars_is_handed_back_whatever_its_kind(futures):
+    put_bars(futures.store, "ESZ2026", "5m", _bars(6))
+    put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))
+    window = {"session": "london"}
+    plans = [OPEN_BAR, BT, ST, *({"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "measure": m} for m in (
+        {"type": "relationship", "other": "ES"}, {"type": "opening_range", "minutes": 30}, {"type": "sessions", "windows": [window]},
+        {"type": "level_break", "of": {"session": "asia"}, "watch": window, "continuation": 4}))]
+    for plan in plans:
+        first, _ = ask(futures, plan)
+        again, _ = ask(futures, plan)
+        assert again["result_id"] == first["result_id"] and "reused" in again, plan
+    assert len(list(futures.results.root.glob("*.head.json"))) == len(plans)
+
+
+def test_bars_stored_while_a_futures_plan_is_calculated_are_part_of_its_answer(futures):
+    run, wrote = futures.runner.run, []
+
+    def go(name, payload, seconds):
+        out = run(name, payload, seconds)
+        if len(wrote) < most:
+            wrote.append(name)
+            put_bars(futures.store, "NQZ2026", "5m", _bars(6).with_columns(*[(pl.col(c) + len(wrote)).alias(c) for c in PRICES]))
+        return out
+    futures.runner.run, most = go, 1
+    got, rec = ask(futures, OPEN_BAR)
+    assert not rec.get("data_changed_during_run") and stale_now(futures, got["result_id"]) is None, "calculated again on the bars as they are now"
+    most = 99  # they never stay the same while it is calculated
+    got, rec = ask(futures, {**OPEN_BAR, "size": {"contracts": 2}})
+    assert rec["data_changed_during_run"] is True and "period_data" not in rec
+    assert stale_now(futures, got["result_id"])["reasons"][0] == "The stored data changed while this was calculated; run it again."
+    futures.runner.run = run
+    again, rec = ask(futures, {**OPEN_BAR, "size": {"contracts": 2}})
+    assert again["result_id"] != got["result_id"] and not rec.get("data_changed_during_run")
+
+
+# ----------------------------------------------------------------------------- the age note: what the plan would read now
+def forget_what_was_read(tk, rid: str) -> None:
+    """The stored record as an engine before V14 left it: without the list of what it read, and without marks."""
+    p = tk.results.root / f"{rid}.json"
+    rec = json.loads(p.read_text())
+    del rec["bars_read"], rec["period_data"]
+    p.write_text(json.dumps(rec))
+    AF.clear()
+
+
+UNDECIDED = ("The bars stored then could not say what came first inside {} of its bars. Finer ones were stored since, NQZ2026 (1-minute bars from synthetic): "
+             "calculated again with them, its figures can differ.")
+
+
+def test_a_result_says_when_finer_bars_that_can_decide_its_open_bars_were_stored_since(futures):
+    plans = {"open": OPEN_BAR, "older": {**OPEN_BAR, "size": {"contracts": 2}}, "decided": BT, "without": {**OPEN_BAR, "finer_bars": False}, "a path": ST}
+    ids = {name: ask(futures, plan)[0]["result_id"] for name, plan in plans.items()}
+    forget_what_was_read(futures, ids["older"])
+    assert [stale_now(futures, r) for r in ids.values()] == [None] * 5
+    put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))
+    for name in ("open", "older"):
+        assert stale_now(futures, ids[name]) == {"engine": AF.current(), "current": AF.current(), "reasons": [UNDECIDED.format(5)], "can_rerun": True, "level": "data"}, name
+    assert [stale_now(futures, ids[name]) for name in ("decided", "without", "a path")] == [None] * 3, "nothing in them was left open, or they do not look into finer bars"
+    again = {name: ask(futures, plan)[1] for name, plan in plans.items()}
+    assert again["open"]["figures"]["net_pnl"] == 400 and stale_now(futures, again["open"]["result_id"]) is None
+    for name in ("decided", "without", "a path"):
+        assert again[name]["figures"] == json.loads((futures.results.root / f"{ids[name]}.json").read_text())["figures"], "calculated again they are what they were"
+
+
+def test_finer_bars_stored_for_more_of_the_dates_are_said_too(futures):
+    fine = minutes_of(_bars(6))
+    put_bars(futures.store, "NQZ2026", "1m", fine.filter(pl.col("ts") < pl.datetime(2026, 12, 1, 12, time_zone="UTC")))  # the first of the five trade dates, and a night
+    got, was = ask(futures, OPEN_BAR)
+    assert (was["ambiguous"]["bars"], was["ambiguous"]["resolved_with_finer_bars"], was["figures"]["net_pnl"]) == (5, 1, 80 - 4 * 20)
+    assert stale_now(futures, got["result_id"]) is None
+    put_bars(futures.store, "NQZ2026", "1m", fine)
+    said = stale_now(futures, got["result_id"])
+    assert said["level"] == "data" and UNDECIDED.format(4) in said["reasons"]
+    assert ask(futures, OPEN_BAR)[1]["figures"]["net_pnl"] == 400
+
+
+def test_a_result_says_when_its_plan_would_read_bars_of_another_size_or_source_now(futures):
+    fifteen = {**OPEN_BAR, "bar_minutes": 15}
+    beside = {"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "period": {"start": "2026-11-30"}, "measure": {"type": "relationship", "other": "ES", "lags": 0}}
+    put_bars(futures.store, "ESZ2026", "5m", _bars(6))
+    test, study = (ask(futures, p)[0]["result_id"] for p in (fifteen, beside))
+    assert stale_now(futures, test) is None and stale_now(futures, study) is None
+    put_bars(futures.store, "NQZ2026", "15m", whole(_bars(6), 15))
+    put_bars(futures.store, "ESZ2026", "5m", _bars(6), provider="import")
+    AF.clear()
+    assert stale_now(futures, test)["reasons"] == ["Calculated again, it would read NQZ2026 (15-minute bars from synthetic) and no longer read NQZ2026 (5-minute bars from synthetic)."]
+    assert stale_now(futures, study)["reasons"] == ["Calculated again, it would read ESZ2026 (5-minute bars from your import) and no longer read ESZ2026 (5-minute bars from synthetic)."]
+    assert {x["dataset"] for x in ask(futures, beside)[1]["bars_read"]} == {"synthetic/NQZ2026/futures/trade/5m/v1", "import/ESZ2026/futures/trade/5m/v1"}
+
+
+def test_a_joined_result_says_when_it_would_change_contracts_on_another_day(futures):
+    """The December contract gives way to the March one eight days before it expires, on Thursday 10 December, or when that one's bars begin."""
+    march = _bars(24).with_columns(*[(pl.col(c) + 150).alias(c) for c in PRICES])
+    put_bars(futures.store, "NQZ2026", "5m", _bars(24))
+    put_bars(futures.store, "NQH2027", "5m", march.filter(pl.col("ts") >= pl.datetime(2026, 12, 13, 23, time_zone="UTC")), expires="2027-03-19")
+    joined = {**ST, "period": {"start": "2026-11-30", "end": "2026-12-18"}}
+    got, was = ask(futures, joined)
+    assert was["series"]["kind"] == "built_continuous" and stale_now(futures, got["result_id"]) is None
+    put_bars(futures.store, "NQH2027", "5m", march, expires="2027-03-19")
+    assert stale_now(futures, got["result_id"])["reasons"] == ["Calculated again, its series would change to NQH2027 on 2026-12-10, not on 2026-12-14."]
+    again, now = ask(futures, joined)
+    assert again["result_id"] != got["result_id"] and {x["dataset"].split("/")[1]: min(x["days"]) for x in now["bars_read"]} == {"NQZ2026": "2026-11-30", "NQH2027": "2026-12-10"}
+
+
+def test_the_bars_a_plan_is_said_to_read_now_are_those_its_run_reads(futures):
+    """The choice is worked out here without a calculation: it must be the run's own, for every kind of series, size and period."""
+    fine = minutes_of(_bars(24))
+    day = lambda d: pl.datetime(2026, 12, d, 23, time_zone="UTC")  # noqa: E731
+    december, march = "2026-12-18", "2027-03-19"
+    for series, res, part, expires in (("NQZ2026", "5m", fine.filter(pl.col("ts") < day(16)), december), ("NQZ2026", "1m", fine.filter(pl.col("ts").is_between(day(2), day(8))), december),
+                                       ("NQH2027", "5m", fine.filter(pl.col("ts") > day(6)), march), ("NQH2027", "10m", fine, march), ("ESZ2026", "1m", fine, december), ("ESH2027", "15m", fine, march)):
+        put_bars(futures.store, series, res, whole(part, int(res[:-1])), expires=expires)
+    checked = 0
+    for minutes in (5, 15):
+        for period in ({}, {"start": "2026-12-01", "end": "2026-12-09"}):
+            for series in (None, {"roll": {"type": "volume"}}, {"roll": {"type": "calendar", "days": 5}, "adjust": "difference"}, {"id": "NQZ2026"}, {"id": "NQH2027"}):
+                test = {**OPEN_BAR, "bar_minutes": minutes, "period": period, **({"series": series} if series else {})}
+                beside = {"kind": "futures_study", "symbol": "NQ", "bar_minutes": minutes, "period": period, "measure": {"type": "relationship", "other": "ES", "lags": 0}, **({"series": series} if series else {})}
+                for plan in (test, beside):
+                    got = futures.call("run_study" if plan is beside else "run_backtest", {"plan": plan})
+                    if "error" in got:
+                        assert got["error"]["kind"] in ("invalid_plan", "not_stored", "unsupported"), got
+                        continue
+                    rec = futures.results.load(got["result_id"])
+                    a, z = rec["period"]["first"], rec["period"]["last"]
+                    now = AF._reads_now(futures.store, AF._futures_facts(rec), a, z)
+                    read = {(x["for"], x["dataset"]): [d for d in x["days"] if a <= d <= z] for x in rec["bars_read"]}
+                    assert {k: v for k, v in now.items() if k[0] != "finer" or plan is test} == {k: (min(v), max(v)) for k, v in read.items() if v}, plan
+                    assert AF.same_series(rec, futures.store) and stale_now(futures, got["result_id"]) is None, plan
+                    checked += 1
+    assert checked > 25

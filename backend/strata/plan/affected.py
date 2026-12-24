@@ -1496,9 +1496,65 @@ def _futures_facts(rec: dict) -> list[dict] | None:
     measure = plan.get("measure") if isinstance(plan.get("measure"), dict) else {}
     out = [{"symbol": plan.get("symbol") or rec.get("symbol"), "series": plan.get("series") or {}, "read": own}]
     if isinstance(own.get("other"), dict):
-        out.append({"symbol": measure.get("other"), "series": {"provider": measure.get("other_provider")}, "read": own["other"]})
+        other = str(measure.get("other") or "").strip()
+        named = {"id": other} if "." in other or any(c.isdigit() for c in other) else {}  # as the run reads it (futures/run.py)
+        out.append({"symbol": other, "series": {**named, "provider": measure.get("other_provider")}, "read": own["other"]})
     return [{"symbol": str(x["symbol"] or ""), "series": x["series"], "minutes": plan.get("bar_minutes"),
              "period": {k: v for k, v in (plan.get("period") or {}).items() if v}, **{k: x["read"].get(k) for k in ("id", "provider", "kind", "fingerprint")}} for x in out]
+
+
+def _reads_finer(rec: dict) -> bool:
+    """Does the plan of a futures result look into finer bars, where they are stored, for what came first inside one of its own?"""
+    return isinstance(rec.get("finer"), dict) and _plan(rec).get("finer_bars") is not False
+
+
+def _undecided_bars(rec: dict) -> int | None:
+    """How many bars of a futures result reached two levels and nothing said which came first: finer bars, where they are stored, can. 0 when its
+    plan does not look into them; None when the record does not say."""
+    if not _reads_finer(rec):
+        return 0
+    figures = rec.get("figures") if isinstance(rec.get("figures"), dict) else {}
+    if rec.get("kind") == "backtest":
+        met = rec.get("ambiguous") or {}
+        return (met.get("bars") or 0) - (met.get("resolved_with_finer_bars") or 0) if figures else None
+    every = figures.get("all")
+    return (every.get("both_in_one_bar") or 0) + (every.get("undecided_in_break_bar") or 0) if isinstance(every, dict) else None
+
+
+def _days_read(rec: dict, x: dict) -> list[str]:
+    """The trade dates of one dataset of a futures record's `bars_read` that its figures can rest on: beside another instrument only bars
+    that both have count, so of that one's only the dates the record covers."""
+    held = _covered(rec)
+    return sorted(d for d in x.get("days") or () if x["for"] != "other" or held is None or held[0] <= d <= held[1])
+
+
+def _futures_bars(rec: dict) -> dict | None:
+    """What a futures record says of the stored bars it was calculated from: "first" and "last", the trade dates it covers; "read", [what for ("plan",
+    "other" or "finer"), dataset, the first and the last trade date read from it] (None: made before results kept it); "finer", were there any;
+    "undecided" (`_undecided_bars`)."""
+    held = _covered(rec)
+    if rec.get("asset_class") != "future" or held is None:
+        return None
+    read = [(x, _days_read(rec, x)) for x in rec["bars_read"]] if isinstance(rec.get("bars_read"), list) else None
+    return {"first": held[0], "last": held[1], "undecided": _undecided_bars(rec), "finer": bool((rec.get("finer") or {}).get("used")),
+            "read": [[x["for"], x["dataset"], *((days[0], days[-1]) if days else held)] for x, days in read if days or not x.get("days")] if read is not None else None}
+
+
+def _futures_state(store, fresh: bool = False) -> tuple:
+    """What names the present state of all stored futures bars and of what is set for the contracts; looked at again after SESSIONS_KEPT_SECONDS,
+    or when `fresh`."""
+    from strata.futures import specs
+    from strata.futures.store import FuturesStore
+    key = (str(store.root), "all stored futures")
+    with _bars_lock:
+        hit = _states.get(key)
+    if hit is not None and not fresh and time.monotonic() - hit[0] < SESSIONS_KEPT_SECONDS:
+        return hit[1]
+    mine = specs._user_file(store)
+    out = (mine.stat().st_mtime_ns if mine.exists() else 0, *((k.id, _manifest_now(store, k)) for k in FuturesStore(store).keys()))
+    with _bars_lock:
+        _states[key] = (time.monotonic(), out)
+    return out
 
 
 def _trade_dates(store, k) -> list[str]:
@@ -1511,26 +1567,6 @@ def _trade_dates(store, k) -> list[str]:
     return _once(("trade dates", str(store.root), k.id), store.head(k).get("version"), work)
 
 
-def _futures_keys(store, f: dict) -> list:
-    """The stored datasets one series of `_futures_facts` is read from now, chosen as `FuturesStore.choose` chooses them."""
-    from strata.futures import specs
-    from strata.futures import types as FT
-    from strata.futures.store import FuturesStore
-    fs, sid, secs = FuturesStore(store), str(f["id"]), int(f["minutes"]) * 60
-    built = f["kind"] == "built_continuous"
-    keys = [k for k in fs.keys(sid[:-2] if built else specs.parse_series(sid)["root"])
-            if k.provider == f["provider"] and k.res != "1d" and FT.BAR_SIZES[k.res] <= secs and secs % FT.BAR_SIZES[k.res] == 0
-            and (specs.parse_series(k.symbol)["kind"] == "contract" if built else k.symbol == sid)]
-    keys = [k for k in keys if _trade_dates(store, k)]
-    if not keys or not built:
-        return [max(keys, key=lambda k: FT.BAR_SIZES[k.res])] if keys else []
-    listed: dict = {}  # each contract at the first bar size listed; the bar size of the earliest one is the size all are read at
-    for k in keys:
-        listed.setdefault(k.symbol, k)
-    res = min(listed.values(), key=lambda k: _trade_dates(store, k)[0]).res
-    return [k for k in keys if k.res == res]
-
-
 def _root(store, symbol: str) -> str:
     """The contract's root of what a plan calls an instrument, which can be the name of one of its series ("ES.c")."""
     from strata.futures import specs
@@ -1538,25 +1574,26 @@ def _root(store, symbol: str) -> str:
     return specs.parse_series(symbol)["root"] if named and symbol.upper() not in specs.all_specs(store) else symbol
 
 
-def _plan_series(f: dict):
+def _plan_series(f: dict, **more):
     from strata.futures import types as FT
-    return FT.Series.model_validate({k: v for k, v in f["series"].items() if v is not None})
+    return FT.Series.model_validate({k: v for k, v in {**f["series"], **more}.items() if v is not None})
 
 
-def _joined(store, f: dict) -> tuple[list[str], list]:
-    """(the trade dates of a series joined from dated contracts over all that is stored, the datasets it is read from), chosen for the plan's
-    own period, as the run chooses them; worked out once for each version of their files. It can end before the last stored date: a contract that is
-    missing ends it."""
+def _chosen(store, f: dict, series) -> dict:
+    """What `FuturesStore.choose` gives now for one series of `_futures_facts`: the stored bars a plan that asks for `series` in the plan's own
+    period reads, chosen as the run chooses them; worked out once for each state of the stored bars. LookupError when there are none."""
     from strata.futures import types as FT
     from strata.futures.store import FuturesStore
-    fs, asked = FuturesStore(store), _plan_series(f)
 
-    def work() -> tuple[list[str], list]:
-        got = fs.choose(_root(store, f["symbol"]), FT.Series(provider=f["provider"], roll=asked.roll or FT.RollRule(), adjust=asked.adjust),
-                        int(f["minutes"]), FT.Period.model_validate(f["period"]))
-        return [str(d) for d in got["stored_dates"]], got["parts"]
-    subject = ("joined", str(store.root), f["symbol"], f["provider"], int(f["minutes"]), json.dumps([f["series"], f["period"]], sort_keys=True, default=str))
-    return _once(subject, tuple((k.id, store.head(k).get("version")) for k in fs.keys(str(f["id"])[:-2])), work)
+    def work() -> dict | None:
+        try:
+            return FuturesStore(store).choose(_root(store, f["symbol"]), series, int(f["minutes"]), FT.Period.model_validate(f["period"]))
+        except LookupError:
+            return None
+    got = _once(("chosen", str(store.root), f["symbol"], int(f["minutes"]), series.model_dump_json(), json.dumps(f["period"], sort_keys=True)), _futures_state(store), work)
+    if got is None:
+        raise LookupError(f"no stored bars of {f['symbol']}")
+    return got
 
 
 def _futures_parts(rec: dict) -> list[dict]:
@@ -1565,34 +1602,112 @@ def _futures_parts(rec: dict) -> list[dict]:
     from strata.data.store import DatasetKey
     volumes = ((_plan(rec).get("series") or {}).get("roll") or {}).get("type") == "volume"
     return [{"what": "finer bars" if x["for"] == "finer" else "futures", "symbol": DatasetKey.parse(x["dataset"]).symbol, "dataset": x["dataset"],
-             **({} if volumes and x["for"] != "finer" else {"from": min(x["days"]), "to": max(x["days"])})} for x in rec.get("bars_read") or [] if x.get("days")]
+             **({} if volumes and x["for"] == "plan" else {"from": days[0], "to": days[-1]})} for x in rec.get("bars_read") or [] if (days := _days_read(rec, x))]
 
 
 def _futures_series(store, f: dict) -> tuple[list[str], set[str]] | None:
     """(the trade dates its plan would read were its period all of time, the fingerprints it can have) of one series of `_futures_facts` as
-    stored now; None when it is no longer stored. A dated contract is read from the day it becomes the front one, unless the plan asks for a start."""
+    stored now; None when it is no longer stored. A dated contract is read from the day it becomes the front one, unless the plan asks for a start; a
+    joined series can end before the last stored date, at a contract that is missing."""
     from strata.futures import specs
     from strata.futures.store import FuturesStore
-    fs, keys = FuturesStore(store), _futures_keys(store, f)
-    if not keys:
+    fs, sid, series = FuturesStore(store), str(f["id"]), _plan_series(f)
+    try:
+        got = _chosen(store, f, _plan_series(f, id=sid, provider=f["provider"]))
+    except LookupError:
         return None
+    dates = [str(d) for d in got["stored_dates"]]
     if f["kind"] != "built_continuous":
-        info, dates = fs.info_of(keys[0]), _trade_dates(store, keys[0])
-        front = str(info.front_from) if info.kind == "contract" and info.front_from and not f["period"].get("start") else ""
-        return [d for d in dates if d >= front], {info.fingerprint}
-    dates, read = _joined(store, f)
-    spec, series = specs.get(_root(store, f["symbol"]), store), _plan_series(f)
-    return dates, {fs.fingerprint(read, spec, series), fs.fingerprint(keys, spec, series)}  # of what it reads; before V14, of all contracts at one bar size
+        return dates, {fs.info_of(k).fingerprint for k in fs.keys(specs.parse_series(sid)["root"]) if (k.provider, k.symbol) == (f["provider"], sid)}  # at each size it is stored at
+    spec = specs.get(_root(store, f["symbol"]), store)
+    contracts = [k for k in fs.keys(sid[:-2]) if k.provider == f["provider"] and specs.parse_series(k.symbol)["kind"] == "contract"]
+    before = [[k for k in contracts if k.res == res] for res in {k.res for k in contracts}]  # before V14 it was named by all contracts at one bar size
+    return dates, {fs.fingerprint(keys, spec, series) for keys in (got["parts"], *before)}
+
+
+def _reads_now(store, series: list[dict], first: str, last: str) -> dict[tuple[str, str], tuple[str, str]]:
+    """{(what for, dataset): (first, last trade date)} of the stored bars a futures plan would read now on the trade dates from `first` to `last`, chosen
+    as its run chooses them: its series (`_chosen`), the date from which each contract of a joined one is read (`continuous.read_from`) and the
+    finer bars inside its own (`FuturesStore.finer`)."""
+    from strata.futures import continuous
+    from strata.futures import types as FT
+    from strata.futures.store import FuturesStore
+    fs, out = FuturesStore(store), {}
+    keys = fs.keys()
+    for what, f in zip(("plan", "other"), series):
+        asked, secs = _plan_series(f), int(f["minutes"]) * 60
+        got = _chosen(store, f, asked)
+        froms, dates = [""], [str(d) for d in got["stored_dates"] if first <= str(d) <= last]
+        if got["kind"] == "built_continuous":
+            held = [{**fs.facts(k), "expiration": i.expiration, "front_from": i.front_from} for k in got["parts"] for i in [fs.info_of(k)]]
+            froms = [str(d) for d in continuous.read_from(held, asked.roll or FT.RollRule())]
+        spans = {k: [d for d in dates if lo <= d < hi] for k, lo, hi in zip(got["parts"], froms, [*froms[1:], "9999"])}
+        for k, mine in spans.items():
+            own = set(_trade_dates(store, k))
+            if read := [d for d in (dates if asked.adjust != "none" else mine) if d in own]:  # prices shifted at a change of contract rest on all of every contract
+                out[(what, k.id)] = (read[0], read[-1])
+        if what == "plan":
+            finer = {k.symbol: {FT.BAR_SIZES[x.res]: x for x in keys if (x.provider, x.symbol) == (k.provider, k.symbol) and FT.BAR_SIZES[x.res] < secs and secs % FT.BAR_SIZES[x.res] == 0}
+                     for k, mine in spans.items() if mine}
+            sizes = [x for h in finer.values() for x in h]
+            size = min(set(sizes), key=lambda x: (-sizes.count(x), x)) if sizes else None  # the one size most of the contracts have, the finest of those
+            for k, mine in spans.items():
+                x = finer.get(k.symbol, {}).get(size)
+                inside = [d for d in _trade_dates(store, x) if mine[0] <= d <= mine[-1]] if x is not None else []
+                if inside:
+                    out[("finer", x.id)] = (inside[0], inside[-1])
+    return out
+
+
+def _bars_named(ids: list[str]) -> str:
+    """"NQZ2026 (1-minute bars from your import) and NQH2027 (...)"."""
+    from strata.data.store import DatasetKey
+    from strata.futures import types as FT
+    source = {"import": "your import", "cnbc": "CNBC"}
+    each = [f"{k.symbol} ({FT.BAR_SIZES[k.res] // 60}-minute bars from {source.get(k.provider, k.provider)})" for k in map(DatasetKey.parse, ids)]
+    return " and ".join(x for x in (", ".join(each[:-1]), each[-1]) if x)
+
+
+def _other_bars(store, f: dict) -> list[str]:
+    """What the plan of a futures result would read now, on the trade dates the result covers, that it did not read when it was calculated: finer bars
+    stored since that can say what came first inside a bar that was left undecided, or other bars than those chosen then. A sentence each."""
+    bars, series = f["bars"], f["futures"]
+
+    def work() -> list[str]:
+        now, out = _reads_now(store, series, bars["first"], bars["last"]), []
+        then = {(what, i): (lo, hi) for what, i, lo, hi in bars["read"] or []}
+        for what in ("plan", "other") if bars["read"] is not None else ():
+            was, is_ = ({i: lo for (w, i), (lo, _) in x.items() if w == what} for x in (then, now))
+            new, gone = [i for i in is_ if i not in was], [i for i in was if i not in is_]
+            if new or gone:
+                out.append("Calculated again, it would " + " and ".join(x for x in (f"read {_bars_named(new)}" if new else "", f"no longer read {_bars_named(gone)}" if gone else "") if x) + ".")
+            else:
+                out += [f"Calculated again, its series would change to {_bars_named([i]).split(' (')[0]} on {is_[i]}, not on {was[i]}."
+                        for i in is_ if is_[i] != was[i] and is_[i] != min(is_.values()) and was[i] != min(was.values())]
+        n = bars["undecided"]
+        new = [i for (what, i), (lo, hi) in now.items() if what == "finer" and ((what, i) not in then or lo < then[(what, i)][0] or hi > then[(what, i)][1])]
+        if n != 0 and new and (bars["read"] is not None or not bars["finer"] and series[0]["kind"] != "built_continuous"):  # an older one on joined contracts never looked: FIXES says it
+            left = "some of its bars" if n is None else "one of its bars" if n == 1 else f"{n:,} of its bars"
+            out.append(f"The bars stored then could not say what came first inside {left}. Finer ones were stored since, {_bars_named(new)}: calculated again with them, its figures can differ.")
+        return out
+    return _once(("other bars", str(store.root), json.dumps([series, bars], sort_keys=True, default=str)), _futures_state(store), work)
 
 
 def same_series(rec: dict, store) -> bool:
-    """Is every series a futures result read stored as it was (its files, the contract and the roll rule)? Looked at now."""
-    facts = _futures_facts(rec)
+    """Would the plan of a futures result read now exactly what was read then, stored as it was: every dataset in the version read, the contract and
+    the roll rule? Looked at now."""
+    from strata.data.store import DatasetKey
+    facts, bars = _futures_facts(rec), _futures_bars(rec)
     try:
+        _futures_state(store, fresh=True)
         now = [_futures_series(store, f) for f in facts or []]
-    except Exception:  # noqa: BLE001  (a series this code cannot read)
+        if not now or not all(x is not None and f["fingerprint"] in x[1] for x, f in zip(now, facts)):
+            return False
+        read = {(what, dataset) for what, dataset, *_ in bars["read"]}
+        return (all(x["days"] is not None and store.head(DatasetKey.parse(x["dataset"])).get("version", "") == x["version"] for x in rec["bars_read"] if (x["for"], x["dataset"]) in read)
+                and read == {x for x in _reads_now(store, facts, bars["first"], bars["last"]) if x[0] != "finer" or _reads_finer(rec)})
+    except Exception:  # noqa: BLE001  (a series this code cannot read, or a record that does not say what it read)
         return False
-    return bool(now) and all(x is not None and f["fingerprint"] in x[1] for x, f in zip(now, facts))
 
 
 def _futures_now(store, series: list[dict] | None) -> dict | None:
@@ -1655,11 +1770,16 @@ def data_reasons(store, f: dict) -> list[str]:
             out += (_period_reasons(store, f["period_data"], f["period_name"]) + _waited_for(store, f["period_data"], f.get("kind"), not early, not n)) if store is not None else []
         except Exception:  # noqa: BLE001  (data no longer stored, or a mark this code cannot read: nothing is said of it)
             pass
-    elif f.get("asset_class") == "future" and sp:
+    elif f.get("asset_class") == "future" and sp and store is not None:
         now = _futures_now(store, f.get("futures"))
         # a trade date stored outside its period changes the fingerprint too: only without one can it be the bars it was calculated on
         if now and not now["same"] and not any(d < sp["first"] or d > sp["last"] for d in now["dates"]):
             out.append("The bars of its series, or what is set for the contract, were stored again since it was calculated, and may not be the same.")
+    if f.get("bars") and f.get("futures") and store is not None:
+        try:
+            out += _other_bars(store, f)
+        except Exception:  # noqa: BLE001  (bars no longer stored, or a series this code cannot read: nothing is said of it)
+            pass
     return out
 
 
@@ -1725,7 +1845,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
     return {"engine": rec.get("engine_version") or None, "current": current(), "corrections": said, "engine_reasons": [x for _, x in said], "span": span(rec),
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
-            "futures": _futures_facts(rec), "folder": folder, "period_data": marks,
+            "futures": _futures_facts(rec), "bars": _futures_bars(rec), "folder": folder, "period_data": marks,
             "period_name": _name_of(marks),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
