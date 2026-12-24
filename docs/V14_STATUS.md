@@ -1,7 +1,7 @@
 # V14 status (checkpoint, kept short)
 
 **Window:** ends Thursday 2026-12-24 13:00 Pacific. Final checks start 12:00, done by 12:40. Check the clock first.
-**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 12:10.
+**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 12:15, everything below is finished.
 
 **This is not the Mac V13 ran on** (that was an Apple M5; this is an M1, 8 GB). There is no `data/`, no installed Strata.app, no lab record and no
 futures sample here, and Claude Code is not signed in, so nothing can be checked against the owner's records and no real Claude question can be asked.
@@ -21,7 +21,7 @@ that folder (one line was changed on the first evening, so that its runs are not
 | Fourth reading, by two readers on `1ec32b5`: 24 findings, 10 of them small | all repaired, `bdda392` to `c2223d4` |
 | Fifth reading: one reader on the repairs of the fourth (`c2223d4`): 6 findings, 1 of them small | all repaired, `e913cc9` and the commit after it |
 | A made-up market to try everything on (`scripts/made_up_market.py`, `docs/MAC_APP.md`) | done |
-| Mac application: `macos/build.sh --candidate` makes a `Strata 14.app` that leaves the installed one alone | done: `release/Strata 14.app` (not in git), beside a folder `Made-up market`, a note and two pictures; opened and tried on copies of libraries |
+| Mac application: `macos/build.sh --candidate` makes a `Strata 14.app` that leaves the installed one alone | done: `release/Strata 14.app` (not in git, made from `e26c19e` at 12:08), beside a folder `Made-up market`, a note and two pictures; opened and tried on copies of libraries |
 | `docs/V14_REPORT.md` | done |
 
 **Last full suites:** V13 untouched: backend 4,926 passed, 1 failed (a date-dependent test), browser 164 passed. V14 `9091fec` (08:10 to 08:24): the whole

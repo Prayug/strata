@@ -285,7 +285,7 @@ Python environment, the `.env` file and the data folder, and it never changes th
   Control-click it, then *Open*.) If the project folder is somewhere else, it asks for it. This step could not be tried here.
 - **Tried, on test copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full
   disk, a missing data folder, an interrupted update, quitting while something runs.
-- **Tried, on the finished file itself**, opened as the Finder opens it, with copies of libraries: the first start on this Mac, 3.4 s to an empty library; the
+- **Tried, on the finished file itself** (made from `e26c19e`), opened as the Finder opens it, with copies of libraries: the first start on this Mac, 3.7 s to an empty library; the
   five-minute test and a practice set on the invented market, every figure as expected, no connection to the outside; a library made by Strata 13, whose research it
-  copied first and whose five affected answers *Check the numbers* calculated again in 6.6 s, all unchanged; quitting, 0.9 s, with nothing left running. The pages were
+  copied first and whose five affected answers *Check the numbers* calculated again in 6.6 s, all unchanged; quitting, about a second, with nothing left running. The pages were
   clicked in Chrome against its engine; choosing the folder in its own menu was tried on a test copy only.
