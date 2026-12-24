@@ -8,7 +8,7 @@ import type { ResultView } from "@/pages/v12/api";
 import { MonthGrid } from "@/pages/v12/charts/MonthGrid";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { SharedHistogram } from "../charts/SharedHistogram";
-import { date as fmtDate, dateRange, int, moneySigned, moneyWhole, pct, plural } from "@/pages/v12/format";
+import { date as fmtDate, dateRange, int, listed, moneySigned, moneyWhole, pct, plural } from "@/pages/v12/format";
 import { seriesColor } from "@/pages/v12/theme";
 import { Fold } from "../Fold";
 import { patch } from "../choice";
@@ -129,7 +129,6 @@ function OutOfDate({ v }: { v: SideBySide }) {
     </div>
   );
 }
-const listed = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: Strat[]; toggle: (id: string) => void; scope: "full" | "common"; slippage: number | null }) {
   const on = strats.filter((s) => s.on && v.items.some((i) => i.id === s.id)), drawn = on.filter((s) => s.colour);

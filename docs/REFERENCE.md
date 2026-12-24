@@ -133,7 +133,7 @@ your words ─► interpreter ─► Draft ─► questions / confirmation ─�
 Ingestion estimates size before large downloads, resumes, retries with backoff, skips what is
 already stored, rejects crossed or negative quotes, nulls implausible vendor IV/Greeks so they
 are recomputed from the observed quotes, and records provider, resolution, licence and a
-dataset version for every file. **Data → Get free data** does all of this from the UI.
+dataset version for every file. **Data → Get more** does all of this from the app.
 
 **What free data cannot do:** no free source offers *intraday option bid/ask quotes*. Intraday
 and 0DTE option backtests therefore run on **trade prints** (see the modes above), with the

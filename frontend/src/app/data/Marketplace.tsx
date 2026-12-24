@@ -9,7 +9,7 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
-import { Callout, Section, Skeleton } from "../lab/bits";
+import { Callout, Section, Skeleton } from "@/pages/lab/bits";
 
 const STATUS: Record<string, { glyph: string; word: string; tone: string; help: string; order: number }> = {
   verified: { glyph: "●", word: "verified here", tone: "text-up border-up/40 bg-up/[0.07]", help: "A real request from this installation returned the data described under Measured.", order: 0 },
@@ -170,10 +170,10 @@ export function Marketplace({ onJob }: { onJob: (id: string) => void }) {
     for (const s of list) { const o = (STATUS[s.verification?.status] || STATUS.unverified).order; (by[o] ||= []).push(s); }
     return ([[0, "Verified from this installation"], [1, "Format verified, access not"], [2, "Connected in code, not yet verified here"], [3, "Files you obtain and import"], [4, "Known, not integrated"]] as const).map(([o, t]) => ({ title: t, items: by[o] || [] })).filter((g) => g.items.length);
   }, [q.data, only]);
-  if (!q.data) return <div className="lab mx-auto flex max-w-[1180px] flex-col gap-3 p-4"><Skeleton className="h-20" /><Skeleton className="h-48" /></div>;
+  if (!q.data) return <div className="lab flex flex-col gap-3"><Skeleton className="h-20" /><Skeleton className="h-48" /></div>;
   const sm = q.data.summary || {};
   return (
-    <div className="lab mx-auto flex max-w-[1180px] flex-col gap-4 px-2 pb-10 pt-3" data-testid="marketplace">
+    <div className="lab flex flex-col gap-4" data-testid="marketplace">
       <div>
         <h2>Where historical options data can come from</h2>
         <p className="mt-1 max-w-[860px] text-[13.5px] soft">{q.data.note}</p>

@@ -116,7 +116,7 @@ test("status page shows the connections and the historical data of the running s
   if (alpaca) await expect(conn.getByTestId("no-alpaca-key")).toHaveCount(0);
   else await expect(conn.getByTestId("no-alpaca-key")).toContainText("No Alpaca key is set");
   await expect(conn.getByTestId("status-settings-link")).toHaveAttribute("href", "/settings");
-  await expect(conn.getByTestId("check-data-access")).toHaveAttribute("href", "/data?tab=readiness");
+  await expect(conn.getByTestId("check-data-access")).toHaveAttribute("href", "/data?tab=alpaca");
   await expect(conn.getByTestId("status-access")).toContainText("Last saved report:");
 
   const data = page.getByTestId("status-data");

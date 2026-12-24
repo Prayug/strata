@@ -171,7 +171,7 @@ function Access({ q }: { q: ReturnType<typeof useAccess> }) {
         </Line>
       )}
       {r && !outdated && <Line>Last saved report: {state}{r.run_at ? <>, checked {when(r.run_at)}</> : null}.</Line>}
-      <Quiet><Link className="link" to="/data?tab=readiness" data-testid="check-data-access">Check data access</Link></Quiet>
+      <Quiet><Link className="link" to="/data?tab=alpaca" data-testid="check-data-access">Check data access</Link></Quiet>
     </Topic>
   );
 }

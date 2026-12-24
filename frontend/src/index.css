@@ -48,10 +48,11 @@
     line-height: 1.4;
     font-variant-numeric: tabular-nums;
     font-feature-settings: "cv11", "ss01";
+    word-spacing: 0.01px; /* without it the Mac application's web view draws a long text wider than it measures it, and what follows on the line touches it */
   }
   * { border-color: var(--color-line); }
   ::selection { background: color-mix(in srgb, var(--color-accent) 35%, transparent); }
-  input, select, textarea, button { font: inherit; color: inherit; }
+  input, select, textarea, button { font: inherit; color: inherit; word-spacing: inherit; }
   ::-webkit-scrollbar { width: 9px; height: 9px; }
   ::-webkit-scrollbar-thumb { background: #353a44; border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
   ::-webkit-scrollbar-thumb:hover { background: #474d59; background-clip: content-box; border: 2px solid transparent; }

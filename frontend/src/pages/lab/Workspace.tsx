@@ -180,7 +180,7 @@ export function Workspace({ sid }: { sid: string }) {
       // each alternative is an explicit choice by the person; none of them alters the strategy that was asked for
       const mode = ({ study: "study", subset: "auto", modeled: "modeled" } as Record<string, string>)[alt.id];
       if (mode) act.mutate(() => api.post(`/api/ai/sessions/${sid}/run`, { version_id, mode }));
-      else nav(alt.id === "connect" ? "/data?tab=readiness" : "/data?tab=bulk");
+      else nav(alt.id === "connect" ? "/data?tab=alpaca" : "/data?tab=bulk");
     },
     busy: act.isPending,
     pinned,

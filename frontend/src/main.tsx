@@ -39,7 +39,7 @@ const Replay = page(() => import("@/pages/Replay"));
 const Optimize = page(() => import("@/pages/Optimize"));
 const Portfolio = page(() => import("@/pages/Portfolio"));
 const Strategies = page(() => import("@/pages/Strategies"));
-const DataPage = page(() => import("@/pages/DataPage"));
+const DataPage = page(() => import("@/app/data/DataPage"));
 const Sensitivity = page(() => import("@/pages/research/Sensitivity"));
 const Encyclopedia = page(() => import("@/pages/research/Encyclopedia"));
 const Patterns = page(() => import("@/pages/explore/Patterns"));

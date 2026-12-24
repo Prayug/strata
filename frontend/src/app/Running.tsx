@@ -5,7 +5,7 @@ export function Running() {
   const w = (useWork().data?.active ?? []).find((x) => x.by === "page");
   return (
     <p className="ready-run" role="status" data-testid="ready-running">
-      <i className="pulse" aria-hidden />
+      <i className="beat" aria-hidden />
       {w ? <>{w.total > 1 ? `${w.done} of ${w.total} done. ` : ""}{w.now || "Calculating"}</> : "Starting…"}
       {w && <button className="lnk" onClick={() => void stopWork(w.id)} disabled={!w.can_stop}>Stop</button>}
     </p>

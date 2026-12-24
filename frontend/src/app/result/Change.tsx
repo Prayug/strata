@@ -104,7 +104,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
       <div className="chg-do">
         <button className="btn2 main" onClick={start} disabled={running || blocked} data-testid="run-again-run">{running ? "Running…" : changes.length ? "Run it" : "Run it again"}</button>
         {(changes.length > 0 || unread.length > 0) && !running && <button className="lnk quiet" onClick={() => { edit(stored); setTyped({}); setBad(null); }} data-testid="run-again-reset">Undo the changes</button>}
-        {running && <span role="status" data-testid="run-again-running"><i className="pulse" aria-hidden /> Calculating it twice and comparing. You can leave this page; Stop is in the sidebar.</span>}
+        {running && <span role="status" data-testid="run-again-running"><i className="beat" aria-hidden /> Calculating it twice and comparing. You can leave this page; Stop is in the sidebar.</span>}
       </div>
       <details className="more" data-testid="run-again-reading-open">
         <summary>What it would calculate, in words and as text you can edit</summary>

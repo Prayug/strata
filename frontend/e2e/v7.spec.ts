@@ -104,7 +104,7 @@ test("stored sessions can be replayed without a run, and the collector says whic
   const col = page.getByTestId("collector");
   await expect(col).toBeVisible();
   await expect(col.getByTestId("collector-sources")).toContainText("Option source");
-  await page.goto("/data?tab=readiness");
+  await page.goto("/data?tab=quotes");
   const dbn = page.getByTestId("databento-access");
   await expect(dbn).toContainText(/blocked: no key/i);
   await expect(dbn).toContainText("https://databento.com");

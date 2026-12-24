@@ -149,7 +149,7 @@ def test_strata_serve_is_prepared_and_skip_fetch_prepares_without_downloading(sh
 def test_a_failed_download_is_said_on_standard_error_and_the_server_still_starts(shell, bin_dir):
     r = run(shell, bin_dir, "strata", "serve", INIT_RC="1", PROG_RC="0")
     assert r.stdout == ran("strata", "serve")
-    assert r.stderr == ran("strata", "init", "--fetch") + "[strata] market data download failed; use Data > Get free data in the app\n"
+    assert r.stderr == ran("strata", "init", "--fetch") + "[strata] market data download failed; use Data > Get more in the app\n"
     assert r.returncode == 0 and r.order == ["strata init", "strata serve"]
 
 

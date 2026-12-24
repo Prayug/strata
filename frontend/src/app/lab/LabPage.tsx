@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { askClaudeCode } from "@/pages/v12/api";
-import { duration, int, plural, whenShort } from "@/pages/v12/format";
+import { duration, int, listed, plural, whenShort } from "@/pages/v12/format";
 import { AskBox } from "../AskBox";
 import { useChoice } from "../choice";
 import { Tally } from "../Tally";
@@ -46,7 +46,7 @@ export function labSecond(s: Summary): string {
   const n = (c: string) => s.by_class[c] ?? 0;
   const ends = [n("Rejected") && `${int(n("Rejected"))} did not hold up`, n("Inconclusive") && `${int(n("Inconclusive"))} could not be decided`, n("Exploratory") && `${int(n("Exploratory"))} ${n("Exploratory") === 1 ? "is" : "are"} worth another look`,
     n("Promising but unvalidated") && `${int(n("Promising but unvalidated"))} made money on later years too without being proven`].filter(Boolean) as string[];
-  const list = ends.length > 1 ? `${ends.slice(0, -1).join(", ")} and ${ends.at(-1)}` : ends[0] ?? "";
+  const list = listed(ends);
   const y = s.years;
   return `The rules belong to ${plural(s.findings, "idea")}.${y ? ` Each idea was chosen on ${years(y.development)}, and the best were tried once more on ${years(y.validation)}.` : ""}${list ? ` ${list[0].toUpperCase()}${list.slice(1)}.` : ""}`;
 }

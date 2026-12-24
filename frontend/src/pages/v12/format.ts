@@ -101,6 +101,9 @@ export const num = (x: number | null | undefined, d = 2) => (ok(x) ? x.toLocaleS
 /** "1 trade", "706 trades". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${int(n)} ${n === 1 ? one : many}`;
 
+/** Several things in a sentence: "a", "a and b", "a, b and c". */
+export const listed = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
 /** The parts of a calendar date "YYYY-MM-DD" (or the date part of an ISO time), without any time-zone shift. */
 function ymd(s: string): [number, number, number] | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);

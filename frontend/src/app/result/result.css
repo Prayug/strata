@@ -46,7 +46,7 @@
 .chg-what { margin: 14px 0 0; font-size: 13.5px; color: var(--mute); }
 .chg-what b { font-weight: 500; color: var(--paper); }
 .chg-do { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 13px 0 0; font-size: 13px; color: var(--paper-2); }
-.chg-do .pulse { display: inline-block; margin-right: 6px; }
+.chg-do .beat { display: inline-block; margin-right: 6px; }
 
 /* two charts side by side */
 .two { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 0 38px; margin: 26px 0 0; align-items: start; }
@@ -231,5 +231,5 @@
 .siz-row b { font-weight: 500; text-align: right; }
 .siz-row[data-top] { color: var(--paper); }
 .open-two.flat { margin-top: 0; padding-top: 0; border-top: 0; }
-.tbl td.up { color: var(--up); } .tbl td.down { color: var(--down); }
+.pg .tbl td.up { color: var(--up); } .pg .tbl td.down { color: var(--down); }
 .lst-row .up { color: var(--up); } .lst-row .down { color: var(--down); }

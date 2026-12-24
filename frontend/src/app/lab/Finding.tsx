@@ -6,7 +6,7 @@ import { Failed } from "@/components/common";
 import { Prose, Problem, Table, type Column } from "@/pages/v12/ui";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { seriesColor, T, alpha } from "@/pages/v12/theme";
-import { int, share, num, dateRange, when, plural } from "@/pages/v12/format";
+import { int, listed, share, num, dateRange, when, plural } from "@/pages/v12/format";
 import { Fold } from "../Fold";
 import { CaseBars } from "../result/WhatIf";
 import { useFinding, useRerun, useSpendHoldout, type FindingFull, type SplitFigures, type Heatmap, type RerunOutcome } from "./api";
@@ -316,7 +316,7 @@ function yearsLede(f: FindingFull): string {
     const own = f.charts.per_year.filter((y) => y.split === split);
     return own.length ? [`${own.filter((y) => (y.mean_bp ?? 0) > 0).length} of ${own.length} ${words}`] : [];
   });
-  return `It made money in ${told.length > 1 ? `${told.slice(0, -1).join(", ")} and ${told.at(-1)}` : told[0]}.`;
+  return `It made money in ${listed(told)}.`;
 }
 
 /** Why there is no map, by the server's reason (lab_api._no_map). */

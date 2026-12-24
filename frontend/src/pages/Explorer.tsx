@@ -11,7 +11,7 @@ import { SessionReplay, StudyReport } from "@/components/research/StudyReport";
 import { Button, Field, Input, NumInput, Segmented, Select, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui";
 import { api, queryClient, useMeta, useRun } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
-import { ChainViewer } from "@/pages/DataPage";
+import { ChainViewer } from "@/app/data/Panels";
 import { EntryTiming, Queries, Sql } from "@/pages/Research";
 
 export function useCoverage() {
@@ -186,7 +186,7 @@ function ChainTab() {
   const [sym, setSym] = useState("");
   const s = sym || withOpts.find((r) => !r.synthetic)?.symbol || withOpts[0]?.symbol;
   if (cov.isLoading) return <Loading />;
-  if (!s) return <Empty title="No option chains stored" icon={Table2}>Download free end-of-day chains for SPY, QQQ or IWM under Data → Get free data. Nothing is synthesised in their place.</Empty>;
+  if (!s) return <Empty title="No option chains stored" icon={Table2}>Download free end-of-day chains for SPY, QQQ or IWM on the Data page, under Get more. Nothing is made up in their place.</Empty>;
   const row = withOpts.find((r) => r.symbol === s);
   return (
     <div>

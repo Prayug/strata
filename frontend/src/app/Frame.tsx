@@ -11,7 +11,7 @@ import { Sidebar } from "./Sidebar";
 import { Standby } from "./Standby";
 
 /** The pages drawn with the older tools' own dense layout: each fills the page area and scrolls inside itself. */
-const DENSE = ["/lab", "/explore", "/builder", "/results", "/replay", "/optimize", "/portfolio", "/strategies", "/data", "/sensitivity", "/encyclopedia",
+const DENSE = ["/lab", "/explore", "/builder", "/results", "/replay", "/optimize", "/portfolio", "/strategies", "/sensitivity", "/encyclopedia",
   "/patterns", "/findings", "/ml", "/ide", "/forward", "/registry"];
 export const isDense = (path: string) => DENSE.some((p) => path === p || path.startsWith(`${p}/`));
 

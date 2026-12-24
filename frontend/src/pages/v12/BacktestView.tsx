@@ -18,7 +18,7 @@ import { useWidth } from "@/pages/v8/chartkit";
 import { useTrades, type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
 import { MonthGrid } from "./charts/MonthGrid";
 import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
-import { date as fmtDate, int, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
+import { date as fmtDate, int, listed, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import TradeSheet, { EXIT_FILTER_WORDS, EXIT_WORDS, REASON_WORDS, exitKindWords, netPrice, rowExitWords, tradedWords, type Row } from "./TradeSheet";
 import { Empty, Loading, Problem, Prose, Section, staleOf, Table } from "./ui";
@@ -50,7 +50,6 @@ function exitShort(r: TradeRow): string {
 const PRICE_TITLE = "Per share, for one unit of the whole position, after slippage. With several legs it is their net, written as the " +
   "credit received or the debit paid, not their sum: opening a sold spread is a credit and buying it back a debit. Each leg's own price " +
   "is on the trade's page. With one leg it is that option's price.";
-const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** True when the record says how old each exit price was (engine 7.1.0 or later records the age of every leg's price). */
 export function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
@@ -364,7 +363,7 @@ export function ExitsSection({ view, bt, onShow, onShowReason }: {
   return (
     <Section q="How were the trades closed?" testid="bt-exits"
       // an older record's "on time" is what was left when nothing else was recorded: said as its planned closing time (final walk, stored D)
-      lede={showsExits(bt) || unresolved ? `Of ${plural(total, "trade")}: ${and(kinds.map((k) => `${int(k.count)} ${k.kind === "on_time" && !exitsRecorded(view, undefined)
+      lede={showsExits(bt) || unresolved ? `Of ${plural(total, "trade")}: ${listed(kinds.map((k) => `${int(k.count)} ${k.kind === "on_time" && !exitsRecorded(view, undefined)
         ? "at the planned closing time of their rule" : exitKindWords(k.kind, k.label)}`))}.` : undefined}>
       <Prose>
         {byRule && (
@@ -436,7 +435,7 @@ function earlyCloseWords(bt: BV): string | null {
     ? "One session in the period closed early"
     : `${int(e.sessions_in_period)} sessions in the period closed early`;
   const none = ok(e.entries_not_taken) && ok(e.exits_moved_to_close) ? ", and no entry or exit was changed by it" : "";
-  return `${s}${bits.length ? `: ${and(bits)}` : none}.`;
+  return `${s}${bits.length ? `: ${listed(bits)}` : none}.`;
 }
 
 export function SkippedSection({ bt }: { bt: BV }) {
@@ -465,7 +464,7 @@ export function SkippedSection({ bt }: { bt: BV }) {
                   {cap(`${plural(s.count, "session")} ${s.count === 1 ? "was" : "were"} skipped because ${s.reason}.`)}
                   {ex.length > 0 && (
                     <span className="ex">
-                      {" "}{s.count === ex.length ? (ex.length === 1 ? "It was" : "They were") : "For example"} {and(ex)}.
+                      {" "}{s.count === ex.length ? (ex.length === 1 ? "It was" : "They were") : "For example"} {listed(ex)}.
                     </span>
                   )}
                 </li>

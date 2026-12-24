@@ -97,8 +97,8 @@ test("coverage comes before profitability, in the plan, the result, the report a
 test("data readiness is counted from the stored files, and a blocked provider says exactly what it needs", async ({ page, request }) => {
   await page.goto("/data");
   const r = page.getByTestId("readiness-page");
-  await expect(r).toContainText("What this data can answer today");
   await r.getByTestId("readiness-TST").click();
+  await expect(r).toContainText("What the prices of TST can answer today");
   const tbl = r.getByTestId("capability-table");
   await expect(tbl.locator('[data-capability="daily"]')).toHaveAttribute("data-ready", "yes");
   await expect(tbl.locator('[data-capability="option_trades"]')).toHaveAttribute("data-ready", "yes");
@@ -110,7 +110,8 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   // V13 final walk (w9shell 5, offline mode): this server runs with STRATA_OFFLINE=1, and an offline server now sends no request to
   // any provider; the route reports status "offline" (not "blocked") and says first that nothing was checked and why. The
   // "optional, not set up" words (w6-frontend) are still on the page, as the line on the stored key under it.
-  const acc = r.getByTestId("alpaca-access");
+  await page.goto("/data?tab=alpaca");
+  const acc = page.getByTestId("alpaca-access");
   await expect(acc).toHaveAttribute("data-status", "offline");
   await expect(acc).toContainText("Alpaca: offline");
   await expect(acc).toContainText("Not checked: Strata was started in offline mode, so it sends no request to Alpaca");
@@ -288,7 +289,7 @@ test("offline, an earlier online check's findings are shown only under a line th
   const req = (i: number) => ({ what: `synthetic probe ${i}`, endpoint: "/v2/synthetic", params: {}, status: 401, class: "authentication", explanation: "synthetic" });
   await page.route("**/api/data/access/alpaca", (r) => r.fulfill({ json: { provider: "alpaca", symbol: "SPY", run_at: "2026-12-11T17:52:00+00:00", status: "offline", offline: true,
     verified: false, key_stored: false, matrix: [], findings: {}, requests: [req(1), req(2), req(3), req(4)], summary: [OFF, "SYNTHETIC: BLOCKED: no credentials."] } }));
-  await page.goto("/data");
+  await page.goto("/data?tab=alpaca");
   const acc = page.getByTestId("alpaca-access");
   await expect(acc.getByTestId("alpaca-offline")).toHaveText(OFF);
   await expect(acc.getByTestId("alpaca-earlier")).toContainText("The last check made while online, on 11 Dec 2026");

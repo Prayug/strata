@@ -1,6 +1,7 @@
 /* The four questions the Futures page asks by itself: what each one's fields are, the plan they make, the sentence that says it, and
    what a distance is in dollars. The choices are plain text, as they stand in the page's address; a choice left at its default is
    not written there. Nothing here works out a result: the plan is checked and calculated by the engine. */
+import { listed } from "@/pages/v12/format";
 import type { Instrument, Overview, SessionDef } from "./api";
 import type { Plan } from "../plan/send";
 
@@ -123,7 +124,6 @@ export function fieldOf(form: FormId, path: string): string | null {
   return table.find(([re]) => re.test(path))?.[1] ?? null;
 }
 
-const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const points = (s: string) => `${s.trim()} point${num(s) === 1 ? "" : "s"}`;
 const timeWords = (v: Values) => `${clock(v.at)}${v.clock === NY ? "" : ` ${clockName(v.clock)} time`}`;
 
@@ -143,7 +143,7 @@ export function sentence(form: FormId, v: Values): string {
   const side = v.side === "random" ? "long or short by a coin flip" : v.side;
   if (form === "test") {
     const outs = [v.stop.trim() && `a ${v.stop.trim()}-point stop`, v.target.trim() && `a ${v.target.trim()}-point target`].filter(Boolean) as string[];
-    return `What would ${v.contracts} ${s} contract${num(v.contracts) === 1 ? "" : "s"} have made, ${side} at ${timeWords(v)} every day${outs.length ? ` with ${list(outs)}` : ""}, flat by ${clock(v.until)}?`;
+    return `What would ${v.contracts} ${s} contract${num(v.contracts) === 1 ? "" : "s"} have made, ${side} at ${timeWords(v)} every day${outs.length ? ` with ${listed(outs)}` : ""}, flat by ${clock(v.until)}?`;
   }
   if (v.side === "long") return `From ${timeWords(v)}, does ${s} go ${v.target.trim()} points up before ${v.stop.trim()} down, by ${clock(v.until)}?`;
   if (v.side === "short") return `From ${timeWords(v)}, does ${s} go ${v.target.trim()} points down before ${v.stop.trim()} up, by ${clock(v.until)}?`;

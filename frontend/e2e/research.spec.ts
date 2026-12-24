@@ -202,12 +202,13 @@ test("the collector, source verification and bulk import are operated from the d
   await page.getByRole("tab", { name: /Collector/ }).click();
   await expect(page.getByTestId("collector").getByLabel("Strikes each side")).toHaveValue("6");
   // a source with no credentials is unverified, whatever its tests say
-  await page.getByTestId("tab-sources").click();
+  await page.getByRole("tab", { name: "Details" }).click();
+  await page.getByTestId("details-sources").locator("summary").first().click();
   const src = page.getByTestId("marketplace");
   await expect(src.getByTestId("source-alpaca").getByTestId("verification")).toContainText("unverified");
   await expect(src).toContainText("Files you obtain and import");
   // bulk import: the layout is recognised from the columns, then streamed in
-  await page.getByRole("tab", { name: /Bulk import/ }).click();
+  await page.getByRole("tab", { name: "Import" }).click();
   const imp = page.getByTestId("bulk-import");
   await imp.getByTestId("import-path").fill(path.join(process.env.E2E_DATA_DIR || "", "fixtures", "vendor_quotes.zip"));
   await imp.getByLabel("Dataset name").fill("vendorfile");
@@ -215,7 +216,7 @@ test("the collector, source verification and bulk import are operated from the d
   await expect(imp).toContainText("1 importable file");
   await expect(imp).toContainText("historicaloptiondata.com option quotes");
   await imp.getByTestId("import-go").click();
-  await expect(page.getByText("Data job finished")).toBeVisible({ timeout: 60_000 });
-  await page.getByRole("tab", { name: /Datasets/ }).click();
+  await expect(page.getByTestId("data-done")).toContainText(/Stored \d+ rows? for LNG/, { timeout: 60_000 });      // it stays, with what was left out
+  await page.goto("/data?tab=datasets");
   await expect(page.getByText("vendorfile").first()).toBeVisible();
 });

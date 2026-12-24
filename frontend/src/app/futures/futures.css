@@ -28,18 +28,6 @@
 .fut-none p { margin: 0 0 10px; max-width: 760px; font-size: 14px; line-height: 1.55; color: var(--paper-2); }
 .fut-none .fut-what { color: var(--mute); font-size: 13.5px; }
 
-/* tables of facts, one style for every page */
-.tbl-x { overflow-x: auto; }
-.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.tbl th, .tbl td { padding: 7px 16px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; font-weight: 400; color: var(--paper-2); white-space: nowrap; }
-.tbl thead th { color: var(--mute); font-size: 12px; border-bottom-color: var(--rule-2); }
-.tbl tbody th { color: var(--paper); }
-.tbl small { display: block; font-size: 12px; color: var(--mute); }
-.tbl .r { text-align: right; font-variant-numeric: tabular-nums; }
-.tbl .wrap { white-space: normal; min-width: 240px; }
-.tbl .wrap span { display: block; }
-.tbl :is(th, td):last-child { padding-right: 0; }
-
 .fut-limits h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--paper); }
 .fut-limits ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--paper-2); max-width: 820px; }
 .fut-clock .lane { width: 34%; }

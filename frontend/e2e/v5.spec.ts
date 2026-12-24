@@ -164,5 +164,6 @@ test("the data marketplace keeps advertised and verified apart, and prices one s
   // the collector says what can and cannot be recovered after a missed session
   await page.getByRole("tab", { name: /Collector/ }).click();
   await expect(page.getByTestId("collector")).toContainText("Collection only happens while this is running");
+  await page.getByTestId("collector-missed").locator("summary").click();
   await expect(page.getByTestId("recoverability")).toContainText("After a missed session");
 });

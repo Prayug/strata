@@ -74,7 +74,7 @@ export function Sidebar({ onSearch, onExpand, narrow, offline }: { onSearch: () 
       <div className="side-fill" />
       <Work onExpand={onExpand} />
       <div className="side-foot">
-        {offline && <Link to="/settings" className="side-offline" title="The offline switch in Settings is on. Stored data and saved results work as always; nothing new is fetched and Claude is not asked." data-testid="offline">Offline: nothing leaves this Mac</Link>}
+        {offline && <span className="side-offline" title="Strata was started in offline mode. Stored data and saved results work as always; nothing new is fetched and Claude is not asked, until it is started without that mode." data-testid="offline">Offline: nothing leaves this Mac</span>}
         {/* a specialist page that is open is always listed, so the sidebar never leaves you without a mark of where you are */}
         {tool && <Go p={tool} path={pathname} />}
         {SUPPORT.map((p) => <Go key={p.to} p={p} path={pathname} />)}

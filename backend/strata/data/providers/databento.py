@@ -45,8 +45,8 @@ SETUP = [
     "Before the first download open the Billing page of the portal (https://databento.com/portal/billing). Databento's documentation says the remaining credit is shown there and that the account has a monthly usage limit you can set; "
     "it says further historical requests are blocked once the month's usage exceeds that limit. Set the limit to an amount you accept. Strata cannot see the credit or the limit: neither has an API.",
     "In Strata open Settings, \"Data provider keys\", paste the key into the Databento field and press Save. The key goes to the operating system's credential store and is never shown again.",
-    "Run the check: Data -> Readiness -> \"Check Databento\" or `strata access databento` in a terminal. It makes free metadata requests only and ends with the exact price of a small sample, quoted by Databento itself.",
-    "To download that sample, run it again with a budget that covers the quoted price, for example `strata access databento --budget 1`. Nothing billable is requested without a budget, and never more than it.",
+    "Then open Data, Get more, and press Run the free checks (`strata access databento` does the same). It makes free metadata requests only and ends with the exact price of a small sample, quoted by Databento itself.",
+    "To download that sample, enter a budget that covers the quoted price and press Download the sample (or `strata access databento --budget 1`). Nothing billable is requested without a budget, and never more than it.",
 ]
 PRICES_DOCUMENTED = {"cbbo-1m": 2.0, "cbbo-1s": 2.0, "tcbbo": 210.0, "trades": 280.0, "ohlcv-1m": 280.0, "definition": 5.0}  # USD per GB, historical, from metadata.list_unit_prices' documented example
 NOTES = ["Databento's documentation says OPRA data before 2023-03-28 was not generated from packet captures but from subsampled data; the cbbo-1s, cmbp-1 and tcbbo schemas do not exist for that period. cbbo-1m is listed for the whole history.",

@@ -1,73 +1,19 @@
-/* Research readiness: what the data stored on this computer can answer today, counted from the files themselves.
-   Four things, in the order they matter:
-     1. which kinds of research are possible for each symbol and period (never a provider's advertised coverage);
-     2. whether the one free source of expired-contract history has been reached with a real key (and, when it has not,
-        exactly what is needed and where it goes);
-     3. the original question, on real observations: how many of its sessions can be priced;
-     4. how trustworthy the intraday bars are. */
+/* What stands between this Mac and prices that need a key, and two looks at what is stored: whether Alpaca was reached with a real key
+   (and, when not, exactly what is needed and where it goes), Databento's bids and offers and what they would cost, the first question
+   Strata was built for, and how complete the minute prices are. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Check, ExternalLink, KeyRound, Loader2, Play, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { Check, KeyRound, Loader2, Play, RefreshCw, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
-import { Callout, Section, Skeleton } from "../lab/bits";
-import { CoverageHero } from "../lab/Coverage";
-
-const CAP_TONE: Record<string, string> = { daily: "bg-info", intraday: "bg-accent", eod_options: "bg-up/60", option_trades: "bg-info", option_quotes: "bg-up" };
-
-function Capabilities() {
-  const q = useQuery({ queryKey: ["readiness"], queryFn: () => api.get<any>("/api/data/readiness"), staleTime: 30_000 });
-  const [sym, setSym] = useState<string | null>(null);
-  if (q.isLoading) return <Skeleton className="h-56" />;
-  const syms: any[] = q.data?.symbols || [];
-  if (!syms.length) return <Callout tone="info" title="No real market data is stored yet">Download the free daily history and end-of-day option chains under “Get free data”, and this view will show what they can answer.</Callout>;
-  const cur = syms.find((s) => s.symbol === sym) || syms.find((s) => s.symbol === "SPY") || syms[0];
-  const years: number[] = cur.years || [];
-  const matrix: Record<number, any> = Object.fromEntries((cur.matrix || []).map((m: any) => [m.year, m]));
-  return (
-    <div data-testid="readiness">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs dim">Symbol</span>
-        {syms.map((s) => <button key={s.symbol} className={cn("chip", cur.symbol === s.symbol && "on")} onClick={() => setSym(s.symbol)} data-testid={`readiness-${s.symbol}`}>{s.symbol}</button>)}
-      </div>
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <table className="t" data-testid="capability-table">
-          <thead><tr><th>Kind of research</th><th>Possible now</th><th className="r">Sessions</th><th>From</th><th>To</th><th>{years.length ? `${years[0]} → ${years[years.length - 1]}, by year` : ""}</th></tr></thead>
-          <tbody>
-            {(cur.capabilities || []).map((c: any) => (
-              <tr key={c.id} data-capability={c.id} data-ready={c.ready ? "yes" : "no"}>
-                <td><div className="w-[290px] whitespace-normal"><div className="font-medium">{c.title}</div><div className="mt-0.5 text-xs dim">{c.answers}</div>
-                  {c.partial_sessions > 0 && <div className="mt-1 text-xs text-warn">{c.partial_sessions} partial session{c.partial_sessions === 1 ? "" : "s"} ({(c.partial_sample || []).join(", ")}): {c.partial_note}</div>}
-                </div></td>
-                <td><span className={cn("inline-flex items-center gap-1.5 text-[12.5px] font-medium", c.ready ? "text-up" : "text-down")}>{c.ready ? <Check className="size-3.5" strokeWidth={3} /> : <X className="size-3.5" strokeWidth={3} />}{c.ready ? "yes" : "no"}</span></td>
-                <td className="r num font-medium">{(c.sessions || 0).toLocaleString()}</td>
-                <td className="num dim">{c.first || "—"}</td>
-                <td className="num dim">{c.last || "—"}</td>
-                <td>
-                  <div className="flex items-end gap-px" style={{ height: 22 }} role="img" aria-label={`${c.title}: sessions per year`}>
-                    {years.map((y) => {
-                      const n = matrix[y]?.[c.id] || 0;
-                      return <Tip key={y} content={`${y}: ${n.toLocaleString()} session${n === 1 ? "" : "s"}`}><div className={cn("w-[7px] rounded-[1px]", n ? CAP_TONE[c.id] : "bg-bg-3")} style={{ height: n ? Math.max(3, Math.min(22, (n / 252) * 22)) : 2 }} /></Tip>;
-                    })}
-                  </div>
-                  {c.by_resolution && <div className="mt-1 whitespace-normal text-xs dim">{Object.entries(c.by_resolution).map(([k, v]: any) => `${v.toLocaleString()} at ${k}`).join(" · ")}</div>}
-                  {!c.by_resolution && c.detail && <div className="mt-1 min-w-[150px] whitespace-normal text-xs dim">{c.detail}</div>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
+import { Callout, Skeleton } from "@/pages/lab/bits";
+import { CoverageHero } from "@/pages/lab/Coverage";
 
 const CLASS_TONE: Record<string, string> = { ok: "text-up", authentication: "text-down", entitlement: "text-warn", plan: "text-warn", not_found: "text-warn", rate_limit: "text-warn", empty: "text-warn", bad_request: "text-down", server: "text-down", network: "text-down" };
 
-function Access({ onJob }: { onJob: (id: string) => void }) {
+export function Access({ onJob }: { onJob: (id: string) => void }) {
   const q = useQuery({ queryKey: ["alpaca-access"], queryFn: () => api.get<any>("/api/data/access/alpaca"), refetchInterval: 8000 });
   const run = useMutation({ mutationFn: () => api.post<{ run_id: string }>("/api/data/access/alpaca"), onSuccess: (r) => { onJob(r.run_id); toast.message("Access test started: read-only requests, nothing is downloaded or bought"); }, onError: (e: any) => toast.error(e.message) });
   const [raw, setRaw] = useState(false);
@@ -82,11 +28,9 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
   const offLine: string | null = off && summary.length ? summary[0] : null;
   const rest = off ? summary.slice(1) : summary;
   const earlierOnline = off && !!r.run_at;
-  // no key is the normal state for someone who studies stored prices: neutral, not red (the key is optional)
-  const tone = r.verified ? "border-up/40 bg-up/[0.05]" : blocked && !r.key_stored ? "border-line bg-bg-1" : blocked ? "border-down/45 bg-down/[0.06]" : "border-warn/40 bg-warn/[0.06]";
   return (
     <div data-testid="alpaca-access" data-status={r.status}>
-      <div className={cn("rounded-[12px] border px-4 py-3.5", tone)}>
+      <div>
         <div className="flex flex-wrap items-center gap-2.5">
           {r.verified ? <Check className="size-4 text-up" strokeWidth={3} /> : <ShieldAlert className={cn("size-4", blocked && !r.key_stored ? "text-muted" : blocked ? "text-down" : "text-warn")} />}
           <span className="text-[14.5px] font-medium">Alpaca: {r.verified ? "verified from this installation" : blocked && !r.key_stored ? "optional, not set up" : blocked ? "blocked" : r.status === "not_run" ? "not tested yet" : String(r.status || "").replace(/_/g, " ")}</span>
@@ -102,7 +46,7 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
         {r.reason && <div className="mt-1.5 text-xs dim">{r.reason}</div>}
       </div>
       {!r.verified && (r.how || []).length > 0 && (
-        <div className="mt-3 rounded-[10px] border border-line px-4 py-3" data-testid="alpaca-how">
+        <div className="mt-3" data-testid="alpaca-how">
           <div className="text-[13.5px] font-medium">What is needed, and where it goes</div>
           <ol className="mt-2 flex list-decimal flex-col gap-1.5 pl-5 text-[13px] soft">{r.how.map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
           <div className="mt-2.5 text-xs dim">You create the account and type the key yourself. It is stored on this computer, never shown again, and never written to a log, an export or a language-model prompt. A free paper account places no orders: Strata has no code that can.</div>
@@ -150,7 +94,7 @@ function Access({ onJob }: { onJob: (id: string) => void }) {
   );
 }
 
-function UseCase({ onJob }: { onJob: (id: string) => void }) {
+export function UseCase({ onJob }: { onJob: (id: string) => void }) {
   const q = useQuery({ queryKey: ["usecase"], queryFn: () => api.get<any>("/api/research/usecase"), refetchInterval: 15000 });
   const run = useMutation({ mutationFn: () => api.post<{ run_id: string }>("/api/research/usecase"), onSuccess: (r) => { onJob(r.run_id); toast.message("Recomputing from the stored observations"); }, onError: (e: any) => toast.error(e.message) });
   const [pick, setPick] = useState(3);
@@ -192,7 +136,7 @@ function UseCase({ onJob }: { onJob: (id: string) => void }) {
   );
 }
 
-function Bars() {
+export function Bars() {
   const [sym, setSym] = useState("SPY");
   const q = useQuery({ queryKey: ["bars-audit", sym], queryFn: () => api.get<any>(`/api/data/bars/audit?symbol=${sym}`), staleTime: 60_000, retry: false });
   const a = q.data;
@@ -232,7 +176,7 @@ function Bars() {
 
 /** Databento's OPRA quotes: what is needed, what a check found, and what a sample would cost. Nothing billable is asked for
     without a budget typed here, and never more than it. */
-function Quotes({ onJob }: { onJob: (id: string) => void }) {
+export function Quotes({ onJob }: { onJob: (id: string) => void }) {
   const q = useQuery({ queryKey: ["databento-access"], queryFn: () => api.get<any>("/api/data/access/databento"), retry: false });
   const [budget, setBudget] = useState("");
   const run = useMutation({ mutationFn: (b: number) => api.post<{ id: string }>("/api/data/access/databento", { budget_usd: b, sessions: 20, symbol: "SPY" }), onSuccess: (r) => onJob(r.id), onError: (e: any) => toast.error(e.message) });
@@ -265,27 +209,6 @@ function Quotes({ onJob }: { onJob: (id: string) => void }) {
         </>
       )}
       {(d.notes || []).length > 0 && <div className="flex flex-col gap-1 text-xs dim">{d.notes.map((n: string, i: number) => <div key={i}>· {n}</div>)}</div>}
-    </div>
-  );
-}
-
-export function Readiness({ onJob }: { onJob: (id: string) => void }) {
-  return (
-    <div className="lab mx-auto flex max-w-[1180px] flex-col gap-4 px-2 pb-10 pt-3" data-testid="readiness-page">
-      <div>
-        <h2>What this data can answer today</h2>
-        <p className="mt-1 max-w-[880px] text-[13.5px] soft">Counted from the files on this computer. A provider that advertises ten years of option history adds nothing here until its data has been downloaded with a real key and stored.</p>
-      </div>
-      <Section title="Kinds of research, by symbol and period"><Capabilities /></Section>
-      <Section title="Access to expired-contract history" sub="the free route to intraday option prices"><Access onJob={onJob} /></Section>
-      <Section title="Historical bid and ask quotes" sub="the only observation that says what an order could have been filled at"><Quotes onJob={onJob} /></Section>
-      <Section title="The original question, on stored observations" sub="signal from the daily record, fills from stored option prices"><UseCase onJob={onJob} /></Section>
-      <Section title="Underlying intraday bars" sub="what is stored, and what is wrong with it" open={false}><Bars /></Section>
-      <div className="flex flex-wrap gap-2 text-[13px]">
-        <a className="btn sm" href="https://app.alpaca.markets/signup" target="_blank" rel="noreferrer">Alpaca sign-up<ExternalLink /></a>
-        <Link to="/data?tab=sources" className="btn quiet sm" reloadDocument>Every source that was found</Link>
-        <Link to="/data?tab=bulk" className="btn quiet sm" reloadDocument>Import files you already have</Link>
-      </div>
     </div>
   );
 }

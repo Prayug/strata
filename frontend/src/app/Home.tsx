@@ -7,7 +7,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { askClaudeCode, useEntries, useLibraryLive, type Entry } from "@/pages/v12/api";
-import { date } from "@/pages/v12/format";
+import { date, listed } from "@/pages/v12/format";
 import { Problem } from "@/pages/v12/ui";
 import { startNotebook } from "@/pages/v8/data";
 import { AskBox, type AskBoxHandle } from "./AskBox";
@@ -22,7 +22,6 @@ type Span = [string, string, number | null];
 export interface Starters { groups: { id: string; label: string; items: Starter[] }[]; stored: Record<string, { daily?: Span; minutes?: Span; options?: Span }> }
 export interface BuiltStarter { id: string | null; question: string; plans: any[]; labels: string[] | null; values: Record<string, any> }
 
-const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** What is stored, one fact a line: "SPY by the minute since 3 Jan 2023; option trades since 2 Jan 2025". */
 export function storedLines(stored: Starters["stored"] | undefined, futures: string[]): string[] {
@@ -30,9 +29,9 @@ export function storedLines(stored: Starters["stored"] | undefined, futures: str
   for (const [sym, h] of Object.entries(stored ?? {})) {
     const parts = [h.daily && (!h.minutes || h.daily[0] < h.minutes[0]) ? `daily since ${date(h.daily[0])}` : "", h.minutes ? `by the minute since ${date(h.minutes[0])}` : "",
       h.options ? `option trades since ${date(h.options[0])}` : ""].filter(Boolean);
-    if (parts.length) out.push(`${sym} ${list(parts)}`);
+    if (parts.length) out.push(`${sym} ${listed(parts)}`);
   }
-  if (futures.length) out.push(`${list(futures)} futures, one short sample`);
+  if (futures.length) out.push(`${listed(futures)} futures, one short sample`);
   return out;
 }
 

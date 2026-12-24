@@ -1,13 +1,13 @@
 /* Lab findings: the conclusion, two pictures, one list; an idea's own page in the same order. */
-.lab { max-width: 1060px; }
-.lab a { text-underline-offset: 3px; }
-.lab .pg-sub a, .lab .note a, .find-none a { color: var(--paper-2); text-decoration-color: var(--rule-2); }
-.lab h1.lab-name { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--paper); }
+.pg.lab { max-width: 1060px; }
+.pg.lab a { text-underline-offset: 3px; }
+.pg.lab .pg-sub a, .pg.lab .note a, .find-none a { color: var(--paper-2); text-decoration-color: var(--rule-2); }
+.pg.lab h1.lab-name { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--paper); }
 .lab-lead { margin: 20px 0 0; max-width: 780px; }
 .lab-lead .lead { margin: 0; font-family: var(--serif); font-size: 27px; line-height: 1.25; color: var(--paper); text-wrap: balance; }
 .lab-lead .second { margin: 10px 0 0; font-size: 15px; line-height: 1.55; color: var(--paper-2); }
-.lab .note { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--mute); }
-.lab .note p { margin: 0 0 6px; }
+.pg.lab .note { margin: 8px 0 0; font-size: 13px; line-height: 1.55; color: var(--mute); }
+.pg.lab .note p { margin: 0 0 6px; }
 .lab-back { margin: 0 0 14px; font-size: 13px; }
 .lab-back a { color: var(--mute); text-decoration: none; }
 .lab-back a::before { content: "\2190\00a0"; }

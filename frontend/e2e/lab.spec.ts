@@ -153,7 +153,6 @@ test("settings: credentials are write-only and the Alpaca connection is guided",
   for (const s of Object.values(body.secrets) as any[]) expect(Object.keys(s).sort()).toEqual(["hint", "label", "set", "source"]);
   expect(body.secret_store.backend).toBe("file");
   // the data page lists each dataset with its provider and observation type
-  await page.goto("/data");
-  await page.getByRole("tab", { name: /Datasets/ }).click();
+  await page.goto("/data?tab=datasets");
   await expect(page.locator("table.tbl tbody tr").filter({ hasText: "option trade prints" })).toHaveCount(1);
 });

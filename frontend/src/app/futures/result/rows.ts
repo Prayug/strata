@@ -1,5 +1,6 @@
 /* What a futures result lists and draws, read from its stored record: the outcome of each day or trade in words, which rows a filter
    leaves, and the same trades in other cases. The arithmetic here only adds up trades the engine calculated. */
+import { listed } from "@/pages/v12/format";
 import type { FResult, FTrade } from "../api";
 import { dateMatches, type Sort } from "../../result/desk";
 
@@ -13,7 +14,7 @@ export function someDates(dates: string[] | undefined, say: (d: string) => strin
   const d = dates ?? [], more = d.length - most;
   if (!d.length) return "";
   if (more > 1) return `${d.slice(0, most).map(say).join(", ")} and ${more} more`;
-  return d.length === 1 ? say(d[0]) : `${d.slice(0, -1).map(say).join(", ")} and ${say(d[d.length - 1])}`;
+  return listed(d.map(say));
 }
 
 /* ------------------------------------------------------------------------------------------------ trades */
