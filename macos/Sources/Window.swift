@@ -92,7 +92,7 @@ final class Overlay: NSView {
         buttons.orientation = .horizontal
         buttons.spacing = 10
         let offers: [(Offer, String)] = [(.finish, "Finish the Update"), (.setup, "Set It Up in Terminal"), (.setupAnew, "Set It Up in Terminal"), (.data, "Choose Data Folder…"), (.usual, "Use the Usual Data Folder"),
-                                         (.empty, "Start with an Empty Library")]
+                                         (.empty, "Start with an Empty Library"), (.without, "Go On Without It")]
         for (name, label) in offers.map({ ($0.0.rawValue, $0.1) })
             + [("retry", retryTitle), (Offer.locate.rawValue, "Locate…"), ("logs", "View Logs"), ("copy", "Copy Diagnostics"), ("quit", "Quit")] {
             let b = NSButton(title: label, target: self, action: #selector(pressed(_:)))
@@ -677,6 +677,12 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        if let status = (response as? HTTPURLResponse)?.statusCode, status >= 400 {
+            // what came is not the file but the engine's refusal: it is said, and nothing is saved under the file's name
+            completionHandler(nil)
+            refused(download.originalRequest?.url ?? response.url, status)
+            return
+        }
         let key = ObjectIdentifier(download)
         func take(_ url: URL?) {
             guard let url = url else { completionHandler(nil); return }
@@ -693,6 +699,22 @@ final class MainWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDe
         if !window.isVisible { show() }
         panel.beginSheetModal(for: window) { r in take(r == .OK ? panel.url : nil) }
         #endif
+    }
+
+    /// A file the page offered was refused: its reason is asked for once more (the download took no answer), and shown.
+    private func refused(_ url: URL?, _ status: Int) {
+        Log.say("a file from the page was refused (\(status)): nothing was saved")
+        let port = shown.port
+        let path = onEngine(url) ? url.map { $0.path(percentEncoded: true) + ($0.query(percentEncoded: true).map { "?" + $0 } ?? "") } : nil
+        DispatchQueue.global().async {
+            let said = path.flatMap { Engine.request("GET", port: port, path: $0, timeout: 10) }.flatMap { $0.status >= 400 ? $0.json["detail"] : nil }
+            var why = said as? String ?? (said as? [String: Any])?["message"] as? String ?? ""
+            why = why.isEmpty ? "Strata's engine refused this file. Try again; if it stays, choose Restart Strata in the Strata menu." : why.prefix(1).uppercased() + why.dropFirst()
+            if !why.hasSuffix(".") { why += "." }
+            onMain {
+                Ask.sheet("save_refused", on: self.window, title: "The file was not saved", text: why, buttons: ["OK"]) { _, _ in }
+            }
+        }
     }
 
     func downloadDidFinish(_ download: WKDownload) {

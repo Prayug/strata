@@ -176,7 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             case .setupAnew: setUpInTerminal(anew: true)
             case .data: chooseDataFolder(nil)
             case .usual: useUsualDataFolder(nil)
-            case .empty: startEmpty()
+            case .empty: makeAndStart("new-folder", said: "an empty library is started in", failed: "The folder could not be made")
+            case .without: makeAndStart("new-database", said: "an empty database is made in", failed: "The database could not be made")
             case nil: break
             }
         }
@@ -247,20 +248,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         Engine.shared.restart()
     }
 
-    /// The usual data folder is not there, and its owner said to start with an empty library: only then is it made.
-    private func startEmpty() {
+    /// The usual data folder is not there, or the library's database is not, and its owner said to start with an empty one: only then is it made.
+    private func makeAndStart(_ command: String, said: String, failed: String) {
         DispatchQueue.global().async {
-            let r = Helper.run(["new-folder"], seconds: 60)
+            let r = Helper.run([command], seconds: 60)
             onMain {
                 if case .success(let reply) = r, reply.json["ok"] as? Bool == true {
-                    Log.say("an empty library is started in \(reply.json["data_dir"] as? String ?? ""), as its owner chose")
+                    Log.say("\(said) \(reply.json["data_dir"] as? String ?? ""), as its owner chose")
                     Engine.shared.bringUp("its owner chose an empty library")
                     return
                 }
                 var why = ""
                 if case .failure(let w) = r { why = w }
                 if case .success(let reply) = r { why = reply.json["error"] as? String ?? "" }
-                Ask.tell("empty_failed", title: "The folder could not be made", text: why)
+                Ask.tell("empty_failed", title: failed, text: why)
             }
         }
     }
@@ -352,12 +353,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if closing { NSSound.beep(); return }
         let s = Engine.shared.shown
         main.show()
+        var waits = false  // the engine runs and waits for its data folder: what it says then may be to restart it
+        if case .working(_, _, let offers) = s.phase { waits = !offers.isEmpty }
         switch s.phase {
-        case .working:
+        case .working where waits && s.owned:
+            Engine.shared.restart()
+        case .working where !waits:
             NSSound.beep()  // it is starting already
         case .failed, .slow:
             startAgain("Restart Strata")
-        case .running where !s.owned:
+        case .running where !s.owned, .working:
             Ask.tell("restart_external", title: "Strata was started outside this application",
                      text: "Its engine was started from a terminal, so this application does not stop it. Stop it there (Control-C in that terminal window); "
                          + "this application then starts its own within a few seconds.")

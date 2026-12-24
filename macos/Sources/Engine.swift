@@ -44,6 +44,7 @@ enum Offer: String {
     case data        // choose the data folder
     case usual       // back to the usual data folder
     case empty       // start with an empty library
+    case without     // go on without the library's database, which is missing: a new, empty one is made
     case locate      // the copy of Strata is in another folder
 }
 
@@ -359,14 +360,17 @@ final class Engine {
         let unfinished: String  // why its code cannot be run as it stands: an update that was cut off, packages that are missing
     }
 
-    private var whereState = ""   // what kind of answer the last one was ("data_missing", "data_unknown"): the work queue's own
+    private var whereState = ""   // what kind of answer the last one was ("data_missing", "data_unknown", "no_database", …): the work queue's own
+    private var whereTitle = ""   // the title that came with it, if one did
 
     private func whereNow() -> Outcome<Where> {
         whereState = ""
+        whereTitle = ""
         switch Helper.run(["where"], seconds: 45) {
         case .failure(let why): return .failure(why)
         case .success(let r):
             whereState = r.json["state"] as? String ?? ""
+            whereTitle = r.json["title"] as? String ?? ""
             if r.json["new_library"] as? Bool == true, let dir = r.json["data_dir"] as? String, Config.opened.contains(dir) {
                 whereState = "data_unknown"  // the helper sees no trace of a library there, and this application has shown one
                 return .failure(r.json["question"] as? String ?? "Strata's data folder \(Config.tilde(dir)) is not there.")
@@ -469,6 +473,9 @@ final class Engine {
                 } else if whereState == "data_unknown" {
                     // the usual folder is not there, and there was a library in it before, or that cannot be told: its owner decides (V14)
                     fail("Where is your Strata library?", why, [.data, .empty])
+                } else if !whereTitle.isEmpty {
+                    // the library is there and cannot be opened (a full disk, one that can only be read), or its database is missing (V14)
+                    fail(whereTitle, why, dataOffers + (whereState == "no_database" ? [.without] : []))
                 } else if why.contains("No module named"), !why.contains("No module named strata"), !why.contains("No module named 'strata") {
                     fail("Strata's Python environment is not complete", "Something Strata runs on is missing in \(Config.tilde(Config.checkout))/backend/.venv. \(Config.setupAdvice(anew: false))\n\n\(why)", [.setup])
                 } else if why.contains("No module named") {
@@ -778,6 +785,7 @@ final class Engine {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"
         Log.append(Config.engineLog, "\n==== \(f.string(from: Date())) the Strata application \(Config.version) starts the engine on port \(p) ====\n")
+        let header = Log.size(Config.engineLog)  // what an earlier engine wrote above this line says nothing about this one
         phase(.working("Starting Strata…", ""))
         let started = Proc.start(Config.python, ["-m", "strata.cli", "serve", "--host", "127.0.0.1", "--port", "\(p)"],
                                  env: Config.childEnv(port: p), cwd: Config.checkout, output: .appendTo(Config.engineLog))
@@ -804,7 +812,7 @@ final class Engine {
         let slowAfter = Config.time("slow_start", 180)
         while true {
             if let code = takeExit(pid) {
-                let tail = Log.tail(Config.engineLog, lines: 14)
+                let tail = Log.tail(Config.engineLog, lines: 14, from: header)
                 let text = tail.joined(separator: "\n")
                 removeRecord()
                 owned = false
@@ -848,7 +856,7 @@ final class Engine {
                 slow = true
                 let long = slowAfter >= 120 ? "\(Int(slowAfter / 60)) minutes" : "\(Int(slowAfter)) seconds"
                 Log.say("the engine (process \(pid)) has been starting for \(long) without answering")
-                let tail = Log.tail(Config.engineLog, lines: 6).map(Scrub.clean).joined(separator: "\n")
+                let tail = Log.tail(Config.engineLog, lines: 6, from: header).map(Scrub.clean).joined(separator: "\n")
                 phase(.slow("Strata's engine is still starting",
                             "It has not answered for \(long). It is left to it, and Strata opens by itself as soon as it answers. "
                             + "Start Again stops it and starts it afresh." + (tail.isEmpty ? "" : " The last lines it wrote:\n\n" + tail)))
