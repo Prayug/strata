@@ -478,7 +478,8 @@ def _count(conds: list) -> str:
 
 
 def _where(conds: list, later: bool = True) -> list[str]:
-    """The conditions in words, and then only how many there are. Never nothing when there is one."""
+    """The conditions in words, then without the moment a move is measured until, and then only how many there are. Never nothing when
+    there is one."""
     count = _count(conds)
     if not conds:
         return [""]
@@ -498,7 +499,7 @@ def _where(conds: list, later: bool = True) -> list[str]:
     for before, t in zip(said, said[1:]):
         same = rank(before) == rank(t)
         out += ", " + t if rank(t) == 3 else " and " + (t.split(" ", 1)[1] if rank(t) in (1, 2) else t) if same else " " + t
-    return [out, count]
+    return [*dict.fromkeys([out, re.sub(r"(moves of [^,]+?) by \d\d:\d\d only", r"\1 only", out)]), count]
 
 
 def _joined(what: str, where: str) -> str:
@@ -594,7 +595,8 @@ def _what(p: dict) -> list[str]:
         same = all(len(l) == 1 for l in legs) and not any(shares) and len({(l[0].get("side"), _expiry(l), _strike(l[0])) for l in legs}) == 1
         opposite = all(candles) and candles[0].replace("green", "red") == candles[1].replace("green", "red") and candles[0] != candles[1]
         if same and opposite:  # one trade whose direction the candle picks
-            return [f"{_opened(legs[0], 0)} {candles[0]}, {legs[1][0].get('right')} after a {'red' if ' red ' in candles[1] else 'green'} one"]
+            full = f"{_opened(legs[0], 0)} {candles[0]}, {legs[1][0].get('right')} after a {'red' if ' red ' in candles[1] else 'green'} one"
+            return [full, re.sub(r" \d+-minute candle", " candle", full)]  # its length goes before a condition does
         said = [_where(w)[0] for w in whens]
         unread = any(w and x == _count(w) for w, x in zip(whens, said))
         once = _expiry(legs[0]) == _expiry(legs[1])  # one expiry is said once

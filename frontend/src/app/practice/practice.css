@@ -2,6 +2,8 @@
 .prac-start .prac-none, .prac-new, .prac-journal { margin: 26px 0 0; }
 .prac-go { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 22px 0 0; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); max-width: 760px; }
 .prac-go p { margin: 0; } .prac-go b { font-weight: 500; color: var(--paper); } .prac-go span { display: block; font-size: 13px; color: var(--mute); }
+.prac-go .prac-go-do { display: flex; align-items: center; gap: 14px; flex: none; max-width: 62%; font-size: 14px; }
+.prac-end { display: flex !important; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; } .prac-end > span { flex: 1 1 200px; text-align: right; }
 .prac-new { max-width: 860px; }
 .prac-new > .flds { align-items: flex-end; }
 .prac-new > .flds > .btn2 { height: 32px; min-width: 104px; }

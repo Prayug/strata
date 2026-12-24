@@ -124,7 +124,7 @@ function Drawn({ set }: { set: PracticeSet }) {
   const d = set.drawn!, out: { date: string; words?: string; reason?: string }[] = Array.isArray(d.left_out) ? d.left_out : [];
   return (
     <Fold q="How the days were drawn" plain testid="review-drawn">
-      <p className="note">Drawn by chance from {int(Array.isArray(d.eligible) ? d.eligible.length : d.eligible)} days, before anything was shown. The choice of days never looked at their prices, only at which minutes are stored. With the seed {String(d.seed)} the same days come out again.</p>
+      <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` With the seed ${d.seed} the same days come out again.`}</p>
       {out.length > 0 && <p className="note">Left out: {out.map((x) => `${longDate(x.date)} (${(x.words ?? x.reason ?? "").replace(/\.$/, "").toLowerCase()})`).join("; ")}.</p>}
       {set.state === "stopped" && <p className="note">The days you did not decide stay hidden and can come again.</p>}
     </Fold>

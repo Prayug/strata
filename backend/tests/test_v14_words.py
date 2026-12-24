@@ -31,8 +31,8 @@ def test_a_title_says_what_ran():
     five = [W.title(p) for p in plans("five-ways")]
     assert five == ["SPY: Same-day ATM call after a green 5-minute candle, put after a red one, 09:35 to 15:30", "SPY: Same-day ATM call, 09:35 to 15:30", "SPY: Same-day ATM put, 09:35 to 15:30",
                     "SPY: Same-day ATM put after a green 5-minute candle, call after a red one, 09:35 to 15:30",
-                    "SPY: Same-day ATM call after a green 5-minute candle, put after a red one, 09:35 to 15:30, moves of at least 0.25% only"]
-    assert W.title(plans("opening-candle")[0]) == "SPY: Follow the opening candle against always guess up"
+                    "SPY: Same-day ATM call after a green candle, put after a red one, 09:35 to 15:30, moves of at least 0.25% only"]
+    assert W.title(plans("opening-candle")[0]) == "SPY: Follow the opening candle against always guess up, days flat at 09:35 left out"
 
 
 def test_a_label_left_behind_by_a_change_never_becomes_the_title():
