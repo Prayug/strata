@@ -400,6 +400,11 @@ def _minutes(node) -> bool:
     return V.uses_minutes(node) or (node.kind == "backtest" and bool(node.legs or node.positions))
 
 
+def _stored(node, store) -> str:
+    """What names everything that is stored of the instruments a plan reads: another text when any of it came or was put right."""
+    return ";".join(f"{s}:{store.dataset_version(s)}" for s in _symbols(node))
+
+
 def _daily(store, sym: str) -> set[date]:
     try:
         return set(store.read_daily(sym)["date"].to_list())
@@ -446,7 +451,12 @@ def _lacks(node, days: list[date], store) -> dict[date, str]:
                     out[d] = f"the stored {sym} prices begin at {_clock(spans[d][0])} New York time"
                 elif (c - spans[d][1] - 1) * 60 > LATE:
                     out[d] = f"the stored {sym} prices end at {_clock(spans[d][1] + 1)} New York time"
-    from strata.plan import starters as ST, validate as V
+    from strata.plan import backtest as B, prices as P, starters as ST, validate as V
+    if node.kind == "backtest" and (mode := P.price_mode(node, store)[0]) in ("intraday", "end_of_day"):
+        known = B.option_sessions(store, node.symbol, mode)[1]
+        for d in days:  # a calculation ends with the last session that has option prices: of the later ones it does not say whether there was an entry
+            if d not in out and (not known or d > known[-1]):
+                out[d] = f"no option {'trades' if mode == 'intraday' else 'prices'} were stored"
     back = _vix(node) if V.uses_vix(node) and ST.stored(store)["symbols"].get("VIX") else set()
     if back:
         from datetime import timedelta
@@ -526,7 +536,7 @@ def _write(ex: dict, rep: dict, days: list[date], store) -> None:
         return
     kit = _kit(store)
     span = lambda a, b: {**cfg["plan"], "period": {"start": a.isoformat(), "end": b.isoformat()}}  # noqa: E731
-    node = kit.parse(span(days[0], days[-1]))
+    node = kit.parse(cfg["plan"])  # without its days: those may lie after everything that is stored
     lacks = _lacks(node, days, store)
     have, held = _ready(node, days, store, sealed, lacks)
     here = [d for d in days if d in _daily(store, node.symbol)]
@@ -565,6 +575,10 @@ def _write(ex: dict, rep: dict, days: list[date], store) -> None:
 
     i, late = 0, []
     while i < len(have):
+        if all(d in lacks for d in have[i:]):  # nothing of them can be calculated, and nothing was open before them
+            put(have[i:], [_missing(d, f"session|{d.isoformat()}", lacks[d]) for d in have[i:]], None, replay=False)
+            sealed |= {d.isoformat() for d in have[i:]}
+            break
         part, rec, bad = have[i:], calc(have[i:]), None
         cuts = [k for s in _splits(store, node.symbol) if i < (k := sum(d < s for d in have)) < len(have)]
         if not agrees(part):
@@ -601,7 +615,7 @@ def _write(ex: dict, rep: dict, days: list[date], store) -> None:
         put(have[bad:i], lost, None, replay=False)
         led = FW.ledger(eid)
         sealed = {e["session"] for e in led if e["kind"] == "session"}
-    rep["held"] = held and {"date": held[0].isoformat(), "why": held[1], "soon": held[1].startswith(LATER)}  # soon: only a later session is waited for
+    rep["held"] = held and {"date": held[0].isoformat(), "why": held[1], "soon": held[1].startswith(LATER), "of": _stored(node, store)}  # soon: only a later session is waited for
     rep["awaiting_data"] = [d.isoformat() for d in days if d.isoformat() not in sealed][-60:]
 
 
@@ -972,7 +986,7 @@ def _public(ex: dict) -> dict:
             "first_session": ex["first_session"], "source": cfg["source"], "judge": cfg["judge"], "against": cfg.get("against"), "rule": rule(cfg["judge"], cfg),
             "costs": (ex.get("assumptions") or {}).get("costs"), "past": ex.get("benchmark") or {}, "engine": ex.get("engine_version"), "evaluated": r.get("evaluated_at"),
             **{k: now.get(k) for k in ("state", "lead", "second", "why", "aside", "tally", "counted", "sessions", "first", "last", "waiting", "result", "failed", "awaiting_data")},
-            "held_back": r.get("held") if ex["status"] == "active" else None}
+            "held_back": {k: r["held"][k] for k in ("date", "why", "soon")} if r.get("held") and ex["status"] == "active" else None}
 
 
 def listing() -> list[dict]:
@@ -1006,8 +1020,12 @@ def one(eid: str, store=None) -> dict:
     ready = 0
     if store is not None and rest and ex["status"] == "active":
         try:
-            node = _kit(store).parse({**ex["config"]["plan"], "period": {"start": days[0].isoformat(), "end": days[-1].isoformat()}})
-            ready = len(set(_ready(node, days, store, {d.isoformat() for d in days} - {d.isoformat() for d in rest})[0]) & set(rest))
+            node = _kit(store).parse(ex["config"]["plan"])
+            can = _ready(node, days, store, {d.isoformat() for d in days} - {d.isoformat() for d in rest})[0]
+            held = (ex.get("latest") or {}).get("held")
+            if held and held.get("of") == _stored(node, store):  # looked at already, and nothing was stored since: what held it back still does
+                can = [d for d in can if d.isoformat() < held["date"]]
+            ready = len(set(can) & set(rest))
         except Exception:  # noqa: BLE001  (its symbol is no longer stored: counting them says so)
             ready = len(rest)
     said = ("days", "missing", "left_out", "late", "not_taken", "revisions", "updated", "running", "early")

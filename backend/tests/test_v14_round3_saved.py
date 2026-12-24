@@ -193,6 +193,49 @@ def test_an_idea_that_was_stopped_takes_no_entry_any_more(world, monkeypatch):  
 
 
 # ------------------------------------------------------------------------------------------------ 3: no session without its trade, or its reason
+def test_what_was_looked_at_and_still_waits_is_not_offered_for_counting(world):  # noqa: F811
+    """The share prices are here, the option trades of one day are not: pressing Count changes nothing until something is stored, and the page says why."""
+    made = F.start(_strategy(world), "x", after=10)["id"]
+    minutes, _ = bars(AFTER)
+    gone = [d for d in AFTER[:6] if _green(minutes, d)][-2]
+    add(world.store, AFTER[:6])
+    for d in AFTER[:6]:
+        if d != gone:
+            world.store.write_option_bars("SPY", "alpaca", *calls(bars([d])[0]))
+    world.store.rebuild_manifest("SPY")
+    at(world, AFTER[5])
+    assert F.one(made, world.store)["ready"] == 6
+    one = F.look(made, world.store)
+    assert one["held_back"] == {"date": gone.isoformat(), "why": "no option trades were stored", "soon": False}
+    assert one["ready"] == 0 and one["to_write"] == 6 - AFTER.index(gone)
+    world.store.write_option_bars("SPY", "alpaca", *calls(bars([gone])[0]))
+    world.store.rebuild_manifest("SPY")
+    assert F.one(made, world.store)["ready"] == one["to_write"]
+    assert F.look(made, world.store)["held_back"] is None
+
+
+def test_option_trades_that_come_after_the_share_prices_leave_no_session_without_its_trade(world):  # noqa: F811
+    """The usual evening: the shares are stored, the options of the day are not yet. A calculation ends with the last day that has any, and says
+    nothing of the next one; with none at all, each session is waited for and then named."""
+    made = F.start(_strategy(world), "x", after=10)["id"]
+    minutes, _ = bars(AFTER)
+    add(world.store, AFTER[:4])
+    at(world, AFTER[3])
+    one = F.look(made, world.store)
+    assert one["sessions"] == 0 and one["failed"] is None and one["held_back"]["date"] == AFTER[0].isoformat() and one["ready"] == 0
+    add(world.store, AFTER[4:8])
+    at(world, AFTER[7])
+    one = F.look(made, world.store)
+    assert one["missing"] == [d.isoformat() for d in AFTER[:3]] and one["held_back"]["date"] == AFTER[3].isoformat() and one["failed"] is None
+    for d in AFTER[3:8]:
+        world.store.write_option_bars("SPY", "alpaca", *calls(bars([d])[0]))
+    world.store.rebuild_manifest("SPY")
+    one = F.look(made, world.store)
+    assert one["held_back"] is None and one["last"] == AFTER[7].isoformat()
+    assert [x["date"] for x in one["days"]] == [d.isoformat() for d in AFTER[3:8] if _green(minutes, d)]
+    assert one["aside"] == "Left out: 1 Apr 2024 to 3 Apr 2024 (no option trades were stored)."
+
+
 def test_a_day_without_option_trades_is_waited_for_and_then_named(world):  # noqa: F811
     made = F.start(_strategy(world), "x", after=10)["id"]
     minutes, _ = bars(AFTER)
