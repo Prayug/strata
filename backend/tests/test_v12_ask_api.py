@@ -69,7 +69,7 @@ def test_a_question_is_answered_streamed_and_kept(client, cc):  # noqa: F811
     c = client.get(f"/api/ask/{sid}").json()
     assert set(c) == {"id", "title", "created", "running", "turns"} and c["title"] == "Does the first candle predict the session?"
     assert set(c["turns"][0]) == {"n", "question", "status", "text", "steps", "results", "error", "figures_check", "seconds", "started",
-                                  "model", "usage", "rests_on", "changes", "figures_rule"}  # V14: the last three
+                                  "model", "usage", "rests_on", "changes", "labels", "figures_rule"}  # V14: the last four
     use = [e for e in evs if e["type"] == "usage"]
     assert len(use) == 1 and use[0]["windows"][0]["percent"] == 42 and c["turns"][0]["usage"]["status"] == "allowed_warning"
     assert c["turns"][0]["results"] == [RID_STUDY, RID_B1, RID_B2]

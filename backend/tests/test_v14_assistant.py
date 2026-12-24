@@ -624,12 +624,15 @@ def test_a_backtest_that_was_already_stored_keeps_its_place_among_those_that_wer
     for rid in (QQQ, AT_ELEVEN):  # the two that are new are found by the watcher before the tool has answered
         head = json.loads((folder / f"{rid}.head.json").read_text())
         (folder / f"{rid}.head.json").write_text(json.dumps({**head, "created": "2099-01-01T00:00:00+00:00", "origin": {"conversation": "?", "batch": {"id": "b", "index": 0, "of": 3}}}))
-    talk({"waits": [1.6], "calls": [["run_backtests", {"plans": [{}, {}, {}]}, {"results": [a, old, b]}]], "say": "Three."})
+    named = [{**x, "label": f"{n}% slippage"} for x, n in ((a, 1), (old, 3), (b, 5))]
+    talk({"waits": [1.6], "calls": [["run_backtests", {"plans": [{}, {}, {}]}, {"results": [*named, {"label": "7% slippage", "result_id": None, "error": {"message": "no"}}]}]], "say": "Three."})
     sid = CC.start("Three settings")["conversation"]
     for rid in (QQQ, AT_ELEVEN):
         p = folder / f"{rid}.head.json"
         p.write_text(p.read_text().replace('"conversation": "?"', f'"conversation": "{sid}"'))
-    assert wait(sid)["turns"][0]["results"] == [QQQ, FIRST, AT_ELEVEN]
+    t = wait(sid)["turns"][0]
+    assert t["results"] == [QQQ, FIRST, AT_ELEVEN]
+    assert t["labels"] == {QQQ: "1% slippage", FIRST: "3% slippage", AT_ELEVEN: "5% slippage"}, "the one that was stored before has its name of this question too"
 
 
 def test_a_result_of_the_question_before_is_not_taken_for_one_of_this_question(talk, tmp_settings):  # noqa: F811

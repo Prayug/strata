@@ -523,7 +523,8 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
         m = f"{minutes:g}" if minutes is not None else "the allowed number of"
         return {"kind": kind, "message": f"The answer took longer than {m} minutes, so it was stopped.",
                 "what_to_do": "Ask a narrower question, or raise the time limit for one answer under Settings (AI interpreter)."}
-    msg = "Claude Code stopped with a problem." + (f" It said: {scrub(detail)}" if detail else "")
+    said = scrub(detail).strip()
+    msg = "Claude Code stopped with a problem." + (f" It said: {said}{'' if said[-1] in '.!?' else '.'}" if said else "")
     return {"kind": "failed", "message": msg,
             "what_to_do": f"Try again. If it keeps happening, Strata's log holds what Claude Code said ({_log_place()})."}
 
@@ -607,7 +608,7 @@ def _public(turn: dict) -> dict:
 
 def _new_turn(n: int, question: str, model: str) -> dict:
     return {"n": n, "question": question, "status": "running", "text": "", "steps": [], "results": [], "error": None,
-            "figures_check": None, "figures_rule": RULE, "rests_on": [], "changes": [], "seconds": None, "started": db.now(), "model": model or None, "usage": None}
+            "figures_check": None, "figures_rule": RULE, "rests_on": [], "changes": [], "labels": {}, "seconds": None, "started": db.now(), "model": model or None, "usage": None}
 
 
 # ----------------------------------------------------------------------------- turns that are running (this process)
@@ -1262,12 +1263,15 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
         return
     step, t0 = hit
     ids: list[str] = []
+    labels: dict[str, str] = {}
     if not failed and isinstance(out, dict) and step["tool"] in RUN_TOOLS:
         if isinstance(out.get("result_id"), str):
             ids.append(out["result_id"])
         for r in out.get("results") or [] if isinstance(out.get("results"), list) else []:
             if isinstance(r, dict) and isinstance(r.get("result_id"), str):
                 ids.append(r["result_id"])
+                if isinstance(r.get("label"), str):  # its name in this question; a result that was stored before has another one of its own
+                    labels.setdefault(r["result_id"], r["label"][:120])
     from strata.plan.toolkit import RESULT_ID
     ids = [i for i in ids if RESULT_ID.match(i)]
     with run["lock"]:
@@ -1279,6 +1283,7 @@ def _tool_result(run: dict, st: dict, block: dict) -> None:
             step["done"] = min(step["total"], max(step.get("done") or 0, len(set(ids))))
         if not failed:
             run["turn"]["rests_on"] = list(dict.fromkeys([*(run["turn"].get("rests_on") or []), *st.get("reads", {}).get(step["id"], [])]))
+        run["turn"]["labels"] = {**labels, **(run["turn"].get("labels") or {})}
         # the watcher finds new results as they are stored, and never one that was stored before and is given again: they stand in the
         # order in which they were asked for
         had = run["turn"]["results"]
