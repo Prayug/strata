@@ -86,6 +86,8 @@ export interface GroupResponse { group: Group; entries: Entry[] }
 export interface Card {
   id: string;
   kind: "study" | "backtest";
+  /** V14: the result's name, written from the plan that was run */
+  title?: string;
   question: string;
   created: string;
   symbol: string | null;
@@ -351,11 +353,23 @@ export interface Turn {
   steps: Step[];
   results: string[];
   error: { kind: string; message: string; what_to_do: string } | null;
-  figures_check: { checked: number; not_found: string[] } | null;
+  figures_check: FiguresCheck | null;
   seconds: number | null;
   started: string;
   model: string | null;
   usage?: Usage | null;
+  /** V14: by which rule the figures were checked; absent on a turn stored before V14 */
+  figures_rule?: number;
+  /** V14: the earlier results the answer read, or states a figure of */
+  rests_on?: string[];
+  /** V14: for each result, every part in which its plan differs from the result of its kind before it (`from`), and what else is not alike */
+  changes?: { id: string; from: string; changes: string[]; also?: string[] }[];
+  /** V14: the names the assistant gave the backtests it ran together ("5% slippage"), by their result */
+  labels?: Record<string, string>;
+}
+/** What was found of the figures an answer states (ai/figures.py): `sign`, `withheld` name some of `not_found`; `not_checked` was not decided. */
+export interface FiguresCheck {
+  checked: number; not_found: string[]; sign?: string[]; withheld?: string[]; not_checked?: string[]; in?: { id: string; figures: string[] }[]; chart?: string;
 }
 export interface Conversation { id: string; title: string; created: string; running: boolean; turns: Turn[] }
 
@@ -508,9 +522,10 @@ export function useConversation(sid: string | undefined, poll = false) {
   });
 }
 
-/** Starts a turn (a new conversation when `conversation` is null); returns at once. */
-export const askClaudeCode = (text: string, conversation: string | null = null) =>
-  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation });
+/** Starts a turn (a new conversation when `conversation` is null); returns at once. `request`: the question's own name; sent again with it
+    after a lost reply, it is the same turn and is not asked twice. */
+export const askClaudeCode = (text: string, conversation: string | null = null, request?: string) =>
+  api.post<{ conversation: string; turn: number }>("/api/ask", { text, conversation, request });
 
 export const stopConversation = (sid: string) => api.post<{ stopped: boolean }>(`/api/ask/${sid}/stop`);
 
