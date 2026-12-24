@@ -823,7 +823,9 @@ def test_an_instrument_the_user_added_keeps_its_prices_below_zero(tmp_path):
     oil = T.InstrumentSpec(root="CL", name="Crude oil", exchange="NYMEX", multiplier=1000.0, tick_size=0.01, months="FGHJKMNQUVXZ", expiration="none", source="user")
     rows = ["2020-04-20 14:00,1.5,2,-2,-1.5,5", "2020-04-20 14:05,-1.5,-1,-3.5,-3,5", "2020-04-20 14:10,-3,-2,-40,-37.63,5"]
     got = importers.import_file(fs, csv(tmp_path, rows), "CL", "contract", res="5m", contract="CLK2020", tz="America/New_York", spec=oil)
-    assert fs.load(T.SeriesRef("import", "CLK2020"), "5m")[0]["close"].to_list() == [-1.5, -3.0, -37.63] and "bad_bars" not in found(got["quality"])
+    q = found(got["quality"])
+    assert fs.load(T.SeriesRef("import", "CLK2020"), "5m")[0]["close"].to_list() == [-1.5, -3.0, -37.63] and "bad_bars" not in q
+    assert "price_jumps" not in q and "nan" not in " ".join(got["quality"]["warnings"])  # below 0 there is no percent to be far away by
 
 
 def test_a_time_the_clocks_skipped_is_refused_by_name(tmp_path):

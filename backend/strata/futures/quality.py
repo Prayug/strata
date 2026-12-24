@@ -29,11 +29,12 @@ def _g(x: float) -> str:
 
 def _jumps(frame: pl.DataFrame) -> list[tuple[str, int, str]]:
     """Prices more than 10% away from the bars beside them, as findings: a bar (or its high or low) that stands alone, and a step the prices
-    keep. Bars more than four days apart are not neighbours; prices at or below 0 have no percent and are not compared."""
+    keep. Bars more than four days apart are not neighbours; a bar with a price at or below 0 has no percent and is not compared."""
     if frame.height < 2:
         return []
     ts = frame["ts"]
-    o, h, l, c = (np.where((v := frame[k].to_numpy()) > 0, v, np.nan) for k in T.PRICE_COLUMNS)
+    prices = frame.select(T.PRICE_COLUMNS).to_numpy()
+    o, h, l, c = np.where((prices > 0).all(axis=1), prices.T, np.nan)
     near = np.diff(ts.dt.epoch("s").to_numpy()) <= 4 * 86400
     before, after = np.r_[np.nan, np.where(near, c[:-1], np.nan)], np.r_[np.where(near, c[1:], np.nan), np.nan]
     up, down = np.fmax(before, after), np.fmin(before, after)
