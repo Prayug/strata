@@ -2,8 +2,10 @@
 
 `title(plan)` names a result by its plan: the instrument, what was counted or traded, and when. The question somebody typed is
 kept with the result and shown as "You asked", but it never names it: a plan changed from "no commission" to $1 a contract
-would otherwise still be called "no commission". A label an author gave to a group or a position is used only when the plan's
-own words are too long and it states no number and no cost, because such a label can be left behind by a change in the same way.
+would otherwise still be called "no commission". A label an author gave to a group is used only when the plan's own words are
+too long and it states no number and no cost, because such a label can be left behind by a change in the same way; one given to a
+position only where its condition cannot be read here, and only when it names no other option and no other side than the position.
+A name never leaves out shares, a sold side, a second position or that there is a condition.
 A title is at most MAX characters. What does not fit is said shorter, and a condition that does not fit is counted ("under 2
 conditions"): a title cut at its end read as if every day counted.
 
@@ -227,93 +229,188 @@ def _expires(leg: dict) -> dict:
     return {k: v for k, v in (leg.get("expiration") or {}).items() if v is not None and k != "pick"}
 
 
-def structure(legs: list[dict], shares: int = 0) -> str:
-    """What a set of legs is called, with the strike it is built on: "ATM call", "20-delta put spread $5 wide", "iron condor"."""
-    legs = [l for l in legs or [] if isinstance(l, dict)]
-    if not legs:
-        return f"{abs(shares):,} shares" if shares else "nothing"
-    rights, sides = [l.get("right") for l in legs], [l.get("side") for l in legs]
-    if len(legs) == 1:
-        l = legs[0]
-        name = "covered call" if shares > 0 and (l.get("side"), l.get("right")) == ("sell", "call") else \
-               "protective put" if shares > 0 and (l.get("side"), l.get("right")) == ("buy", "put") else str(l.get("right"))
-        return _around(name, _strike(l))
-    if len(legs) == 2:
-        a, b = legs
-        root = next((l for l in legs if (l.get("strike") or {}).get("type") != "from_leg"), a)
-        own, other = _strike(root), _strike(b if root is a else a)
-        one = _spot(a, legs) is not None and _spot(a, legs) == _spot(b, legs)
-        both = own if own == other or not any(other) else ("", "")
-        if len(set(rights)) == 1 and len(set(sides)) == 2:
-            if _expires(a) != _expires(b):
-                return _around(f"{rights[0]} calendar" if one or own == other else f"{rights[0]} diagonal", both)
-            if (a.get("quantity") or 1) != (b.get("quantity") or 1):
-                return _around(f"{rights[0]} ratio spread", both)
-            if both != own and own[0] and other[0] and not own[1] + other[1]:  # both strikes named outright: "30/15-delta", "505/510"
-                x, y = own[0].split("-delta"), other[0].split("-delta")
-                pair = f"{x[0]}/{y[0]}-delta" if len(x) == len(y) == 2 else f"{own[0]}/{other[0]}"
-                return _around(f"{rights[0]} spread", (pair if "ATM" not in pair else "", ""))
-            return _around(f"{rights[0]} spread", both, _width(legs, [(a, b)]))
-        if len(set(rights)) == 2 and len(set(sides)) == 1:
-            return _around("straddle" if one else "strangle", both)
-        return "two-leg position"
-    if len(legs) == 3 and len(set(rights)) == 1:
-        body = next((l for l in legs if sides.count(l.get("side")) == 1), None)
-        wings = [l for l in legs if l is not body]
-        return _around(f"{rights[0]} butterfly", _strike(body) if body else ("", ""), _width(legs, [(body, w) for w in wings]) if body else "")
-    if len(legs) == 4 and sorted(rights) == ["call", "call", "put", "put"] and sides.count("buy") == 2:
-        short = {l.get("right"): l for l in legs if l.get("side") == "sell"}
-        long = {l.get("right"): l for l in legs if l.get("side") == "buy"}
-        if len(short) == 2 and len(long) == 2:
-            c, p = short["call"], short["put"]
-            fly = _spot(c, legs) is not None and _spot(c, legs) == _spot(p, legs)
-            bought = _higher(long["call"], c, legs) is False or _higher(long["put"], p, legs) is True  # the wings inside: the other way round
-            own, other = _strike(c), _strike(p)
-            words = own if own == other or not any(other) else other if not any(own) else ("", "")
-            return _around(("reverse " if bought else "") + ("iron butterfly" if fly else "iron condor"), words, _width(legs, [(long["call"], c), (long["put"], p)]))
-    return f"{len(legs)}-leg position"
+def _count_of(leg: dict) -> int:
+    return int(leg.get("quantity") or 1)
 
 
-def _verb(legs: list[dict], shares: int) -> str:
-    """"Sold" for a position that is sold to open. Buying is not said (a position is bought unless its title says so), except of a
-    spread, whose name alone does not tell: a call costs more the lower its strike, a put the higher."""
-    legs = [l for l in legs or [] if isinstance(l, dict)]
-    sides = [l.get("side") for l in legs]
-    if not legs:
-        return "Buy" if shares > 0 else "Short"
-    if set(sides) == {"sell"}:
-        return "" if shares > 0 and len(legs) == 1 else "Sold"
-    if shares or len({l.get("right") for l in legs}) != 1 or len(set(sides)) != 2:
-        return ""
-    if len(legs) == 2 and (legs[0].get("quantity") or 1) == (legs[1].get("quantity") or 1):
-        long, short = sorted(legs, key=lambda l: str(l.get("side")))
-        if _expires(long) == _expires(short):
-            up = _higher(long, short, legs)
-            return "" if up is None else "Bought" if up == (long.get("right") == "put") else "Sold"
-        far = [_expires(l).get("days", _expires(l).get("sessions")) for l in (long, short)]
-        return "Sold" if None not in far and far[0] < far[1] else ""  # a calendar is bought when the later option is
-    if len(legs) == 3:
-        return "Sold" if sides.count("buy") == 1 else ""  # a butterfly is bought when its wings are
-    return ""
+def _many_of(n: int, rest: str) -> str:
+    """"2 same-day ATM calls", and "2 × 7-day ATM calls" where two numbers would run into each other."""
+    return rest if n < 2 else f"{n} \u00d7 {rest}" if rest[:1].isdigit() else f"{n} {rest}"
 
 
-def _expiry(legs: list[dict]) -> str:
-    e = _expires(legs[0]) if legs else {}
-    days = e.get("days") if e.get("days") is not None else e.get("sessions")
-    if days == 0:
-        return "same-day"
-    if days is not None:
-        return f"{days}-day"
+def _ends(leg: dict) -> str:
+    """When one option expires: "same-day", "7-day" (calendar days), "5-session" (trading days), "next-week Friday expiry"."""
+    e = _expires(leg)
+    if e.get("days") is not None:
+        return f"{e['days']}-day" if e["days"] else "same-day"
+    if e.get("sessions") is not None:
+        return {0: "same-day", 1: "next-session"}.get(e["sessions"], f"{e['sessions']}-session")
     if e.get("weekday"):
         ahead = int(e.get("weeks_ahead") or 0)
         return f"{'' if not ahead else 'next-week ' if ahead == 1 else f'{ahead}-weeks-out '}{DAYS.get(e['weekday'], '')} expiry".strip()
     return f"{e['date']} expiry" if e.get("date") else ""
 
 
-def _opened(legs: list[dict], shares: int, expiry: bool = True) -> str:
-    """"Sold same-day 20-delta put spread $5 wide"."""
+def _expiry(legs: list[dict]) -> str:
+    """When a position expires, "" when its options do not expire together: then its name says it of each."""
+    return _ends(legs[0]) if legs and all(_expires(l) == _expires(legs[0]) for l in legs) else ""
+
+
+def _place(leg: dict, legs: list[dict]) -> tuple[str, str] | None:
+    """A leg's strike in words: its own, or how far it lies from the one strike the others are counted from ("$5 higher"). None when that cannot be said."""
+    roots = [l for l in legs if any(_strike(l))]
+    if any(_strike(leg)) or len(roots) != 1:
+        return _strike(leg) if any(_strike(leg)) else None
+    x, y = _spot(leg, legs), _spot(roots[0], legs)
+    if x is None or y is None or x[0] != y[0] or (x[1] != y[1] and x[2] != y[2]):
+        return None
+    dollars, strikes = x[1] - y[1], x[2] - y[2]
+    if not dollars and not strikes:
+        return "", "at the same strike"
+    return "", f"{_dollars(abs(dollars)) if dollars else _n(int(abs(strikes)), 'strike')} {'higher' if dollars + strikes > 0 else 'lower'}"
+
+
+def _each(legs: list[dict], expiry: bool, bought: bool) -> str:
+    """A position no single word names, option by option: "bought same-day 1% OTM call and sold 1% OTM put". A side is left unsaid only when all
+    are bought, as in every title. "" when a strike cannot be told."""
+    said, once = [], _expiry(legs)
+    for i, l in enumerate(sorted(legs, key=lambda l: not any(_strike(l)))):  # the strike the others are counted from comes first
+        side = "sold" if l.get("side") == "sell" else "bought" if bought or any(x.get("side") == "sell" for x in legs) else ""
+        n, at = _count_of(l), _place(l, legs)
+        if at is None:
+            return ""
+        ends = (once if expiry and not i else "") if once else _ends(l)
+        said.append(f"{side} ".lstrip() + _many_of(n, " ".join(x for x in (ends, at[0], f"{l.get('right')}{'s' if n > 1 else ''}", at[1]) if x)))
+    return _and(said)
+
+
+def _parts(legs: list[dict]) -> tuple[str, str, str] | None:
+    """(side, name, what follows it) of a set of options that has a name of its own, else None. The side is "" where the name or what follows says it."""
+    rights, sides, counts = [l.get("right") for l in legs], [l.get("side") for l in legs], [_count_of(l) for l in legs]
+    side = {"sell": "Sold", "buy": "Bought"}[sides[0]] if len(set(sides)) == 1 and sides[0] in ("sell", "buy") else ""
+    if len(legs) == 1:
+        return side, _around(str(rights[0]) + ("s" if counts[0] > 1 else ""), _strike(legs[0])), ""
+    if len(legs) == 2:
+        a, b = legs
+        root = next((l for l in legs if (l.get("strike") or {}).get("type") != "from_leg"), a)
+        own, other = _strike(root), _strike(b if root is a else a)
+        one = _spot(a, legs) is not None and _spot(a, legs) == _spot(b, legs)
+        both = own if own == other or not any(other) else ("", "")
+        did = {"buy": "bought", "sell": "sold"}
+        if len(set(rights)) == 1 and len(set(sides)) == 2:
+            if _expires(a) != _expires(b):
+                far = [_expires(l).get("days", _expires(l).get("sessions")) for l in legs]
+                near = legs[::-1] if None not in far and far[1] < far[0] else legs
+                n = lambda l: f"{_count_of(l)} " if counts[0] != counts[1] else ""  # noqa: E731
+                if one or (own == other and any(own)):
+                    return "", _around(f"{rights[0]} calendar", both), ", " + _and([f"{did[l['side']]} {n(l)}{_ends(l)}" for l in near])
+                return "", f"{rights[0]} diagonal", ", " + _and([" ".join(x for x in (did[l["side"]], n(l).strip(), _ends(l), *(_place(l, legs) or ("", ""))) if x) for l in near])
+            if counts[0] != counts[1]:
+                return "", _around(f"{rights[0]} ratio spread", both, _width(legs, [(a, b)])), f", {counts[0]} {did[sides[0]]} to {counts[1]} {did[sides[1]]}"
+            if both != own and own[0] and other[0] and not own[1] + other[1]:  # both strikes named outright: "30/15-delta", "505/510"
+                x, y = own[0].split("-delta"), other[0].split("-delta")
+                pair = f"{x[0]}/{y[0]}-delta" if len(x) == len(y) == 2 else f"{own[0]}/{other[0]}"
+                name = _around(f"{rights[0]} spread", (pair if "ATM" not in pair else "", ""))
+            else:
+                name = _around(f"{rights[0]} spread", both, _width(legs, [(a, b)]))
+            long, short = sorted(legs, key=lambda l: str(l.get("side")))
+            up = _higher(long, short, legs)  # a call costs more the lower its strike, a put the higher
+            return "" if up is None else "Bought" if up == (rights[0] == "put") else "Sold", name, ""
+        if len(set(rights)) == 2 and len(set(sides)) == 1 and _expires(a) == _expires(b):
+            call, put = sorted(legs, key=lambda l: str(l.get("right")))
+            much = "" if counts[0] == counts[1] else f" of {_n(_count_of(call), 'call')} and {_n(_count_of(put), 'put')}"
+            if one or own == other:
+                return side, _around("straddle" if one else "strangle", both), much
+            at = [(l.get("right"), _place(l, legs)) for l in ((call, put) if root is call or any(other) else (put, call))]
+            return side, "strangle", much + ("" if any(x is None for _, x in at) else ", " + _and([_around(r, x) for r, x in at]))
+        return None
+    if _expires(legs[0]) != _expires(legs[1]) or (len(legs) == 3 and not _expiry(legs)):
+        return None
+    if len(legs) == 3 and len(set(rights)) == 1 and len(set(sides)) == 2:
+        body = next(l for l in legs if sides.count(l.get("side")) == 1)
+        wings = [l for l in legs if l is not body]
+        at = [_higher(body, w, legs) for w in wings]
+        if None in at or at[0] == at[1]:  # the odd one lies outside the other two, or it cannot be told: no butterfly
+            return None
+        first = wings if at == [True, False] else wings[::-1]
+        ratio = [_count_of(x) for x in (first[0], body, first[1])]
+        width = _width(legs, [(body, w) for w in wings])
+        broken = not width and all((s := _spot(l, legs)) is not None and s[0] == _spot(body, legs)[0] for l in legs)
+        name = f"{'' if [x * 2 for x in ratio] == [2 * ratio[0], 4 * ratio[0], 2 * ratio[0]] else '-'.join(map(str, ratio)) + ' '}{'broken-wing ' if broken else ''}{rights[0]} butterfly"
+        return "Sold" if sides.count("buy") == 1 else "", _around(name, _strike(body), width), ""  # a butterfly is bought when its wings are
+    if len(legs) == 4 and sorted(rights) == ["call", "call", "put", "put"] and sides.count("buy") == 2:
+        short = {l.get("right"): l for l in legs if l.get("side") == "sell"}
+        long = {l.get("right"): l for l in legs if l.get("side") == "buy"}
+        if len(short) == 2 and len(long) == 2 and all(_count_of(short[r]) == _count_of(long[r]) and _expires(short[r]) == _expires(long[r]) for r in short):
+            c, q = short["call"], short["put"]
+            fly = _spot(c, legs) is not None and _spot(c, legs) == _spot(q, legs)
+            reverse = _higher(long["call"], c, legs) is False or _higher(long["put"], q, legs) is True  # the wings inside: the other way round
+            own, other = _strike(c), _strike(q)
+            words = own if own == other or not any(other) else other if not any(own) else ("", "")
+            much = "" if _count_of(c) == _count_of(q) else f" of {_n(_count_of(c), 'call spread')} and {_n(_count_of(q), 'put spread')}"
+            ends = "" if _expires(c) == _expires(q) else f", {_ends(c)} calls and {_ends(q)} puts"
+            return "", _around(("reverse " if reverse else "") + ("iron butterfly" if fly else "iron condor"), words, _width(legs, [(long["call"], c), (long["put"], q)])), much + ends
+    return None
+
+
+def _many(legs: list[dict]) -> tuple[str, str, str]:
+    """A position told by its number of options and their sides: "5-leg position, 2 bought and 3 sold"."""
+    sold, ends = sum(l.get("side") == "sell" for l in legs), len({repr(sorted(_expires(l).items())) for l in legs})
+    name = f"{len(legs)}-leg position" + (f" with {ends} expirations" if ends > 1 else "")
+    return "Sold" if sold == len(legs) else "", name, f", {len(legs) - sold} bought and {sold} sold" if 0 < sold < len(legs) else ""
+
+
+def _with_shares(legs: list[dict], shares: int) -> tuple[str, str, str] | None:
+    """The three positions of shares and options that have a name of their own: the options cover the shares one to one."""
+    if shares <= 0 or any(100 * _count_of(l) != shares for l in legs) or not _expiry(legs):
+        return None
+    by = {(l.get("side"), l.get("right")): l for l in legs}
+    if len(legs) == 1 and ("sell", "call") in by:
+        return "", _around("covered call", _strike(legs[0])), ""
+    if len(legs) == 1 and ("buy", "put") in by:
+        return "", _around("protective put", _strike(legs[0])), ""
+    if len(legs) == 2 and set(by) == {("sell", "call"), ("buy", "put")}:
+        call, put = _strike(by["sell", "call"]), _strike(by["buy", "put"])
+        return ("", _around("collar", call), "") if call == put else ("", "collar", f", {_around('put', put)} and {_around('call', call)}" if any(call) and any(put) else "")
+    return None
+
+
+def _low(text: str) -> str:
+    """The same words in the middle of a sentence: "Sold" as "sold", "ATM" as it is."""
+    return text[:1].lower() + text[1:] if text[1:2].islower() else text
+
+
+def _opened(legs: list[dict], shares: int, expiry: bool = True, bought: bool = False, brief: bool = False) -> str:
+    """One position as a title says it: "Sold same-day 20-delta put spread $5 wide", "100 shares and a sold same-day ATM put". Buying is not said (a position
+    is bought unless its name says so), except of a spread, whose name alone does not tell, and beside something that is sold (`bought`). `brief`: a
+    position without a name of its own only by its number of options and their sides."""
     legs = [l for l in legs or [] if isinstance(l, dict)]
-    return " ".join(x for x in (_verb(legs, shares), _expiry(legs) if expiry else "", structure(legs, shares)) if x)
+    if not legs:
+        return f"{'Buy' if shares > 0 else 'Short'} {abs(shares):,} shares" if shares else "nothing"
+    if shares and not _with_shares(legs, shares):
+        parts, held = _parts(legs), f"{abs(shares):,} shares{' short' if shares < 0 else ''}"
+        if len(legs) == 1 and _count_of(legs[0]) > 1:
+            return f"{held} and {_many_of(_count_of(legs[0]), ' '.join(x for x in (parts[0].lower(), _expiry(legs) if expiry else '', parts[1]) if x))}"
+        rest = _low(_opened(legs, 0, expiry, True, brief))
+        if not parts and not brief:
+            return f"{held}, {rest}"
+        return f"{held} and {'an' if re.match(r'[aeiouAEIO]|8|1[18]-', rest) else 'a'} {rest}"
+    named = _with_shares(legs, shares) or _parts(legs)
+    each = _each(legs, expiry, bought) if named is None and not brief and len(legs) <= 3 else ""
+    if each:
+        return _cap(each)
+    side, name, tail = named or _many(legs)
+    plain_buy = side == "Bought" and not bought and not re.search(r"\bspread\b", name)
+    n = _count_of(legs[0]) if len(legs) == 1 and not shares else 1  # beside shares that name themselves it is one per 100
+    tail = re.sub(r",.*$", "", tail) if brief and name == "strangle" else tail  # its two strikes go before anything else does
+    return ("" if plain_buy or not side else f"{side} ") + _many_of(n, " ".join(x for x in (_expiry(legs) if expiry else "", name) if x)) + tail
+
+
+def _sides(legs: list[dict], shares: int) -> set[str]:
+    """Which sides a title has to tell apart in this position: a covered call or a condor says its own."""
+    legs = [l for l in legs or [] if isinstance(l, dict)]
+    side = "" if not legs or _with_shares(legs, shares) else (_parts(legs) or _many(legs))[0]
+    return {side} if side else {"Bought", "Sold"} if len({l.get("side") for l in legs}) == 2 and not _parts(legs) else set()
 
 
 # ----------------------------------------------------------------------------- conditions
@@ -592,34 +689,82 @@ def _costs(c: Any) -> list[str]:
     return [", ".join(said), "custom costs"] if said else [""]
 
 
+def _apart(a: list[dict], b: list[dict]) -> bool:
+    """Whether two positions can never open on one entry: one condition of the first and one of the second leave out each other (a green candle and a red
+    one, a gap above 1% and one below -1%, Mondays and Tuesdays). When it cannot be told, they are taken for two that can."""
+    def limits(c: dict) -> tuple | None:
+        left, op, right = c.get("left"), str(c.get("op") or ""), c.get("right")
+        if c.get("type") != "compare" or op not in (">", ">=", "<", "<="):
+            return None
+        number = right.get("value") if isinstance(right, dict) and right.get("type") == "number" else None
+        return repr(left), None if number is not None else repr(right), op, float(number) if number is not None else 0.0
+    for x in a:
+        for y in b:
+            if x.get("type") == y.get("type") == "weekday" and not x.get("day") and not y.get("day") and not set(x.get("days") or []) & set(y.get("days") or []):
+                return True
+            u, v = limits(x), limits(y)
+            if u is None or v is None or u[:2] != v[:2] or u[2][0] == v[2][0]:
+                continue
+            low, high = (u, v) if u[2][0] == ">" else (v, u)
+            if low[3] > high[3] or (low[3] == high[3] and "=" not in low[2] + high[2]) or (low[3] == high[3] and not (low[2].endswith("=") and high[2].endswith("="))):
+                return True
+    return False
+
+
+def _fits(label: str, legs: list[dict], shares: int) -> bool:
+    """Whether a label says no other option and no other side than the position it stands on."""
+    rights, sides = {l.get("right") for l in legs}, {l.get("side") for l in legs} | ({"buy"} if shares > 0 else {"sell"} if shares < 0 else set())
+    said = lambda words: bool(re.search(rf"\b(?:{words})\b", label, re.I))  # noqa: E731
+    return not (said("calls?") and "call" not in rights or said("puts?") and "put" not in rights or said("buy|buys|bought|long") and "buy" not in sides or said("sell|sells|sold|short|write|written") and "sell" not in sides)
+
+
 def _what(p: dict) -> list[str]:
-    """What is traded, from the fullest words to the shortest."""
+    """What is traded, from the fullest words to the shortest. No form leaves out shares, a sold side, a second position or that there is a condition."""
     positions = [x for x in p.get("positions") or [] if isinstance(x, dict)]
     if len(positions) < 2:
         one = positions[0] if positions else p
-        what = _opened(one.get("legs") or [], int(one.get("shares") or 0))
-        return [_joined(what, w) for w in _where(one.get("when") or [])] if positions else [what]
-    legs, shares = [x.get("legs") or [] for x in positions], [int(x.get("shares") or 0) for x in positions]
+        legs, shares, wheres = one.get("legs") or [], int(one.get("shares") or 0), _where(one.get("when") or []) if positions else [""]
+        whats = list(dict.fromkeys([_opened(legs, shares), _opened(legs, shares, brief=True)]))
+        return [_joined(whats[0], w) for w in wheres] + [_joined(x, wheres[-1]) for x in whats[1:]]
+    legs, shares = [[l for l in x.get("legs") or [] if isinstance(l, dict)] for x in positions], [int(x.get("shares") or 0) for x in positions]
     whens = [x.get("when") or [] for x in positions]
     candles, forms = [_candle(w) for w in whens], []
+    sides = [_sides(l, s) for l, s in zip(legs, shares)]
+    # one is sold and another bought, or one is held with shares and says its side: then each says which
+    mixed = len(set().union(*sides)) > 1 or any(l and s and not _with_shares(l, s) for l, s in zip(legs, shares))
     if len(positions) == 2:
-        same = all(len(l) == 1 for l in legs) and not any(shares) and len({(l[0].get("side"), _expiry(l), _strike(l[0])) for l in legs}) == 1
+        same = all(len(l) == 1 for l in legs) and not any(shares) and len({(l[0].get("side"), _count_of(l[0]), _expiry(l), _strike(l[0])) for l in legs}) == 1
         opposite = all(candles) and candles[0].replace("green", "red") == candles[1].replace("green", "red") and candles[0] != candles[1]
         if same and opposite:  # one trade whose direction the candle picks
             full = f"{_opened(legs[0], 0)} {candles[0]}, {legs[1][0].get('right')} after a {'red' if ' red ' in candles[1] else 'green'} one"
             return [full, re.sub(r" \d+-minute candle", " candle", full)]  # its length goes before a condition does
         said = [_where(w)[0] for w in whens]
-        unread = any(w and x == _count(w) for w, x in zip(whens, said))
         once = _expiry(legs[0]) == _expiry(legs[1])  # one expiry is said once
-        forms.append(" or ".join(_joined(_opened(l, s, not (i and once)), w) for i, (l, s, w) in enumerate(zip(legs, shares, said))))
+        blind = [bool(w) and x == _count(w) for w, x in zip(whens, said)]  # a condition that has no words here
+        either = " or " if all(whens) and (all(blind) or _apart(*whens)) else " and "
+
+        def told(xs: list[str]) -> str:
+            xs = [xs[0], _low(xs[1])]
+            if not any(whens):
+                return " and ".join(xs) + ", two positions"
+            if whens[0] == whens[1] and not blind[0]:
+                return _joined(" and ".join(xs), said[0]) if said[0].startswith(("moves of", "days flat")) else f"{' and '.join(xs)}, both {said[0]}"
+            return (("," if any(" and " in x for x in xs) else "") + either).join(_joined(x, w) if c else f"{x} at every entry" for x, w, c in zip(xs, said, whens))
+
+        forms.append(told([_opened(l, s, not (i and once), mixed) for i, (l, s) in enumerate(zip(legs, shares))]))
         if all(len(l) == 1 for l in legs) and not any(shares):
-            forms.append(" or ".join(_joined(f"{'sold ' if l[0].get('side') == 'sell' else ''}{l[0].get('right')}s", w) for l, w in zip(legs, said)))
+            forms.append(told([_cap(f"{'sold ' if l[0].get('side') == 'sell' else 'bought ' if mixed else ''}{l[0].get('right')}s") for l in legs]))
         named = [_label(x.get("label")) for x in positions]
-        if all(named):  # a label can be left behind when its position is changed: it comes first only when the condition itself cannot be said
-            forms.insert(0 if unread else len(forms), f"{named[0]} or " + re.sub(r"^[A-Z](?=[a-z])", lambda m: m[0].lower(), named[1]))
-    own = ", each on its own condition" if any(whens) else ""
-    names = ", ".join(dict.fromkeys(structure(l, s) for l, s in zip(legs, shares)))
-    return forms + [f"{len(positions)} positions ({names}){own}", f"{len(positions)} positions{own}"]
+        if any(blind) and all(n and _fits(n, l, s) for n, l, s in zip(named, legs, shares)):  # only where the plan's own words cannot be read: a label can be left behind when its position is changed
+            forms.insert(0, f"{named[0]} or " + re.sub(r"^[A-Z](?=[a-z])", lambda m: m[0].lower(), named[1]))
+    on, first = sum(map(bool, whens)), _where(whens[0])[0]
+    alike = on == len(whens) and all(w == whens[0] for w in whens) and first != _count(whens[0])
+    own = "" if not on else f", all {first}" if alike else ", each on its own condition" if on == len(whens) else f", {on} of them on a condition"
+    names = "; ".join(dict.fromkeys(_low(_opened(l, s, False, mixed, True)) for l, s in zip(legs, shares)))
+    names = names if ", " in names else names.replace("; ", ", ")
+    held = _and([w for w, there in (("sold options", any(l.get("side") == "sell" for x in legs for l in x)), ("shares", max(shares) > 0), ("shares short", min(shares) < 0)) if there])
+    few = ", all on the same condition" + ("s" if len(whens[0]) > 1 else "") if alike else own
+    return forms + [f"{len(positions)} positions ({names}){x}" for x in dict.fromkeys((own, few))] + [f"{len(positions)} positions{' with ' + held if held else ''}{few}"]
 
 
 def _backtest(p: dict) -> str:
@@ -831,7 +976,10 @@ def _futures_measure(m: dict) -> list[str]:
     if kind == "relationship":
         return [f"How it moves with {m.get('other')}{_during(m.get('window'))}"]
     if kind == "time_profile":
-        return [f"Movement by time of day{_during(m.get('window')) if (m.get('window') or {}).get('session') != 'eth' else ''}"]
+        w = m.get("window") or {"session": "eth"}
+        a, b = _clock(w.get("start")), _clock(w.get("end"))
+        part = _during(w) if w.get("session") != "eth" else f" from {a} to {b}" if a and b else f" from {a}" if a else f" until {b}" if b else ""  # the whole day needs no word, a part of it does
+        return [f"Movement by time of day{part}"]
     if kind == "time_to_move":
         moves = _and([plain(float(x)) for x in m.get("moves") or []], "or")
         way = {"up": " up", "down": " down"}.get(str(m.get("direction")), "")
@@ -841,16 +989,52 @@ def _futures_measure(m: dict) -> list[str]:
     return ["Futures study"]
 
 
+_EVENING_OF = {"mon": "Sunday", "tue": "Monday", "wed": "Tuesday", "thu": "Wednesday", "fri": "Thursday"}
+_SESSION_START = {"asia": {"clock": "09:00", "zone": "Asia/Tokyo"}, "eth": {"clock": "18:00"}}  # the named sessions that begin in the evening in New York
+
+
+def _evening(at: Any) -> bool:
+    """Whether a clock time falls between 18:00 and midnight in New York, in winter or in summer."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    at = {"clock": at} if isinstance(at, str) else at or {}
+    try:
+        h, m = (int(x) for x in str(at["clock"]).split(":")[:2])
+        zone, here = ZoneInfo(at.get("zone") or "America/New_York"), ZoneInfo("America/New_York")
+        return any(datetime(2024, month, 10, h, m, tzinfo=zone).astimezone(here).hour >= 18 for month in (1, 7))
+    except Exception:  # noqa: BLE001  (no clock time, or a zone this computer does not know)
+        return False
+
+
+def _trade_days(weekdays: list, rule: dict) -> list[str]:
+    """The weekdays of a futures plan. They are trade dates, and a trade date begins at 18:00 New York the evening before: an entry at 18:30 "on
+    Mondays" is a Sunday evening, and is called so. `rule`: the plan's entry, or a study's measure."""
+    days = [d for d in weekdays or [] if d in DAYS]
+    if not days:
+        return [""]
+    rule = rule.get("entries") or rule
+    watch = rule.get("watch") or ({"start": (rule.get("of") or {}).get("end")} if rule.get("of") else None)
+    times = [rule["at"]] if rule.get("at") else [rule.get("start") or "09:30"] if rule.get("type") == "opening_range" else []
+    spans = [] if times else rule.get("windows") or ([rule["given"], rule["then"]] if rule.get("given") and rule.get("then") else [watch] if rule.get("of") else [rule.get("window") or {"session": "eth"}])
+    begins = [(w.get("start") or _SESSION_START.get(str(w.get("session"))), w.get("end")) for w in spans if isinstance(w, dict)]
+    own = f"{_and([DAYS[d] + chr(39) + 's' for d in days])} trading day{'s' if len(days) > 1 else ''}"
+    if any(_evening(t) for t in times) or (begins and all(_evening(a) and _evening(b) for a, b in begins)):
+        return [f"on {_and([_EVENING_OF[d] for d in days])} evenings ({own})", f"on {own}"]
+    if any(_evening(a) for a, _ in begins):
+        return [f"on {own} (from 18:00 the evening before)", f"on {own}"]
+    return ["on " + _and([f"{DAYS[d]}s" for d in days])]
+
+
 def _futures(p: dict) -> str:
-    days = "on " + _and([f"{DAYS[d]}s" for d in p.get("weekdays") or [] if d in DAYS]) if p.get("weekdays") else ""
+    days = _trade_days(p.get("weekdays") or [], p.get("entry") or p.get("measure") or {})
     say = lambda xs: f"{p.get('symbol') or ''}: " + ", ".join(x for x in xs if x)  # noqa: E731
     if p.get("kind") != "futures_backtest":
-        return _fit([_futures_measure(p.get("measure") or {}), [days]], (0,), say)
+        return _fit([_futures_measure(p.get("measure") or {}), days], (0, 1), say)
     side = {"long": "Buy", "short": "Sell short", "random": "Random long or short", "alternate": "Alternate long and short", "follow": "Follow", "fade": "Fade"}.get(str(p.get("direction")), "Trade")
     entry = _futures_entry(p.get("entry") or {})
     if side in ("Follow", "Fade"):
         entry = re.sub(r"^(after|on) ", "", entry)
-    return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), [days], _futures_costs(p.get("costs"))], (3, 1), say)
+    return _fit([[f"{side} {entry}"], _futures_exits(p.get("exits") or {}), days, _futures_costs(p.get("costs"))], (3, 1, 2), say)
 
 
 def title(plan: Any) -> str:

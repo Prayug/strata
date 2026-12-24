@@ -60,7 +60,8 @@ h4 .tag i { position: relative; top: 1px; }
 .pair .open-two p { margin: 0 0 6px; font-size: 13.5px; line-height: 1.5; }
 
 .cmp-many { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px 34px; padding: 6px 0 10px; }
-.cmp-many.wide { grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); }
+.cmp-many.wide { grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); }
 .cmp-many .tag { margin-bottom: 8px; font-size: 13.5px; }
 .keep { list-style: disc; margin: 4px 0 8px; padding-left: 18px; font-size: 13.5px; line-height: 1.6; color: var(--paper-2); max-width: 860px; }
 @media (max-width: 900px) { .two.cmp-two { grid-template-columns: minmax(0, 1fr); row-gap: 26px; } .pair-top { display: block; } .pair-say { margin-top: 14px; } }
+@media (max-width: 880px) { .pair .desk-two { grid-template-columns: minmax(0, 1fr); } }

@@ -51,7 +51,7 @@ def test_the_range_is_the_wider_of_days_and_weeks():
     e = _pair()
     lo, hi = e["interval_95"]
     assert hi - lo >= plain["high"] - plain["low"] - 1e-9 and e["p_value"] >= plain["p_value"] - 1e-9
-    assert "Chance alone often gives a gap this size." in e["words"] and e["words"].startswith("Over all 9 days both were tested on, B ended $1.78 a day ahead of A")
+    assert "Chance alone often gives a gap this size." in e["words"] and e["words"].startswith("Over the 9 days on which both could trade, B ended $1.78 a day ahead of A")
 
 
 def test_days_that_were_not_recorded_are_not_guessed():

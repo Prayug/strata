@@ -19,10 +19,19 @@ export async function runPlans({ plans, labels, question, from, changes }: RunAs
   }
   const r = await post("/api/plan/batch", { plans, labels: labels ?? undefined, question });
   const rows: any[] = r.results ?? [];
-  const ids = [...new Set(rows.map((x) => x.result_id).filter(Boolean))] as string[];
-  const problems = rows.filter((x) => x.error).map((x) => `${x.label}: ${x.error.message}`);
-  if (!ids.length) throw new Error(problems[0] ?? "None of the backtests could be run.");
-  return { href: ids.length > 1 ? `/compare?ids=${ids.join(",")}` : `/r/${ids[0]}`, ids, problems, reused: false };
+  return opened(rows);
+}
+
+/** Where the answer of several runs opens. One whose check failed has no figures, and one of those would keep all the others from being compared: it is
+    named and left out. One without a trade is compared, and says why it made none. */
+export function opened(rows: any[]): RunDone {
+  const of = (xs: any[]) => [...new Set(xs.map((x) => x.result_id).filter(Boolean))] as string[];
+  const held = rows.filter((x) => x.result_id && x.status === "withheld"), ids = of(rows.filter((x) => x.status !== "withheld"));
+  const problems = [...rows.filter((x) => x.error).map((x) => `${x.label}: ${x.error.message}`),
+    ...held.map((x) => `${x.label} has no figures: ${/never downloaded/.test(x.headline ?? "") ? "prices its trades were held through were never downloaded" : "a check of its result failed"}. ${ids.length > 1 ? "The others are compared without it." : ""}`.trim())];
+  if (!ids.length && !held.length) throw new Error(problems[0] ?? "None of the backtests could be run.");
+  const open = ids.length ? ids : of(held).slice(0, 1);   // its own page says which check failed
+  return { href: open.length > 1 ? `/compare?ids=${open.join(",")}` : `/r/${open[0]}`, ids: open, problems, reused: false };
 }
 
 const here = () => window.location.pathname + window.location.search;

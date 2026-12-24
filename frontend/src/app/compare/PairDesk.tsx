@@ -11,13 +11,13 @@ import { dateMatches, sortFrom, sortTo } from "../result/desk";
 import { List, Step, type Col } from "../result/List";
 import { contractPanes, marksOf, underlyingPane } from "../result/tradeChart";
 import { weekday } from "../result/TradeDesk";
-import { every, pairDays, type PairDay, type PairShow, type SideBySide, type State } from "./api";
+import { atChosen, every, pairDays, type PairDay, type PairShow, type SideBySide, type State } from "./api";
 import { short, Tag, tone, type Strat } from "./ComparePage";
 import { FuturesDay } from "./FuturesDay";
 
 const CLEAR = 0.05;
 
-export function PairDesk({ v, strats }: { v: SideBySide; strats: Strat[] }) {
+export function PairDesk({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippage: number | null }) {
   const { params, set, later, resting } = useChoice();
   const ranked = [...strats].sort((a, b) => (v.scopes.full.items[b.id]?.net ?? 0) - (v.scopes.full.items[a.id]?.net ?? 0));
   const x = strats.find((s) => s.id === params.get("x")) ?? (strats.length === 2 ? strats[0] : ranked[0]);
@@ -36,13 +36,13 @@ export function PairDesk({ v, strats }: { v: SideBySide; strats: Strat[] }) {
       <div className="pair-top">
         {strats.length > 2 && strats.length <= 7 && <Grid v={v} strats={strats} x={x.id} y={y.id} choose={choose} />}
         <div className="pair-say">
-          <p data-testid="pair-words">{e?.words ?? "It is not recorded on which days one of these could not trade, so they are compared only on the days both traded."}</p>
+          <p data-testid="pair-words">{e?.words ?? pair?.no_every ?? "These two are not compared day by day."}</p>
           {e?.day_words && <p>{e.day_words} {e.largest && <button className="lnk" onClick={() => set({ day: e.largest!.date })}>Open that day</button>}</p>}
-          <p className="q">{e ? `Of these ${int(e.days)} days both traded on ${int(e.both)}, only ${v.all.find((s) => s.id === pair!.a)?.letter} on ${int(e.a_only)}, only ${v.all.find((s) => s.id === pair!.b)?.letter} on ${int(e.b_only)}. A day a rule sat out counts as $0.${e.left_out ? ` ${e.left_out === 1 ? "One more day is" : `${int(e.left_out)} more days are`} left out: a trade was wanted and could not be made.` : ""}` : ""}</p>
+          <p className="q">{e ? `Of these ${int(e.days)} days both traded on ${int(e.both)}, only ${v.all.find((s) => s.id === pair!.a)?.letter} on ${int(e.a_only)}, only ${v.all.find((s) => s.id === pair!.b)?.letter} on ${int(e.b_only)}. A day a rule sat out, or its own limits kept it out, counts as $0.${e.left_out ? ` ${e.left_out === 1 ? "One more day is" : `${int(e.left_out)} more days are`} left out: one of the two could not trade for want of a price or a market${e.lag ? ", or a trade opened on such a day ended then" : ""}.` : ""}` : ""}</p>
           {pair?.verdict && <details className="more"><summary>Only the days both traded</summary><p>{pair.verdict}</p></details>}
         </div>
       </div>
-      <PairDays v={v} x={x} y={y} params={params} set={set} later={later} resting={resting} />
+      <PairDays v={v} x={x} y={y} slippage={slippage} params={params} set={set} later={later} resting={resting} />
     </section>
   );
 }
@@ -74,10 +74,17 @@ function Grid({ v, strats, x, y, choose }: { v: SideBySide; strats: Strat[]; x: 
   );
 }
 
-const SAID: Record<State, string> = { t: "", n: "stayed out", x: "could not", u: "no trade" };
+const SAID: Record<State, string> = { t: "", n: "stayed out", l: "kept out", x: "could not", u: "no trade" };
+/** What is said of a strategy on a day it did not trade. */
+export const NO_TRADE = (v: SideBySide, id: string, s: State) => (s === "n" ? "Its rule did not ask for a trade that day."
+  : s === "l" ? `Its own limits kept it out that day${reasons(v, id, "held")}. That counts as $0.`
+  : s === "x" ? `It asked for a trade that could not be made${reasons(v, id, "could_not")}. The day is left out of the comparison.` : "It made no trade that day; why was not recorded.");
+/** A day both sides of which are known, left out all the same. */
+export const CARRIED = "Left out of the comparison: a trade that ended on this day was opened on a day the other could not trade.";
 
-function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: Strat; y: Strat; params: URLSearchParams; set: (c: Change) => void; later: (c: Change) => void; resting: boolean }) {
-  const all = useMemo(() => pairDays(v.days, x.id, y.id), [v.days, x.id, y.id]);
+function PairDays({ v, x, y, slippage, params, set, later, resting }: { v: SideBySide; x: Strat; y: Strat; slippage: number | null; params: URLSearchParams; set: (c: Change) => void; later: (c: Change) => void; resting: boolean }) {
+  const { e } = every(v.pairs, x.id, y.id);
+  const all = useMemo(() => pairDays(v.days, x.id, y.id, e?.left_out_dates), [v.days, x.id, y.id, e]);
   const show = (["both", "x", "y"].includes(params.get("show") ?? "") ? params.get("show") : "all") as PairShow;
   const find = params.get("find") ?? "", sort = sortFrom(params.get("sort"), "-gap");
   const n = useMemo(() => ({ all: all.length, both: all.filter((d) => d.sx === "t" && d.sy === "t").length, x: all.filter((d) => d.sx === "t" && d.sy !== "t").length, y: all.filter((d) => d.sy === "t" && d.sx !== "t").length }), [all]);
@@ -98,7 +105,7 @@ function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: 
     { key: "date", label: "Date", width: "118px", sort: { key: "date", first: "down" }, cell: (d) => <>{weekday(d.date)} {fmtDate(d.date)}</> },
     { key: "x", label: x.letter, width: "minmax(0, 1fr)", right: true, sort: { key: "x", first: "down" }, cell: (d) => cell(d.sx, d.x) },
     { key: "y", label: y.letter, width: "minmax(0, 1fr)", right: true, sort: { key: "y", first: "down" }, cell: (d) => cell(d.sy, d.y) },
-    { key: "gap", label: `${x.letter} ahead by`, width: "76px", right: true, sort: { key: "gap", first: "down" }, cell: (d) => (d.gap === null ? <span className="q">left out</span> : short(d.gap)), hint: "Ordered by size, whichever is ahead. A day a rule sat out counts as $0." },
+    { key: "gap", label: `${x.letter} ahead by`, width: "76px", right: true, sort: { key: "gap", first: "down" }, cell: (d) => (d.gap === null ? <span className="q">left out</span> : short(d.gap)), hint: "Ordered by size, whichever is ahead. A day a rule sat out, or its own limits kept it out, counts as $0." },
   ];
   const go = (i: number) => rows[i] && later({ day: rows[i].date });
   const leave = () => day && set({ without: [...v.without, day.date].join(","), day: null });
@@ -116,8 +123,8 @@ function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: 
         <List rows={rows} cols={cols} id={(d) => d.date} open={open} onOpen={(d) => later({ day: d.date })} sort={sort} onSort={(s) => set({ sort: sortTo(s) === "-gap" ? null : sortTo(s), day: null })} label="Days. Up and down open the next one."
           testid="top-sessions" rowTestid="pair-day" height={520} empty={<>No day matches. <button className="lnk" onClick={() => set({ show: null, find: null })}>Show every day</button></>} />
         <div className="desk-open">{day && (v.all.every((s) => s.asset_class === "future")
-          ? <FuturesDay d={day} x={x} y={y} step={{ at, of: rows.length, go }} leave={leave} why={(id) => reasons(v, id)} />
-          : <OpenDay key={x.id + y.id} v={v} d={day} moving={shown !== open} x={x} y={y} at={at} of={rows.length} go={go} leave={leave} />)}</div>
+          ? <FuturesDay d={day} x={x} y={y} step={{ at, of: rows.length, go }} leave={leave} why={(id, s) => NO_TRADE(v, id, s)} />
+          : <OpenDay key={x.id + y.id} v={v} slippage={slippage} d={day} moving={shown !== open} x={x} y={y} at={at} of={rows.length} go={go} leave={leave} />)}</div>
       </div>
     </>
   );
@@ -125,13 +132,16 @@ function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: 
 
 /** The first trade a strategy opened on this day, and how many it opened. */
 function useTradeOn(id: string, date: string, traded: boolean) {
-  const rows = useTrades(traded ? id : undefined).data?.rows ?? [];
-  const mine = rows.filter((r) => r.date.slice(0, 10) === date);
-  const q = useTrade(id, mine[0]?.n ?? null);
-  return { v: q.data && q.data.row.date.slice(0, 10) === date ? q.data : null, count: mine.length, error: q.isError ? (q.error as Error).message : null };
+  const list = useTrades(traded ? id : undefined);
+  const mine = (list.data?.rows ?? []).filter((r) => r.date.slice(0, 10) === date);
+  const q = useTrade(id, mine[0]?.n ?? null), failed = list.isError ? list : q.isError ? q : null;   // without its list there is no trade to ask for
+  return {
+    v: q.data && q.data.row.date.slice(0, 10) === date ? q.data : null, count: mine.length,
+    error: failed ? (failed.error as Error).message : traded && list.data && !mine.length ? "Its trade of this day is not in its record." : null, again: failed ? () => void failed.refetch() : null,
+  };
 }
 
-function OpenDay({ v, d, moving, x, y, at, of, go, leave }: { v: SideBySide; d: PairDay; moving: boolean; x: Strat; y: Strat; at: number; of: number; go: (i: number) => void; leave: () => void }) {
+function OpenDay({ v, slippage, d, moving, x, y, at, of, go, leave }: { v: SideBySide; slippage: number | null; d: PairDay; moving: boolean; x: Strat; y: Strat; at: number; of: number; go: (i: number) => void; leave: () => void }) {
   const tx = useTradeOn(x.id, d.date, d.sx === "t"), ty = useTradeOn(y.id, d.date, d.sy === "t");
   const waiting = (d.sx === "t" && !tx.v && !tx.error) || (d.sy === "t" && !ty.v && !ty.error);
   const last = useRef<ReactNode>(null);
@@ -149,11 +159,11 @@ function OpenDay({ v, d, moving, x, y, at, of, go, leave }: { v: SideBySide; d: 
     return <DayChart panes={panes} marks={marks} view={`${d.date}:${x.id}:${y.id}`} step={5} testid="pair-chart" caption={`${drawn[0][1].underlying?.symbol ?? ""} above, the option${panes.length > 2 ? "s" : ""} below. New York time.`} />;
   })();
   if (chart && !waiting) last.current = chart;
-  const said = (s: Strat, st: State, t: ReturnType<typeof useTradeOn>) => (
+  const said = (s: Strat, st: State, t: ReturnType<typeof useTradeOn>, made: number | null) => (
     <div>
       <h4><Tag s={s} name /></h4>
-      {st === "t" ? (t.v ? <><p>{tradeSentence(t.v)}</p><p className="q">{closedSentence(t.v)}</p><p>{t.count > 1 ? `The first of ${t.count} trades that day. ` : ""}<Link className="lnk" to={`/r/${s.id}?trade=${t.v.row.n}`}>Open this trade</Link></p></> : <p className="q">{t.error ?? "Reading the trade…"}</p>)
-        : <p className="q">{st === "n" ? "Its rule did not ask for a trade that day." : st === "x" ? `It asked for a trade that could not be made${reasons(v, s.id)}. The day is left out of the comparison.` : "It made no trade that day; why was not recorded."}</p>}
+      {st === "t" ? (t.v ? <><p>{[tradeSentence(t.v), atChosen(v.items.find((i) => i.id === s.id), made, slippage, t.count)].filter(Boolean).join(" ")}</p><p className="q">{closedSentence(t.v)}</p><p>{t.count > 1 ? `The first of ${t.count} trades that day. ` : ""}<Link className="lnk" to={`/r/${s.id}?trade=${t.v.row.n}`}>Open this trade</Link></p></> : <Unread error={t.error} again={t.again} />)
+        : <p className="q">{NO_TRADE(v, s.id, st)}</p>}
     </div>
   );
   return (
@@ -163,11 +173,17 @@ function OpenDay({ v, d, moving, x, y, at, of, go, leave }: { v: SideBySide; d: 
         {d.gap !== null && <b>{d.gap === 0 ? "the same" : `${d.gap > 0 ? x.letter : y.letter} ahead by ${moneySigned(Math.abs(d.gap), true).replace("+", "")}`}</b>}
         <Step at={at} of={of} onGo={go} one="day" />
       </header>
+      {d.gap === null && d.sx !== "x" && d.sy !== "x" && d.sx !== "u" && d.sy !== "u" && <p className="q">{CARRIED}</p>}
       {waiting ? last.current ?? <p className="note" aria-busy>Reading the trades…</p> : chart}
-      <div className="open-two">{said(x, d.sx, tx)}{said(y, d.sy, ty)}</div>
+      <div className="open-two">{said(x, d.sx, tx, d.x)}{said(y, d.sy, ty, d.y)}</div>
       <p className="pair-leave"><button className="btn2" onClick={leave} data-testid="leave-out">Leave this day out</button> <span className="q">Works out everything on this page again without it.</span></p>
     </article>
   );
 }
 
-const reasons = (v: SideBySide, id: string) => { const r = v.items.find((i) => i.id === id)?.could_not.reasons ?? []; return r.length === 1 ? ` (${r[0].words})` : r.length ? ` (${r.map((q) => q.words).join(", or ")})` : ""; };
+/** In the place of a trade that is not there yet, or could not be read. */
+export function Unread({ error, again }: { error: string | null; again: (() => void) | null }) {
+  return error ? <p role="alert">{error}{again && <> <button className="lnk" onClick={again} data-testid="read-again">Try again</button></>}</p> : <p className="q">Reading the trade…</p>;
+}
+
+const reasons = (v: SideBySide, id: string, of: "held" | "could_not") => { const r = v.items.find((i) => i.id === id)?.[of].reasons ?? []; return r.length === 1 ? ` (${r[0].words})` : r.length ? ` (${r.map((q) => q.words).join(", or ")})` : ""; };
