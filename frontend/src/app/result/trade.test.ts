@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { countOf, netPrice, optPrice, rowExitWords, tradedWords, tradeSentence, type Row } from "./trade";
+import { closedSentence, countOf, netPrice, optPrice, rowExitWords, tradedWords, tradeSentence, type Row } from "./trade";
 
 const row = (x: Partial<Row> & Record<string, unknown>): Row => ({ n: 1, date: "2024-02-01", position: "only", entry_time: "09:35", exit_time: "15:30", entry_price: 1.16, exit_price: 2.68, pnl: 150, exit_kind: "on_time", legs: [{ side: "buy", contracts: 1, strike: 484, right: "C", kind: "option" }], ...x }) as unknown as Row;
 
@@ -35,4 +35,13 @@ test("what a trade says it held and paid adds up to what it made", () => {
   const v = { underlying: { symbol: "SPY" }, row: row({ units: 3, contracts: 6, legs, pnl: 111.6, costs: 8.4 } as any), legs, costs: { net: 111.6 } } as any;
   assert.deepEqual(legs.map((l) => countOf(v, l as any)), [3, 3]);
   assert.equal(tradeSentence(v), "Bought 3 SPY 590 calls expiring the same day at $2.00, sold at $2.50; sold 3 SPY 595 calls expiring the same day at $0.80, bought back at $0.90: made $111.60 after $8.40 of costs.");
+});
+
+test("an exit that was not priced from a recorded trade does not say it was", () => {
+  const v = (price_source: string, exit: object = {}) => ({ underlying: { symbol: "SPY" }, row: row({}), legs: [{ side: "buy", contracts: 1, strike: 590, right: "C", kind: "option", price_source, exit_print_age_seconds: 0 }], exit: { kind: "on_time", filled_time: "16:00", requested_time: "16:00", ...exit } }) as any;
+  assert.equal(closedSentence(v("trade_print")), "Closed at 16:00, on time (at the minute its exit rule chose), from a trade recorded in that minute.");
+  assert.equal(closedSentence(v("quote")), "Closed at 16:00, on time (at the minute its exit rule chose), at that day's end-of-day quote.");
+  assert.equal(closedSentence(v("model")), "Closed at 16:00, on time (at the minute its exit rule chose), at a modeled price: nobody is known to have traded there.");
+  assert.equal(closedSentence(v("quote", { kind: "delayed", sessions_late: 1, filled_time: "16:00 on 2 Feb 2024" })), "Closed at 16:00 on 2 Feb 2024, the next session, later than planned, at that day's end-of-day quote.");
+  assert.match(closedSentence(v("quote", { kind: "settlement" })), /^Settled at expiration/);
 });

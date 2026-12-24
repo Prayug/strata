@@ -544,7 +544,7 @@ def trigger_basis_words(record: dict) -> str | None:
     before engine 7.2.3, which does not say (those checked targets and stops on prices after slippage: plan/affected.py marks them)."""
     tb = (record.get("figures") or {}).get("trigger_basis")
     if tb == "recorded":
-        return TRIGGER_BASIS_WORDS
+        return TRIGGER_BASIS_WORDS.replace("recorded prices", "the modeled prices" if modeled(record) else "recorded prices")
     if tb == "mixed":
         return ("Some trades of this record checked targets and stops on recorded prices and others on prices after slippage; "
                 "running it again checks all of them on recorded prices.")
@@ -637,6 +637,38 @@ def settled_as_planned(trade: dict) -> bool:
     if trade.get("exit_kind") in EXIT_LABELS:
         return asked is None or filled is None or filled - asked <= 0
     return "deferred_exit" not in set(trade.get("flags") or []) and not (_num(trade.get("exit_delay_seconds")) or 0) > 0
+
+
+MODELED = "On modeled prices, an estimate"
+
+
+def modeled(record: dict) -> bool:
+    """Whether its options were priced by a model: nobody traded at these prices, and every figure is an estimate."""
+    return (record.get("prices") or {}).get("used") == "modeled"
+
+
+# how a sentence about a recorded trade reads where the options were priced from one quote a day, or by a model
+_PRICED = {
+    "quote": (("a trade recorded in that minute", "that day's end-of-day quote"), ("the contract's last trade of the five minutes before", "that day's end-of-day quote"),
+              ("no recent trade was recorded", "no quote was stored"), ("No recent trade was recorded", "No quote was stored"), ("in any later minute of that session", "later that day"),
+              ("the contract's last trade", "the contract's last stored quote"), ("the price of an earlier trade", "an earlier quote"), ("the contract had not traded in that minute", "none was stored for that day"),
+              ("The contract did not trade again that session", "No quote was stored for it that day"), ("the first recent trade", "the first quote stored after it"),
+              ("No trade had been recorded in the five minutes before the planned time", "No quote was stored for the planned time"), ("the first minute with a recent trade", "the first quote stored after it"),
+              ("the contract did not trade again", "no quote was stored again"), ("The contract did not trade again", "No quote was stored again"), (", not at a recorded trade", ""), ("at recorded prices", "at the stored quotes")),
+    "model": (("a trade recorded in that minute", "the modeled price of that minute"), ("the contract's last trade of the five minutes before", "the modeled price of that minute"),
+              ("the first recent trade", "the first minute with a price"), (", not at a recorded trade", ""), ("at recorded prices", "at modeled prices"))}
+
+
+def priced_as(trades: list[dict]) -> str:
+    """What the option prices of these trades were: "trade" (recorded trades), "quote" (one quote a day) or "model"."""
+    of = {str(l.get("price_source")) for t in trades for l in t.get("legs") or [] if isinstance(l, dict) and (l.get("kind") or "option") == "option"}
+    return {"quote": "quote", "model": "model"}.get(of.pop(), "trade") if len(of) == 1 else "trade"
+
+
+def in_its_prices(text: str, trades: list[dict]) -> str:
+    for said, so in _PRICED.get(priced_as(trades), ()):
+        text = text.replace(said, so)
+    return text
 
 
 def exit_detail(trade: dict) -> dict:
@@ -744,7 +776,7 @@ def exit_detail(trade: dict) -> dict:
                  "as recorded and is not capped.")
     return {"kind": kind, "label": label, "requested_time": asked_at, "filled_time": filled_at,
             "delay_seconds": int(delay) if delay else 0, "price_age_seconds": int(age) if age is not None else None,
-            "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": note, "fired_rule": rule,
+            "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": in_its_prices(note, [trade]), "fired_rule": rule,
             "late_price_exit": late_exit(trade), "unfilled_price_exit": ue, "beyond_max_loss": bx}
 
 
@@ -1404,7 +1436,7 @@ def backtest(record: dict) -> dict:
         if as_planned:
             head += (f" and {was(as_planned)} settled at expiration as the plan says (held to expiration, or due to close at the moment "
                      "the contract expired)")
-        text = f"{head}. {'; '.join(bits)[:1].upper()}{'; '.join(bits)[1:]}."
+        text = in_its_prices(f"{head}. {'; '.join(bits)[:1].upper()}{'; '.join(bits)[1:]}.", trades)
         out.append(_finding("exits", "caution" if (late + late_px + waited + none + at_close) * 20 > n or older * 5 > n else "plain", "How the exits were made", text,
                             {"kinds": kinds, "settled_as_planned": as_planned, "closed_at_the_close_later_than_planned": at_close,
                              "price_exits_carried_out_late": late_px, "price_exits_reach_not_recorded": unrec}))
@@ -1948,6 +1980,8 @@ def _answer_backtest(record: dict) -> dict:
         lead += f" after costs. Before costs it {bverb}; costs took {money(took)}."
     else:
         lead += ", with no costs assumed."
+    if modeled(record):
+        lead = f"{MODELED}: {lead[:1].lower()}{lead[1:]}"
     wins = sum(1 for t in trades if float(t.get("pnl") or 0) > 0)
     points = [f"{wins:,} of {n:,} trades ({pct(100 * wins / n)}) made money."]
     dd, ddp = _num(fig.get("max_drawdown_dollars")), _num(fig.get("max_drawdown_percent"))

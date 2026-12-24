@@ -76,6 +76,12 @@ export function lateWords(delaySeconds: number | null | undefined, sessionsLate:
   return null;
 }
 
+/** What an exit was priced from: a recorded trade, the day's one quote, or a model. */
+function pricedAs(v: TradeView): "trade" | "quote" | "model" {
+  const of = new Set(v.legs.filter((l) => (l.kind ?? "option") === "option").map((l) => (l as { price_source?: string }).price_source));
+  return of.size === 1 && of.has("model") ? "model" : of.size === 1 && of.has("quote") ? "quote" : "trade";
+}
+
 /** "a trade recorded in that minute" / "a trade 3 minutes old". */
 const ageWords = (age: number) => (age === 0 ? "a trade recorded in that minute" : `a trade ${span(age)} old`);
 
@@ -206,7 +212,12 @@ export function closedSentence(v: TradeView): string {
   const label = e.label || EXIT_WORDS[e.kind] || e.kind;
   const asked = clock(e.requested_time), filled = clock(e.filled_time);
   const age = exitAge(v);
-  const several = v.legs.length > 1;
+  const several = v.legs.length > 1, of = pricedAs(v);
+  if (of !== "trade" && e.kind !== "settlement" && e.kind !== "unavailable") {
+    const late = e.kind === "delayed" ? lateWords(e.delay_seconds, e.sessions_late ?? (v.row as Row).exit_sessions_late) : null;
+    const from = of === "model" ? "at a modeled price: nobody is known to have traded there" : "at that day's end-of-day quote";
+    return `Closed ${filled ? `at ${filled}, ` : ""}${late ? `${late.replace(/ later$/, "")}, later than planned, ` : e.kind === "on_time" ? "on time (at the minute its exit rule chose), " : ""}${from}.`;
+  }
   switch (e.kind) {
     case "on_time":
       return `Closed ${filled ? `at ${filled}` : ""}${filled ? ", " : ""}on time (at the minute its exit rule chose), ${age !== null

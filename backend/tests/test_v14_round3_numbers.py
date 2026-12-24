@@ -165,3 +165,40 @@ def test_a_chance_sentence_on_several_names_its_pairs_and_leaves_out_what_is_onl
     mixed = [ran("a", [20.0 + k % 3 for k in range(60)], limit=900.0, days=days), *three[:2]]
     mixed[1]["result_id"], mixed[2]["result_id"] = "x", "y"
     assert second(*mixed) == "Day by day, the gap between B and C is no larger than chance alone often gives. There is too little to tell the gaps between A and B and between A and C from luck."
+
+
+# ----------------------------------------------------------------------------- 3: prices nobody traded at
+def test_a_result_on_modeled_prices_says_so_first():
+    f = {"trades": 40, "net_pnl": 959.24, "total_costs": 40.76}
+    lead = lambda used: W.conclusion({"kind": "backtest", "status": "confirmed", "backtest": {"figures": f, "prices": {"used": used}}})["lead"]  # noqa: E731
+    assert lead("modeled") == "On modeled prices, an estimate: it made $959 after costs on 40 trades."
+    assert lead("intraday") == lead("end_of_day") == "It made $959 after costs on 40 trades."
+    r = ran("a", noise(40, 30))
+    assert I.answer({**r, "prices": {"used": "modeled"}})["lead"].startswith("On modeled prices, an estimate: over 40 trades from ")
+
+
+def test_a_comparison_says_which_of_them_rests_on_modeled_prices():
+    days = weekdays(40)
+    put = {"legs": [{"id": "p", "side": "sell", "right": "put", "strike": {"type": "atm"}, "expiration": {"days": 0}}]}
+    call = {"legs": [{"id": "c", "side": "buy", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 0}}]}
+    a, b, c = ran("a", noise(40, 9), days=days, **put), ran("b", noise(40, 5, 8), days=days, **put), ran("c", noise(40, 1, 9), days=days, **call)
+    a["prices"], b["prices"], c["prices"] = {"used": "end_of_day"}, {"used": "modeled"}, {"used": "modeled"}
+    page = lambda *rs: S.page([dict(r) for r in rs], calendar=lambda _s: days)  # noqa: E731
+    v = page(a, b)
+    assert [i["name"] for i in v["items"]] == ["End-of-day quotes", "Modeled prices"]
+    assert v["conclusion"]["lead"].endswith(" B is on modeled prices, an estimate.")
+    v = page(a, c)
+    assert [i["name"].endswith("(modeled prices)") for i in v["items"]] == [False, True]
+    v = page(b, c)
+    assert v["conclusion"]["lead"].startswith("On modeled prices, an estimate: ") and "is on modeled" not in v["conclusion"]["lead"]
+    assert "odeled" not in page(a, {**c, "prices": {"used": "end_of_day"}})["conclusion"]["lead"]
+
+
+@pytest.mark.parametrize("source, said_", [("trade_print", "at a trade recorded in that minute."), ("quote", "at that day's end-of-day quote."), ("model", "at the modeled price of that minute.")])
+def test_the_reason_of_an_exit_says_what_kind_of_price_it_was(source, said_):
+    at = 1_706_800_000
+    leg = {**_leg("sell", 1.0, 0.5), "price_source": source, "exit_print_age_seconds": 0}
+    t = _trade(1, "2024-02-01", 50.0, legs=[leg], exit_kind="on_time", exit_requested_ts=at, exit_ts=at, exit_reason="time_exit")
+    assert I.exit_detail(t)["note"].endswith(said_)
+    f = {x["id"]: x["text"] for x in I.backtest({**ran("a", [50.0]), "_trades": [{**t, "legs": [leg]}, {**t, "id": 2, "exit_kind": "delayed", "exit_ts": at + 86400, "exit_sessions_late": 1}]})["findings"]}
+    assert said_[:-1] in f["exits"] and ("trade recorded" in f["exits"]) == (source == "trade_print") and ("recent trade" in f["exits"]) == (source == "trade_print")

@@ -20,7 +20,7 @@ import re
 from functools import lru_cache
 from typing import Any, Callable
 
-from strata.plan.insight import SMALL_SAMPLE, few_trades, times_in_100
+from strata.plan.insight import MODELED, SMALL_SAMPLE, few_trades, modeled, times_in_100
 
 STALE_IN_LABEL = re.compile(r"\d|%|\$|commission|slippage|\bcosts?\b|\bfees?\b|\bfree\b", re.I)
 ALWAYS = re.compile(r"\balways\b|\bevery (day|session|time)\b|\bbaseline\b|\bbenchmark\b|\bcoin ?flip\b", re.I)
@@ -1177,7 +1177,7 @@ def _backtest_conclusion(record: dict) -> dict | None:
     gross = net + costs if costs is not None else None
     say = alike(net, gross, costs)
     did = "broke even" if abs(net) < 0.005 else f"{'made' if net > 0 else 'lost'} {say(abs(net))}"
-    lead = f"It {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
+    lead = f"{f'{MODELED}: it' if modeled(bt) else 'It'} {did}{after_costs(costs)} on {_n(int(n), 'trade')}."
     second = None if after_costs(costs) else none_counted(net)
     if gross is not None and costs:
         if net < 0 <= gross:

@@ -75,6 +75,7 @@ def _settings(rec: dict) -> dict[str, str]:
         out["period"] = f"{day_words(a)} to {day_words(b)}" if a and b else f"from {day_words(a)}" if a else f"to {day_words(b)}"
     else:
         out["period"] = "every stored day"
+    out["prices"] = {"modeled": "modeled prices", "end_of_day": "end-of-day quotes", "intraday": "recorded trades"}.get(str((rec.get("prices") or {}).get("used")), "")
     return out
 
 
@@ -163,6 +164,9 @@ def names(recs: list[dict]) -> dict[str, str]:
             tell = ", ".join(s[k] for k in keys if s.get(k))
             alone = len(same) == len(recs) and tell
             out[r["result_id"]] = W._cap(tell) if alone else f"{text} ({tell})" if tell else text
+    for r in recs:  # no name hides that nobody traded at its prices
+        if I.modeled(r) and "modeled prices" not in out[r["result_id"]].lower():
+            out[r["result_id"]] += " (modeled prices)"
     seen: dict[str, int] = {}
     for i in ids:
         seen[out[i]] = seen.get(out[i], 0) + 1
@@ -533,6 +537,11 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     else:
         lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {of} made money{after}. {full(best)} made most: {_money(best['net'])} on {trades(best)}."
 
+    guess = [i for i in ranked if i.get("modeled")]
+    if len(guess) == n:
+        lead = f"{I.MODELED}: {W._low(lead)}"   # "A, ..." keeps its letter: a capital alone is not lowered
+    elif guess:
+        lead += " " + _list([i["letter"] for i in guess]) + (" is" if len(guess) == 1 else " are") + " on modeled prices, an estimate."
     second = pairs[0]["every"]["words"] if n == 2 and pairs and pairs[0].get("every") else _gaps(pairs, best["id"], name) if n > 2 else None
 
     why = [none] if none else []
@@ -560,7 +569,7 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
     told = [p for p in draws if p["every"].get("p_adjusted") is not None]
     clear = [p for p in told if p["every"]["p_adjusted"] < ENOUGH]
     close, thin = [p for p in told if p not in clear], [p for p in draws if p not in told]
-    between = lambda ps: f"the {'gap' if len(ps) == 1 else 'gaps'} {_list([f'between {name[p['a']]} and {name[p['b']]}' for p in ps])}"  # noqa: E731
+    between = lambda ps: ("the gap " if len(ps) == 1 else "the gaps ") + _list(["between " + name[p["a"]] + " and " + name[p["b"]] for p in ps])  # noqa: E731
     if every and not draws:
         return "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
     if not draws:
@@ -708,7 +717,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     for it in v["items"]:
         r, i = by[it["id"]], it["id"]
         f = v["scopes"]["full"]["items"][i]
-        it.update({"unpaid": W.unpaid(r.get("entries")), "wiped": r.get("_wiped"), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
+        it.update({"modeled": I.modeled(r), "unpaid": W.unpaid(r.get("entries")), "wiped": r.get("_wiped"), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
                    "trades": f["trades"], "none": None if f["trades"] else _none(whole[i]), "could_not": _reasons(r, False), "held": _reasons(r, True), "what_if": whatif.rows(r, costs)})
         for scope, on in (("full", None), ("common", shared)):  # the same trades with fewer of them, and at other costs, for the days that are looked at
             v["scopes"][scope]["items"][i]["what_if"] = it["what_if"] if on is None else whatif.rows(r, costs, on)
