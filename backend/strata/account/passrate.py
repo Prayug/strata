@@ -374,7 +374,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     R = _R(r)
     path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract, data_end)
     if not path.days:
-        return {"status": "no_trades", "reading": reading(r), "note": "The path has no trades: nothing was simulated."}
+        return {"status": "no_trades", "reading": reading(r), "note": "There are no trades, so nothing was simulated."}
     rows = _starts(path, R)
     survival = r.profit_target is None  # users r2 A4: no target, no pass: the answer is survival, and the page follows `answer_kind`
     out = {"reading": reading(r), "answer_kind": "survival" if survival else "pass_rate", "what_this_is": "Historical: an account started on every day a trade was entered and followed over the trades that really came after it. "

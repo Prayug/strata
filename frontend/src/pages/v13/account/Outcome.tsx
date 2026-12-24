@@ -7,7 +7,8 @@ import { date, int, money, moneySigned, num, plural } from "@/pages/v12/format";
 import { Bars } from "@/pages/v12/charts/Bars";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { useMonteCarlo, type MonteCarlo, type PassRate, type Rules, type StartRow } from "./api";
-import { cap, daysText, intervalText, lead, maxDaysText, overlapText, rateHead, readingWords, ruleWord, share, shortHistory, staleText, startSpan, survivalOf, tradeDays, wholeDays } from "./words";
+import { WhatIf } from "./WhatIf";
+import { aboutText, cap, daysText, intervalText, lead, maxDaysText, overlapText, rateHead, readingWords, ruleWord, share, shortHistory, staleText, startSpan, survivalOf, tradeDays, wholeDays } from "./words";
 
 // the server's sentences name its own fields in backticks; on the page they read as words
 const plain = (t: string | undefined) => (t ?? "").replace("by the measurements in `dependence`", "by the measurements below").replace("Use block_days.", "Use the block resampling instead.").replace(/`([a-z_]+)`/g, (_, w: string) => w.replace(/_/g, " "));
@@ -49,6 +50,9 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
     <div data-testid="account-outcome">
       {d.backtest.stale && <Problem testid="account-stale" what={<><Link to={`/r/${d.backtest.result_id}`}>Its own page</Link> says what changed{d.backtest.stale.can_rerun ? " and can run it again" : ""}.</>}>{staleText(d)}</Problem>}
       <h1 className="v12r-lead" data-testid="account-lead">{lead(d)}</h1>
+      <p className="acc-sub" data-testid="account-about">
+        <Link to={`/r/${d.backtest.result_id}`}>{d.backtest.question || `Backtest ${d.backtest.result_id}`}</Link>{d.backtest.symbol ? ` · ${d.backtest.symbol}` : ""} · {aboutText(d)}
+      </p>
       {/* users r1 #4: three months of history decided the rate, and the warning sat far below the headline */}
       {short && <Problem testid="account-short-history">{short}</Problem>}
       <Prose>
@@ -95,6 +99,8 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
       </Section>
 
       {!survival && <Section q="How long did passing take?" lede={q ? daysText(q, d.calendar_days_to_pass, "passing starts", "took") : "No start passed, so there is no time to pass."} />}
+
+      <WhatIf d={d} rules={rules} size={size} />
 
       <Section q={`What did ${d.example_accounts.map((e) => e.label.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1") || `an ${who}`} look like?`} lede="Each account followed day by day from its start: the closing balance, and the level at which the drawdown rule would end it.">
         {d.example_accounts.length === 0 && <Empty>No example accounts: the backtest has no start that {survival ? "failed" : "passed or failed"}.</Empty>}
@@ -147,8 +153,8 @@ function MonteCarloSection({ d, rules, size, survival }: { d: PassRate; rules: R
       <div className="acc-row">
         <label className="acc-inline">
           <span>Resample</span>
-          <select className="acc-input" value={method} onChange={(e) => setMethod(e.target.value as typeof method)}>
-            <option value="block_days">stretches of 5 days in a row, so what one day passes on to the next is kept</option>
+          <select className="acc-input" value={method} onChange={(e) => { setMethod(e.target.value as typeof method); mc.reset(); }}>
+            <option value="block_days">stretches of 5 days in a row, which keeps what carries over from one day to the next</option>
             <option value="iid_trades">single trades in any order (refused when the trades depend on each other)</option>
           </select>
         </label>

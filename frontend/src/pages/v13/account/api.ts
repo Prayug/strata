@@ -131,6 +131,23 @@ export function usePassRate() {
   return useMutation({ mutationFn: (p: { result_id: string; rules: Rules; size: number }) => api.post<PassRate>("/api/account/pass-rate", p) });
 }
 
+/** What one start came to. With no profit target it failed or survived to the end of the data. */
+export interface StartResult { result: "passed" | "failed" | "survived" | "still_running"; rule: string | null; day: string | null }
+/** The first thing a rule did to only one of the two accounts; `in`: before or after the change. */
+export interface FirstRule { rule: string; did: "ended_the_account" | "stopped_the_day" | "refused_a_trade" | "held_back_the_target"; day: string; in: "before" | "after" }
+export interface Switched { start: string; before: StartResult; after: StartResult; first_rule: FirstRule; certain: boolean }
+export interface Comparison {
+  with: { size: number; reading: string }; reading: "conservative" | "optimistic"; starts: number; compared: number; left_out: number;
+  counts: Record<string, number>; first_rules: Record<string, number>; not_certain: number; answer: string; switched: Switched[];
+}
+
+export function useComparison() {
+  return useMutation({
+    mutationFn: async (p: { result_id: string; rules: Rules; size: number; compare_with: { rules?: Rules; size?: number } }) =>
+      (await api.post<{ comparison: Comparison }>("/api/account/pass-rate", p)).comparison,
+  });
+}
+
 export function useMonteCarlo() {
   return useMutation({
     mutationFn: (p: { result_id: string; rules: Rules; size: number; method: string; n_sims: number; horizon_days: number; block_days: number }) =>

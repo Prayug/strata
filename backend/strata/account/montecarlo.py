@@ -310,7 +310,8 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
                                   "less often reaches the target later in calendar time than this says")
     out["assumptions"].append(f"each simulated account is followed for at most {horizon_days} "
                               + (("calendar days" if every_day else "weekdays, traded or not") if calendar_rule and method != "parametric" else "days with a trade")
-                              + "; one still running then is reported as still open (counted apart, never as a pass or a failure)")
+                              + ("; one still running then is reported as still open (counted apart, never as a pass or a failure)" if r.profit_target is not None else
+                                 "; one still running then has survived"))
     cons, opts, differ, why_not = [], [], 0, dict.fromkeys(WHY, 0)
     calendar = weekdays(horizon_days)
     if every_day:  # the history trades on weekend dates: simulated days are consecutive calendar days

@@ -422,6 +422,20 @@ def test_simulated_accounts_with_no_target_are_said_to_fail_or_survive_never_to_
     c = m["conservative"]
     assert f"{c['failed']} failed" in m["answer"] and f"{c['still_open']} survived" in m["answer"]
     assert "no profit target" in m["answer"] and "that finished passed" not in m["answer"]
+    assert "still running then has survived" in " ".join(m["assumptions"]) and "never as a pass" not in " ".join(m["assumptions"])
+
+
+def test_with_no_target_no_sentence_of_the_answer_speaks_of_passing_except_to_say_that_nothing_can(page):
+    import re
+    page.kept["f"] = stored([day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 40), (-600, 300, 400, -500, 200) * 8)])
+    r = page.post("/api/account/pass-rate", json={"result_id": "f", "rules": {"starting_balance": S, "drawdown": static(1000), "max_trading_days": 20}, "compare_with": {"size": 0.5}}).json()
+
+    def sentences(x) -> list[str]:
+        if isinstance(x, dict):
+            return [s for k, v in x.items() if k not in ("days_are", "is") for s in sentences(v)]
+        return [s for v in x for s in sentences(v)] if isinstance(x, list) else re.split(r"(?<=[.;:]) ", x) if isinstance(x, str) and " " in x else []
+    said = [s for s in sentences(r) if re.search(r"\bpass", s, re.I)]
+    assert said and all(re.search(r"\bno (start|account) can pass|never passes|not (a )?pass(ing)?\b|no pass rate", s) for s in said), said
 
 
 # ----------------------------------------------------------------------------- A22: a rate that is only the kinder one says so

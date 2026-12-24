@@ -1,6 +1,6 @@
 // The sentences of the Account rules page: text only, no markup. Every count is the server's.
-import { dateRange, int, num, pct, plural, staleLevel3 } from "@/pages/v12/format";
-import type { CalendarDays, PassRate, Quantiles, Rate, Rules, Survival } from "./api";
+import { date, dateRange, int, num, pct, plural, staleLevel3 } from "@/pages/v12/format";
+import type { CalendarDays, FirstRule, PassRate, Quantiles, Rate, Rules, StartResult, Survival } from "./api";
 
 // users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
 // pass rate, no interval on one, no "if every one had passed" and no time to pass; it leads with the server's own survival sentence
@@ -19,7 +19,8 @@ export const limit = (x: number): string => (x > 0 && x < 0.05 ? "under 0.1%" : 
 
 const RULE_WORD: Record<string, string> = {
   drawdown: "the drawdown limit", no_money: "running out of money", daily_loss_limit: "the daily loss limit", position_limit: "the position limit",
-  max_trading_days: "the maximum trading days", max_calendar_days: "the maximum calendar days",
+  max_trading_days: "the maximum trading days", max_calendar_days: "the maximum calendar days", min_trading_days: "the minimum trading days",
+  consistency: "the consistency rule", profit_target: "the profit target",
 };
 export const ruleWord = (k: string | null | undefined): string => (k ? RULE_WORD[k] ?? k.replace(/_/g, " ") : "");
 export const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
@@ -45,6 +46,22 @@ export function staleText(d: PassRate): string {
   const why = { affected: "may change: a correction made since applies to it", data: "may change: days were added to the data after it was made",
                 older: "was made with an earlier engine; no known correction applies to it", unknown: "may be out of date" };
   return `The backtest behind these figures ${why[staleLevel3(d.backtest.stale) ?? "unknown"]}.`;
+}
+
+/** What one start came to, for a table: "Failed on 12 Jan 2023 by the drawdown limit". */
+export const resultWords = (r: StartResult): string =>
+  (r.result === "survived" ? "Survived to the end of the data" : `${cap(r.result.replace("_", " "))}${r.day ? ` on ${date(r.day)}` : ""}${r.rule ? ` by ${ruleWord(r.rule)}` : ""}`);
+/** The first thing a rule did to only one of two accounts: "The daily loss limit stopped trading on 2 Jan 2023, with the change". */
+export function firstRuleWords(f: FirstRule): string {
+  const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target" }[f.did];
+  return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}`;
+}
+
+/** What the figures are about, beside them: how many trades, from when to when, and at what size. */
+export function aboutText(d: PassRate): string {
+  const c = d.path.contracts_per_trade_before_size, held = (x: number) => num(x * d.size, 2);
+  const each = !c ? "" : ` (${c.min === c.max ? held(c.min) : `${held(c.min)} to ${held(c.max)}`} contract${c.min === c.max && c.min * d.size === 1 ? "" : "s"} a trade)`;
+  return `${plural(d.path.trades, "trade")}, ${dateRange(d.path.first_day, d.path.last_day)}, size ${num(d.size, 6)}${each}`;
 }
 
 /** The first and the last day an account was started. */

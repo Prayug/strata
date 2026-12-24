@@ -562,7 +562,7 @@ def simulate(rules: Any, trades: Any, start_day: str | None = None, size: float 
     r = parse_rules(rules)
     path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract, data_end)
     if not path.days:
-        return {"status": "no_trades", "decided": True, "reading": reading_of(r), "note": "The path has no trades: nothing was simulated."}
+        return {"status": "no_trades", "decided": True, "reading": reading_of(r), "note": "There are no trades, so nothing was simulated."}
     n = 0
     if start_day is not None:
         d0 = date.fromisoformat(str(start_day))

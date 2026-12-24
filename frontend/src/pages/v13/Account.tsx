@@ -7,7 +7,7 @@ import { Page, Prose, Section, Problem, Loading, Empty } from "@/pages/v12/ui";
 import { num, staleLine3, when } from "@/pages/v12/format";
 import { useCard, useEntries, type Entry } from "@/pages/v12/api";
 import { usePassRate, useRuleSets, useSaveRuleSet, useDeleteRuleSet, type Rules } from "./account/api";
-import { EMPTY, RulesForm, fromRules, toRules, type Form } from "./account/RulesForm";
+import { EMPTY, RulesForm, fromRules, readSize, toRules, type Form } from "./account/RulesForm";
 import { Outcome } from "./account/Outcome";
 import "./account/account.css";
 
@@ -24,15 +24,6 @@ export function linkedQuestion(params: URLSearchParams): { rules: Rules | null; 
   return { rules: null, size, problem: "The link's rules could not be read (they are not a rules object), so nothing was run. Write the rules below, or ask the assistant for the link again." };
 }
 
-// The size the page runs: the box read as a number above zero, or null and nothing is run (review 2 S2-2: "1,5" once ran size 1 by
-// a fallback, answered a question nobody asked, and put "1,5" in the address, which then refused to run). The server checks the upper bound.
-export function readSize(text: string): number | null {
-  const t = text.trim();
-  if (t === "") return null;
-  const k = Number(t);
-  return Number.isFinite(k) && k > 0 ? k : null;
-}
-
 /** The source of rules that started from an example and were then changed. */
 export const editedSource = (example: string) => `started from the example “${example}”, then changed`;
 
@@ -40,6 +31,9 @@ export const editedSource = (example: string) => `started from the example “${
 export function differsFrom(a: Form, b: Form): boolean {
   return (Object.keys(b) as (keyof Form)[]).some((k) => k !== "source" && k !== "checked_on" && String(a[k] ?? "").trim() !== String(b[k] ?? "").trim());
 }
+
+// what a form asks, as text to compare; where the rules were read and when they were checked change no figure
+const asked = (f: Form) => JSON.stringify({ ...toRules(f), source: undefined, checked_on: undefined });
 
 const SIZE_PROBLEM = "The size is not a number above zero, so nothing was run. Write it as a plain number with a point for decimals, for example 1.5.";
 
@@ -96,7 +90,7 @@ export default function Account() {
   const [saveName, setSaveName] = useState("");
   const [deleting, setDeleting] = useState(false); // Delete was clicked, and the page asks once before it deletes
   const [size, setSize] = useState("1");
-  const [ran, setRan] = useState<{ rules: Record<string, unknown>; size: number } | null>(null);
+  const [ran, setRan] = useState<{ resultId: string; rules: Rules; size: number; form: Form } | null>(null); // what the answer on screen was asked with
   const linked = useMemo(() => linkedQuestion(params), []); // eslint-disable-line react-hooks/exhaustive-deps -- read once, on opening
   const linkedRan = useRef(false);
   const [linkNote, setLinkNote] = useState<string | null>(null);
@@ -105,6 +99,7 @@ export default function Account() {
   const backtests = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.ref.startsWith("result:") && e.status !== "withheld"), [entries.data]);
   const unlisted = !!resultId && !!entries.data && !backtests.some((e) => e.ref === `result:${resultId}`);
   const card = useCard(resultId, unlisted);
+  const usable = !unlisted || (card.data?.kind === "backtest" && card.data.status !== "withheld"); // a withheld one, a study or none has no trades to follow
   const all = [...(sets.data?.saved ?? []), ...(sets.data?.examples ?? [])];
 
   // a link from the assistant: fill the form from its rules and size and run that exact question once (the rules object as the link
@@ -117,12 +112,12 @@ export default function Account() {
     const k = linked.size !== null && linked.size.trim() !== "" ? readSize(linked.size) : 1;
     setForm(fromRules(rules));
     setChosen("");
-    setSize(linked.size ?? "1");
+    setSize(linked.size?.trim() ? linked.size : "1"); // the box shows the size that is run
     if (k === null) { setSizeProblem(SIZE_PROBLEM); return; }
     setLinkNote(!dropped(rules, toRules(fromRules(rules)))
       ? "Opened from a link: the rules and the size below are the link's, and the answer under them is for exactly those."
       : `Opened from a link: the answer below is for the link's rules. Some of them have no box in this form (${fieldWords(droppedNames(rules, toRules(fromRules(rules)))) || "a field inside the rules"}), so running it again from the form would leave them out.`);
-    setRan({ rules, size: k });
+    setRan({ resultId, rules, size: k, form: fromRules(rules) });
     run.mutate({ result_id: resultId, rules, size: k });
   }, [linked, resultId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -154,7 +149,7 @@ export default function Account() {
       return;
     }
     setSizeProblem(null);
-    setRan({ rules, size: k });
+    setRan({ resultId, rules, size: k, form });
     run.mutate({ result_id: resultId, rules, size: k }, {
       // users r1 #3, #18: the address now names the question that was answered (the backtest, these rules, this size), so reopening
       // or sharing it runs the same question again (the run is deterministic). Only after a run that answered: a refused one keeps the old address.
@@ -176,6 +171,8 @@ export default function Account() {
     if (changedFromExample && form.source === own) setForm((f) => ({ ...f, source: edited }));
     else if (!changedFromExample && form.source === edited) setForm((f) => ({ ...f, source: own }));
   }, [changedFromExample, chosenSet, form.source]);
+  // an answer is never left on screen as if it answered the fields as they are now
+  const outdated = !!ran && (ran.resultId !== resultId || ran.size !== readSize(size) || asked(ran.form) !== asked(form));
   const answerRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (run.data && answerRef.current) answerRef.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [run.data]);
 
@@ -187,7 +184,8 @@ export default function Account() {
         <p className="acc-sub">
           This page is for an evaluation or funded account with rules such as a profit target, a drawdown limit and a daily loss limit; an ordinary brokerage
           account has none of these. Pick a stored backtest and write the account's rules in your own numbers. Strata starts an account on every day the backtest
-          entered a trade and follows the trades that really came after it, so you see how often it passed, what ended the failures, and how long passing took.
+          entered a trade and follows the trades that really came after it, so you see {form === EMPTY || form.profit_target.trim()
+            ? "how often it passed, what ended the failures, and how long passing took." : "how often it survived to the end of the data and what ended the accounts that failed."}
         </p>
       </Prose>
 
@@ -206,7 +204,7 @@ export default function Account() {
               {backtests.map((e) => <option key={e.ref} value={e.ref.slice(7)}>{e.title}{subtitleOf(e) ? `, ${subtitleOf(e)}` : ""}{e.symbol ? ` · ${e.symbol}` : ""} · {e.created ? e.created.slice(0, 10) : ""} · {e.ref.slice(7)}{e.stale ? ` · ${staleLine3(e.stale)}` : ""}</option>)}
             </select>
             {unlisted && <Unlisted id={resultId} card={card} />}
-            {resultId && entries.data && (!unlisted || (card.data?.kind === "backtest" && card.data.status !== "withheld"))
+            {resultId && entries.data && usable
               && <small><Link to={`/r/${resultId}`}>Open this backtest's own page: what it trades, its entry, exits and contracts</Link></small>}
             <small>
               To test your own strategy, describe it on the <Link to="/">Ask page</Link> (for example the entry, the stop, the target and the contracts); once its backtest
@@ -272,26 +270,31 @@ export default function Account() {
               aria-describedby={sizeProblem ? "acc-size-problem" : undefined} onChange={(e) => { setSize(e.target.value); setSizeProblem(null); }} />
             {sizeProblem && <small id="acc-size-problem" className="acc-size-problem" role="alert" data-testid="account-size-problem">{sizeProblem}</small>}
           </div>
-          <button className="acc-button" data-testid="account-run" disabled={!resultId || run.isPending} onClick={go}>
+          <button className="acc-button" data-testid="account-run" disabled={!resultId || !usable || run.isPending} onClick={go}>
             {run.isPending ? "Following every start date…" : "Follow an account from every start date"}
           </button>
         </div>
         {!resultId && <p className="v12-under">Choose a backtest above first.</p>}
         {/* users r1 #17: what one trade of the backtest holds, from the server, so the multiple can be chosen knowing it */}
-        {run.data?.path?.contracts_per_trade_before_size && ran && (() => {
-          const c = run.data.path.contracts_per_trade_before_size;
+        {run.data?.path?.contracts_per_trade_before_size && ran?.resultId === resultId && (() => {
+          const c = run.data.path.contracts_per_trade_before_size, k = readSize(size);
           const held = c.min === c.max ? `${num(c.min, 2)} contract${c.min === 1 ? "" : "s"}` : `${num(c.min, 2)} to ${num(c.max, 2)} contracts (the middle trade ${num(c.median, 2)})`;
-          return <p className="v12-under" data-testid="account-contracts">Each trade of this backtest held {held}; the size {num(ran.size, 2)} multiplies that.</p>;
+          return <p className="v12-under" data-testid="account-contracts">Each trade of this backtest held {held}{k && `; the size ${num(k, 6)} multiplies that`}.</p>;
         })()}
         {linked.problem && <Problem testid="account-link-problem">{linked.problem}</Problem>}
-        {linkNote && <p className="v12-under" data-testid="account-linked" role="status">{linkNote}</p>}
+        {linkNote && !outdated && <p className="v12-under" data-testid="account-linked" role="status">{linkNote}</p>}
         {run.error && <Problem error={run.error} testid="account-error"
-          what={run.error instanceof ApiError && run.error.status === 422 ? "Correct the fields named here and run it again." : run.error instanceof ApiError && run.error.status === 404 ? "Choose another backtest." : "Check that Strata's engine is running, then try again."} />}
+          what={!usable ? "Choose another backtest." : run.error instanceof ApiError && run.error.status === 422 ? "Correct the fields named here and run it again." : run.error instanceof ApiError && run.error.status === 404 ? "Choose another backtest." : "Check that Strata's engine is running, then try again."} />}
       </Section>
 
-      {run.data && ran && run.data.status === "no_trades" && <Empty>{run.data.note}</Empty>}
-      {run.data && ran && run.data.status !== "no_trades" && (
-        <div className="acc-answer" ref={answerRef} tabIndex={-1}><Outcome d={run.data} rules={ran.rules} size={ran.size} /></div>
+      {run.data && ran && (
+        <div className="acc-answer" ref={answerRef} tabIndex={-1}>
+          {outdated && (
+            <Problem testid="account-changed" what={<button className="acc-button quiet" data-testid="account-rerun" disabled={!resultId || !usable} onClick={go}>Work it out again</button>}>
+              These figures are for the settings before your change.</Problem>
+          )}
+          {run.data.status === "no_trades" ? <Empty>{run.data.note}</Empty> : <Outcome d={run.data} rules={ran.rules} size={ran.size} />}
+        </div>
       )}
     </Page>
   );
