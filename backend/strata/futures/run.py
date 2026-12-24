@@ -459,8 +459,9 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
         if biv:
             out.append(f"95% intervals: {T.INTERVAL}.")
     out += _order_notes(rec)
-    out += [str(x) for x in rec.get("study_notes") or [] if str(x) not in out]
-    if none := _no_interval(rec):
+    none = _no_interval(rec)
+    out += [str(x) for x in rec.get("study_notes") or [] if str(x) not in out and not (none and str(x).startswith("95% intervals: "))]
+    if none:
         out.append(none)
     for lim in info.limitations:
         if lim not in out:

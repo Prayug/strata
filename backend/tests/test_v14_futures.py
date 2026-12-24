@@ -691,6 +691,7 @@ def test_a_result_says_why_it_carries_no_interval(store):
     assert r["intervals"] == {} and "No 95% interval is given: 10 trade dates are too few to tell how much the figures can vary (it takes 15)." in r["notes"]
     r = ran(study({"type": "sessions", "windows": ["rth"]}), store)
     assert not any(r["intervals"].values()) and any(n.startswith("No 95% interval is given: 10 trade dates are too few") for n in r["notes"])
+    assert not any(n.startswith("95% intervals: ") for n in r["notes"])  # how they are made is said only beside one that is given
 
 
 # ----------------------------------------------------------------------------- what a result says about its bars
