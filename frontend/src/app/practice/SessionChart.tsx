@@ -27,12 +27,25 @@ export function SessionChart({ bars, at, lines, marks, keep, veil, label }: {
   const [, h, m] = /^(\d+):(\d+)$/.exec(at) ?? ["", "0", "0"];
   const base = 5_000 * 86_400 + (Number(h) * 60 + Number(m)) * 60;   // an invented day: its clock is right, its date is none
   const time = useCallback((minute: number) => (base + minute * 60) as Time, [base]);
-  const now = useRef({ bars, keep, lines, before, shown, at });
-  now.current = { bars, keep, lines, before, shown, at };
+  const now = useRef({ bars, keep, lines, before, shown, at, base });
+  now.current = { bars, keep, lines, before, shown, at, base };
   const own = useRef(false);        // the reader has moved the chart: it is no longer moved for them
   const [edge, setEdge] = useState<number | null>(null), [wide, setWide] = useState<number | null>(null);
   const [tags, setTags] = useState<Tag[]>([]);
   const [read, setRead] = useState<Bar | null>(null);
+
+  /** A time whose words would be cut by an edge has none (half a clock time is about 18 points wide). The chart keeps the labels it wrote, so they
+      are given anew when other bars stand at the edges. */
+  const labelled = useRef("");
+  const times = useCallback((c: IChartApi, w: number) => {
+    const n = now.current, first = c.timeScale().coordinateToLogical(18), last = c.timeScale().coordinateToLogical(w - 18);
+    if (!n.bars.length || first === null || last === null) return;
+    const of = (i: number) => n.base + n.bars[i][0] * 60, from = first > 0 && first < n.bars.length ? of(first) : -Infinity, to = last >= 0 && last < n.bars.length ? of(last) : Infinity;
+    const sig = `${from}|${to}`;
+    if (labelled.current === sig) return;
+    labelled.current = sig;
+    c.applyOptions({ timeScale: { tickMarkFormatter: (t: Time) => (Number(t) < from || Number(t) > to ? "" : clockAt("00:00", (Number(t) / 60) % 1440)) } });
+  }, []);
 
   const place = useCallback(() => {
     const c = chart.current, s = candles.current, el = host.current;
@@ -40,6 +53,7 @@ export function SessionChart({ bars, at, lines, marks, keep, veil, label }: {
     const w = c.timeScale().width();
     if (!w) return;                 // not laid out yet: every place would be 0
     setWide(w);
+    times(c, w);
     // the place between the last bar and the next one; the chart knows only whole bars, and answers 0 for anything between them
     const n = now.current, a = c.timeScale().logicalToCoordinate((n.bars.length - 1) as Logical), b = c.timeScale().logicalToCoordinate(n.bars.length as Logical);
     setEdge(a === null || b === null ? null : Math.round(Math.max(0, Math.min(w, (a + b) / 2))));
@@ -70,6 +84,7 @@ export function SessionChart({ bars, at, lines, marks, keep, veil, label }: {
     });
     const v = c.addSeries(HistogramSeries, { priceScaleId: "traded", priceLineVisible: false, lastValueVisible: false, color: "#272b34" });
     c.priceScale("traded").applyOptions({ scaleMargins: { top: 0.9, bottom: 0 }, visible: false });
+    labelled.current = "";
     chart.current = c; candles.current = s; volume.current = v; dots.current = createSeriesMarkers(s, []);
     // told whenever the chart has laid itself out anew, so that the names stay on their lines
     s.attachPrimitive({ updateAllViews: () => { requestAnimationFrame(place); }, paneViews: () => [] });
