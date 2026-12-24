@@ -282,6 +282,53 @@ def test_sessions_stored_before_an_end_date_that_had_not_come_are_counted(kit):
     assert kit.call("get_result", {"result_id": past})["stale"] is None, "a period that had ended is not touched by later sessions"
 
 
+# ----------------------------------------------------------------------------- earlier history stored later: the other end of the same thing
+@pytest.fixture
+def late_kit(kit):
+    """The same store without its first twenty sessions, as before a longer history was downloaded."""
+    base = kit.store.dataset_dir(next(iter(kit.store.datasets(SYM)))) / "data" / "daily.parquet"
+    base.unlink()
+    kit.store.write_daily(SYM, daily(DAYS[:60])[20:], provider="import")
+    kit.store.rebuild_manifest(SYM)
+    AF.clear()
+    return kit
+
+
+def test_sessions_stored_before_the_first_one_are_said_when_the_plan_asks_for_them(late_kit):
+    first, start, inside, end = (DAYS[i].isoformat() for i in (20, 0, 25, 50))
+    asked = {"every day": {}, "to a day": {"end": end}, "from a day before the data": {"start": start, "end": end}, "from a day inside it": {"start": inside, "end": end}}
+    ids = {k: late_kit.call("run_study", {"plan": {**PLAN, "period": per}})["result_id"] for k, per in asked.items()}
+    assert {k: stale_now(late_kit, r) for k, r in ids.items()} == dict.fromkeys(ids)
+    put_daily(late_kit.store, 60)
+    got = {k: stale_now(late_kit, r) for k, r in ids.items()}
+    assert got["from a day inside it"] is None
+    every = f"Its period has no first date, and 20 sessions were stored before its first one ({first})."
+    assert got["every day"]["level"] == "data" and got["every day"]["reasons"] == got["to a day"]["reasons"] == [every]
+    assert got["from a day before the data"]["reasons"] == [f"Its period begins on {start}, and 20 sessions were stored before its first one ({first})."]
+    put_daily(late_kit.store, 62)
+    assert stale_now(late_kit, ids["every day"])["reasons"] == [f"Its period has no end date, and 2 sessions were stored after its last one ({DAYS[59].isoformat()}).", every]
+    for r in ids.values():
+        without_marks(late_kit, r)  # one stored before results kept marks: a study's own first session still tells
+    assert stale_now(late_kit, ids["to a day"])["reasons"] == [every] and stale_now(late_kit, ids["from a day inside it"]) is None
+
+
+def test_earlier_sessions_a_result_looks_back_to_are_said_when_they_are_stored_later(late_kit):
+    above = {"type": "compare", "left": "close", "op": ">", "right": {"type": "rolling", "stat": "mean", "value": "close", "sessions": 10}}
+    plan = {**closed(24, 49), "where": [above]}  # session 24 looks at sessions 14 to 23; 20 to 23 are stored, so six are missing
+    rid = late_kit.call("run_study", {"plan": plan})["result_id"]
+    enough = late_kit.call("run_study", {"plan": {**plan, "period": closed(30, 49)["period"]}})["result_id"]
+    assert stale_now(late_kit, rid) is None
+    late_kit.store.write_daily(SYM, daily(DAYS[:60])[17:], provider="import")
+    late_kit.store.rebuild_manifest(SYM)
+    AF.clear()
+    assert stale_now(late_kit, rid)["reasons"] == ["3 sessions that it looks back to were stored since."]
+    put_daily(late_kit.store, 60)
+    assert stale_now(late_kit, rid)["reasons"] == ["6 sessions that it looks back to were stored since."], "the other fourteen it does not read"
+    assert stale_now(late_kit, enough) is None
+    again = late_kit.call("run_study", {"plan": plan})
+    assert again["result_id"] != rid and stale_now(late_kit, again["result_id"]) is None
+
+
 # ----------------------------------------------------------------------------- futures (A5)
 def _futures_kit(tmp_path):
     from strata.futures.store import FuturesStore
@@ -324,6 +371,37 @@ def test_a_futures_result_says_how_many_sessions_were_stored_after_its_last_one(
     assert tk.call("get_result", {"result_id": ended})["stale"] is None
 
 
+def test_earlier_bars_stored_later_are_said_and_the_back_month_a_contract_leaves_out_is_not(tmp_path):
+    """A contract is read from the day it becomes the front one: bars stored before that day are no news."""
+    from strata.futures.store import FuturesStore
+    from tests.test_v13_futures_plan_tools import ST, _bars
+    m = MarketStore(tmp_path / "market")
+
+    def put(series: str, expires: str, starts: list[int]) -> None:
+        """Six evenings of bars (five trade dates and a Monday) from each of these days after Sunday 29 November 2026."""
+        df = pl.concat([_bars(6).with_columns(pl.col("ts") + pl.duration(days=d)) for d in starts]).sort("ts")
+        FuturesStore(m).write_bars("synthetic", series, "5m", df, root=series[:2], asset_class="future", series_kind="contract", contract=series,
+                                   expiration=expires, synthetic=True, adjustment="none")
+        AF.clear()
+    put("NQZ2026", "2026-12-18", [0])
+    put("ESH2027", "2027-03-19", [0, 14])  # the front contract from the middle of December
+    tk = T.Toolkit(store=m, results=tmp_path / "plan_results", runner=Inline(m.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    every = {k: v for k, v in ST.items() if k != "period"}
+    nq, es = (tk.call("run_study", {"plan": {**every, "symbol": x}})["result_id"] for x in ("NQ", "ES"))
+    began = tk.call("run_study", {"plan": ST})["result_id"]
+    kept = tk.results.load(es)
+    assert kept["period"]["first"] >= "2026-12-14" and kept["period_data"]["before"] == 5, "the first five trade dates are of the back month"
+    assert [stale_now(tk, r) for r in (nq, es, began)] == [None, None, None]
+    put("NQZ2026", "2026-12-18", [-7, 0])
+    first = tk.results.load(nq)["period"]["first"]
+    assert stale_now(tk, nq)["reasons"] == [f"Its period has no first date, and 5 sessions were stored before its first one ({first})."]
+    assert stale_now(tk, es) is None and stale_now(tk, began) is None
+    without_marks(tk, es)
+    without_marks(tk, nq)
+    assert stale_now(tk, es) is None, "nobody can say of an older one how many were stored before it"
+    assert "may not be the same" in stale_now(tk, nq)["reasons"][0]
+
+
 def test_a_futures_result_on_a_series_built_from_two_contracts_is_judged_by_both(tmp_path):
     from strata.futures.store import FuturesStore
     from tests.test_v13_futures_plan_tools import ST, _bars
@@ -334,19 +412,20 @@ def test_a_futures_result_on_a_series_built_from_two_contracts_is_judged_by_both
         FuturesStore(tk.store).write_bars("synthetic", "NQH2027", "5m", df, root="NQ", asset_class="future", series_kind="contract", contract="NQH2027",
                                           expiration="2027-03-19", synthetic=True, adjustment="none")
         AF.clear()
-    put_next(6)
+    put(24)  # the evenings of 29 November to 22 December 2026: the March contract becomes the front one on the way
+    put_next(24)
     rid = tk.call("run_study", {"plan": ST})["result_id"]
     assert tk.results.load(rid)["series"]["kind"] == "built_continuous"
     assert tk.call("get_result", {"result_id": rid})["stale"] is None
-    put_next(6, shift=1.0)  # the later contract only
+    put_next(24, shift=1.0)  # the later contract only
     assert tk.call("get_result", {"result_id": rid})["stale"]["reasons"] == [
         "The stored bars of NQH2027 in November and December 2026 are not what they were when this was calculated."]
     without_marks(tk, rid)  # one stored before the marks: the series' own fingerprint still tells
     assert "stored again" in tk.call("get_result", {"result_id": rid})["stale"]["reasons"][0]
-    put(12)
-    put_next(12)
+    put(25)
+    put_next(25)
     assert tk.call("get_result", {"result_id": rid})["stale"]["reasons"] == [
-        "Its period has no end date, and 5 sessions were stored after its last one (2026-12-04)."]
+        "Its period has no end date, and 1 session was stored after its last one (2026-12-23)."]
 
 
 def test_a_futures_result_whose_bars_were_stored_again_with_other_prices_says_so(tmp_path):
@@ -527,6 +606,27 @@ def test_option_prices_fetched_inside_the_tested_period_mark_a_backtest_and_a_se
     add_option_bar(store, date(2024, 3, 27), 515.0)
     got = stale_now(tk, rid)
     assert got["level"] == "data" and got["reasons"] == ["The stored option prices of SPY in March 2024 are not what they were when this was calculated."]
+
+
+def test_earlier_option_sessions_mark_a_backtest_that_asks_for_them(tmp_path, monkeypatch):
+    from strata.data import store as DS
+    from tests.test_v11_backtest import make_store as option_store
+    pytest.importorskip("strata.plan.audit")
+    _, _, _, plan = _backtest_kit(tmp_path / "whole")
+    store = option_store(tmp_path / "market", days=[date(2024, 3, 28), date(2024, 4, 1), date(2024, 4, 2)])
+    tk = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    ids = [tk.call("run_backtest", {"plan": {**plan, "period": {**p, "end": "2024-04-02"}}})["result_id"] for p in ({}, {"start": "2024-03-27"}, {"start": "2024-03-28"})]
+    assert [stale_now(tk, r) for r in ids] == [None] * 3
+    monkeypatch.setattr(DS, "_now", lambda: "2099-01-01T00:00:00+00:00")  # the store notes the time of each change
+    for d in (date(2024, 3, 26), date(2024, 3, 27)):
+        add_option_bar(store, d, 500.0)
+    said = ["Its period has no first date, and 2 sessions were stored before its first one (2024-03-28).",
+            "Its period begins on 2024-03-27, and 1 session was stored before its first one (2024-03-28)."]
+    got = [stale_now(tk, r) for r in ids]
+    assert [x and x["reasons"] for x in got] == [[said[0]], [said[1]], None] and got[0]["level"] == "data"
+    for r in ids:
+        without_marks(tk, r)  # an older one: the store's own history says which sessions there were
+    assert [x and x["reasons"] for x in (stale_now(tk, r) for r in ids)] == [[said[0]], [said[1]], None]
 
 
 def test_a_backtest_stored_before_the_mark_existed_is_judged_by_the_store_s_own_history(tmp_path, monkeypatch):

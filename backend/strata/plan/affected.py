@@ -32,6 +32,7 @@ import re
 import statistics
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -361,12 +362,12 @@ def _minute_days(store, symbol: str, year: int) -> dict[str, tuple[int, float]]:
     return _once(("minutes", str(store.root), symbol, year), files, work)
 
 
-def _periods(rec: dict) -> list[tuple[str, str, str | None]]:
-    """(first session, last session, the end the plan asks for) of each period a record covers: the plan's own and, in a study, those of
-    the groups that have one of their own (when every group has, only theirs are measured)."""
-    def one(a, b, asked) -> list[tuple[str, str, str | None]]:
-        end = asked.get("end") if isinstance(asked, dict) else None
-        return [(str(a or b)[:10], str(b)[:10], str(end)[:10] if end else None)] if b else []
+def _periods(rec: dict) -> list[tuple[str, str, str | None, str | None]]:
+    """(first session, last session, the end the plan asks for, the start it asks for) of each period a record covers: the plan's own and,
+    in a study, those of the groups that have one of their own (when every group has, only theirs are measured)."""
+    def one(a, b, asked) -> list[tuple[str, str, str | None, str | None]]:
+        end, start = ((str(asked[k])[:10] if isinstance(asked, dict) and asked.get(k) else None) for k in ("end", "start"))
+        return [(str(a or b)[:10], str(b)[:10], end, start if a else str(b)[:10])] if b else []  # a record that names no first session: nothing is said of earlier ones
     per, asked = rec.get("period") if isinstance(rec.get("period"), dict) else {}, _plan(rec).get("period")
     if rec.get("asset_class") == "future":
         return one(per.get("first"), per.get("last"), asked)
@@ -385,7 +386,7 @@ def _periods(rec: dict) -> list[tuple[str, str, str | None]]:
 def _covered(rec: dict) -> tuple[str, str] | None:
     """The first and the last session a record covers."""
     held = _periods(rec)
-    return (min(a for a, _, _ in held), max(b for _, b, _ in held)) if held else None
+    return (min(x[0] for x in held), max(x[1] for x in held)) if held else None
 
 
 def _minutes_covered(rec: dict, store) -> dict[str, tuple[int, float]] | None:
@@ -834,9 +835,13 @@ def engine_reasons(rec: dict, store=None) -> list[str]:
 # ----------------------------------------------------------------------------- data stored since
 def span(rec: dict) -> dict | None:
     """{"last": the last session the result covers, "open": the plan's period has no end, "end": the end it asks for, which may not
-    have come when it was calculated} or None when it cannot be read; of the period that reaches furthest, when it has several."""
-    held = max(_periods(rec), key=lambda x: (x[1], x[2] is None, x[2] or ""), default=None)
-    return None if held is None else {"last": held[1], "open": held[2] is None, "end": held[2]}
+    have come when it was calculated, "first": the first session it covers, "start": the start its plan asks for, which may lie before
+    what was stored} or None when it cannot be read; of the periods that reach furthest, when it has several."""
+    held = _periods(rec)
+    if not held:
+        return None
+    late, early = max(held, key=lambda x: (x[1], x[2] is None, x[2] or "")), min(held, key=lambda x: (x[0], x[3] is not None, x[3] or ""))
+    return {"last": late[1], "open": late[2] is None, "end": late[2], "first": early[0], "start": early[3]}
 
 
 _sessions_lock = threading.Lock()
@@ -861,7 +866,7 @@ def _stored_sessions(store, symbol: str, which: str) -> list[str]:
                 return []  # no end-of-day quotes stored now: nothing is known of data added since, never another source's sessions
         if not days:
             df = store.read_daily(symbol)
-            days = [d.isoformat() if isinstance(d, date) else str(d)[:10] for d in df["date"].to_list()]
+            days = [d.isoformat() if isinstance(d, date) else str(d)[:10] for d in df.filter(df["close"].is_not_null())["date"].to_list()]  # as a study takes them
     except Exception:  # noqa: BLE001  (a symbol no longer stored: nothing can be said about data added since)
         days = []
     with _sessions_lock:
@@ -887,7 +892,8 @@ def _source(rec: dict) -> str:
 # covers together with those its conditions look back to and its outcomes look ahead to. Read again, the same marks are worked out from the
 # store as it is now: a price corrected or filled inside the period changes the mark of its month, a session added after it changes none.
 # {"from", "to": the first and last session marked, "ahead": sessions after `to` it needs that were not stored yet (its outcomes look
-#  ahead to them, or its open positions were waiting for them),
+#  ahead to them, or its open positions were waiting for them), "behind": sessions before `from` it looks back to that were not stored,
+#  "before": sessions stored before its first one that it left out although its plan asks for no later start (`_before_then`),
 #  "parts": [{"what", "symbol", "dataset" (option and futures data), "marks": {year: twelve six-character marks, "000000" without data}}]}
 # A record without it (stored before) is judged only by what the store's own history of its files can decide: option prices by session,
 # and one-minute prices by whole years.
@@ -1037,10 +1043,12 @@ def period_data(rec: dict, store) -> dict | None:
     held = _covered(rec)
     if store is None or held is None or not rec.get("symbol"):
         return None
-    (first, last), symbol, ahead = held, str(rec["symbol"]), 0
+    (first, last), symbol, ahead, behind = held, str(rec["symbol"]), 0, 0
     volatility = store.symbol_meta(symbol).vol_index or "VIX" if rec.get("asset_class") != "future" else symbol
     for x in {symbol, volatility}:
         _stored_state(store, x, fresh=True)  # what was stored a moment ago counts: these marks are kept for good
+    with _sessions_lock:
+        _sessions.clear()
     if rec.get("asset_class") == "future":
         parts = [{"what": "futures", "symbol": k.symbol, "dataset": k.id} for f in _futures_facts(rec) or [] for k in _futures_keys(store, f)]
     else:
@@ -1050,7 +1058,7 @@ def period_data(rec: dict, store) -> dict | None:
         exits = [str(t.get("exit_date") or t.get("exit_time") or "")[:10] for t in _trades(rec)]
         last = max([last, *exits])  # a position opened inside the period can be closed after it
         i, j = sum(1 for d in days if d < first), sum(1 for d in days if d <= last)
-        first = days[max(0, i - back)] if i < len(days) else first
+        first, behind = days[max(0, i - back)] if i < len(days) else first, max(0, back - i) if days else 0
         if on and j:
             last, ahead = days[min(len(days), j + on) - 1], max(0, j + on - len(days))
         waiting = [str(l["expiration"])[:10] for t in rec.get("_unresolved") or [] for l in t.get("legs") or [] if l.get("expiration")]
@@ -1072,7 +1080,8 @@ def period_data(rec: dict, store) -> dict | None:
         if options is not None:
             parts.append({"what": "options", "symbol": symbol, "dataset": options.id})
     parts = [{**p, "marks": _marks(store, p, first, last)} for p in parts]
-    return {"from": first, "to": last, **({"ahead": ahead} if ahead else {}), "parts": parts}
+    return {"from": first, "to": last, **({"ahead": ahead} if ahead else {}), **({"behind": behind} if behind else {}),
+            "before": sessions_before(store, rec, span(rec)), "parts": parts}
 
 
 def _period_data_then(rec: dict, store) -> dict | None:
@@ -1134,12 +1143,15 @@ def _period_reasons(store, pd: dict, name: str) -> list[str]:
     return _once(("period", str(store.root), name), state, work)
 
 
-def _waited_for(store, pd: dict, kind: str | None) -> list[str]:
-    """The sessions stored since that a result needs beyond the last one marked."""
-    held = _daily_rows(store, pd["parts"][0]["symbol"]) if pd.get("ahead") else None
-    n = min(int(pd["ahead"]), sum(1 for d in held[0] if d > pd["to"])) if held else 0
-    who = "its open positions were waiting for" if kind == "backtest" else "its last days look ahead to"
-    return [f"{n:,} session{'s' if n != 1 else ''} that {who} {'were' if n != 1 else 'was'} stored since."] if n else []
+def _waited_for(store, pd: dict, kind: str | None, earlier: bool = True, later: bool = True) -> list[str]:
+    """The sessions stored since that a result needs before the first one marked (`earlier`) and after the last one (`later`)."""
+    ahead, behind = int(pd.get("ahead") or 0) if later else 0, int(pd.get("behind") or 0) if earlier else 0
+    held = _daily_rows(store, pd["parts"][0]["symbol"]) if ahead or behind else None
+    if not held:
+        return []
+    found = ((min(behind, sum(1 for d in held[0] if d < pd["from"])), "it looks back to"),
+             (min(ahead, sum(1 for d in held[0] if d > pd["to"])), "its open positions were waiting for" if kind == "backtest" else "its last days look ahead to"))
+    return [f"{n:,} session{'s' if n != 1 else ''} that {who} {'were' if n != 1 else 'was'} stored since." for n, who in found if n]
 
 
 def same_data(rec: dict, store) -> bool | None:
@@ -1249,18 +1261,45 @@ def _futures_now(store, series: list[dict] | None) -> dict | None:
     return got
 
 
-def sessions_after(store, rec: dict, sp: dict | None) -> int:
-    """How many sessions are stored now after the last one a result covers and not after the end its plan asks for."""
-    if store is None or sp is None or not rec.get("symbol"):
-        return 0
+def _sessions_now(store, rec: dict) -> list[str]:
+    """The sessions stored now that a result's period is cut to, in order."""
     if rec.get("asset_class") == "future":
         now = _futures_now(store, rec.get("futures") or _futures_facts(rec))
-        days = now["dates"] if now else []
-    elif sp.get("open") or (sp.get("end") or "") > sp["last"]:
-        days = _stored_sessions(store, str(rec["symbol"]), _source(rec))
-    else:
+        return now["dates"] if now else []
+    return _stored_sessions(store, str(rec["symbol"]), _source(rec))
+
+
+def sessions_after(store, rec: dict, sp: dict | None) -> int:
+    """How many sessions are stored now after the last one a result covers and not after the end its plan asks for."""
+    if store is None or sp is None or not rec.get("symbol") or not (sp.get("open") or (sp.get("end") or "") > sp["last"]):
         return 0
-    return sum(1 for d in days if d > sp["last"] and (sp.get("open") or d <= (sp.get("end") or "")))
+    days = _sessions_now(store, rec)
+    return (len(days) if sp.get("open") else bisect_right(days, sp["end"])) - bisect_right(days, sp["last"])
+
+
+def sessions_before(store, rec: dict, sp: dict | None) -> int:
+    """How many sessions are stored now before the first one a result covers and not before the start its plan asks for."""
+    if store is None or sp is None or not rec.get("symbol") or (sp.get("start") or "") >= sp["first"]:
+        return 0
+    days = _sessions_now(store, rec)
+    return bisect_left(days, sp["first"]) - bisect_left(days, sp.get("start") or "")
+
+
+def _before_then(rec: dict, store, marks: dict | None) -> int | None:
+    """`sessions_before` when the result was calculated. None was stored that it did not cover, but for the back months of a futures
+    contract and for days with daily bars and no minutes in a test on modeled prices; a new record keeps the number. Of an older one it is
+    known for a study and for end-of-day quotes, whose sessions are listed here as they are there, and for recorded option trades by the
+    store's own history; None when nobody can say."""
+    if "before" in (marks or {}):
+        return marks["before"]
+    if rec.get("asset_class") == "future" or store is None:
+        return None
+    source, sp = _source(rec), span(rec)
+    if source == "options" and sp is not None:
+        key = _option_dataset(rec, store)
+        then = store.manifest_at(key, str(rec["created"])) if key is not None and rec.get("created") else None
+        return None if then is None else sum(1 for rel in _manifest_files(str(then)) if (sp["start"] or "") <= rel[-18:-8] < sp["first"])
+    return 0 if source == "eod_options" or rec.get("kind") == "study" else None
 
 
 def data_reasons(store, f: dict) -> list[str]:
@@ -1270,16 +1309,20 @@ def data_reasons(store, f: dict) -> list[str]:
     if n:
         period = "Its period has no end date" if sp.get("open") else f"Its period runs to {sp['end']}"
         out.append(f"{period}, and {n:,} session{'s were' if n != 1 else ' was'} stored after its last one ({sp['last']}).")
+    early = max(0, sessions_before(store, f, sp) - f["before"]) if f.get("before") is not None else 0
+    if early:
+        period = f"Its period begins on {sp['start']}" if sp.get("start") else "Its period has no first date"
+        out.append(f"{period}, and {early:,} session{'s were' if early != 1 else ' was'} stored before its first one ({sp['first']}).")
     if f.get("period_data"):
         try:
-            out += (_period_reasons(store, f["period_data"], f["period_name"]) + ([] if n else _waited_for(store, f["period_data"], f.get("kind")))) if store is not None else []
+            out += (_period_reasons(store, f["period_data"], f["period_name"]) + _waited_for(store, f["period_data"], f.get("kind"), not early, not n)) if store is not None else []
         except Exception:  # noqa: BLE001  (data no longer stored, or a mark this code cannot read: nothing is said of it)
             pass
     elif f.get("asset_class") == "future" and not n and sp:
         now = _futures_now(store, f.get("futures"))
-        # a later trade date changes the fingerprint too: only without one is it the bars of the period that are not the same
+        # a later trade date changes the fingerprint too, and so does an earlier one: which of its dates changed cannot be said
         if now and not now["same"] and not any(d > sp["last"] for d in now["dates"]):
-            out.append("The bars it was calculated on, or what is set for the contract, were stored again since, and they are not the same.")
+            out.append("The bars of its series, or what is set for the contract, were stored again since it was calculated, and may not be the same.")
     return out
 
 
@@ -1342,10 +1385,14 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
             marks = _period_data_then(rec, store)
         except Exception:  # noqa: BLE001  (a history that cannot be read decides nothing)
             marks = None
+    try:
+        before = _before_then(rec, store, marks)
+    except Exception:  # noqa: BLE001
+        before = None
     return {"engine": rec.get("engine_version") or None, "current": current(), "corrections": said, "engine_reasons": [x for _, x in said], "span": span(rec),
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
-            "futures": _futures_facts(rec), "folder": folder, "period_data": marks,
+            "futures": _futures_facts(rec), "folder": folder, "period_data": marks, "before": before,
             "period_name": _name_of(marks),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
