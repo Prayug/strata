@@ -171,8 +171,8 @@ function Days({ r, outs }: { r: FResult; outs: Outcome[] }) {
   const cols: Col<StudyRow>[] = [
     { key: "date", label: "Date", width: "118px", sort: { key: "date", first: "down" }, cell: (x) => <>{weekday(x.date)} {fmtDate(x.date)}</> },
     ...(sides.length > 1 ? [{ key: "side", label: m === "level_break" ? "End" : "Side", width: "44px", cell: (x: StudyRow) => x.raw.side } as Col<StudyRow>] : []),
-    { key: "out", label: m === "sessions" ? "Session" : m === "time_to_move" ? "Move" : list.length ? "Came out" : "From", width: "minmax(0, 1fr)", cell: (x) => m === "time_to_move" ? <span className={x.raw.reached ? undefined : "quiet"}>{pts(x.raw.move)} points{x.raw.reached ? "" : ", not reached"}</span> : <span className={word(x)?.tone === "hit" ? "up" : word(x)?.tone === "miss" ? "down" : "quiet"}>{word(x)?.one ?? (x.raw.entry_clock ?? x.raw.start ?? hm(x.raw.time))}</span> },
-    ...(val ? [{ key: "value", label: val.label, width: "74px", right: true, sort: { key: "value", first: "down" }, cell: (x: StudyRow) => (minutes ? (x.value === null ? "" : mins(x.value)) : exact(x.value, /change|end/.test(val.key))) } as Col<StudyRow>] : []),
+    { key: "out", label: m === "sessions" ? "Session" : m === "time_to_move" ? "Move" : list.length ? "Came out" : "From", width: "minmax(0, 1fr)", cell: (x) => m === "time_to_move" ? <span className={x.raw.reached ? undefined : "quiet"}>{pts(x.raw.move)} points{x.raw.reached ? "" : ", not reached"}</span> : <span className={word(x)?.tone === "hit" ? "up" : word(x)?.tone === "miss" ? "down" : "quiet"}>{word(x)?.one.replace(/ morning$/, " a.m.").replace(/ afternoon$/, " p.m.") ?? (x.raw.entry_clock ?? x.raw.start ?? hm(x.raw.time))}</span> },
+    ...(val ? [{ key: "value", label: val.label, width: m === "sessions" ? "62px" : "74px", right: true, sort: { key: "value", first: "down" }, cell: (x: StudyRow) => (minutes ? (x.value === null ? "" : mins(x.value)) : exact(x.value, /change|end/.test(val.key))) } as Col<StudyRow>] : []),
   ];
   const go = (i: number) => rows[i] && later({ day: rows[i].id });
   return (

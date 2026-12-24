@@ -59,6 +59,8 @@
   .lab-row .made { text-align: left; }
   .lab-h { display: block; font-size: 12px; color: var(--faint); }
   .spans .odds-row { grid-template-columns: minmax(0, 1fr) 84px 88px; }
+  .spans .odds-row .plot { grid-column: 1 / -1; grid-row: 2; height: 26px; }
+  .spans .odds-row .dot { top: 8px; } .spans .odds-row .range { top: 12px; }
 }
 /* inside the parts of an idea's page, which still use the older pages' text styles */
 .v12 .dv-small { font-size: 13px; line-height: 1.6; color: var(--mute); margin-top: 8px; }

@@ -58,6 +58,7 @@
 .key span[data-role="base"] i { background: #8f98a8; }
 
 /* shares on one scale */
+.odds { container-type: inline-size; }
 .odds-row { display: grid; grid-template-columns: minmax(120px, 186px) minmax(120px, 1fr) 52px 92px; align-items: center; column-gap: 14px; min-height: 40px; }
 .odds-row + .odds-row:not(.axis) { border-top: 1px solid var(--rule); }
 .odds-row .lab { font-size: 13.5px; line-height: 1.35; color: var(--paper-2); }
@@ -200,9 +201,14 @@
 }
 @media (max-width: 560px) {
   .pg.res { padding: 18px 16px 40px; }
-  .odds-row { grid-template-columns: minmax(0, 1fr) 52px 88px; }
-  .odds-row .plot { grid-column: 1 / -1; grid-row: 2; height: 26px; }
-  .odds-row .dot { top: 8px; } .odds-row .range { top: 12px; }
+}
+/* in a column too narrow for four cells side by side the picture stands under its words */
+@container (max-width: 430px) {
+  .odds .odds-row { grid-template-columns: minmax(0, 1fr) 52px max-content; padding-top: 7px; }
+  .odds .odds-row .plot { grid-column: 1 / -1; grid-row: 2; height: 26px; }
+  .odds .odds-row.axis { padding-top: 0; }
+  .odds .odds-row.axis .plot { height: 16px; }
+  .odds .odds-row .dot { top: 8px; } .odds .odds-row .range { top: 12px; }
 }
 
 /* a worked-out share through every row; how days came out; sizes from zero */
