@@ -1005,13 +1005,13 @@ def ai_session_create(title: str = Body("New research", embed=True)):
 
 @app.get("/api/ai/sessions/{sid}")
 def ai_session_get(sid: str):
-    from strata.plan.library import notebook_stale
+    from strata.plan.library import runs_stale
 
     def shown():
         out = _agent().payload(sid)
         for m in out["messages"]:  # an answer says itself what stands against the run it shows, as the run's own page and the Library do
             rid = m["content"].get("run_id") if isinstance(m.get("content"), dict) else None
-            if rid and (stale := notebook_stale([f'"run_id": "{rid}"'])):
+            if rid and (stale := runs_stale([str(rid)])):
                 m["stale"] = stale
         return out
     return _ai(shown)

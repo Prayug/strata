@@ -102,9 +102,17 @@ def test_an_older_notebook_carries_what_stands_against_its_runs(monkeypatch):
     from strata.plan import library as L
     known = {"aaa": None, "bbb": {"level": "older", "reasons": ["x"]}, "ccc": {"level": "affected", "reasons": ["y"]}}
     monkeypatch.setattr(L, "_run_stale", lambda rid, engine=None: known.get(rid))
-    assert L.notebook_stale(['{"run_id": "aaa"}', None, '{"text": "no run"}']) is None
-    assert L.notebook_stale(['{"run_id": "bbb", "answer": {"viz": {"run_id":"ccc"}}}']) == known["ccc"]
-    assert L.notebook_stale(['{"run_id": "bbb"}', '{"run_id": "gone"}']) == known["bbb"]
+    assert L.runs_stale(["aaa", "gone"]) is None and L.runs_stale(["bbb", "ccc"]) == known["ccc"] and L.runs_stale(["bbb", "gone"]) == known["bbb"]
+    import sqlite3
+    con = sqlite3.connect(":memory:")
+    con.row_factory = sqlite3.Row
+    con.execute("CREATE TABLE messages (session_id TEXT, content TEXT)")
+    say = lambda text: con.execute("INSERT INTO messages VALUES ('s1', ?)", (text,))  # noqa: E731
+    say('{"run_id": "bbb", "answer": {"viz": {"run_id":"ccc"}}}'), say('{"text": "no run"}'), say(None)
+    assert L._runs_of_notebook(con, {"id": "s1", "n": 3, "updated_at": "a"}) == ["bbb", "ccc"]
+    say('{"run_id": "aaa"}')
+    assert L._runs_of_notebook(con, {"id": "s1", "n": 3, "updated_at": "a"}) == ["bbb", "ccc"]      # nothing new was said: not read again
+    assert L._runs_of_notebook(con, {"id": "s1", "n": 4, "updated_at": "b"}) == ["bbb", "ccc", "aaa"]
 
 
 def test_a_comparison_with_an_id_that_is_not_stored_says_so(tmp_settings, monkeypatch):  # noqa: F811

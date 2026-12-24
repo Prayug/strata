@@ -394,7 +394,7 @@ def _db_entries() -> list[dict]:
         return []
     out: list[dict] = []
     try:
-        rows = con.execute("SELECT s.id, s.title, s.state, s.created_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n "
+        rows = con.execute("SELECT s.id, s.title, s.state, s.created_at, s.updated_at, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS n "
                            "FROM sessions s ORDER BY s.created_at DESC LIMIT 2000").fetchall()
         for r in rows:
             try:
@@ -405,7 +405,7 @@ def _db_entries() -> list[dict]:
             if not claude and not r["n"]:
                 continue
             sid = str(r["id"])
-            stale = None if claude else notebook_stale(m["content"] for m in con.execute("SELECT content FROM messages WHERE session_id = ? AND content LIKE '%\"run_id\"%'", (r["id"],)))
+            stale = None if claude else runs_stale(_runs_of_notebook(con, r))
             out.append({**({"stale": stale} if stale else {}), "ref": f"{'conversation' if claude else 'notebook'}:{sid}", "kind": "conversation" if claude else "notebook",
                         "title": _whole(r["title"]), "headline": "", "symbol": None, "status": None, "created": r["created_at"] or "",
                         "source": "claude_code" if claude else "older_notebook", "source_label": ASKED_FROM_WEBSITE if claude else SOURCE_LABELS["older_notebook"],
@@ -432,11 +432,21 @@ def _db_entries() -> list[dict]:
 _RUN_NAMED = re.compile(r'"run_id": ?"([0-9A-Za-z_-]+)"')
 
 
-def notebook_stale(contents) -> dict | None:
+_runs_named: dict = {}  # older notebook -> ((messages, last change), the runs its answers name): its messages are long and are read again only when there are new ones
+
+
+def _runs_of_notebook(con: sqlite3.Connection, r) -> list[str]:
+    sig, hit = (r["n"], r["updated_at"]), _runs_named.get(str(r["id"]))
+    if hit is None or hit[0] != sig:
+        said = con.execute("SELECT content FROM messages WHERE session_id = ? AND content LIKE '%\"run_id\"%'", (r["id"],))
+        hit = _runs_named[str(r["id"])] = (sig, list(dict.fromkeys(rid for m in said for rid in _RUN_NAMED.findall(m["content"] or ""))))
+    return hit[1]
+
+
+def runs_stale(runs: list[str]) -> dict | None:
     """`stale` of an older notebook: the strongest of what stands against the runs its answers show. V14: a notebook was listed "Up to date" beside its own run, which was
     listed with a mistake corrected since."""
     from strata.plan import affected as AF
-    runs = dict.fromkeys(rid for c in contents for rid in _RUN_NAMED.findall(c or ""))
     said = [s for s in (_run_stale(rid) for rid in runs) if s]
     level = AF.strongest([s["level"] for s in said])
     return next((s for s in said if s["level"] == level), None)
