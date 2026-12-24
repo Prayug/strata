@@ -28,7 +28,7 @@ export function usageLine(u: Usage | null | undefined, asOf?: string | null): st
   if (u.status === "rejected" && !said.length) said.push(past ? "the plan's usage limit had been reached" : "The plan's usage limit has been reached");
   if (u.extra_usage) said.push(past ? "usage beyond the plan was being used" : "Usage beyond the plan is being used");
   if (!said.length) return null;
-  return past ? `When this was answered (${clock(asOf, true)}): ${said.join(". ")}.` : `${said.join(". ")}.`;
+  return past ? `When this was answered (${clock(asOf, true)}): ${said.join("; ")}.` : `${said.join(". ")}.`;
 }
 
 /** "Opus 5.6" for "claude-opus-5-6"; any other name as it was given. */

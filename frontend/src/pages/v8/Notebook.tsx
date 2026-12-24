@@ -74,7 +74,7 @@ function readBy(a: AiMessage[]): string | null {
   const c = [...a].reverse().map((m) => m.content).find((x) => x && (x.interpreter || (x.engine === "tools" && x.model)));
   if (!c) return null;
   const raw = String(c.interpreter || c.model);
-  if (raw === "built-in rules") return "Read by Strata's own reader, not by an assistant.";
+  if (/^(built-in|offline|rules)/.test(raw)) return "Read by Strata's own reader, not by an assistant.";
   const [, kind, model, why] = /^(\w+):(.+?)(?: \((.*)\))?$/.exec(raw) ?? [];
   const who = kind === "ollama" ? `${model}, a model on this Mac` : BILLS[kind] ? `${model} through your own key, which ${BILLS[kind]} bills` : model ?? raw;
   return `Read by ${who}.${why && /could not place/.test(why) ? " Strata's own reader could not place all of it." : ""}`;
