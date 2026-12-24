@@ -192,6 +192,8 @@ TURNED += [("LOSS", t) for t in ("The puts did better than the calls, but both l
                                  "At its best the account was $22,273 above its start.", "The average trade made somewhere between $8.52 and $50.44; zero is outside that range.", "Gains came quickly in 2025 ($14,088.80).", "346 of 474 trades ended above zero.")]
 RIGHT += [("LOSS", t) for t in ("The average trade lost somewhere between $8.52 and $50.44; zero is outside that range.", "At its deepest the account was $22,273 below its earlier peak.", "SPY itself went up 51.1% over the same stretch, so the market was no obstacle for the calls.",
                                 "The market rose during 247 of the 474 holding periods, a little over half.")]
+RIGHT += [("LOSS", "128 of the 474 trades finished with a gain."), ("BREAK", "Two out of three breaks kept running (76 of 116)."), ("LOSS", "Most of the damage was done in 2025 ($14,088.80)."), ("GAIN", "Most of them (67.1%) lost.")]
+TURNED += [("LOSS", "128 of the 474 trades finished with a loss."), ("BREAK", "The range held on 89.2% of the 130 side-days."), ("SHARE", "Most of them (48.6%) closed higher."), ("DAYS", "The other days were better: SPY rose on most of them (48.6%).")]
 TURNED += [("TARGETS", t) for t in ("The target comes first most of the time.", "Going long was stopped out in 30.0% of the decided cases.", "The target was struck 77 times.")]
 
 
@@ -237,6 +239,14 @@ def test_costs_and_a_drawdown_are_found_only_as_what_they_are():
         assert said(text, "LOSS") == "not checked", (text, F.figures_check(text, pool(LOSS)))
     for text in ("Costs were $4,776.92.", "Slippage was $4,122.42.", "Commissions took $654.50.", "The maximum drawdown was $22,273.04.", "The drawdown was 22.3%.", "The win rate was 27.0%.", "It paid $654.50 in commissions.", "Before costs of $4,776.92 it lost $9,198.", "Even with no costs it lost $9,198."):
         assert said(text, "LOSS") == "found", (text, F.figures_check(text, pool(LOSS)))
+
+
+def test_what_one_year_made_is_not_found_when_it_is_said_of_the_other():
+    """2025 lost $14,088.80 (23.4% of its trades won), 2026 made $113.88 (30.9%)."""
+    for text in ("In 2025 it lost $14,088.80 and in 2026 it made $113.88.", "2025: -$14,088.80, 2026: +$113.88.", "It won 23.4% of its trades in 2025 and 30.9% in 2026.", "| Year | Net |\n|---|---|\n| 2025 | -$14,088.80 |\n| 2026 | $113.88 |", "From 2025 to 2026 it lost $13,974.92.", "Since January 2025 it lost $13,974.92."):
+        assert said(text, "LOSS") == "found", (text, F.figures_check(text, pool(LOSS)))
+    for text in ("In 2026 it lost $14,088.80 and in 2025 it made $113.88.", "It won 23.4% of its trades in 2026 and 30.9% in 2025.", "2026 rescued it: +$113.88 after -$14,088.80 in 2026.", "In 2025 it lost $13,974.92.", "In 2026 it won 27.0% of its trades."):
+        assert said(text, "LOSS") == "not checked", (text, F.figures_check(text, pool(LOSS)))
 
 
 def test_almost_a_written_share_is_close_to_it_and_almost_half_a_little_wider():
