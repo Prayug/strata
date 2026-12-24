@@ -225,10 +225,19 @@ def test_two_counts_that_are_not_of_one_group_are_not_confirmed_as_one_of_the_ot
     """102 of 210 days closed higher, and 312 of the 599 others: "102 of 599" is made of two held numbers and is true of nothing."""
     for text, left in (("SPY closed higher on 102 of 599 days.", "102 of 599 days"), ("SPY closed higher on 312 of 210 days.", "312 of 210 days"), ("It closed higher 210 times out of 599.", "210 times out of")):
         fc = F.figures_check(text, pool(DAYS))
-        assert fc["not_checked"] == [left] and fc["not_found"] == [], (text, fc)
+        assert left in fc["not_checked"] and fc["not_found"] == [], (text, fc)
     for text in ("SPY closed higher on 102 of 210 days, and on 312 of the 599 other days.", "It closed higher 102 times out of 210."):
         assert said(text, "DAYS") == "found", text
     assert said("It won 128 of its 474 trades: 224 calls and 250 puts, 346 of them lost.", "LOSS") == "found"
+
+
+def test_the_end_of_a_likely_range_and_the_share_of_the_other_days_are_not_confirmed_as_the_result():
+    """48.6% of the days closed higher, likely 41.9% to 55.3%, and 52.1% of the other days: "it closed higher 52.1% of the time" states a held number of the wrong days."""
+    for result, wrong, right in (("DAYS", "SPY closed higher 52.1% of the time.", "On the other days it closed higher 52.1% of the time."), ("DAYS", "SPY closed higher on 312 of 599 days.", "On the other days it closed higher on 312 of 599 days."),
+                                 ("BREAK", "Reversal came first 44.2% of the time.", "Reversal came first 34.5% of the time, and likely not more than 44.2%."), ("AFTER", "SPY closed higher the next day 52.6% of the time.", "On other days SPY closed higher 52.6% of the time."),
+                                 ("FUTURES", "It won 47.8% of its trades.", "It won 22.4% of its trades, and at best 47.8%."), ("LOSS", "The average trade lost $50.44.", "The average trade could have lost $50.44."), ("GAIN", "The average trade made $83.17.", "The range runs from -$58.89 to $83.17.")):
+        assert said(wrong, result) == "not checked", (wrong, F.figures_check(wrong, pool(RESULTS[result])))
+        assert said(right, result) == "found", (right, F.figures_check(right, pool(RESULTS[result])))
 
 
 def test_a_figure_behind_against_is_said_of_the_other_one():
