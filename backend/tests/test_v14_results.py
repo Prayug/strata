@@ -2135,6 +2135,15 @@ def test_the_trades_of_a_backtest_are_a_table_whose_columns_add_up(tmp_path, mon
     for x in rows:
         assert float(x["before costs ($)"]) - float(x["commissions ($)"]) - float(x["slippage ($)"]) == pytest.approx(float(x["after costs ($)"]))
     assert sum(float(x["after costs ($)"]) for x in rows) == pytest.approx(out["figures"]["net_pnl"])
+    # the trades a page shows under its filters, and the file's name says how many of all they are
+    r = web.get(f"/api/lib/results/{rid}/trades.csv?only=1,4-5")
+    assert read_table(r) == (head, [rows[0], rows[3], rows[4]]) and f'filename="strata-{rid}-trades-3-of-6.csv"' in r.headers["content-disposition"]
+    whole = web.get(f"/api/lib/results/{rid}/trades.csv?only=1-6")
+    assert read_table(whole)[1] == rows and f'filename="strata-{rid}-trades.csv"' in whole.headers["content-disposition"]
+    for wrong, said in (("1,99", "There is no trade '99' in this result, so no file was made."), ("7-9", "There is no trade '7-9' in this result, so no file was made."),
+                        ("=1+1", "There is no trade '=1+1' in this result, so no file was made."), ("", "No trade was chosen, so no file was made."), (" , ", "No trade was chosen, so no file was made.")):
+        bad = web.get(f"/api/lib/results/{rid}/trades.csv", params={"only": wrong})
+        assert bad.status_code == 422 and bad.json()["detail"] == said, wrong
 
 
 def test_the_table_says_what_the_price_of_several_legs_is(tmp_path, monkeypatch):
@@ -2175,6 +2184,9 @@ def test_the_sessions_of_a_study_are_a_table_of_what_the_page_lists(kit):
     assert [x["session"] for x in tue] == tuesdays
     _, both = read_table(web.get(f"{at_}.csv", params={"group": "=the other days", "outcome": "miss"}))
     assert [x["session"] for x in both] == [str(d) for i, d in enumerate(DAYS[:50]) if d.weekday() != 1 and i % 3 == 0]
+    few = web.get(f"{at_}.csv", params={"outcome": "miss", "only": "2024-01-02,2024-01-05"})
+    assert [x["session"] for x in read_table(few)[1]] == ["2024-01-02", "2024-01-05"] and f'filename="strata-{rid}-sessions-no-2-of-17.csv"' in few.headers["content-disposition"]
+    assert web.get(f"{at_}.csv", params={"outcome": "hit", "only": "2024-01-02"}).json()["detail"] == "There is no day '2024-01-02' in this result, so no file was made."
     bad = web.get(f"{at_}.csv", params={"group": "Mondays"})
     assert bad.status_code == 422 and "Tuesdays" in bad.json()["detail"] and "=the other days" in bad.json()["detail"]
 
@@ -2288,6 +2300,8 @@ def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, mo
     assert [float(one[h]) for h in head[7:14]] == [21126.25, 21106, -20.25, -395, 4.5, 10, -409.5] and one["closed by"] == "the stop" and one["stop and target in one bar"] == "no"
     page = FW.result_page(bt)["trades"]
     assert [float(r["after costs ($)"]) for r in rows] == [t["pnl"] for t in page] and len(rows) == 6
+    some = web.get(f"/api/lib/results/{bt}/trades.csv?only=2,6")
+    assert read_table(some)[1] == [rows[1], rows[5]] and f'filename="strata-{bt}-trades-2-of-6.csv"' in some.headers["content-disposition"]
     st = tk.call("run_study", {"plan": ST})["result_id"]
     head, rows = read_table(web.get(f"/api/lib/results/{st}/sessions.csv"))
     assert head == ["time (New York)", "trade date", "side", "entry (points)", "target price (points)", "stop price (points)", "target points", "stop points", "outcome", "minutes", "prices", "result id"]
@@ -2295,6 +2309,9 @@ def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, mo
     _, target = read_table(web.get(f"/api/lib/results/{st}/sessions.csv?outcome=target"))
     assert 0 < len(target) < 120 and {r["outcome"] for r in target} == {"target"} and len(target) == [r["outcome"] for r in rows].count("target")
     assert web.get(f"/api/lib/results/{st}/sessions.csv?outcome=hit").status_code == 422
+    some = web.get(f"/api/lib/results/{st}/sessions.csv?only=2,118-120")
+    assert read_table(some)[1] == [rows[1], *rows[117:]] and f'filename="strata-{st}-sessions-4-of-120.csv"' in some.headers["content-disposition"]
+    assert web.get(f"/api/lib/results/{st}/sessions.csv?only=121").json()["detail"] == "There is no row '121' in this result, so no file was made."
     about = web.get(f"/api/lib/results/{st}/about.txt").content.decode("utf-8-sig")
     rec = tk.results.load(st)
     assert f"Stored data: {rec['data_fingerprint']}" in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]

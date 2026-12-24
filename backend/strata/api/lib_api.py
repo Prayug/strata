@@ -142,20 +142,22 @@ def lib_trades(rid: str):
 
 
 @router.get("/api/lib/results/{rid}/trades.csv")
-def lib_trades_table(rid: str):
+def lib_trades_table(rid: str, only: Optional[str] = None):
+    """The trades the page lists. `only` holds the numbers of those it shows under its filters ("3,7-12"); without it, all of them."""
     rec = _future(rid)
-    return _file(lambda: csvout.trades(rid) if rec is None else csvout.futures_trades(rid, rec))
+    return _file(lambda: csvout.trades(rid, only) if rec is None else csvout.futures_trades(rid, rec, only))
 
 
 @router.get("/api/lib/results/{rid}/sessions.csv")
-def lib_sessions_table(rid: str, measure: int = 0, outcome: str = "all", group: Optional[str] = None):
-    """The sessions the page lists: those of one measure, of one outcome (hit, miss, unknown) and of one group (its label)."""
+def lib_sessions_table(rid: str, measure: int = 0, outcome: str = "all", group: Optional[str] = None, only: Optional[str] = None):
+    """The sessions the page lists: those of one measure, of one outcome (hit, miss, unknown), of one group (its label) and of the days in `only`
+    (of a futures study: the places of its rows, from 1)."""
     rec = _future(rid)
     if rec is None:
-        return _file(lambda: csvout.sessions(rid, measure, outcome, group))
+        return _file(lambda: csvout.sessions(rid, measure, outcome, group, only))
     if measure or group is not None:
         raise HTTPException(422, "A futures study has one measure and no groups: only `outcome` chooses among its rows.")
-    return _file(lambda: csvout.futures_rows(rid, rec, outcome))
+    return _file(lambda: csvout.futures_rows(rid, rec, outcome, only))
 
 
 @router.get("/api/lib/results/{rid}/about.txt")

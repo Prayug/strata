@@ -14,6 +14,7 @@ import csv
 import io
 import json
 import math
+import re
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
@@ -99,8 +100,28 @@ def _yes(v: Any) -> str:
     return "yes" if v else "no"
 
 
-def trades(rid: str) -> Response:
-    """Every trade of a backtest, as its page lists them. In each row before costs - commissions - slippage = after costs."""
+def _chosen(rows: list[dict], key: str, only: str | None, what: str) -> tuple[list[dict], str]:
+    """The rows a page shows of its list, and what the file's name says about it ("-346-of-474"): the rows whose `key` is in `only`, such as
+    "3,7-12" for numbers or "2025-04-09,2025-04-10" for days. None is the whole list. One that is not in the list is refused by name: a file with
+    fewer rows than were asked for would pass for the whole choice."""
+    from strata.plan import library as L
+    if only is None:
+        return rows, ""
+    have, keep = {str(r[key]) for r in rows}, set()
+    for part in filter(None, (x.strip() for x in only.split(","))):
+        run = re.fullmatch(r"(\d{1,7})-(\d{1,7})", part)
+        some = {k for k in have if k.isdigit() and int(run[1]) <= int(k) <= int(run[2])} if run else {part} & have
+        if not some:
+            raise L.LibraryError("invalid", f"There is no {what} {part[:40]!r} in this result, so no file was made.")
+        keep |= some
+    if not keep:
+        raise L.LibraryError("invalid", f"No {what} was chosen, so no file was made.")
+    out = [r for r in rows if str(r[key]) in keep]
+    return out, f"-{len(out)}-of-{len(rows)}" if len(out) < len(rows) else ""
+
+
+def trades(rid: str, only: str | None = None) -> Response:
+    """The trades of a backtest, as its page lists them, all of them or those of `only`. In each row before costs - commissions - slippage = after costs."""
     from strata.plan import insight as I
     from strata.plan import library as L
     shown, rec = L.trade_rows(rid)["rows"], L.record(rid)  # the first refuses a study and a withheld result
@@ -115,7 +136,8 @@ def trades(rid: str) -> Response:
              "commissions": float(t.get("commissions") or 0), "slippage": I.trade_slippage(t), "after costs": r["pnl"], "buying power used": t.get("max_risk"),
              "best while open": t.get("mfe"), "worst while open": t.get("mae"), f"{sym} at entry": t.get("entry_spot"), f"{sym} at exit": t.get("exit_spot"),
              "how it closed": r["exit_words"], "age of the exit price": r["exit_price_age_seconds"], **ends} for t, r in zip(I._trades(rec), shown)]
-    return download(table(columns, rows), f"strata-{rid}-trades.csv")
+    rows, part = _chosen(rows, "trade", only, "trade")
+    return download(table(columns, rows), f"strata-{rid}-trades{part}.csv")
 
 
 OUTCOMES = {"hit": "yes", "miss": "no", "unknown": "not known"}
@@ -147,8 +169,8 @@ def _list_columns(rec: dict, measure: int, raw: dict, symbol: str) -> tuple[dict
     return ({n: _unit(*RS.measure_unit(schema.Statistics(value=c.value), rec.get("plan")), symbol) for n, c in zip(names, m.columns)}, lambda values: dict(zip(names, values)))
 
 
-def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None = None) -> Response:
-    """The sessions behind one measure of a study, as its page lists them, all of them or those of one outcome and one group."""
+def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None = None, only: str | None = None) -> Response:
+    """The sessions behind one measure of a study, as its page lists them, all of them or those of one outcome, of one group and of `only` some days."""
     from strata.plan import insight as I
     from strata.plan import library as L
     outcome = (outcome or "all").strip().lower()
@@ -171,6 +193,8 @@ def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None
         if group not in labels:
             raise L.LibraryError("invalid", f"This study has no group {group[:60]!r}. Its groups are: {'; '.join(labels)}." if labels else "This study has no groups.")
         rows, name = [r for r in rows if group in r["groups"]], f"{name}-group-{labels.index(group) + 1}"
+    rows, part = _chosen(rows, "session", only, "day")
+    name += part
     last, ends = _ends(rid, _made_up(sym))
     columns = {"session": "", **columns, **({"group": ""} if labels else {}), **last}
     return download(table(columns, ({**r, "group": "; ".join(r["groups"]), **ends} for r in rows)), f"{name}.csv")
@@ -242,8 +266,8 @@ def _futures_record(rec: dict, kind: str) -> None:
         raise L.LibraryError("invalid", "This is a study: it has sessions, not trades." if kind == "backtest" else "This is a backtest: it has trades, not sessions.")
 
 
-def futures_trades(rid: str, rec: dict) -> Response:
-    """Every trade of a futures backtest, as its page lists them. In each row before costs - commission - slippage = after costs."""
+def futures_trades(rid: str, rec: dict, only: str | None = None) -> Response:
+    """The trades of a futures backtest, as its page lists them, all of them or those of `only`. In each row before costs - commission - slippage = after costs."""
     from strata.futures import web as FW
     from strata.futures.tools import EXIT_WORDS
     _futures_record(rec, "backtest")
@@ -257,11 +281,13 @@ def futures_trades(rid: str, rec: dict) -> Response:
              "trade": t["id"], "entry": t.get("entry_time"), "exit": t.get("exit_time"), "result": t.get("points"), "after costs": t["pnl"], "best while open": t.get("mfe"),
              "worst while open": t.get("mae"), "closed by": EXIT_WORDS.get(t.get("exit_reason"), str(t.get("exit_reason") or "not recorded").replace("_", " ")),
              "stop and target in one bar": _yes(t.get("ambiguous")), wiped: _yes(t.get("after_wiped_out")), **ends} for t in shown]
-    return download(table(columns, rows), f"strata-{rid}-trades.csv")
+    rows, part = _chosen(rows, "trade", only, "trade")
+    return download(table(columns, rows), f"strata-{rid}-trades{part}.csv")
 
 
-def futures_rows(rid: str, rec: dict, outcome: str = "all") -> Response:
-    """The rows behind a futures study, as its page lists them, all of them or those of one outcome."""
+def futures_rows(rid: str, rec: dict, outcome: str = "all", only: str | None = None) -> Response:
+    """The rows behind a futures study, as its page lists them, all of them, those of one outcome or those of `only`: their places in the stored
+    list, from 1 (a day can have several rows)."""
     from strata.plan import library as L
     _futures_record(rec, "study")
     rows = rec.get("_rows") or []
@@ -270,6 +296,8 @@ def futures_rows(rid: str, rec: dict, outcome: str = "all") -> Response:
         if outcome not in known:
             raise L.LibraryError("invalid", f"The rows of this study have the outcomes: {', '.join(known)}." if known else "The rows of this study have no outcome to choose by.")
         rows = [r for r in rows if r.get("outcome") == outcome]
+    numbered, part = _chosen([{"place": i, "row": r} for i, r in enumerate(rows, 1)], "place", only, "row")
+    rows = [x["row"] for x in numbered]
     move = ((rec.get("plan") or {}).get("measure") or {}).get("move")
     units = {**FUTURES_UNITS, "threshold": "%" if isinstance(move, dict) and move.get("percent") is not None else "points"}
     keys = list(dict.fromkeys(k for r in rows for k in r))
@@ -277,4 +305,4 @@ def futures_rows(rid: str, rec: dict, outcome: str = "all") -> Response:
     last, ends = _ends(rid, bool((rec.get("series") or {}).get("synthetic")))
     columns = {**{names[k]: NEW_YORK if k.endswith("_time") else units.get(k, "") for k in keys}, **last}
     return download(table(columns, ({**{names[k]: _yes(v) if isinstance(v, bool) else v for k, v in r.items()}, **ends} for r in rows)),
-                    f"strata-{rid}-sessions{'' if outcome == 'all' else '-' + outcome.replace('_', '-')}.csv")
+                    f"strata-{rid}-sessions{'' if outcome == 'all' else '-' + outcome.replace('_', '-')}{part}.csv")
