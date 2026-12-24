@@ -1,0 +1,40 @@
+/* The library: one search, one row of filters that stays in sight, and lines that read like an index. */
+.lib { max-width: 1060px; }
+.lib a { text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.lib .pg-sub a, .lib-none a { color: var(--paper-2); }
+.lib-bar { position: sticky; top: 0; z-index: 3; margin: 14px 0 0; padding: 10px 0 10px; background: var(--ink-0); border-bottom: 1px solid var(--rule-2); }
+.lib-find { width: 100%; box-sizing: border-box; height: 38px; padding: 0 13px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); color: var(--paper); font: inherit; font-size: 15px; outline: none; }
+.lib-find:focus { border-color: var(--amber); }
+.lib-find::placeholder { color: var(--faint); }
+.lib-by { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0 0; font-size: 12.5px; }
+.lib-by select { height: 28px; box-sizing: border-box; max-width: 210px; border: 1px solid var(--rule-2); border-radius: 4px; background-color: var(--ink-0); color: var(--paper-2); font: inherit; font-size: 12.5px; padding: 0 8px; }
+.lib-by select:focus-visible { border-color: var(--amber); outline: none; }
+.lib-do { display: inline-flex; align-items: center; gap: 14px; min-height: 28px; margin-left: auto; color: var(--mute); }
+.lib-list[aria-busy] { opacity: 0.6; }
+.lib-list section { content-visibility: auto; contain-intrinsic-size: auto 180px; }
+.lib-h { display: flex; align-items: baseline; gap: 6px 14px; padding: 22px 0 7px 30px; border-bottom: 1px solid var(--rule); font-size: 12.5px; color: var(--mute); }
+.lib-h a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--paper-2); text-decoration: none; }
+.lib-h a:hover { color: var(--paper); text-decoration: underline; }
+.lib-h span { flex: none; }
+.lib-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) 108px 92px; column-gap: 14px; align-items: start; padding: 9px 0 10px; border-bottom: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); }
+.lib-row:hover { background: color-mix(in srgb, var(--ink-1) 70%, transparent); }
+.lib-row input { width: 14px; height: 14px; margin: 3px 0 0 2px; accent-color: var(--amber); }
+.lib-what { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: 2px; }
+.lib-what:focus-visible { outline: 1px solid var(--amber); outline-offset: 5px; }
+.lib-what b { font-size: 14.5px; font-weight: 400; line-height: 1.4; color: var(--paper); }
+.lib-what:hover b { text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.lib-what em { margin-left: 9px; font-style: normal; font-size: 12.5px; color: var(--mute); }
+.lib-line { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.5; color: var(--mute); font-variant-numeric: tabular-nums; }
+.lib-mark { display: block; margin-top: 2px; font-size: 12.5px; color: var(--amber-2); }
+.lib-mark[data-level="older"] { color: var(--mute); }
+.lib-kind { padding-top: 2px; font-size: 12.5px; color: var(--paper-2); }
+.lib-kind small { display: block; font-size: 12px; line-height: 1.4; color: var(--faint); }
+.lib-row time { padding-top: 2px; font-size: 12.5px; text-align: right; color: var(--mute); font-variant-numeric: tabular-nums; }
+.lib-row[data-fresh] time { color: var(--amber-2); }
+.lib-none { margin: 22px 0 0; font-size: 14px; line-height: 1.55; color: var(--mute); }
+.lib-none p { margin: 0; }
+@media (max-width: 720px) {
+  .lib-row { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  .lib-kind { display: none; }
+  .lib-line { white-space: normal; }
+}

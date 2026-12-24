@@ -1,0 +1,161 @@
+/* The library (/library): every saved answer, newest first, kept together with what was made in the same sitting. The search, the
+   filters and the ticks are in the address, so Back, a reload and quitting bring the same list back. A result's row says what came
+   out, not what was typed; what was typed is found by the search all the same. */
+import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { Link, useNavigate, useNavigationType } from "react-router-dom";
+import { Failed } from "@/components/common";
+import { refId, useEntries, useLibraryLive, type Entry, type EntryKind, type Group } from "@/pages/v12/api";
+import { int, isSimulatedSymbol, makerWords, plural, staleLevel3, staleLine3, whenRange, whenShort } from "@/pages/v12/format";
+import { staleOf, staleWords } from "@/pages/v12/ui";
+import { useChoice } from "../choice";
+import "./library.css";
+
+const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["conversation", "Conversations", "conversations"]];
+export const KIND: Record<string, string> = { study: "Odds", backtest: "Backtest", conversation: "Conversation", notebook: "Notebook", run: "Older run" };
+const MOST = 12;
+const ID = /^[0-9a-f]{12}$/;
+
+/** Only a confirmed backtest can stand in a comparison. */
+export const comparable = (e: Entry) => e.kind === "backtest" && e.status === "confirmed" && e.ref.startsWith("result:");
+
+/** Why an entry may no longer say what a new run would; "current" when nothing is known against it. */
+const age = (e: Entry): string => (staleOf(e.stale) ? staleLevel3(e.stale) ?? "unknown" : "current");
+const AGE: Record<string, string> = { current: "up to date", affected: "may change: a correction applies", data: "may change: newer prices", older: "made by an older version", unknown: "may be out of date" };
+
+/** The values a filter offers: those the list holds, the most frequent first. */
+function held(list: Entry[], of: (e: Entry) => string | null): string[] {
+  const n = new Map<string, number>();
+  for (const e of list) { const k = of(e); if (k) n.set(k, (n.get(k) ?? 0) + 1); }
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
+}
+
+function Head({ g, shown }: { g: Group; shown: number }) {
+  const many = shown < g.count ? `${int(shown)} of ${int(g.count)} shown` : plural(g.count, g.how === "conversation" ? "entry" : "result", g.how === "conversation" ? "entries" : undefined);
+  return (
+    <header className="lib-h">
+      <Link to={`/i/${g.id}`} data-testid="group-link">{g.how === "time" ? whenRange(g.started, g.ended) : g.title || g.label}</Link>
+      <span>{g.how === "time" ? many : `${many} · ${whenRange(g.started, g.ended)}`}</span>
+    </header>
+  );
+}
+
+function Row({ e, fresh, ticked, tick, full }: { e: Entry; fresh: boolean; ticked: boolean; tick: ((on: boolean) => void) | null; full: boolean }) {
+  const old = staleOf(e.stale), sim = isSimulatedSymbol(e.symbol);
+  const line = e.status === "withheld" ? "Withheld: its two calculations did not agree, so no figures are shown." : e.figure || e.headline;
+  return (
+    <div className="lib-row" data-testid="entry" data-kind={e.kind} data-fresh={fresh || undefined}>
+      {tick ? <input type="checkbox" checked={ticked} disabled={!ticked && full} onChange={(x) => tick(x.target.checked)} aria-label={`Compare: ${e.title}`} title={!ticked && full ? "Twelve is the most that fit side by side" : "Tick two or more to compare them"} data-testid="compare-check" /> : <span />}
+      <Link to={e.href} className="lib-what">
+        <b>{e.title || "(no question recorded)"}</b>
+        {e.subtitle && <em data-testid="entry-subtitle">{e.subtitle}</em>}
+        {line && <span className="lib-line">{line}</span>}
+        {sim && <span className="lib-mark" data-testid="entry-simulated">Simulated market ({e.symbol}), not history</span>}
+        {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={staleLevel3(e.stale) ?? ""}>{staleLine3(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
+      </Link>
+      <span className="lib-kind">{KIND[e.kind] ?? e.kind}<small data-testid="entry-maker">{makerWords(e.source).replace(/^made /, "")}</small></span>
+      <time dateTime={e.created}>{fresh ? "new" : whenShort(e.created)}</time>
+    </div>
+  );
+}
+
+/** Up and Down go from entry to entry, and from the search box into the list; Return opens the entry as any link does. */
+function walk(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const t = e.target as HTMLElement;
+  if (t.tagName === "SELECT") return;
+  const links = [...e.currentTarget.querySelectorAll<HTMLElement>(".lib-what")];
+  const at = links.indexOf(t.closest(".lib-row")?.querySelector<HTMLElement>(".lib-what") ?? t);
+  const next = e.key === "ArrowDown" ? links[at + 1] : at > 0 ? links[at - 1] : e.currentTarget.querySelector<HTMLElement>(".lib-find");
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  next.closest(".lib-row")?.scrollIntoView({ block: "nearest" });
+}
+
+export default function Library() {
+  const nav = useNavigate();
+  const { params, set, later } = useChoice();
+  const q = params.get("q") ?? "", kind = (params.get("kind") ?? "") as EntryKind | "";
+  const symbol = params.get("symbol") ?? "", maker = params.get("by") ?? "", old = params.get("state") ?? "";
+  const picked = (params.get("pick") ?? "").split(",").filter((s) => ID.test(s));
+  const pick = (ids: string[]) => set({ pick: ids.join(",") });
+  const entries = useEntries({ q, kind, limit: 500 });
+  const fresh = useLibraryLive();
+  const all = useMemo(() => entries.data?.entries ?? [], [entries.data]);
+  const list = useMemo(() => all.filter((e) => (!symbol || e.symbol === symbol) && (!maker || e.source === maker) && (!old || age(e) === old)), [all, symbol, maker, old]);
+  const symbols = useMemo(() => held(all, (e) => e.symbol), [all]), makers = useMemo(() => held(all, (e) => e.source), [all]), ages = useMemo(() => held(all, age), [all]);
+  const groups = useMemo(() => {
+    const by = new Map<string, Entry[]>();
+    for (const e of list) by.set(e.group, [...(by.get(e.group) ?? []), e]);
+    const of = new Map((entries.data?.groups ?? []).map((g) => [g.id, g]));
+    return [...by].map(([id, es]) => ({ id, g: of.get(id), es }));
+  }, [list, entries.data]);
+  const find = useRef<HTMLInputElement>(null), came = useNavigationType();
+  useEffect(() => { if (came === "PUSH") find.current?.focus({ preventScroll: true }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- on arriving only; Back keeps its place
+
+  const narrowed = !!(symbol || maker || old), asked = q.trim();
+  const total = entries.data?.total ?? 0;
+  return (
+    <div className="pg lib" data-testid="library" onKeyDown={walk}>
+      <h1 className="pg-h">Library</h1>
+      <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, in <Link to="/discover">Lab</Link>.</p>
+
+      <div className="lib-bar">
+        <input ref={find} className="lib-find" type="search" value={q} onChange={(e) => later({ q: e.target.value })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />
+        <div className="lib-by" data-testid="library-filters">
+          <div className="opts" role="group" aria-label="What to show">
+            {KINDS.map(([k, label, id]) => <button key={id} aria-pressed={kind === k} onClick={() => set({ kind: k })} data-testid={`filter-${id}`}>{label}</button>)}
+          </div>
+          {(symbols.length > 1 || symbol) && (
+            <select value={symbol} onChange={(e) => set({ symbol: e.target.value })} aria-label="Symbol" data-testid="filter-symbol">
+              <option value="">Any symbol</option>
+              {held(symbol && !symbols.includes(symbol) ? [...all, { symbol } as Entry] : all, (e) => e.symbol).map((s) => <option key={s} value={s}>{isSimulatedSymbol(s) ? `${s} (simulated)` : s}</option>)}
+            </select>
+          )}
+          {(makers.length > 1 || maker) && (
+            <select value={maker} onChange={(e) => set({ by: e.target.value })} aria-label="Who made it" data-testid="filter-maker">
+              <option value="">Made by anyone</option>
+              {(maker && !makers.includes(maker) ? [...makers, maker] : makers).map((m) => <option key={m} value={m}>{makerWords(m).replace(/^./, (c) => c.toUpperCase())}</option>)}
+            </select>
+          )}
+          {(ages.some((a) => a !== "current") || old) && (
+            <select value={old} onChange={(e) => set({ state: e.target.value })} aria-label="Up to date or not" data-testid="filter-stale">
+              <option value="">Up to date or not</option>
+              {(old && !ages.includes(old) ? [...ages, old] : ages).map((a) => <option key={a} value={a}>{(AGE[a] ?? a).replace(/^./, (c) => c.toUpperCase())}</option>)}
+            </select>
+          )}
+          {(narrowed || kind || asked) && <button className="lnk quiet" onClick={() => set({ q: "", kind: "", symbol: "", by: "", state: "" })} data-testid="filter-clear">Show everything</button>}
+          <span className="lib-do">
+            {picked.length > 0 ? <>
+              <button className="lnk quiet" onClick={() => pick([])}>Clear {plural(picked.length, "tick")}</button>
+              <button className="btn2 main" disabled={picked.length < 2 || picked.length > MOST} onClick={() => nav(`/compare?ids=${picked.join(",")}`)} data-testid="compare-picked">{picked.length < 2 ? "Tick one more to compare" : `Compare ${picked.length}`}</button>
+            </> : <span data-testid="library-count">{entries.isSuccess ? (list.length < total ? `${int(list.length)} of ${int(total)}` : plural(total, "entry", "entries")) : ""}</span>}
+          </span>
+        </div>
+      </div>
+
+      {entries.isError ? <Failed what="The library could not be read." error={entries.error} again={() => entries.refetch()} />
+        : entries.isLoading ? <p className="lib-none" role="status">Reading the library…</p>
+        : !list.length ? (
+          <div className="lib-none" data-testid="library-empty">
+            {asked || kind || narrowed ? <p>Nothing here matches{asked ? <> “{asked}”</> : ""}. {kind === "conversation" && !asked && !narrowed ? "A question you ask Claude becomes a conversation." : "Try fewer words, or show everything."}</p>
+              : <p>Nothing has been saved yet. Run a ready question or ask your own on <Link to="/">Home</Link>; every answer is kept here.</p>}
+          </div>
+        ) : (
+          <div className="lib-list" aria-busy={entries.isPlaceholderData || undefined}>
+            {groups.map(({ id, g, es }) => (
+              <section key={id} data-testid="library-group">
+                {g && <Head g={g} shown={es.length} />}
+                {es.map((e) => {
+                  const rid = refId(e.ref);
+                  return <Row key={e.ref} e={e} fresh={fresh.has(e.ref)} full={picked.length >= MOST} ticked={picked.includes(rid)}
+                    tick={comparable(e) ? (on) => pick(on ? [...picked.filter((x) => x !== rid), rid] : picked.filter((x) => x !== rid)) : null} />;
+                })}
+              </section>
+            ))}
+          </div>
+        )}
+      {asked && entries.isSuccess && <p className="lib-none"><Link to={`/discover?q=${encodeURIComponent(asked)}`} data-testid="search-lab">Look for “{asked}” in what the lab tried</Link></p>}
+    </div>
+  );
+}

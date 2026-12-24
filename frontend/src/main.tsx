@@ -18,7 +18,7 @@ import { queryClient } from "@/lib/api";
 const Tools = page(() => import("@/app/ToolsPage"));
 const Lab = page(() => import("@/pages/lab/Lab"));
 const Home = page(() => import("@/app/Home"));
-const Library = page(() => import("@/pages/v12/Library"));
+const Library = page(() => import("@/app/library/Library"));
 const Result = page(() => import("@/app/result/ResultPage"));
 const Conversation = page(() => import("@/pages/v12/Conversation"));
 const Investigation = page(() => import("@/pages/v12/Investigation"));

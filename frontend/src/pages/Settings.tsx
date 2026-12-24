@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ErrorBox, Loading, PageHeader, Panel } from "@/components/common";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { api, queryClient, useJob } from "@/lib/api";
+import { askAgainWhoAnswers } from "@/pages/v12/api";
 import { ago, cn } from "@/lib/format";
 
 const LLM_KEYS: Record<string, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY", openrouter: "OPENROUTER_API_KEY" };
@@ -123,7 +124,7 @@ export default function Settings() {
   useEffect(() => { if (q.data) setDraft(q.data.settings); }, [q.data]);
   const save = useMutation({
     mutationFn: (body: any) => api.put<any>("/api/settings", body),
-    onSuccess: (d) => { setSpendFresh(null); setMinutesText(null); queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); queryClient.invalidateQueries({ queryKey: ["v12", "ask-status"] }); setKeys({}); toast.success("Settings saved"); },
+    onSuccess: (d) => { setSpendFresh(null); setMinutesText(null); queryClient.setQueryData(["settings"], d); queryClient.invalidateQueries({ queryKey: ["ai-meta"] }); queryClient.invalidateQueries({ queryKey: ["sources"] }); void askAgainWhoAnswers(); setKeys({}); toast.success("Settings saved"); },
     onError: (e: any) => toast.error(e.message),
   });
   const test = useMutation({

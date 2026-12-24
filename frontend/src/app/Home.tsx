@@ -49,6 +49,7 @@ export default function Home() {
   const entries = useEntries({ limit: 12 });
   const fresh = useLibraryLive();
   const run = useRun();
+  const [unread, setUnread] = useState<string | null>(null);
   const has = futures.data?.loaded ? roots(futures.data) : [];
   const lines = storedLines(starters.data?.stored, has);
   const none = starters.isSuccess && futures.isFetched && lines.length === 0;
@@ -56,11 +57,13 @@ export default function Home() {
   const last = (entries.data?.entries ?? []).find((e) => e.kind === "backtest" && e.status === "confirmed");
 
   const ask = async (text: string) => { const r = await askClaudeCode(text); nav(`/c/${r.conversation}`); };
-  // without an assistant: one of the ready questions in other words runs as a plan; anything else goes to the older reader
+  // without an assistant a question is read as one of the ready ones, or not at all: where else it could go is the owner's choice
   const read = async (text: string) => {
+    setUnread(null);
+    if (run.running) throw new Error("The question before this one is still being calculated. This one was not started.");
     const b = await api.post<BuiltStarter>("/api/plan/read", { question: text });
-    if (b.id) void run.start("typed", () => ({ plans: b.plans, labels: b.labels, question: text }));
-    else nav(await startNotebook(text));
+    if (!b.id) { setUnread(text); throw new Error("Strata can read its ready questions, also with other numbers in them, but not this one."); }
+    if (!(await run.start("typed", () => ({ plans: b.plans, labels: b.labels, question: text })))) throw new Error("It was not answered.");
   };
 
   return (
@@ -69,6 +72,7 @@ export default function Home() {
       <AskBox ref={box} big autoFocus draft="home" testid="home-ask" onClaude={ask} onOther={read}
         placeholder="How often did SPY's opening five-minute candle predict the rest of the day?" />
       {run.running === "typed" && <Running />}
+      {unread && <p className="who" data-testid="unread">Two others may: Claude Code, if you choose it above, or <button className="lnk" onClick={async () => nav(await startNotebook(unread))} data-testid="ask-notebook">an older notebook</button>, which searches for patterns by itself.</p>}
       {run.error && <Problem testid="home-run-error">{run.error}</Problem>}
 
       {none ? <NoData sample={!!futures.data?.sample?.files} /> : lines.length > 0 && (

@@ -49,6 +49,8 @@ export interface Entry {
   kind: EntryKind;
   title: string;
   headline: string;
+  /** one short line of what came out ("-$14,255 after costs on 474 trades, 2 Jan 2025 to 4 Dec 2026"); absent on an older server */
+  figure?: string;
   symbol: string | null;
   status: "confirmed" | "withheld" | null;
   created: string;
@@ -512,13 +514,16 @@ export const askClaudeCode = (text: string, conversation: string | null = null) 
 
 export const stopConversation = (sid: string) => api.post<{ stopped: boolean }>(`/api/ask/${sid}/stop`);
 
+/** Who answers was changed: what was known about it is forgotten, so that no question is sent by the old answer meanwhile. */
+export const askAgainWhoAnswers = () => queryClient.resetQueries({ queryKey: ["v12", "ask-status"] });
+
 /** Saves the setting ai.engine = "claude_code" through the settings route, as pages/Settings.tsx saves a setting. */
 export function useChooseClaudeCode() {
   return useMutation({
     mutationFn: () => api.put<any>("/api/settings", { settings: { "ai.engine": "claude_code" } }),
     onSuccess: (d) => {
       if (d && typeof d === "object" && "settings" in d) queryClient.setQueryData(["settings"], d);
-      queryClient.invalidateQueries({ queryKey: ["v12", "ask-status"] });
+      void askAgainWhoAnswers();
     },
   });
 }

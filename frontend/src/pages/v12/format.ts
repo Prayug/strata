@@ -138,6 +138,19 @@ export function when(iso: string | null | undefined): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hm}`;
 }
 
+/** The same moment as short as it can be read today: "14:02", "yesterday 14:02", "7 Dec, 14:02", "7 Dec 2025". */
+export function whenShort(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return DASH;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86_400_000;
+  const ago = day(now) - day(d);
+  if (ago === 0) return hm;
+  if (ago === 1) return `yesterday ${hm}`;
+  return d.getFullYear() === now.getFullYear() ? `${d.getDate()} ${MONTHS[d.getMonth()]}, ${hm}` : `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 /** A span of two made-at times: "7 Dec 2026, 14:02 to 15:40" (the date once when both are the same day). */
 export function whenRange(a: string | null | undefined, b: string | null | undefined): string {
   if (!a || !b) return when(a || b);
@@ -220,15 +233,15 @@ export const STALE_LINE: Record<"affected" | "older" | "unknown", string> = {
 export const isSimulatedSymbol = (s: string | null | undefined): boolean => typeof s === "string" && /^DEMO/.test(s);
 
 /** V13 round r2 (users r2 B9): who made an entry, in plain words, from the server's `source` (the server's own label is
-    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made on this website: the
-    server's source does not yet tell a button on a page from the website's assistant. */
+    longer and names the programs: "Claude Code, through the MCP server"). "website" is said as made in Strata: the server's
+    source does not tell a button on a page from the notebook's assistant. */
 export const MAKER_WORDS: Record<string, string> = {
-  claude_code: "made by the assistant",
-  website: "made on this website",
+  claude_code: "made by Claude",
+  website: "made in Strata",
   command_line: "made from the command line",
   older_notebook: "an older notebook",
-  older_run: "an older run of this application",
-  not_recorded: "who made it was not recorded",
+  older_run: "an older run",
+  not_recorded: "maker not recorded",
 };
 export const makerWords = (source: string | null | undefined): string => MAKER_WORDS[source ?? ""] ?? MAKER_WORDS.not_recorded;
 
