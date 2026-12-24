@@ -12,6 +12,7 @@ import { sortFrom, sortTo } from "../../result/desk";
 import { weekday } from "../../result/TradeDesk";
 import { List, Step, type Col } from "../../result/List";
 import { Odds, type Odd } from "../../result/Odds";
+import { ShownCsv } from "../../result/ShownCsv";
 import { instant, NY, windowOf } from "../forms";
 import { level, Prices } from "./Prices";
 import { chooseRows, enteredOn, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
@@ -191,6 +192,7 @@ function Days({ r, outs }: { r: FResult; outs: Outcome[] }) {
         {sides.length > 1 && <select value={side ?? ""} onChange={(e) => choose({ side: e.target.value })} aria-label={m === "level_break" ? "Which end" : "Which side"} data-testid="days-side"><option value="">{m === "level_break" ? "Either end" : "Both sides"}</option>{sides.map((s) => <option key={s} value={s}>{m === "level_break" ? END[s] ?? s : NAME[s] ?? s}</option>)}</select>}
         <input type="search" value={find} onChange={(e) => later({ day: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2026-10 or 9 Oct" data-testid="days-search" />
         <span className="desk-count" data-testid="days-count">{rows.length === all.length ? (all.length < (r.rows_total ?? 0) ? `the first ${int(all.length)} of ${int(r.rows_total)}` : "") : `${int(rows.length)} of ${int(all.length)} shown`}</span>
+        <ShownCsv id={r.result_id} file="sessions" shown={rows.map((x) => Number(x.id) + 1)} all={all.length} />
       </div>
       <div className="desk-two">
         <List rows={rows} cols={cols} id={(x) => x.id} open={open?.id ?? null} onOpen={(x) => later({ day: x.id })} sort={sort} onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })}

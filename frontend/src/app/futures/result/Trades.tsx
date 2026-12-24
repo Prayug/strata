@@ -12,6 +12,7 @@ import { Fold } from "../../Fold";
 import { sortFrom, sortTo } from "../../result/desk";
 import { weekday } from "../../result/TradeDesk";
 import { List, Step, type Col } from "../../result/List";
+import { ShownCsv } from "../../result/ShownCsv";
 import { CaseBars } from "../../result/WhatIf";
 import { NY } from "../forms";
 import { level, Prices } from "./Prices";
@@ -70,6 +71,7 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
           {sessions.length > 1 && <select value={session ?? ""} onChange={(e) => choose({ session: e.target.value })} aria-label="Session" data-testid="trades-session-filter"><option value="">Any session</option>{sessions.map((k) => <option key={k} value={k}>{SESSION_WORD[k] ?? k}</option>)}</select>}
           <input type="search" value={find} onChange={(e) => later({ trade: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2026-10 or 9 Oct" data-testid="trades-search" />
           <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
+          <ShownCsv id={r.result_id} file="trades" shown={rows.map((t) => t.id)} all={all.length} />
         </div>
         <div className="desk-two">
           <List rows={rows} cols={cols} id={(t) => String(t.id)} open={open ? String(open.id) : null} onOpen={(t) => later({ trade: String(t.id) })} sort={sort} onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })}

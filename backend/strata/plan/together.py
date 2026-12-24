@@ -20,8 +20,9 @@ LETTERS = "ABCDEFGHJKLM"      # without I: "I was right on 151" reads as the rea
 
 
 def counts(rec: dict) -> list[dict]:
-    """What a study counts a share of its days for: [{"name", "n", "right", "wrong", "span"}], what was asked first, then the simpler rule it is held
-    against on the same days ("Always guess up"); `span`: how many sessions the outcome of one day reaches over. [] for a study that counts no share."""
+    """What a study counts a share of its days for: [{"name", "n", "right", "wrong", "span", "asks"}], what was asked first, then the simpler rule it
+    is held against on the same days ("Always guess up"); `span`: how many sessions the outcome of one day reaches over; `asks`: what is asked of a
+    day, without the conditions that choose the days. [] for a study that counts no share."""
     first = (rec.get("_raw") or {}).get("first") or {}
     if (first.get("measure") or {}).get("type") != "frequency":
         return []
@@ -29,8 +30,10 @@ def counts(rec: dict) -> list[dict]:
     pair = W._benchmark(groups)
     rows = [(str(g["label"]), g["figure"]) for g in pair] if pair else [(None, first["measure"])]
     plan = rec.get("plan") or {}
-    spans = {str(g.get("label")): ST.horizon(g.get("measure") or plan.get("measure")) for g in plan.get("groups") or [] if isinstance(g, dict)}
-    return [{"name": name, "n": m.get("n"), "right": set(m.get("hits") or []), "wrong": set(m.get("misses") or []), "span": spans.get(name) or ST.horizon(plan.get("measure"))} for name, m in rows]
+    asked = {str(g.get("label")): g.get("measure") or plan.get("measure") for g in plan.get("groups") or [] if isinstance(g, dict)}
+    of = [asked.get(name) or plan.get("measure") for name, _ in rows]
+    return [{"name": name, "n": m.get("n"), "right": set(m.get("hits") or []), "wrong": set(m.get("misses") or []), "span": ST.horizon(asks),
+             "asks": [name, plan.get("symbol"), asks]} for (name, m), asks in zip(rows, of)]
 
 
 def _range(right: set, days: set, span: int) -> list | None:
@@ -57,8 +60,11 @@ def _parted(only_a: int, only_b: int, span: int) -> dict:
 
 
 def _left_out(own: list[set], counted: list[list[dict]], span: int) -> dict | None:
-    """For two that agree on every common day, one of which counts only some of the other's days: the shares on the days it leaves out, and how often
-    chance alone would part the kept from the left out that far. The two sets share no day."""
+    """For two that ask the same of a day, one of which counts only some of the other's days: the shares on the days it leaves out, and how often chance
+    alone would part the kept from the left out that far. The two sets share no day. Two different questions that happen to agree on every common day
+    are no question with a condition added."""
+    if [c["asks"] for c in counted[0]] != [c["asks"] for c in counted[1]]:
+        return None
     for kept, every in ((0, 1), (1, 0)):
         if own[kept] and own[kept] < own[every]:
             rest = own[every] - own[kept]
@@ -123,7 +129,7 @@ def _said(v: dict) -> dict:
         a, b = (i["who"] for i in items)
         parted = two["only_first"] + two["only_second"]
         if not parted:
-            why = "They were right and wrong on the same days."
+            why = "Day by day, the two came out the same."
         else:
             did = "was right" if items[0]["counts"][0]["name"] else "had it"
             why = f"They parted on {W._n(parted, 'day')}: {a} alone {did} on {two['only_first']:,}, {b} alone on {two['only_second']:,}."

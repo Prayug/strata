@@ -11,6 +11,7 @@ import { DayChart, type DayMark, type DayPane } from "../charts/DayChart";
 import { useChoice, useRested, type Change } from "../choice";
 import { chooseDays, sortFrom, sortTo, type DayRow, type Said } from "./desk";
 import { List, Step, type Col } from "./List";
+import { ShownCsv } from "./ShownCsv";
 import { weekday } from "./TradeDesk";
 
 export interface MovesGroup { label: string; hit?: string[]; miss?: string[]; unknown?: string[]; values?: Record<string, number | null>; years?: { year: number; k: number; n: number }[] }
@@ -92,6 +93,7 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
         )}
         <input type="search" value={find} onChange={(e) => later({ day: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="days-search" />
         <span className="desk-count" data-testid="sessions-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
+        <ShownCsv id={v.id} file="sessions" shown={rows.map((r) => r.date)} all={all.length} more={group ? { group: group.label } : undefined} />
       </div>
       {failed ? <p className="note warn" role="alert">{(failed as Error).message} <button className="lnk" onClick={() => days.refetch()}>Try again</button></p>
         : reading ? <p className="note" aria-busy>Reading the days…</p> : (

@@ -10,6 +10,7 @@ import { DayChart } from "../charts/DayChart";
 import { useChoice, useRested, type Change } from "../choice";
 import { chooseTrades, sortFrom, sortTo, type TradeShow } from "./desk";
 import { List, Step, type Col } from "./List";
+import { ShownCsv } from "./ShownCsv";
 import { contractPanes, marksOf, underlyingPane } from "./tradeChart";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -96,6 +97,7 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
         )}
         <input type="search" value={find} onChange={(e) => later({ trade: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="trades-search" />
         <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown${rows.length ? `, together ${moneyWhole(rows.reduce((a, r) => a + (r.pnl ?? 0), 0), true)}` : ""}`}</span>
+        <ShownCsv id={v.id} file="trades" shown={rows.map((r) => r.n)} all={all.length} />
         <button className="lnk quiet" onClick={() => set({ view: full ? null : "table" }, true)} aria-pressed={full} data-testid="trades-full">{full ? "Back to the chart" : "Full table"}</button>
       </div>
       {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>

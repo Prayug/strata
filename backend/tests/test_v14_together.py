@@ -62,7 +62,7 @@ def test_two_rules_on_one_symbol_go_by_their_letters_and_three_studies_have_no_p
     three = TG.view([a, b, rec("c" * 12, D[0:2], D[2:6])])
     assert three["pair"] is None and three["conclusion"]["why"] is None and three["common"]["days"] == 6 and three["conclusion"]["lead"].startswith("On the 6 days all of them counted, ")
     same = TG.view([a, rec("d" * 12, D[0:4], D[4:8], base=base)])
-    assert same["conclusion"]["why"] == "They were right and wrong on the same days."
+    assert same["conclusion"]["why"] == "Day by day, the two came out the same."
 
 
 def test_a_question_beside_itself_with_a_condition_added_is_told_by_the_days_the_condition_left_out():
@@ -85,6 +85,12 @@ def test_a_question_beside_itself_with_a_condition_added_is_told_by_the_days_the
     assert bare["why"].endswith("On the 11 days it left out, it happened on 11 (100.0%). Chance alone would rarely give a gap that wide. It is still one past period.")
     part = TG.view([every, rec("e" * 12, D[4:9], D[9:10] + D[12:14])])                          # one common day came out another way: like for like again
     assert part["pair"]["left_out"] is None and part["conclusion"]["lead"].startswith("On the 8 days both counted, ")
+    # another question of fewer days that happens to agree on all of them: a higher close than the day before, beside a close above the open
+    other = rec("f" * 12, D[4:10], D[12:14], base=(D[6:10] + D[12:14], D[4:6]))
+    other["plan"]["measure"] = {"type": "frequency", "outcome": {"type": "compare", "left": "close", "op": ">", "right": "prev_close"}}
+    two = TG.view([every, other])
+    assert two["pair"]["left_out"] is None and two["conclusion"]["why"] == "Day by day, the two came out the same."
+    assert two["conclusion"]["lead"].startswith("On the 8 days both counted, ")
 
 
 def test_what_cannot_be_held_against_each_other_says_so():
