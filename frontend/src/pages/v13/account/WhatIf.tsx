@@ -27,7 +27,7 @@ export function WhatIf({ d, rules, size }: { d: PassRate; rules: Rules; size: nu
   };
   const c = cmp.data;
   return (
-    <Section q="What changes if…" testid="account-whatif" lede="The same start dates, followed again with another size, another kind of drawdown, or both.">
+    <Section q="What changes if…" testid="account-whatif" lede={`The same start dates, followed again with another size${now ? ", another kind of drawdown of the same amount, or both" : ""}.`}>
       <div className="acc-row">
         <label className="acc-inline">
           <span>The size is</span>
