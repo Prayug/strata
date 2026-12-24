@@ -61,6 +61,7 @@ ASKED_FROM_WEBSITE = "Claude Code, asked from the website"
 EXIT_RULES = {"time_exit": ("the plan's clock rule", "exits.time"), "profit_target": ("the plan's profit target", "exits.profit_target"),
               "stop_loss": ("the plan's stop", "exits.stop_loss"), "underlying_up": ("the plan's exit on a rise of the underlying", "exits.underlying_up"),
               "underlying_down": ("the plan's exit on a fall of the underlying", "exits.underlying_down"),
+              "max_hold": ("the plan's number of minutes after the entry", "exits.after_minutes"), "custom_exit": ("the plan's own exit rule", None),
               "expiration": ("expiration", "exits"), "expired_worthless": ("expiration", "exits"), "cash_settled": ("expiration", "exits"),
               "end_of_data": ("the end of the tested period", None), "daily_loss_limit": ("the plan's daily loss limit", "account.daily_loss_limit")}
 RIGHT_WORD = {"C": "call", "P": "put"}
@@ -964,17 +965,19 @@ def drawdown_dates(rec: dict) -> dict | None:
 EXIT_REASON_LABELS = {"time_exit": "planned closing time", "dte_exit": "planned days before expiration", "max_hold": "longest planned hold",
                       "profit_target": "profit target", "stop_loss": "stop", "trailing_stop": "trailing stop",
                       "underlying_target": "the underlying reached the plan's target level", "underlying_stop": "the underlying reached the plan's stop level",
+                      "underlying_up": "exit on a rise of the underlying", "underlying_down": "exit on a fall of the underlying",
+                      "custom_exit": "the plan's own exit rule",
                       "strike_breach": "the underlying crossed a strike", "greek_stop": "a Greek limit of the plan", "roll": "rolled",
                       "daily_loss_limit": "daily loss limit", "expired_worthless": "expired worthless", "cash_settled": "settled at expiration",
                       "exercised": "exercised at expiration", "assigned": "assigned at expiration", "end_of_data": "the stored prices ended"}
 
 
 def exit_reasons(trades: list[dict]) -> list[dict]:
-    """[{reason, label, count}] over the trades, most frequent first: the stored `exit_reason` of each trade counted as it is
-    (a reason with no label of its own is shown with its underscores as spaces)."""
+    """[{reason, label, count}] over the trades, most frequent first: the rule that closed each trade (insight.exit_rule; a reason with
+    no label of its own is shown with its underscores as spaces)."""
     n: dict = {}
     for t in trades:
-        r = str(t.get("exit_reason") or "not recorded")
+        r = I.exit_rule(t) or "not recorded"
         n[r] = n.get(r, 0) + 1
     return [{"reason": r, "label": EXIT_REASON_LABELS.get(r, r.replace("_", " ")), "count": c}
             for r, c in sorted(n.items(), key=lambda kv: (-kv[1], kv[0]))]
@@ -1573,7 +1576,7 @@ def trade_row(t: dict) -> dict:
             "entry_price": _unit_price(t, "entry_price"), "exit_price": _unit_price(t, "exit_price"),
             "contracts": int(sum(abs(_num(l.get("contracts")) or 0) for l in t.get("legs") or [] if l.get("kind", "option") == "option")),
             "units": int(_num(t.get("units")) or 1), "legs": _row_legs(t),
-            "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + float(t.get("slippage") or 0),
+            "pnl": pnl, "before_costs": I.before_costs(t), "costs": float(t.get("commissions") or 0) + I.trade_slippage(t),
             "exit_kind": d["kind"], "exit_label": d["label"], "exit_delay_seconds": d["delay_seconds"] or None,
             # the exit in words, the rule first and then how it was carried out; a target or stop that waited for a leg says when it was
             # reached, how much later it was carried out and which leg had not traded (engine 7.2.3; users r1 A2)
@@ -1581,7 +1584,7 @@ def trade_row(t: dict) -> dict:
             # a target or stop reached on last known prices and never carried out (engine 7.2.4, review 2 E2-4); None on older records
             "exit_unfilled": d.get("unfilled_price_exit"),
             # why it closed, beside how fresh the exit price was: the price rule that fired (None for a clock exit or a settlement)
-            "exit_reason": t.get("exit_reason"), "exit_rule": d["fired_rule"],
+            "exit_reason": I.exit_rule(t) or None, "exit_rule": d["fired_rule"],
             "exit_sessions_late": d["sessions_late"], "exit_price_age_seconds": d["price_age_seconds"],
             "exit_age_recorded": d["age_recorded"], "flags": list(t.get("flags") or []), "win": pnl > 0}
 
@@ -1767,7 +1770,7 @@ def _why_entered(rec: dict, t: dict) -> list[str]:
 
 def _exit_rule(rec: dict, t: dict) -> str:
     """Which rule of the plan closed the trade, as one sentence."""
-    reason = str(t.get("exit_reason") or "")
+    reason = I.exit_rule(t)
     rule, path = EXIT_RULES.get(reason, (reason.replace("_", " ") or "a rule of the plan", None))
     text = _parts(rec).get(path) if path else None
     return f"It was closed by {rule}" + (f" ({text})" if text else "") + "."

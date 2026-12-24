@@ -36,6 +36,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 NOT_RECORDED = ("No engine version was recorded with this result: it was calculated before the engine stamped its version on "
@@ -584,6 +585,143 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
     return None if unsure else False
 
 
+# ----------------------------------------------------------------------------- 7.3.0, options backtests (V14; tests/test_v14_options.py)
+def _options(t: dict) -> list[dict]:
+    return [l for l in t.get("legs") or [] if isinstance(l, dict) and l.get("kind", "option") == "option" and isinstance(l.get("strike"), (int, float))]
+
+
+def _opened(rec: dict) -> list[dict]:
+    """The positions a backtest opened at recorded option trades: its trades, and those that have no exit price."""
+    return [t for t in [*_trades(rec), *(rec.get("_unresolved") or [])] if isinstance(t, dict) and _options(t)] if _source(rec) == "options" else []
+
+
+def _who(found: list, of: list) -> str:
+    return "Its only entry was" if len(of) == 1 else f"{len(found):,} of its {len(of):,} entries {'was' if len(found) == 1 else 'were'}"
+
+
+def _first(found: list[dict]) -> str:
+    return f"({'the first ' if len(found) > 1 else ''}on {str(found[0].get('entry_time') or found[0].get('entry_date'))[:16].replace('T', ' at ')})"
+
+
+def _skipped(rec: dict) -> dict[str, int]:
+    """{reason: how many entries were skipped for it}."""
+    e = rec.get("entries") if isinstance(rec.get("entries"), dict) else {}
+    return {str(s.get("reason")): int(s.get("count") or 0) for s in e.get("skipped") or [] if isinstance(s, dict)}
+
+
+def _asked_later(rec: dict, store=None) -> bool | None | str:
+    """A1: an entry on an option of which the store says that it was first asked for later in that session."""
+    of = _opened(rec)
+    if not of or store is None:
+        return None if of else False
+    ix = store.option_bar_index(str(rec.get("symbol")))
+    rows = ix.filter(ix["asked_ts"] > 0).select("date", "expiration", "right", "strike", "asked_ts").iter_rows() if "asked_ts" in ix.columns else ()
+    asked = {(str(d), str(e), r, round(k, 3)): t for d, e, r, k, t in rows}
+    found = [t for t in of if any(asked.get((str(t.get("entry_date"))[:10], str(l.get("expiration"))[:10], str(l.get("right"))[:1], round(float(l["strike"]), 3)), 0)
+                                  > (t.get("entry_ts") or float("inf")) for l in _options(t))]
+    return (f"{_who(found, of)} on an option that was first downloaded for a later moment of the same day {_first(found)}: the price went there after the entry, and nobody "
+            "could have known it then. An entry is now offered only what had been asked for by its own minute, so its trades and every figure can change.") if found else False
+
+
+def _not_dated(rec: dict, store=None) -> bool | None | str:
+    """A1, where the store does not say when an option was asked for: the entries on one that a usual download would not have asked for."""
+    of = _opened(rec)
+    if not of or store is None or (rec.get("coverage") or {}).get("entries_moment_not_recorded"):
+        return None if of and store is None else False
+    from strata.plan.backtest import entries_not_recorded
+    n = entries_not_recorded(SimpleNamespace(symbol=str(rec.get("symbol"))), of, store)
+    return (f"{_who(of[:n], of)} on an option outside what is usually downloaded for a session, and the store does not say when it was asked for. It may be stored "
+            "only because the price went there later in the day. A result made now says so; no figure changes.") if n else False
+
+
+def _no_such_entry(rec: dict) -> bool | str:
+    """A3: entries at prices that cannot have existed together, and sizes worked out from less than a cent a share at risk (or paid)."""
+    from strata.plan.audit import _priced_impossibly
+    of, kind = _opened(rec), str((_plan(rec).get("size") or {}).get("type"))
+
+    def thin(t: dict) -> bool:
+        one = (t.get("max_risk") if kind.startswith("risk") else -(t.get("entry_cash") or 0) if kind.startswith("premium") else None)
+        return one is not None and one / (t.get("units") or 1) < 0.01 * sum(abs(l.get("ratio") or 0) * (l.get("multiplier") or 100) for l in _options(t)) - 1e-6
+    never = [t for t in of if _priced_impossibly(t)]
+    sized = [t for t in of if t not in never and thin(t)]
+    said = ([f"{_who(never, of)} made at prices no order could have had {_first(never)}: each option at its own last trade, and together the position could not lose, "
+             "or could not earn back what it cost."] if never else []) + (
+            [f"{_who(sized, of)} sized from almost nothing at risk {_first(sized)}, so that the budget bought any number of units."] if sized else [])
+    return " ".join([*said, "Such an entry is now skipped: its trades and every figure can change."]) if said else False
+
+
+def _nearer_listed(rec: dict, store=None) -> bool | None | str:
+    """A4: the trades whose strike lies more than half a dollar from the price their rule names (N strikes away: more than N dollars, and the
+    half), where the exchange is known to list every whole dollar: a nearer strike was listed. None where half dollars are stored as well (an
+    entry skipped for a gap may be taken there now): the stored strikes themselves now say whether a whole dollar is the nearest one."""
+    from strata.data.providers.sources import STRIKE_STEP
+    from strata.engine.selection import NEAR_PCT, SHORT_DAYS
+    sym, of, (by_label, flat) = str(rec.get("symbol")), _opened(rec), _leg_rules(rec)
+    step = STRIKE_STEP.get(sym) if _source(rec) == "options" else None
+    if step is None:
+        return False
+    ladders, found, named = _listed_ladders(store, sym) if store is not None else {}, [], []
+    halves = lambda ks: any(abs(k / step - round(k / step)) > 1e-9 for k in ks)  # noqa: E731
+    unsure = any("falls in a gap" in why for why in _skipped(rec)) and (not ladders or any(map(halves, ladders.values())))
+    for t in of:
+        rules, spot, day = by_label.get(t.get("strategy")) or flat, t.get("entry_spot"), str(t.get("entry_date"))[:10]
+        at = {str(l.get("id")): float(l["strike"]) for l in _options(t)}
+        for l in _options(t) if isinstance(spot, (int, float)) else ():
+            rule, right, exp = rules.get(str(l.get("id"))) or {}, str(l.get("right"))[:1], str(l.get("expiration"))[:10]
+            n, points, from_leg = int(rule.get("strikes") or 0), float(rule.get("points") or 0), rule.get("type") == "from_leg"
+            tg = (at.get(str(rule.get("leg"))), f"leg {rule.get('leg')}") if from_leg and n else None if from_leg else _hole_target(rule, float(spot), right)
+            if tg is None or tg[0] is None or abs(tg[0] - spot) > spot * NEAR_PCT / 100 or (date.fromisoformat(exp) - date.fromisoformat(day)).days > SHORT_DAYS:
+                continue
+            off, room = abs(at[str(l.get("id"))] - tg[0] - points), abs(n) * step + (0 if from_leg else step / 2)
+            if off > room + 1e-9:
+                found.append(t)
+                named.append(f"{day} at {str(t.get('entry_time'))[11:16]}, leg {l.get('id')}: {tg[1]}{f' {n:+d} strikes' if n else f' {points:+g} dollars' if points else ''}, "
+                             f"traded {at[str(l.get('id'))]:g}")
+            elif (n or off > step / 4 + 1e-9) and any(halves(ladders.get((day, exp, r), ())) for r in "CP"):
+                unsure = True
+    if not found:
+        return None if unsure else False
+    who, more = _who(list({id(t): t for t in found}), of), f"; and {len(named) - 3:,} more" if len(named) > 3 else ""
+    return (f"{who} on a strike although a nearer one was listed ({'; '.join(named[:3])}{more}). Near its price {sym} lists every whole dollar in the expirations of the "
+            "coming week. A neighbour is no longer taken for the strike asked for, so its trades and every figure can change.")
+
+
+def _absent_or_not_stored(rec: dict) -> bool | str:
+    """A6: skipped entries put down to a strike, or an expiration, that does not exist, in words that were also used where the store lacks it."""
+    skipped, rules = _skipped(rec), [l.get("strike") or {} for l in _legs(rec)]
+    n = skipped.get("no strike near enough", 0)
+    if any(r.get("type") == "from_leg" and r.get("strikes") for r in rules):
+        n += skipped.get("no contract with that expiration", 0)
+    return (f"May be affected: for {n:,} of its skipped entries it says that no such strike or expiration was listed. It may be listed and not stored; such entries are now "
+            "counted as not stored. No figure changes.") if n else False
+
+
+def _open_unsaid(rec: dict) -> bool | str:
+    """A7: positions that were opened and have no exit price, and a headline that does not say so."""
+    n = len(rec.get("_unresolved") or [])
+    return (f"{n:,} position{' was' if n == 1 else 's were'} opened and {'has' if n == 1 else 'have'} no exit price, and its headline does not say so. One made now does. "
+            "No figure changes.") if n and "no exit price" not in str(rec.get("headline")) else False
+
+
+def _sold_after_the_first_end(rec: dict) -> bool:
+    """A8: withheld by the check of its exits, with a later option that was sold after the day an earlier one ended."""
+    checks = (rec.get("check") or {}).get("checks") or [] if rec.get("status") == "withheld" else []
+    ends = lambda t: {str(l.get("expiration"))[:10] for l in _options(t)}  # noqa: E731
+    return any(c.get("name") == "exits" and not c.get("ok") for c in checks) and any(len(ends(t)) > 1 and str(t.get("exit_time"))[:10] > min(ends(t)) for t in _trades(rec))
+
+
+def _dividends_unsaid(rec: dict, store=None) -> bool | None:
+    """A11: shares held overnight, a record that counts no dividend left out, and a store that does not hold the dividends of those days."""
+    said = rec.get("dividends_left_out") or {}
+    over = [t for t in _trades(rec) if str(t.get("exit_time"))[:10] > str(t.get("entry_date"))[:10] and any(l.get("kind") == "stock" and l.get("contracts") for l in t.get("legs") or [])]
+    if not over or said.get("trades") or said.get("unknown"):
+        return False
+    if store is None:
+        return None
+    from strata.plan.backtest import dividends_left_out
+    return "unknown" in dividends_left_out(SimpleNamespace(symbol=str(rec.get("symbol"))), over, store)
+
+
 def _price_exit_slipped(rec: dict) -> bool | None | str:
     """users r1 A1 (engine 7.2.3): a backtest with a profit target or a stop and slippage other than zero. Until 7.2.3 those were checked
     on the position's value after slippage against its entry after slippage, so every one of its trades could have closed at another
@@ -791,6 +929,31 @@ FIXES: tuple[Fix, ...] = (
     Fix("futures-F4-F12", "7.2.1", ("future",), lambda rec: None,
         "Trades and paths cut by the end of the stored bars, the favourable excursion after a stop, sessions grouped by the exchange's "
         "clock, risk per contract (slippage counted once) and short-history notes were corrected."),
+    # 7.3.0, options backtests (V14, tests/test_v14_options.py)
+    Fix("options-A1", "7.3.0", ("backtest",), _asked_later,
+        "An entry is now offered only the options that had been asked for by its own minute, never one that was downloaded for a later moment of the "
+        "same day; its trades and every figure can change.", uses_store=True),
+    Fix("options-A1-not-dated", "7.3.0", ("backtest",), _not_dated,
+        "An entry on an option outside what is usually downloaded for a session, of which the store does not say when it was asked for, is now "
+        "counted and said; no figure changes.", uses_store=True),
+    Fix("options-A2-A5", "7.3.0", ("backtest",), lambda rec: None if _strike_types(rec) & {"delta", "premium"} and _opened(rec) else False,
+        "A leg set by its delta or its price took the nearest strike that had a recent price, also when a nearer one had not traded for five minutes "
+        "or was not stored. Such an entry is now skipped: its trades and every figure can change."),
+    Fix("options-A3", "7.3.0", ("backtest",), _no_such_entry,
+        "An entry at prices no order could have had, or sized from almost nothing at risk, is now skipped; its trades and every figure can change."),
+    Fix("options-A4", "7.3.0", ("backtest",), _nearer_listed,
+        "Near the price of SPY, QQQ and IWM every whole dollar now counts as listed in the expirations of the coming week. Beside half dollar strikes "
+        "one is taken only where the stored strikes show that it is the nearest, so an entry can be taken or skipped that was not before.", uses_store=True),
+    Fix("options-A6", "7.3.0", ("backtest",), _absent_or_not_stored,
+        "A strike or an expiration that the store does not hold is now counted as not stored, however the plan asks for it. No figure changes."),
+    Fix("options-A7", "7.3.0", ("backtest",), _open_unsaid,
+        "A position that was opened and has no exit price is now said in the headline. No figure changes."),
+    Fix("options-A8", "7.3.0", ("backtest",), _sold_after_the_first_end,
+        "It was withheld because the later option of a position was sold after the day its earlier one ended, which the check did not allow. That is right "
+        "when the later option did not trade that day, so running it again can confirm it."),
+    Fix("options-A11", "7.3.0", ("backtest",), _dividends_unsaid,
+        "It held shares overnight, and the store does not hold the dividends of those days. It does not say that a dividend may be missing from its "
+        "profit; a result made now does. No figure changes.", uses_store=True),
 )
 
 

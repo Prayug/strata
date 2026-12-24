@@ -2202,8 +2202,8 @@ def _coverage_of(rec: dict) -> dict:
 
     V11, after the evaluation: also on how many trades the strikes, and the expirations, were checked, each its check's own
     `checked`. The audit counts a trade there (never a leg) only when it checked every leg of it. Strikes that need the
-    listed chain are checked on the sample only, and a delta strike on recorded intraday prices on none (no delta is
-    stored), while a strike set in dollars from another leg is checked on every trade without reading prices. The listed
+    listed chain are checked on the sample only (a delta strike on recorded intraday prices by the delta its price gives, V14),
+    while a strike set in dollars from another leg is checked on every trade without reading prices. The listed
     expirations are read for every trade on recorded intraday prices, for the sample on end-of-day prices, and for none on
     theoretical prices (an exact date is checked on every trade). None for a check the record does not hold."""
     chk = rec.get("check") if isinstance(rec.get("check"), dict) else {}
@@ -2326,7 +2326,8 @@ def _leg_brief(l: dict) -> dict:
 
 
 # V12: how a trade's exit was really made, said with every trade. A delayed exit is never to be reported as made on time.
-EXIT_KINDS = ("`exit_kind`: on_time = closed at the planned time at {on_time}; older_trade = closed at the price of an earlier trade "
+EXIT_KINDS = ("`exit_kind`: on_time = closed at the planned time at {on_time}; reach_not_recorded = closed by a target or stop of a result that does "
+              "not say when its level was reached: never call it on time; older_trade = closed at the price of an earlier trade "
               "because the contract had not traded in that minute: at the planned time, or, where `exit_later_than_planned` is true, at "
               "the session's close because no recent trade was recorded at the planned time or after it; delayed = closed later than "
               "planned, at the first recent trade; settlement = settled at expiration, not at a trade; unavailable = no exit price (in "
@@ -2371,7 +2372,8 @@ def _exit_kind(t: dict) -> str:
 
 
 def _trade_brief(t: dict) -> dict:
-    return {"trade": t.get("id"), "entry": t.get("entry_time"), "exit": t.get("exit_time"), "exit_reason": t.get("exit_reason"), "units": t.get("units"),
+    from strata.plan import insight as IN
+    return {"trade": t.get("id"), "entry": t.get("entry_time"), "exit": t.get("exit_time"), "exit_reason": IN.exit_rule(t) or None, "units": t.get("units"),
             "pnl": round(t.get("pnl") or 0.0, 2), "entry_underlying": t.get("entry_spot"), "exit_underlying": t.get("exit_spot"),
             "legs": [f"{l.get('side')} {l.get('contracts')} {l.get('expiration')} {l.get('strike'):g} {'call' if l.get('right') == 'C' else 'put'} @ {_px(l.get('entry_price'))} -> {_px(l.get('exit_price'))}"
                      for l in t.get("legs") or [] if l.get("kind", "option") == "option"]}
@@ -2402,6 +2404,8 @@ def _trade_full(t: dict) -> dict:
     # filled, how old the price used was when the record holds that, and one sentence that says it
     from strata.plan import insight as IN
     out["how_it_was_closed"] = IN.exit_detail(t)
+    # V14: the rule by its name, and the costs as the page counts them: `before_costs` - `slippage` - `commissions` = `pnl`
+    out.update(exit_reason=IN.exit_rule(t) or None, before_costs=round(IN.before_costs(t), 4), slippage=round(IN.trade_slippage(t), 4))
     if t.get("audit"):
         out["audit"] = t["audit"]
     return out
@@ -2495,8 +2499,8 @@ TOOLS: list[dict] = [
      "description": "Run a backtest plan: an options position (every leg written out) opened at the plan's entry moments and closed by its exit rules, on the recorded "
                     "option prices, after costs; also a futures_backtest plan. Entry moments are worked out twice (if they disagree nothing is run); the compiled settings "
                     "are read back; every trade is audited against the plan (legs, exits, size, profit and loss, maximum loss). Stored option prices and listed-chain strikes "
-                    "are re-read for a sample of at most 200 trades (none on theoretical prices; a delta strike on recorded intraday prices cannot be checked: no delta is "
-                    "stored; a strike set in dollars from another leg is checked on every trade). The listed expirations are read for every trade on recorded intraday "
+                    "are re-read for a sample of at most 200 trades (none on theoretical prices; a delta strike on recorded intraday prices is checked against the delta "
+                    "worked out from its recorded price; a strike set in dollars from another leg is checked on every trade). The listed expirations are read for every trade on recorded intraday "
                     "prices, for the sample on end-of-day prices, and for none on theoretical prices (an exact date is checked on every trade). `check.coverage` says how "
                     "many trades there are, for how many the prices were read (`prices_read_for`), and on how many every leg's strike and expiration were checked "
                     "(`strikes_checked`, `expirations_checked`). If a check fails the result is `withheld`. Returns "
@@ -2551,6 +2555,7 @@ TOOLS: list[dict] = [
      "parameters": {"type": "object", "properties": {"result_id": _RID, "which": {"type": "string"}, "sort": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["result_id"]}},
     {"name": "get_trade",
      "description": "One trade of a backtest in full: every leg with its fills, the cash in and out, the costs, why it was opened and closed, and the independent recalculation of its profit or loss. "
+                    "`before_costs` is the profit at the recorded prices; less `slippage` and `commissions` it is `pnl`, the profit after all costs. `gross_pnl` is after slippage and before commissions: never give it as the profit before costs. "
                     "A leg's `exit_basis` says how its exit price was arrived at: null (the price the run used at the exit time: a recorded trade price on recorded prices, a theoretical price on theoretical prices), "
                     "\"expiration_value\" (the whole leg was closed at its expiration, at the contract's value there; not a trade), "
                     "\"partly_expiration_value\" (part of the leg was closed earlier at the prices the run used, the rest at its expiration at the contract's value there: the exit price is the average over the contracts), "

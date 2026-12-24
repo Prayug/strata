@@ -36,8 +36,10 @@ def _close(d: date) -> int:
 
 
 def px(d: date, k: float, r: str, b: int) -> float:
-    """The close of the bar that STARTS at minute b: a different price nearly every minute, so a wrong bar shows."""
-    return round(1.0 + ((b * 7 + int(k) + d.day) % 37) / 100 + (0.5 if r == "P" else 0.0), 2)
+    """The close of the bar that STARTS at minute b: a different price nearly every minute, so a wrong bar shows. A call costs a cent less
+    at each higher strike and a put a cent more (V14: until then a call cost more at the higher strike, so the spread below was opened at
+    a price that could not lose, which the audit now refuses)."""
+    return round(1.0 + ((b * 7 + d.day + (int(k) if r == "P" else -int(k))) % 37) / 100 + (0.5 if r == "P" else 0.0), 2)
 
 
 class Store:

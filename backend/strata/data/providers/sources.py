@@ -33,7 +33,7 @@ import json
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -154,6 +154,8 @@ class Contract:
     status: str | None = None  # the provider's status when the definition was fetched (informational only)
     source: str = ""
     first_trade: date | None = None
+    # not part of the definition: when this request asked for the contract on the session it is listed under (store.INDEX_SCHEMA `asked_ts`)
+    asked_ts: int | None = field(default=None, compare=False)
 
     def row(self, underlying: str) -> dict:
         return {"occ": self.occ, "root": self.root, "underlying": underlying, "expiration": self.expiration,
@@ -180,6 +182,17 @@ def parse_occ(sym: str) -> tuple[str, date, str, float]:
 def contract_from_occ(sym: str, source: str = "constructed", **kw) -> Contract:
     root, exp, right, strike = parse_occ(sym)
     return Contract(sym, root, exp, strike, right, adjusted=bool(re.search(r"\d$", root)), source=source, **kw)
+
+
+def moments_of(wanted: dict[date, list[Contract]]) -> dict[tuple[date, str], int | None]:
+    """{(session, contract): the first moment a request asked for it} (store.INDEX_SCHEMA `asked_ts`)."""
+    from strata.data.store import first_asked
+    out: dict[tuple[date, str], int | None] = {}
+    for d, cs in wanted.items():
+        for c in cs:
+            k = (d, c.occ)
+            out[k] = first_asked(out[k], c.asked_ts) if k in out else c.asked_ts
+    return out
 
 
 def validate_trade_bars(df: pl.DataFrame, require_volume: bool = False) -> tuple[pl.DataFrame, dict]:
@@ -835,7 +848,10 @@ class OptionBarSource(Source):
 
         Resumable: pairs already in the dataset's index are skipped. A pair enters the
         index only after its request was paginated to the end, so an interrupted or failed
-        download leaves no pair marked as done and a later run fetches it again."""
+        download leaves no pair marked as done and a later run fetches it again.
+
+        Each pair is stored with the moment it was asked for (`Contract.asked_ts`). A pair that is skipped because it is
+        stored keeps the earlier of its two moments, so what is known at a time of day does not depend on which request came first."""
         ok, msg = self.available()
         if not ok:
             raise SourceError(f"{self.label}: {msg}")
@@ -844,6 +860,8 @@ class OptionBarSource(Source):
         have = set() if force or idx.is_empty() else set(zip(idx["date"].to_list(), idx["occ"].to_list()))
         rep = {"source": self.name, "symbol": sym, "pairs_requested": sum(len(v) for v in wanted.values()), "pairs_cached": 0, "pairs_ok": 0, "pairs_empty": 0, "pairs_unavailable": 0,
                "pairs_failed": 0, "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
+        asked = moments_of(wanted)
+        self.store.note_asked(self.store.option_dataset(sym, "trade", self.name), {k: t for k, t in asked.items() if k in have})
         todo: dict[date, list[Contract]] = {}
         for d, cs in wanted.items():
             if d < first or d > last:
@@ -901,7 +919,7 @@ class OptionBarSource(Source):
                         n = counts.get((d, occ), 0)
                         o, cl = cal.session_bounds(d)
                         rows.append({"date": d, "occ": occ, "expiration": c.expiration, "strike": c.strike, "right": c.right, "bars": n, "status": "ok" if n else "empty",
-                                     "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET"})
+                                     "pages": pages, "fetched_at": now, "window": f"{o:%H:%M}-{cl:%H:%M} ET", "asked_ts": asked.get((d, occ))})
                         if (d, occ) in want:
                             rep["pairs_ok" if n else "pairs_empty"] += 1
                     rep["pairs_unavailable"] += len([p for p in want if p not in status])
@@ -936,7 +954,8 @@ class OptionBarSource(Source):
     # ---- bulk mode (Data page): a band around the previous close, short expirations
     def bulk_contracts(self, client, sym: str, d: date, band_pct: float = 2.0, max_dte: int = 7) -> list[Contract]:
         lo, hi, _ = session_strikes(self.store, sym, d, band_pct, STRIKE_STEP.get(sym, 1.0))
-        return self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi)
+        # chosen from the previous close and the open: known before any decision of the session
+        return [replace(c, asked_ts=0) for c in self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi)]
 
     def bulk_wanted(self, sym: str, start: date, end: date, band_pct: float = 2.0, max_dte: int = 7) -> dict[date, list[Contract]]:
         first, last = self.bars_window()

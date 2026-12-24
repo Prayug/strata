@@ -8,7 +8,8 @@ from datetime import date
 import numpy as np
 
 from strata.core import calendar as cal
-from strata.engine.market import DayChain, day_num, exp_close_epoch, from_day_num
+from strata.core.pricing import bs_greeks_scalar
+from strata.engine.market import DayChain, contract_key, day_num, exp_close_epoch, from_day_num
 from strata.engine.models import LegSpec
 
 
@@ -157,9 +158,10 @@ def _in_hole(lk: np.ndarray, want: float, step: float) -> tuple[float, float] | 
     return lo, hi
 
 
-def _gap_between(lk: np.ndarray, i: int, j: int, step: float) -> tuple[float, float] | None:
+def _gap_between(lk: np.ndarray, i: int, j: int, step) -> tuple[float, float] | None:
     """The first pair of neighbouring listed strikes between positions i and j (both included) that lie further apart than the
-    usual spacing: counting "N strikes" across it would count only the strikes that happen to be stored. None when there is none."""
+    usual spacing (one number, or one for each pair): counting "N strikes" across it would count only the strikes that happen to be
+    stored. None when there is none."""
     a, b = min(i, j), max(i, j)
     seg = lk[a:b + 1]
     if seg.size < 2:
@@ -168,18 +170,100 @@ def _gap_between(lk: np.ndarray, i: int, j: int, step: float) -> tuple[float, fl
     return (float(seg[wide[0]]), float(seg[wide[0] + 1])) if wide.size else None
 
 
-def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, chosen: dict) -> tuple[float | None, str]:
+# Near the money, in the expirations of the coming days, the exchange is known to list every whole dollar of SPY, QQQ and IWM
+# (sources.STRIKE_STEP). Further from the money, further out in time and for any other symbol only the stored ladder itself speaks.
+NEAR_PCT, SHORT_DAYS = 3.0, 7
+
+
+class Ladder:
+    """The strikes listed in the store for one session, expiration and right (`lk`, sorted), and how far apart two neighbours may be
+    before a strike that the exchange lists may be missing between them.
+
+    That is the ladder's usual spacing (its median) unless the exchange's own `step` is known near `spot` (V14): the median of a thin
+    ladder is as wide as its holes, and 547 and 550 alone passed 550 off as "at the money" with SPY at 548.69. Some days list half
+    steps too, in a part of the ladder only (IWM, 2024-03-01: to 200, then dollars and 202.5). A question stores a run of neighbouring
+    strikes just as the exchange lists them, so a whole step counts as complete there when the steps on either side of it are stored too
+    and none of the three holds a half, for calls (`other`: the strikes of the other right) or for puts. Not where the half would be a
+    multiple of 2.50, which is listed on its own, and not on strikes the application named itself (`made_up`), a grid of whole dollars."""
+
+    def __init__(self, lk: np.ndarray, spot: float = 0.0, step: float | None = None, other: np.ndarray | None = None, made_up=lambda ks: False):
+        self.lk, self.usual, self.spot, self.step, self.made_up = lk, _ladder_step(lk), spot, step, made_up
+        both = lk if other is None else np.concatenate([lk, other])
+        self.halves = np.zeros(0) if step is None else both[np.abs(both / step - np.round(both / step)) > 1e-9]
+
+    @classmethod
+    def of(cls, x) -> "Ladder | None":
+        return x if isinstance(x, cls) else None if x is None or x.size == 0 else cls(x)
+
+    def _near(self, *ks) -> bool:
+        return self.step is not None and any(abs(k - self.spot) <= self.spot * NEAR_PCT / 100 for k in ks)
+
+    def _listed_step(self, a: float, b: float) -> float:
+        """The known step between the neighbours a and b, or half of it where a half step may be listed and is not stored."""
+        w = self.step
+        if not self.halves.size:
+            return w
+        i = int(np.searchsorted(self.lk, a - 1e-9))
+        run = self.lk[max(i - 1, 0):i + 3]  # the neighbours below and above: a-1, a, b, b+1
+        shown = (run.size == 4 and np.allclose(run, (a - w, a, a + w, a + 2 * w), rtol=0, atol=1e-9) and (a + w / 2) % 2.5 > 1e-9
+                 and not ((self.halves > a - w) & (self.halves < a + 2 * w)).any() and not self.made_up(run))
+        return w if shown else w / 2
+
+    def between(self, a: float, b: float) -> float:
+        """The spacing that holds between two neighbours."""
+        return self._listed_step(a, b) if self._near(a, b) else self.usual
+
+    def around(self, want: float) -> float:
+        """The spacing that holds around a price, also just outside the ladder."""
+        if not self._near(want):
+            return self.usual
+        i = int(np.searchsorted(self.lk, want))
+        return self._listed_step(float(self.lk[i - 1]), float(self.lk[i])) if 0 < i < self.lk.size else self.past(want)
+
+    def past(self, k: float) -> float:
+        """The spacing that holds beyond the end `k` of the ladder: nothing is stored there that could show a whole step to be complete."""
+        return self.usual if not self._near(k) else self.step / 2 if self.halves.size else self.step
+
+
+def _ladder(listed: dict, e: int, is_call: bool, spot: float, today_n: int, grid: tuple | None, traded: np.ndarray | None = None) -> Ladder | None:
+    """The ladder of one expiration and right. `grid`: (the exchange's step near the money, the contract keys the application named itself).
+    `traded`: strikes that have traded, which are stored whether the index names them or not."""
+    lk = listed.get((int(e), is_call))
+    if traded is not None and traded.size:
+        lk = np.unique(traded if lk is None else np.concatenate([lk, traded]))
+    if lk is None or lk.size == 0:
+        return None
+    step, named = grid if grid is not None and int(e) - today_n <= SHORT_DAYS else (None, ())
+    return Ladder(lk, spot, step, listed.get((int(e), not is_call)), lambda ks: bool(named) and not named.isdisjoint(contract_key(e, is_call, ks).tolist()))
+
+
+def _absent(ladder: Ladder, want: float) -> str:
+    """Why an exact strike is not in the ladder: beyond its ends or in a hole of it, where it may exist without being stored (V14, defect A6:
+    these were not told apart from the next), or beside a stored strike as near as the usual spacing, and then none is listed there."""
+    lk, step = ladder.lk, ladder.around(want)
+    a, b = float(lk[0]), float(lk[-1])
+    if want < a - step / 2 - 1e-9 or want > b + step / 2 + 1e-9:
+        return f"lies beyond the stored strike range {a:g}-{b:g} for this session"
+    hole = _in_hole(lk, want, step)
+    if hole is not None:
+        return (f"lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and {hole[1]:g}, each more than half the usual "
+                f"spacing ({step:g}) away: it may exist and not be stored, so no other contract is taken in its place")
+    return "is not in the stored chain; nothing else is taken"
+
+
+def _listed_choice(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot: float, chosen: dict) -> tuple[float | None, str]:
     """Engine 7.1.0, the listed-strike rule: the strike an "at the money" or offset leg asks for, counted over `lk`, the strikes
     LISTED in the store's index for the session, this expiration and right (whatever their status). (strike, "") or (None, why).
     At the money is the listed strike nearest the underlying (on an exact tie the lower one); "strikes" count listed strikes
     from it (or from the referenced leg's strike); "points" must land exactly on a listed strike. A hole in the ladder is never
     filled (review E1): the money more than half the usual spacing from every listed strike, or a count of strikes across a gap
     wider than the usual spacing, is not stored, with the words "stored strike range" so that the record counts it as such."""
-    sm = leg.strike
-    if lk is None or lk.size == 0:
+    sm, ladder = leg.strike, Ladder.of(lk)
+    if ladder is None:
         return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
-    step = _ladder_step(lk)
+    lk = ladder.lk
     if sm.method == "atm_offset":
+        step = ladder.around(spot)
         half = step / 2 + 1e-9
         if not (float(lk[0]) - half <= spot <= float(lk[-1]) + half):
             return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
@@ -201,43 +285,45 @@ def _listed_choice(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float, cho
             want = ref.strike + sm.value
             hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
             if not hit.size:
-                return None, f"leg {leg.id}: the strike at exactly {sm.ref_leg} {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+                return None, f"leg {leg.id}: the strike at exactly {sm.ref_leg} {sm.value:+g} dollars ({want:g}) {_absent(ladder, want)}"
             return float(lk[hit[0]]), ""
         at = np.flatnonzero(np.abs(lk - ref.strike) <= 1e-6)
         if not at.size:
-            return None, f"leg {leg.id}: the strike of leg {sm.ref_leg} ({ref.strike:g}) is not in the stored chain of this expiration"
+            return None, f"leg {leg.id}: the strike of leg {sm.ref_leg} ({ref.strike:g}) {_absent(ladder, ref.strike)}"
         base_i = int(at[0])
     if sm.unit == "strikes":
         ti = base_i + int(round(sm.value))
         if not 0 <= ti < lk.size:
             return None, f"leg {leg.id}: the strike {sm.value:+g} strikes from {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
-        gap = _gap_between(lk, base_i, ti, step)
+        a, b = min(base_i, ti), max(base_i, ti)
+        gap = _gap_between(lk, base_i, ti, np.array([ladder.between(float(x), float(y)) for x, y in zip(lk[a:b], lk[a + 1:b + 1])]))
         if gap is not None:
             return None, (f"leg {leg.id}: between {what} ({float(lk[base_i]):g}) and the strike {sm.value:+g} strikes from it the stored strike range "
-                          f"has a gap, {gap[0]:g} to {gap[1]:g}, wider than the usual spacing ({step:g}): strikes may exist in it that are not "
+                          f"has a gap, {gap[0]:g} to {gap[1]:g}, wider than the usual spacing ({ladder.between(*gap):g}): strikes may exist in it that are not "
                           "stored, so the count cannot be made and no other contract is taken in its place")
         return float(lk[ti]), ""
     want = float(lk[base_i]) + sm.value
     hit = np.flatnonzero(np.abs(lk - want) <= 1e-6)
     if not hit.size:
-        return None, f"leg {leg.id}: the strike at exactly ATM {sm.value:+g} dollars ({want:g}) is not in the stored chain; nothing else is taken"
+        return None, f"leg {leg.id}: the strike at exactly ATM {sm.value:+g} dollars ({want:g}) {_absent(ladder, want)}"
     return float(lk[hit[0]]), ""
 
 
-def _listed_nearest(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float) -> tuple[float | None, str]:
+def _listed_nearest(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot: float) -> tuple[float | None, str]:
     """The listed-strike rule for a percentage out of the money and a fixed strike: the strike LISTED in the store's index for the
     session, this expiration and right, nearest the target (on an exact tie the lower one; the audit accepts either). (strike, "")
     or (None, why). A target beyond the listed band by more than half a strike spacing is not stored: no neighbour is taken. Nor
     is one taken across a hole inside the band (review E1): the nearest listed strike must lie within half the usual spacing."""
-    sm = leg.strike
-    if lk is None or lk.size == 0:
+    sm, ladder = leg.strike, Ladder.of(lk)
+    if ladder is None:
         return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
+    lk = ladder.lk
     if sm.method == "pct_otm":
         want = spot * (1 + sm.value / 100.0) if leg.right == "C" else spot * (1 - sm.value / 100.0)
         what = f"{sm.value:g}% out of the money is strike {want:.2f}, which"
     else:
         want, what = float(sm.value), f"strike {sm.value:g}"
-    step = _ladder_step(lk)
+    step = ladder.around(want)
     half = step / 2 + 1e-9
     if not (float(lk[0]) - half <= want <= float(lk[-1]) + half):
         return None, f"leg {leg.id}: {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
@@ -249,7 +335,59 @@ def _listed_nearest(leg: LegSpec, e: int, lk: np.ndarray | None, spot: float) ->
     return float(lk[int(np.argmin(np.abs(lk - want)))]), ""
 
 
-def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None) -> str | None:
+def _nearer_without_a_price(ch: DayChain, leg: LegSpec, e: int, t: int, cand: np.ndarray, v: np.ndarray, target: float, label: str, ladder: Ladder, whole: bool) -> str:
+    """A delta or premium leg under the listed-strike rule (V14). Among the contracts with a recent price (`cand`, their deltas or prices `v`)
+    the nearest to the target is chosen; but a listed strike that has not traded lately, or one that may be listed and is not stored,
+    can be nearer still, and then the contract asked for is not the one chosen. What such a strike would be worth is worked out at the chosen
+    contract's own implied volatility. That estimate can only refuse: why there is no trade (without "leg x: "), or '' when none is nearer.
+    A stored strike is named before one that is not: that it has not traded is known, what is not stored is only supposed.
+
+    The strikes looked at lie from the chosen one towards the target, up to the first contract with a recent price on its other side:
+    a smaller delta and a lower price are further out of the money, which is a higher call and a lower put. `whole` is an archive of
+    every contract, in which nothing can be missing."""
+    p = int(np.argmin(np.abs(v - target)))
+    is_call, ks, err = leg.right == "C", ch.strike[cand], abs(float(v[p]) - target)
+    k0 = float(ks[p])
+    way = 1 if (v[p] > target) == is_call else -1
+    crossed = ks[((ks - k0) * way > 0) & ((v <= target) if v[p] > target else (v >= target))]
+    stop = float(crossed.min() if way > 0 else crossed.max()) if crossed.size else None
+    priced = set(ks.tolist())
+    line = [x for x in (ladder.lk if way > 0 else ladder.lk[::-1]).tolist() if (x - k0) * way >= 0 and (stop is None or (stop - x) * way >= 0)]
+    tries: list[tuple[float, tuple | None]] = []  # (strike, the two stored strikes it would lie between; None for a stored one)
+    for a, b in zip(line, line[1:]):
+        lo, hi = min(a, b), max(a, b)
+        w = ladder.between(lo, hi)
+        if not whole and hi - lo > w + 1e-9:
+            tries += [(lo + i * w, (lo, hi)) for i in range(1, int(np.ceil((hi - lo) / w - 1e-9)))]
+        if b not in priced:
+            tries.append((b, None))
+    if stop is None and not whole:
+        tries.append((line[-1] + way * ladder.past(line[-1]), ()))
+    if err == 0 or not tries:
+        return ""
+    near = np.argsort(np.abs(ks - k0), kind="stable")  # the chosen contract first
+    row = next((int(i) for i in cand[near] if np.isfinite(ch.iv[int(i)]) and ch.iv[int(i)] > 0), None)
+    if row is None and leg.strike.method == "delta":
+        nearer = tries  # no price says how volatile: nothing shows that the next strike is not the one asked for
+    else:
+        i, sigma = (int(cand[p]), 0.0) if row is None else (row, float(ch.iv[row]))  # every price at what the option is worth now: so is the next one's
+        years = max((int(exp_close_epoch(np.array([e]))[0]) - t) / (365 * 86400.0), 0.0)
+        at = lambda k: bs_greeks_scalar(float(ch.under[i]), k, years, ch.r, 0.0, sigma, is_call)  # noqa: E731
+        off = {k: abs((abs(at(k)[1]) if leg.strike.method == "delta" else at(k)[0]) - target) for k, _ in tries}
+        nearer = sorted((x for x in tries if off[x[0]] < err - 1e-9), key=lambda x: off[x[0]])
+        if not nearer:
+            return ""
+    k, gap = min(nearer, key=lambda x: x[1] is not None)
+    if gap is None:
+        return f"the contract nearest {label}, the {k:g} {'call' if is_call else 'put'} expiring {from_day_num(e)}, {NOT_TRADED}"
+    if gap:
+        return (f"{label} lies in a gap of the stored strike range, between the stored strikes {gap[0]:g} and {gap[1]:g}, further apart than the usual "
+                f"spacing ({ladder.between(*gap):g}): a nearer strike may exist that is not stored, so no other contract is taken in its place")
+    return f"{label} lies beyond the stored strike range {float(ladder.lk[0]):g}-{float(ladder.lk[-1]):g} for this session"
+
+
+def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None,
+                      grid: tuple | None = None) -> str | None:
     """Engine 7.1.0, the listed-strike rule when the session's chain has no recent trade at all at the entry minute (no contract of
     the expirations in play has printed in the last five minutes, or none has printed yet): the contract each leg asks for is
     still chosen over the LISTED strikes, and when a leg's chosen contract had not traded in the five minutes before `t`, the
@@ -277,7 +415,7 @@ def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec],
             if leg.expiration is not None:
                 return f"leg {leg.id}: no {leg.expiration} expiration in the stored chain"
             return f"leg {leg.id}: no {'exact ' if leg.dte_mode == 'exact' or leg.dte == 0 else ''}{leg.dte}DTE expiration in the stored chain"
-        lk = listed.get((int(e), leg.right == "C"))
+        lk = _ladder(listed, int(e), leg.right == "C", spot, today_n, grid)
         target, _why = _listed_choice(leg, int(e), lk, spot, chosen) if by_offset else _listed_nearest(leg, int(e), lk, spot)
         if target is None:
             return None
@@ -290,10 +428,12 @@ def listed_not_traded(ch: DayChain | None, si: int, t: int, legs: list[LegSpec],
     return None
 
 
-def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None = None) -> tuple[list[Selected] | None, str, dict]:
+def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, today: date, max_quote_age: int, listed: dict | None = None,
+                     grid: tuple | None = None) -> tuple[list[Selected] | None, str, dict]:
     """Returns (selection, failure_reason, details). With `listed` ({(expiration day number, is call): sorted strikes listed in the
     store's index for the session}), "at the money" and strike offsets in dollars or in strikes are counted over those listed
-    strikes, and the contract so chosen is taken only when it has a recent recorded price (never a neighbour that has one)."""
+    strikes, and the contract so chosen is taken only when it has a recent recorded price (never a neighbour that has one). `grid` is
+    what is known of the strikes the exchange lists beside them (see _ladder)."""
     t = int(ch.snap_ts[si])
     s = ch.rows(si)
     today_n = day_num(today)
@@ -331,12 +471,13 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
         idx_all = base[m]
         by_offset = leg.strike.method in ("atm_offset", "leg_offset") and leg.strike.unit in ("points", "strikes")
         if listed is not None and (by_offset or leg.strike.method in ("pct_otm", "fixed")):
-            lk = listed.get((int(e), leg.right == "C"))
+            ladder = _ladder(listed, int(e), leg.right == "C", spot, today_n, grid)
             # V13: a percentage out of the money and a fixed strike are the LISTED strike nearest their target too, never the nearest
             # strike that happens to have traded by the entry (which depended on what had printed in the minutes before)
-            target, why = _listed_choice(leg, int(e), lk, spot, chosen) if by_offset else _listed_nearest(leg, int(e), lk, spot)
+            target, why = _listed_choice(leg, int(e), ladder, spot, chosen) if by_offset else _listed_nearest(leg, int(e), ladder, spot)
             if target is None:
                 return None, why, details
+            lk = ladder.lk
             rows = idx_all[np.abs(ch.strike[idx_all] - target) <= 1e-6]
             recent = rows[(ch.quote_ts[rows] <= t) & ((t - ch.print_start[rows]) <= max_quote_age)]
             what = f"the {target:g} {'call' if leg.right == 'C' else 'put'} expiring {from_day_num(e)}"
@@ -354,7 +495,12 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                                                           "stored_strikes": int(lk.size), "expiration": int(e), "listed": True,
                                                           "edge": None if lk.size < 2 else "low" if ch.strike[j] <= lk[0] else "high" if ch.strike[j] >= lk[-1] else None}
             continue
+        # a leg named by its delta or its price: the strikes listed for it, as for the legs above. What has traded can only be fewer
+        ladder = (_ladder(listed, int(e), leg.right == "C", spot, today_n, grid, ch.strike[idx_all]) if listed is not None and leg.strike.method in ("delta", "premium")
+                  else None)
         if idx_all.size == 0:
+            if ladder is not None:
+                return None, f"leg {leg.id}: the {'calls' if leg.right == 'C' else 'puts'} expiring {from_day_num(e)} {NOT_TRADED}", details
             return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)}", details
         idx, rej = _filters(ch, idx_all, leg, t, max_quote_age)
         if rej:
@@ -365,7 +511,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 # neighbours. Since prints are aged by their bar's start (V13 fix 2), an order expiring 5 min after a print in the
                 # minute before its signal finds them all stale at its last minute, and "all candidates filtered" would hide that the
                 # contract asked for is not stored (V13 fix 6: until then only an at-the-money leg kept the band's reason)
-                out = _beyond_band_when_all_filtered(ch, idx_all, leg, spot, t, max_quote_age, chosen)
+                out = _beyond_band_when_all_filtered(ch, idx_all, leg, spot, t, max_quote_age, chosen, None if ladder is None else ladder.lk)
                 if out:
                     return None, f"leg {leg.id}: {out}", details
             return None, f"leg {leg.id}: all {idx_all.size} candidates filtered ({', '.join(f'{k}={v}' for k, v in rej.items())})", details
@@ -391,7 +537,11 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             cand, v = idx[ok], val[ok]
             p = int(np.argmin(np.abs(v - target)))
             j = cand[p]
-            if selective:
+            if ladder is not None:
+                why = _nearer_without_a_price(ch, leg, int(e), t, cand, v, target, label, ladder, not selective)
+                if why:
+                    return None, f"leg {leg.id}: {why}", details
+            elif selective:
                 # the band of strikes that is stored must be able to show that this IS the contract asked for
                 err = abs(float(v[p]) - target)
                 near = err <= 0.10 if sm.method == "delta" else (target > 0 and err / target <= 0.25)
@@ -464,7 +614,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 return None, f"leg {leg.id}: strike {target:g} ({sm.ref_leg} {sm.value:+g} strikes) has no usable trade print at this time (nearest printed: {float(ch.strike[j]):g})", details
         chosen[leg.id] = Selected(leg, int(j), float(ch.strike[j]), int(e), int(days_left))
         if sm.method != "leg_offset":
-            ks = np.unique(ch.strike[idx_all])
+            ks = np.unique(ch.strike[idx_all]) if ladder is None else ladder.lk
             k_sel = float(ch.strike[j])
             pick = {"method": sm.method, "strike": k_sel, "stored_low": float(ks.min()), "stored_high": float(ks.max()), "stored_strikes": int(ks.size), "expiration": int(e),
                     "edge": None if ks.size < 2 or sm.method == "fixed" else "low" if k_sel <= ks.min() else "high" if k_sel >= ks.max() else None}
@@ -495,16 +645,17 @@ def _next_to(strikes: np.ndarray, target: float, chosen_k: float, what: str) -> 
     return f"neither stored strike next to {what} ({a:g}{'' if a == b else f' and {b:g}'}) has a usable trade print at this time (the nearest with one is {chosen_k:g})"
 
 
-def _beyond_band_when_all_filtered(ch: DayChain, idx_all: np.ndarray, leg: LegSpec, spot: float, t: int, max_age: int, chosen: dict) -> str:
+def _beyond_band_when_all_filtered(ch: DayChain, idx_all: np.ndarray, leg: LegSpec, spot: float, t: int, max_age: int, chosen: dict, lk: np.ndarray | None = None) -> str:
     """select_contracts on selectively stored data when every candidate of a leg was filtered out: the words "... lies beyond / is
     outside the stored strike range ..." (without "leg x: ") when the contract the leg asks for is outside the band of strikes stored
     for the session, else ''. The same tests, in the same order and with the same words, as select_contracts makes when some
     candidate is usable, so that the reason of a contract that is not stored does not depend on how old its neighbours' prints are.
     Strikes, the money and percentages need no price. A delta or a premium does: it is read, for these words only (nothing is filled
     from it), from the prints that may still be within the age limit (their bar ENDED at most `max_age` before), the prints that
-    were usable before V13 fix 2 aged them by their bar's start; with none of those it is not judged ('')."""
+    were usable before V13 fix 2 aged them by their bar's start; with none of those it is not judged (''). `lk`: the strikes listed in the
+    store, where they are known; else those that have traded."""
     sm = leg.strike
-    all_k = np.unique(ch.strike[idx_all])
+    all_k = np.unique(ch.strike[idx_all]) if lk is None else lk
     if all_k.size == 0:
         return ""
     half = (float(np.median(np.diff(all_k))) if all_k.size > 1 else 1.0) / 2 + 1e-9
