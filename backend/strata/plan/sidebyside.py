@@ -12,6 +12,7 @@ the same comparison without chosen days ("what if 9 April 2025 had not happened"
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 from bisect import bisect_right
@@ -76,35 +77,77 @@ def _settings(rec: dict) -> dict[str, str]:
     return out
 
 
+_UP, _DOWN = re.compile(r"\b(green|gap up|above|rose|up days?)\b"), re.compile(r"\b(red|gap down|below|fell|down days?)\b")
+SAID = ((r"calls?", "call"), (r"puts?", "put"), (r"buy|buying|bought|long", "buy"), (r"sell|selling|sold|short", "sell"), (r"always|every|each|baseline", "always"), (r"only", "some"),
+        (r"big|large", "size"), (r"candles?", "candle"), (r"follow|following", "follow"), (r"opposite|against|fade|fading|reverse", "opposite"), (r"a|an|the|of|and|or|on|in|with|days?", ""))
+
+
+def _bears_out(label: str, plan: dict) -> bool:
+    """Whether a label can be the name of what this plan does. A label is written when a run is asked for: it can be wrong, and it stays when the plan is
+    changed. So a number, a word about the trade that the plan does not bear out, or a word nobody checks here means the plan's own words are used."""
+    if not W._label(label):
+        return False
+    positions = [x for x in plan.get("positions") or [] if isinstance(x, dict)] or [plan]
+    entry = plan.get("entry") or {}
+    whens = [W._where((x.get("when") or []) + (entry.get("where") or [])) for x in positions]
+    conds = [(x.get("when") or []) + (entry.get("where") or []) for x in positions]
+    legs = [l for x in positions for l in x.get("legs") or []]
+    one = legs[0] if len(legs) == 1 and not any(x.get("shares") for x in positions) else {}  # of several options, a word does not tell which it means
+
+    def way(x: dict, when: str) -> int:
+        """1: a trade that gains when the price goes on the way its condition looks, -1: the other way, 0: it cannot be told."""
+        own = x.get("legs") or []
+        if len(own) != 1 or x.get("shares") or bool(_UP.search(when)) == bool(_DOWN.search(when)):
+            return 0
+        return (1 if (own[0].get("side") == "buy") == (own[0].get("right") == "call") else -1) * (1 if _UP.search(when) else -1)
+    future = str(plan.get("kind")).startswith("futures")
+    ways = {{"follow": 1, "fade": -1}.get(str(plan.get("direction")), 0)} if future else {way(x, w[0]) for x, w in zip(positions, whens)}
+    text = json.dumps(conds)
+    true = {"": True, "call": one.get("right") == "call", "put": one.get("right") == "put", "buy": one.get("side") == "buy" or future and plan.get("direction") == "long",
+            "sell": one.get("side") == "sell" or future and plan.get("direction") == "short", "always": not any(conds) and not plan.get("weekdays") and entry.get("type") not in ("on_move", "on_break"),
+            "some": all(conds), "size": all(conds) and any(float(x) for x in re.findall(r'"value": (-?[\d.]+)', text)), "candle": all(conds) and '"price"' in text and '"open"' in text,
+            "follow": ways == {1}, "opposite": ways == {-1}}
+    told = {k for word in re.findall(r"[^\W_]+", label.lower()) for k in [next((k for form, k in SAID if re.fullmatch(form, word)), None)]}
+    return None not in told and told != {""} and all(true[k] for k in told)
+
+
+# what may be left out of a name because every strategy shares it: a time, an exit, an expiry or a strike; never a side, shares or a condition
+_KEEP = re.compile(r"\b(shares|sold|bought|buy|sell|short|after|when|on|in|except|if|both|all|each|only|conditions?|days|positions|move|break)\b", re.I)
+_COMMON = re.compile(r"Same-day|Next-session|\d+-(day|session)|ATM|OTM|ITM|[\d.]+%|[\d./]+-delta", re.I)
+
+
 def names(recs: list[dict]) -> dict[str, str]:
-    """A short distinct name for each result: the label it was given when several were run together, when that label says
-    something and states no number that could have been left behind; else what its plan does, without the parts all share. Costs
-    are not part of what it does: two results of one rule at two prices are told apart by `_settings`."""
+    """A short distinct name for each result: the label it was given when several were run together, when its plan bears it out; else what its plan
+    does, without the times, strikes and exits all of them share. Costs are not part of what it does: two results of one rule at two prices are told
+    apart by `_settings`."""
     ids = [r["result_id"] for r in recs]
     given, titles = {}, {}
     for r in recs:
         label = str((((r.get("origin") or {}).get("batch") or {}).get("label")) or "").strip()
-        given[r["result_id"]] = "" if not label or len(label) > 60 or GENERIC.fullmatch(label) else label
+        given[r["result_id"]] = "" if not label or len(label) > 60 or GENERIC.fullmatch(label) or not _bears_out(label, r.get("plan") or {}) else label
         titles[r["result_id"]] = W.title({**r["plan"], "costs": None}) if (r.get("plan") or {}).get("legs") or (r.get("plan") or {}).get("positions") or r.get("asset_class") == "future" else ""
     one_symbol = len({str(r.get("symbol") or (r.get("plan") or {}).get("symbol")) for r in recs}) == 1
     own = [i for i in ids if not given[i]]
     base = dict(given)
     if own:
-        texts = [re.sub(r"^[A-Z.]+: ", "", titles[i]) if one_symbol else titles[i].replace(": ", " ", 1) for i in own]
+        rest = {i: re.sub(r"^[A-Z0-9.]+: ", "", titles[i]) for i in own}
+        texts = [rest[i] if one_symbol or not titles[i] else f"{titles[i][:-len(rest[i]) or None].rstrip(': ')} {W._low(rest[i])}" for i in own]
         parts = [CP._top_parts(t) for t in texts]
-        shared = [x for x in parts[0] if all(x in p for p in parts)] if len(own) > 1 else []
+        shared = [x for x in parts[0] if all(x in p for p in parts) and not _KEEP.search(x)] if len(own) > 1 else []
         for i, p, t in zip(own, parts, texts):
             base[i] = ", ".join(x for x in p if x not in shared) or t
         firsts = [base[i].split() for i in own]
-        k = 0  # words every name starts with say nothing here ("Same-day ATM call", "Same-day ATM put"), as long as one is left
-        while len(own) > 1 and all(len(w) > k + 1 for w in firsts) and len({w[k] for w in firsts}) == 1:
+        side = firsts[0][0] if len(own) > 1 and firsts[0] and firsts[0][0] in ("Sold", "Bought") and len({w[0] if w else "" for w in firsts}) == 1 else ""
+        k = 1 if side else 0  # words every name starts with say nothing here ("Same-day ATM call", "Same-day ATM put"); a side is said all the same
+        while len(own) > 1 and all(len(w) > k + 1 for w in firsts) and len({w[k] for w in firsts}) == 1 and _COMMON.fullmatch(firsts[0][k]):
             k += 1
         for i, w in zip(own, firsts):
-            base[i] = " ".join(w[k:])
-        if any(re.search(r"\bafter\b|\bwhen\b|\bon some days\b|\bconditions\b|\bonly\b", base[i]) for i in own):
+            base[i] = " ".join(([side] if side else []) + w[k:])
+        if any(re.search(r"\bafter\b|\bwhen\b|\bon some days\b|\bconditions\b|\bonly\b|\bon (Mon|Tues|Wednes|Thurs|Fri)days\b", base[i]) for i in own):
             for r in recs:
                 i, p = r["result_id"], r.get("plan") or {}
-                if i in own and not (p.get("entry") or {}).get("where") and not any(x.get("when") for x in p.get("positions") or []):
+                entry = p.get("entry") or {}
+                if i in own and not entry.get("where") and not any(x.get("when") for x in p.get("positions") or []) and not p.get("weekdays") and entry.get("type") not in ("on_move", "on_break"):
                     base[i] += " every day"
     for r in recs:  # a plan with nothing to say (an old or a made-up record): the question it was run for
         base[r["result_id"]] = W._cap(base[r["result_id"]] or str(r.get("question") or r["result_id"]))
@@ -422,7 +465,7 @@ def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
     if p is not None:
         s += ". Chance alone often gives a gap this size" if p >= ENOUGH else ". Chance alone rarely gives a gap this size"
     elif e["lag"]:
-        s += f". Trades stay open for up to {_count(e['lag']) if e['lag'] > 12 else e['lag']} more day{'' if e['lag'] == 1 else 's'} here, which leaves too few separate stretches to say how often chance alone gives this"
+        s += f". Trades stay open for up to {e['lag']:,} more day{'' if e['lag'] == 1 else 's'} here, which leaves too few separate stretches to say how often chance alone gives this"
     return s + "."
 
 
@@ -443,7 +486,7 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     were tested on; each item's `inside` counts its own days among them, so a count never stands beside another stretch than its own. Only a strategy
     that traded is ranked; one that did not is named with the reason."""
     name = {i["id"]: i["letter"] for i in items}
-    full = lambda i: f"{i['letter']}, {i['name'][:1].lower() + i['name'][1:]}," if len(i["name"]) <= 34 else i["letter"]  # noqa: E731
+    full = lambda i: f"{i['letter']}, {W._low(i['name'])}," if len(i["name"]) <= 34 else i["letter"]  # noqa: E731
     ranked = sorted((i for i in items if i["net"] is not None), key=lambda i: -i["net"])
     none = " ".join(f"{i['letter']} made no trade: {i['none']}." for i in items if i["net"] is None and i.get("none"))
     if not ranked:

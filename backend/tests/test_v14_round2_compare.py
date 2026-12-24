@@ -15,6 +15,7 @@ from strata.core import calendar as cal
 from strata.plan import compare as CP
 from strata.plan import result as RS
 from strata.plan import sidebyside as S
+from strata.plan import starters as ST
 from strata.plan import whatif as WF
 from strata.plan import words as W
 from strata.plan.toolkit import PLAN
@@ -542,3 +543,53 @@ def test_a_label_never_leads_a_name_when_the_plan_can_be_read():
     p["positions"][0]["label"], p["positions"][1]["label"] = "Put after a weak open", "Call after a strong open"
     name = named(p)
     assert "weak open" not in name and "strong open" not in name and "sold" in name and "bought" in name, name
+
+
+# ------------------------------------------------------------------------------------------------ saved 11, 16 and the short names of a comparison
+FOLLOW, AGAINST = two(([C], [GREEN]), ([P], [RED])), two(([P], [GREEN]), ([C], [RED]))
+FIVE = next(x for x in ST.STARTERS if x["id"] == "five-ways")                    # the app's own five plans and the labels it gives them
+FIVE_PLANS = dict(zip(FIVE["labels"], FIVE["build"]({**{f["key"]: f["default"] for f in FIVE["fields"]}, "symbol": "SPY"})))
+
+
+def called(*plans: tuple, symbol: str = "SPY") -> list[str]:
+    """The names in a comparison of these plans, each given with the label it was run under."""
+    recs = [{"result_id": f"{k:012x}", "kind": "backtest", "symbol": p.get("symbol"), "plan": RS.plan_json(PLAN.validate_python(p)), "question": "", "origin": {"batch": {"label": label}} if label else {}}
+            for k, (p, label) in enumerate(plans)]
+    return list(S.names(recs).values())
+
+
+@pytest.mark.parametrize("plan, label", [*((p, l) for l, p in FIVE_PLANS.items()), (FOLLOW, "Follow the candle"), (AGAINST, "Opposite of the candle"), (bt(SC), "Sell calls"), (bt(C), "Every day a call")])
+def test_a_label_that_the_plan_bears_out_is_the_name(plan, label):
+    assert called((plan, label), (bt(L("buy", "put", delta(0.1))), None))[0] == label
+
+
+@pytest.mark.parametrize("plan, label", [
+    (bt(C), "Call at 11:00, out at noon"), (bt(P), "Call"), (bt(C), "Always puts"), (bt(SP), "Buy puts"), (bt(C), "Short calls"), (bt(P), "Call at ten"), (bt(C), "Call until noon"), (bt(C), "Half the money"),
+    (bt(C, entry={"at": ["10:00"], "where": [UP]}), "Always calls"), (bt(C), "Only big candles"), (FOLLOW, "Only big candles"), (AGAINST, "Follow the candle"), (FOLLOW, "Opposite of the candle"), (bt(C), "Follow the candle"),
+    (two(([C], [UP]), ([P], [DOWN])), "Follow the candle"), (FOLLOW, "Calls after a red candle, puts after a green candle"), (bt(C, entry={"at": ["10:00"], "where": [MON]}), "Calls on Tuesdays"),
+    (bt(C, entry={"at": ["10:00"], "where": [RED]}), "Call after a green candle"), (bt(C), "Iron condor"), (bt(L("sell", "call", otm(1)), shares=100), "Sell calls"), (bt(C), "Weekly calls"), (bt(C), "Calls with a stop"), (bt(C), "QQQ calls"),
+])
+def test_a_label_that_says_something_else_or_something_nobody_checked_is_not(plan, label):
+    other = (bt(L("buy", "put", delta(0.1)), exits={"time": "14:00"}), None)
+    assert called((plan, label), other) == called((plan, None), other), "the plan's own words instead"
+
+
+def test_the_words_a_comparison_leaves_out_never_turn_a_trade_into_another():
+    assert called((bt(C), None), (bt(P), None)) == ["Call", "Put"]                                # what both share says nothing here
+    assert called((bt(SC), None), (bt(SP), None)) == ["Sold call", "Sold put"]
+    assert called((bt(C, shares=100), None), (bt(SP, shares=100), None)) == ["100 shares and a bought same-day ATM call", "100 shares and a sold same-day ATM put"]
+    assert called((bt(SC), None), (bt(SC, entry={"at": ["11:00"]}), None)) == ["Sold call, 10:00 to 15:30", "Sold call, 11:00 to 15:30"]
+    assert called((bt(C), None), (bt(C, entry={"at": ["11:00"]}), None)) == ["10:00 to 15:30", "11:00 to 15:30"]
+    up = {"at": ["10:00"], "where": [UP]}
+    assert called((bt(C, entry=up), None), (bt(P, entry=up), None)) == ["Call, after a gap up", "Put, after a gap up"]
+    assert called((two(([SC], [UP]), ([SP], [DOWN])), None), (two(([SC], [UP]), ([SP], [])), None)) == [
+        "Sold same-day ATM call after a gap up or sold ATM put after a gap down", "Sold same-day ATM call after a gap up and sold ATM put at every entry"]
+
+
+def test_a_futures_name_keeps_its_symbol_and_never_says_every_day_of_a_plan_with_days():
+    a, b = future("a", [(DAYS[0], DAYS[0], 60.0)], DAYS, symbol="NQ"), future("b", [(DAYS[1], DAYS[1], 40.0)], DAYS)
+    v = S.page([a, b], calendar=CALENDAR)
+    assert [i["name"] for i in v["items"]] == ["NQ buy at 09:30", "ES buy at 09:30"]
+    assert "A, NQ buy at 09:30, made $60.00" in v["conclusion"]["lead"] and "eS" not in v["conclusion"]["lead"]
+    monday, daily = S.names([future("a", [], DAYS, symbol="NQ", weekdays=["mon"]), future("b", [], DAYS, symbol="NQ")]).values()
+    assert "Mondays" in monday and "every day" not in monday and daily.endswith("every day"), (monday, daily)
