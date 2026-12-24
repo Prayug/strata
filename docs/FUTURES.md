@@ -32,10 +32,10 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   `strata futures import` on the command line stores a file that only adds bars; one that would change a stored bar is refused with
   the same counts until you add `--replace`.
 - A row that is no bar is refused, by reason, before anything is compared or replaced: a time that cannot be read, that the clocks
-  skipped or that lies in the future, a price that is missing, zero or below, a high under the low or under the open or close. So a
-  broken row never takes a good bar's place. Prices that look wrong but could be real are stored and named: a jump of more than 10%
-  that comes straight back leads the list. The preview also names double times, minutes missing inside the sessions and bars in the
-  daily halt, and says in one sentence what would be stored.
+  skipped or that lies in the future, a price that is missing, or is zero or below (an instrument you added yourself may trade there,
+  as crude oil has), a high under the low or under the open or close. So a broken row never takes a good bar's place. Prices that look
+  wrong but could be real are stored and named: a jump of more than 10% that comes straight back leads the list. The preview also
+  names double times, minutes missing inside the sessions and bars in the daily halt, and says in one sentence what would be stored.
 - Which bars a plan reads is decided once, the same way for the check and for the run. Two or more dated contracts of ONE source that
   follow each other are joined at the roll (`NQ.b`); contracts of two sources are never joined; else the series with the most trade
   dates in the period is read. A contract that is missing ends the joined series there. What else is stored for the dates asked, and
