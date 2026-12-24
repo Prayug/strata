@@ -60,7 +60,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   const unread = fields.filter((f) => typed[f.key] !== undefined && read(f, typed[f.key]) === undefined);
   const symbols = symbolsFor(isFutures(v), String(plan.symbol ?? stored.symbol ?? ""), overview && symbolsOf(overview).map((s) => s.root));
   const period = periodOf(plan), own = groupsWithOwnPeriod(plan);
-  const start = () => void run.start("change", () => ({ plans: [plan], question: typedQuestion(v.question) || v.title || "", from: v.id, changes }));
+  const start = () => void run.start("change", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id, changes }));
   const blocked = !!bad || unread.length > 0 || answer?.valid === false;
   const off = running || !!bad;
   const box = (f: PlanField) => {

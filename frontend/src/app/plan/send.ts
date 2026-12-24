@@ -10,7 +10,9 @@ export type CheckAnswer =
   | { valid: false; message: string; problems: Problem[]; hint?: string };
 
 /** `reused`: an identical current result was found and returned instead of calculating and storing a copy. */
-export interface RunAnswer { result_id: string; status: "confirmed" | "withheld" | string; headline: string | null; reused?: boolean }
+export interface RunAnswer { result_id: string; status: "confirmed" | "withheld" | string; headline: string | null; reused?: boolean;
+  /** why the answer is not filed as changed from the result it was asked from (that one was deleted, or is another kind) */
+  not_linked?: string }
 
 export class PlanRefusal extends Error {
   constructor(public status: number, public kind: string, message: string, public problems: Problem[] = []) { super(message); }
@@ -53,5 +55,5 @@ export async function checkPlan(plan: Plan): Promise<CheckAnswer> {
 export async function runPlan(plan: Plan, question: string, from?: string, changes?: string[]): Promise<RunAnswer> {
   const d = await post("/api/plan/run", { plan, question, ...(from ? { run_again_from: from } : {}), ...(changes?.length ? { changes } : {}) });
   if (!d || typeof d.result_id !== "string" || !d.result_id) throw new PlanRefusal(200, "no_result", "The engine answered without a result, so there is nothing to open.");
-  return { result_id: d.result_id, status: String(d.status ?? ""), headline: d.headline ?? null, reused: d.reused === true };
+  return { result_id: d.result_id, status: String(d.status ?? ""), headline: d.headline ?? null, reused: d.reused === true, ...(d.not_linked ? { not_linked: String(d.not_linked) } : {}) };
 }

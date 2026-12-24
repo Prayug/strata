@@ -461,7 +461,8 @@ export function SkippedSection({ bt }: { bt: BV }) {
     <Section q="What was skipped?" lede={lede} testid="bt-skipped">
       <Prose>
         {more.map((s, i) => <p key={i} className="v12-empty" data-testid="bt-skipped-more">{s}</p>)}
-        {skipped.length === 0 ? (
+        {(bt.unresolved?.length ?? 0) > 0 && <p className="v12-empty">{plural(bt.unresolved!.length, "position")} {bt.unresolved!.length === 1 ? "was" : "were"} opened and could not be closed at any recorded price: {bt.unresolved!.length === 1 ? "it is" : "they are"} in none of the figures.</p>}
+        {skipped.length === 0 ? (bt.unresolved?.length ?? 0) > 0 ? null : (
           <p className="v12-empty">Nothing was skipped: every session that met the conditions has its trade.</p>
         ) : (
           <ul className="v12-plainlist">

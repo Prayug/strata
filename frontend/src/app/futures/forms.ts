@@ -1,7 +1,7 @@
 /* The four questions the Futures page asks by itself: what each one's fields are, the plan they make, the sentence that says it, and
    what a distance is in dollars. The choices are plain text, as they stand in the page's address; a choice left at its default is
    not written there. Nothing here works out a result: the plan is checked and calculated by the engine. */
-import type { Instrument, Overview, SessionDef, StoredSeries } from "./api";
+import type { Instrument, Overview, SessionDef } from "./api";
 import type { Plan } from "../plan/send";
 
 export type FormId = "first" | "sessions" | "break" | "test";
@@ -21,7 +21,7 @@ export const BACK: [string, string][] = [["opposite_extreme", "The other end of 
 const DEFAULTS: Record<FormId, Values> = {
   first: { side: "long", at: "09:30", clock: NY, target: "40", stop: "20", until: "16:00" },
   sessions: { windows: "asia,london,ny_morning,ny_afternoon" },
-  break: { range: "ny", mins: "30", breaks: "either", go: "20", back: "opposite_extreme", backby: "20", until: "16:00" },
+  break: { range: "ny", mins: "30", breaks: "either", go: "20", back: "opposite_extreme", backby: "20", begin: "break_bar", until: "16:00" },
   test: { side: "long", at: "09:30", clock: NY, target: "40", stop: "20", until: "16:00", contracts: "1", fee: "", slip: "1" },
 };
 const SHARED: Values = { from: "", to: "", bars: "1", days: "", seed: "1" };
@@ -29,30 +29,23 @@ const EVERY: Values = Object.assign({}, ...Object.values(DEFAULTS));   // a form
 /** The fields that belong to a form. */
 export const keysOf = (form: FormId) => ["symbol", ...Object.keys(SHARED), ...Object.keys(DEFAULTS[form])];
 
-/** The bars a question can be asked on: intraday bars of a dated contract, or the owner's own joined history. */
-export const usable = (s: StoredSeries) => s.res !== "1d" && (s.kind === "contract" || s.provider === "import");
-const minutesOf = (res: string) => { const m = /^(\d+)([mh])$/.exec(res); return m ? Number(m[1]) * (m[2] === "h" ? 60 : 1) : NaN; };
+/* What a plan on a contract reads when it names no series, as the server chooses it (`plans_read`): what a form offers is what a plan gets. A bar
+   size may come from another series than the others, with other dates. */
+const readsOf = (o: Overview, symbol: string) => (o.plans_read ?? []).filter((r) => r.root === symbol);
 
 /** The contracts that can be asked about: those with bars of their own, then the micros that are priced from one of them. */
 export function symbolsOf(o: Overview): { root: string; from: string | null }[] {
-  const held = new Set(o.series.filter(usable).map((s) => s.root));
-  const own = o.instruments.filter((i) => held.has(i.root)).map((i) => ({ root: i.root, from: null as string | null }));
-  return [...own, ...o.instruments.filter((i) => !held.has(i.root) && i.mini && held.has(i.mini)).map((i) => ({ root: i.root, from: i.mini }))];
+  const all = [...new Map((o.plans_read ?? []).map((r) => [r.root, { root: r.root, from: r.priced_from }])).values()];
+  return [...all.filter((s) => !s.from), ...all.filter((s) => s.from)];
 }
-/** The series of a contract, the finest bars first. */
-export function barsOf(o: Overview, symbol: string): StoredSeries[] {
-  const root = symbolsOf(o).find((s) => s.root === symbol)?.from ?? symbol;
-  return o.series.filter((s) => usable(s) && s.root === root).sort((a, b) => minutesOf(a.res) - minutesOf(b.res) || (b.front_trade_dates ?? b.trade_dates) - (a.front_trade_dates ?? a.trade_dates));
-}
-/** The bar sizes that can be asked for: stored ones and whole multiples of them. */
-export function barSizes(o: Overview, symbol: string): number[] {
-  const held = [...new Set(barsOf(o, symbol).map((s) => minutesOf(s.res)).filter(Number.isFinite))];
-  return [1, 2, 3, 5, 10, 15, 30, 60].filter((n) => held.some((h) => n % h === 0));
-}
-/** The first and the last trade date that can be asked about. */
-export function spanOf(o: Overview, symbol: string): { first: string; last: string; dates: number } | null {
-  const s = barsOf(o, symbol)[0], first = s?.front_from ?? s?.first_trade_date, last = s?.last_trade_date;
-  return first && last ? { first, last, dates: s.front_trade_dates ?? s.trade_dates } : null;
+/** The bar sizes that can be asked for. */
+export const barSizes = (o: Overview, symbol: string): number[] => [...new Set(readsOf(o, symbol).flatMap((r) => r.bar_minutes))].sort((a, b) => a - b);
+
+/** The first and the last trade date that can be asked about at a bar size. `named`: they are all from before the contract was the front month,
+    so a plan reads them only when it says from when. */
+export function spanOf(o: Overview, symbol: string, bars?: string): { first: string; last: string; dates: number; named: boolean } | null {
+  const rows = readsOf(o, symbol), r = rows.find((x) => x.bar_minutes.includes(Number(bars))) ?? rows[0];
+  return r ? { first: r.first, last: r.last, dates: r.trade_dates, named: r.start_needed } : null;
 }
 
 export function defaultsOf(form: FormId, o: Overview | undefined): Values {
@@ -114,7 +107,7 @@ export function planOf(form: FormId, v: Values): Plan {
     const end = v.range === "ny" ? add("09:30", num(v.mins) ?? 30) : RANGE_END[v.range];
     return {
       kind: "futures_study", ...head,
-      measure: { type: "level_break", of: v.range === "ny" ? { start: "09:30", end } : v.range, side: v.breaks, watch: { start: end, end: clock(v.until) }, continuation: num(v.go), reversal_to: v.back, ...(v.back === "distance" ? { reversal: num(v.backby) } : {}) },
+      measure: { type: "level_break", of: v.range === "ny" ? { start: "09:30", end } : v.range, side: v.breaks, watch: { start: end, end: clock(v.until) }, continuation: num(v.go), reversal_to: v.back, ...(v.back === "distance" ? { reversal: num(v.backby) } : {}), ...(v.begin === "after_break_bar" ? { start: v.begin } : {}) },
     };
   }
   return {

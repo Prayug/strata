@@ -479,7 +479,7 @@ def test_the_collector_asks_only_for_contracts_chosen_from_information_before_ea
     cs = w[date(2024, 3, 6)]
     assert {c.strike for c in cs} == {float(k) for k in range(496, 505)} and {c.right for c in cs} == {"C", "P"}
     assert sorted({(c.expiration - date(2024, 3, 6)).days for c in cs}) == [0, 1, 7] and info["contracts"] == sum(len(v) for v in w.values())
-    assert all(c.source.startswith("constructed") for c in cs)
+    assert all(c.source.startswith("constructed") and c.asked_ts == 0 for c in cs), "each is stored as asked for by the session's open"
     assert [c.strike for c in cs[:2]] == [500.0, 500.0], "strikes nearest the money come first, so a request budget trims the wings"
     none, why = CS.wanted_contracts(st, "ZZZ", [date(2024, 3, 6)], cfg)
     assert none == {} and "no strike grid" in why["skipped"][0]

@@ -165,7 +165,8 @@ def test_a_download_that_does_not_say_its_moment_decides_the_same_in_any_order(t
             steps[name](w)
         seen.append(w.asked())
         assert w.decide() == ("confirmed", [([(545.0, D.isoformat())], 103.0)], []), order
-    assert seen[0] == seen[1] and {k for _, k in seen[0]} == set(rng(538, 582)) and not [t for t in seen[0].values() if t]
+    assert seen[0] == seen[1] and {k for _, k in seen[0]} == set(rng(538, 582))
+    assert set(seen[0].values()) == ({0} if who == "the collector" else {None}), "the collector's were chosen by the open; the other request does not say"
 
 
 def test_a_session_first_seen_without_a_trade_decides_the_same_once_trades_of_it_are_stored(tmp_path, monkeypatch):

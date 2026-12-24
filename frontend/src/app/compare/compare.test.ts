@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colourOf, every, pairDays, running, type Days } from "./api";
+import { colourOf, every, pairDays, running, sameMoment, type Days } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -32,4 +32,10 @@ test("a pair is stored once and read from both sides", () => {
   assert.equal(every(pairs, "a", "e").flip, false);
   assert.equal(every(pairs, "e", "a").flip, true);
   assert.equal(every(pairs, "e", "x").e, null);
+});
+
+test("two trades at one minute share a line that says what each did", () => {
+  const act = (who: string, what: string, t = 1, clock = "09:30") => ({ t, who, what, clock });
+  assert.deepEqual(sameMoment([act("A", "long"), act("A", "stop", 2, "09:31"), act("B", "short"), act("B", "stop", 2, "09:31")]), [{ t: 1, label: "A long, B short 09:30" }, { t: 2, label: "Both stop 09:31" }]);
+  assert.deepEqual(sameMoment([act("", "long"), act("", "target", 3, "09:40")]), [{ t: 1, label: "Long 09:30" }, { t: 3, label: "Target 09:40" }]);
 });

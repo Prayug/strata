@@ -369,7 +369,8 @@ def pass_rate(body: PassRateBody) -> dict:
     picks = _call(_example_paths, body.rules, trades, size, data_end, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
     out["example_accounts"] = picks
     rec = tk.results.load(body.result_id)
-    out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),
+    from strata.plan import words as W
+    out["backtest"] = {"result_id": body.result_id, "title": W.title(rec.get("plan")), "question": rec.get("question") or (rec.get("plan") or {}).get("question"),
                        "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status"), "stale": src.get("stale")}
     return out
 

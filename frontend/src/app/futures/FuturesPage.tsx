@@ -105,7 +105,8 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
   const run = useRun();
   const [check, setCheck] = useState<{ of: string; answer: CheckAnswer } | null>(null);
   const bad = unread(form, v), wrong = Object.keys(bad).length > 0;
-  const plan = useMemo(() => (wrong ? null : planOf(form, v)), [form, JSON.stringify(v), wrong]); // eslint-disable-line react-hooks/exhaustive-deps
+  const span = spanOf(o, v.symbol, v.bars);
+  const plan = useMemo(() => (wrong ? null : planOf(form, span?.named && !v.from ? { ...v, from: span.first } : v)), [form, JSON.stringify(v), wrong, span?.first]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = JSON.stringify(plan), rested = useRested(now, resting);
   useEffect(() => {
     if (off || !plan || rested !== now) return;
@@ -117,7 +118,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
   const answer = check?.of === now ? check.answer : null;
   const refused = answer?.valid === false ? (answer.problems.length ? answer.problems : [{ path: "", message: answer.message }]) : [];
   const about = new Set(refused.map((p) => fieldOf(form, p.path)).filter(Boolean));
-  const base = defaultsOf(form, o), span = spanOf(o, v.symbol), i = o.instruments.find((x) => x.root === v.symbol), d = dollarsOf(form, v, i);
+  const base = defaultsOf(form, o), i = o.instruments.find((x) => x.root === v.symbol), d = dollarsOf(form, v, i);
   const busy = run.running !== null;
   const put = (k: string, x: string) => { run.clear(); later({ [k]: inAddress(form, o, k, x) }); };
   const pick = (k: string, x: string) => { run.clear(); set({ [k]: inAddress(form, o, k, x) }); };
@@ -174,6 +175,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
           {field("go", "Goes on by", "number", { after: "points", note: i && Number(v.go) > 0 ? `${dollars(Number(v.go) * i.point_value)} a contract` : null })}
           {choice("back", "Before it is back at", BACK)}
           {v.back === "distance" && field("backby", "Back by", "number", { after: "points" })}
+          {choice("begin", "Counting from", [["break_bar", "The bar that breaks it"], ["after_break_bar", "The bar after it"]], v.begin === "break_bar" ? null : "what the breaking bar itself did is not looked at")}
           {until("Watched until")}
         </>}
       </div>

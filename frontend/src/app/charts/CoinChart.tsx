@@ -1,6 +1,6 @@
 /* Where coin flips on the same trades end, and where the reader's own trades stand among them. */
 import { useState } from "react";
-import { int, money, moneySigned } from "@/pages/v12/format";
+import { int, moneyWhole as money } from "@/pages/v12/format";
 import "./coin.css";
 
 const W = 460, H = 200, L = 8, R = 8, TOP = 54, BASE = H - 26, ROWS = [12, 27, 42];
@@ -52,11 +52,11 @@ export function CoinChart({ bins, of, marks, title, what }: { bins: Bin[]; of: n
     <figure className="coin" data-testid="coin-chart">
       <figcaption>{b ? <>{int(b[2])} of {int(of)} {what} ended between {money(b[0])} and {money(b[1])}</> : title}</figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" onMouseLeave={() => setOn(null)}
-        aria-label={`Of ${int(of)} ${what}, most end between ${money(peak[0])} and ${money(peak[1])}. ${marks.map(([n, v]) => `${n} ended at ${moneySigned(v)}`).join(", ")}.`}>
+        aria-label={`Of ${int(of)} ${what}, most end between ${money(peak[0])} and ${money(peak[1])}. ${marks.map(([n, v]) => `${n} ended at ${money(v, true)}`).join(", ")}.`}>
         <line x1={L} x2={W - R} y1={BASE + 0.5} y2={BASE + 0.5} className="base" />
         {bins.map((c, i) => <rect key={c[0]} x={x(c[0]) + 1} width={Math.max(1, x(c[1]) - x(c[0]) - 2)} y={y(c[2])} height={BASE - y(c[2])} className={i === on ? "on" : undefined} />)}
         {bins.map((c, i) => <rect key={`h${c[0]}`} x={x(c[0])} width={x(c[1]) - x(c[0])} y={TOP - 6} height={BASE - TOP + 6} className="hit" onMouseEnter={() => setOn(i)} />)}
-        {markers(marks, x, moneySigned).map((m) => (
+        {markers(marks, x, (v) => money(v, true)).map((m) => (
           <g key={m.v} className={m.own ? "own" : "other"}>
             <line x1={x(m.v)} x2={x(m.v)} y1={m.y + 5} y2={BASE} />
             <text x={m.mid} y={m.y} textAnchor="middle">{m.label}</text>

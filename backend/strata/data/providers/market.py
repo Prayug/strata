@@ -17,6 +17,7 @@ starts a paid request on its own.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import date, timedelta
 
 CHECKED = "2026-11-25"
@@ -572,7 +573,7 @@ def alpaca_validation(store=None, progress=None, should_cancel=None, symbol: str
             cs = src.list_contracts(client, symbol, exp, exp, exp, ref * 0.99, ref * 1.01, rights=("C",))
         if not cs:
             raise S.SourceError(f"Alpaca listed no {symbol} call expiring {exp} near {ref:.0f}")
-        contract = min(cs, key=lambda c: abs(c.strike - ref))
+        contract = replace(min(cs, key=lambda c: abs(c.strike - ref)), asked_ts=0)  # chosen from the close before that session
         add("contract", names[2][1], "ok", f"{contract.occ}: the {contract.strike:g} call that expired on {exp} ({symbol} closed at {ref:.2f} the session before). {contract.source}.", occ=contract.occ, expiration=str(exp), strike=contract.strike)
     except S.SourceError as e:
         add("contract", names[2][1], "failed", str(e)[:300])

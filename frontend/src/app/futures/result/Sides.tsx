@@ -1,6 +1,6 @@
 /* Was it the side? The entries of a futures backtest again, on the same bars with the same exits and costs, each held long, held short,
    and by coin flip. Asked for by itself: it takes about as long as the backtest did. */
-import { int, moneySigned, pct } from "@/pages/v12/format";
+import { int, moneyWhole, pct } from "@/pages/v12/format";
 import { useSameEntries, type FResult } from "../api";
 import { binned, CoinChart } from "../../charts/CoinChart";
 
@@ -23,7 +23,7 @@ export function Sides({ r }: { r: FResult }) {
               <p data-testid="sides-lead">{d.words?.find((w) => w.startsWith("Of ")) ?? d.lead}</p>
               <div className="tbl-x"><table className="tbl" data-testid="sides-table">
                 <thead><tr><th>The same {int(d.entries)} {d.entries === 1 ? "entry" : "entries"}</th><th className="r">Made money</th><th className="r">After costs</th></tr></thead>
-                <tbody>{d.rows.map((x) => <tr key={x.key} data-own={x.key === "plan" || undefined}><th scope="row">{x.name}</th><td className="r">{pct(x.win_rate_percent)}</td><td className={`r ${tone(x.net_pnl) ?? ""}`}>{moneySigned(x.net_pnl)}</td></tr>)}</tbody>
+                <tbody>{d.rows.map((x) => <tr key={x.key} data-own={x.key === "plan" || undefined}><th scope="row">{x.name}</th><td className="r">{pct(x.win_rate_percent)}</td><td className={`r ${tone(x.net_pnl) ?? ""}`}>{moneyWhole(x.net_pnl, true)}</td></tr>)}</tbody>
               </table></div>
               <details className="more"><summary>How this is worked out</summary>{d.words?.filter((w) => !w.startsWith("Of ")).map((w) => <p key={w} className="note">{w}</p>)}</details>
             </div>

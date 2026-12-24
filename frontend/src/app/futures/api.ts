@@ -16,7 +16,11 @@ export interface StoredSeries {
   synthetic: boolean; dataset: string; delayed?: string | null; license?: string | null; front_from: string | null; warnings: string[];
   usable_for: string[]; short_sessions: number | null; front_trade_dates: number | null; usable?: string;
 }
+export interface PlanReads { root: string; series_id: string; provider: string; res: string; priced_from: string | null; contracts: string[]; bar_minutes: number[]; trade_dates: number; first: string; last: string;
+  start_needed: boolean; why: string }
 export interface Overview {
+  /** what a plan on each contract reads when it names no series; absent on an older server */
+  plans_read?: PlanReads[];
   instruments: Instrument[]; sessions: SessionDef[]; series: StoredSeries[]; loaded: boolean; can: string[]; cannot: string[]; now_utc: string;
   short_history_dates: number; longest_front_trade_dates: number;
   sample: { folder: string; present: boolean; files: number; words: string; roots: string[]; how: string };

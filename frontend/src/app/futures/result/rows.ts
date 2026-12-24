@@ -5,6 +5,9 @@ import { dateMatches, type Sort } from "../../result/desk";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
+/** "09:31" of a moment as the server writes it, "2026-12-11 09:31" or with a T. */
+export const hm = (s: string | null | undefined) => (s ? s.slice(11, 16) : "");
+
 /** "4 Nov, 5 Nov and 3 more": the dates behind a count, the first few by name. */
 export function someDates(dates: string[] | undefined, say: (d: string) => string, most = 6): string {
   const d = dates ?? [], more = d.length - most;

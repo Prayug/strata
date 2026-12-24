@@ -11,8 +11,8 @@
 
 .ans { max-width: 880px; }
 .ans-top { display: flex; flex-wrap: wrap; gap: 2px 0; margin: 0 0 9px; font-size: 13px; line-height: 1.5; color: var(--mute); }
-.ans-top b { font-weight: 500; color: var(--paper-2); }
-.ans-top > :not(:last-child)::after { content: "·"; margin: 0 8px; font-weight: 400; color: var(--faint); }
+.ans-top b { font-weight: 500; color: var(--paper-2); } .ans-top .name { flex: 1 0 100%; }
+.ans-top > :not(.name):not(:last-child)::after { content: "·"; margin: 0 8px; font-weight: 400; color: var(--faint); }
 .ans h1 { margin: 0; font-family: var(--serif); font-size: 26px; font-weight: 500; line-height: 1.28; letter-spacing: -0.003em; text-wrap: pretty; outline: none; }
 .ans-second { margin: 7px 0 0; font-family: var(--serif); font-size: 18px; line-height: 1.42; color: var(--paper-2); text-wrap: pretty; }
 .ans-why { margin: 7px 0 0; font-size: 14px; line-height: 1.5; color: var(--mute); max-width: 780px; text-wrap: pretty; }
@@ -20,6 +20,8 @@
 .old { margin: 14px 0 0; padding: 9px 14px 10px; border-left: 2px solid var(--amber); background: var(--ink-1); font-size: 13.5px; line-height: 1.5; }
 .old p { margin: 0; }
 .old details { margin-top: 5px; color: var(--mute); }
+.old .old-why { margin-top: 4px; font-size: 13px; color: var(--mute); }
+.old ul { margin: 6px 0 0; padding: 0 0 0 16px; list-style: disc; } .old li + li { margin-top: 5px; }
 .old summary { cursor: pointer; color: var(--mute); }
 .old summary:hover, .more summary:hover { color: var(--paper); }
 .lin { margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--mute); }

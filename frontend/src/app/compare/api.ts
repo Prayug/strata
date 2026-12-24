@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { qs, type CostSetting, type Pair, type Scope } from "@/pages/v12/api";
 import type { WhatIfView } from "../result/WhatIf";
 
-export interface Everyone { id: string; letter: string; name: string; title: string; on: boolean; symbol: string; costs_setting: CostSetting; tested: Tested }
+export interface Everyone { id: string; letter: string; name: string; title: string; on: boolean; symbol: string; asset_class?: string | null; costs_setting: CostSetting; tested: Tested }
 export interface Tested { start: string | null; end: string | null; sessions: number | null }
 export interface Item extends Omit<Everyone, "on"> {
   net: number | null; trades: number; sessions: number; subtitle?: string; recosted: boolean; recost: { ok: boolean; why: string };
@@ -67,6 +67,17 @@ export function pairDays(d: Days, x: string, y: string): PairDay[] {
     out.push({ date, x: vx, y: vy, sx: a, sy: b, gap: known(a) && known(b) ? Math.round(((vx ?? 0) - (vy ?? 0)) * 100) / 100 : null });
   });
   return out;
+}
+
+/** What happened at one moment shares one line on the chart: "Both long 09:30", or "A long, B short 09:30" where they differ. */
+export function sameMoment(acts: { t: number; who: string; what: string; clock: string }[]): { t: number; label: string }[] {
+  const at = new Map<number, typeof acts>();
+  for (const a of acts) at.set(a.t, [...(at.get(a.t) ?? []), a]);
+  return [...at].map(([t, xs]) => {
+    const alike = xs.length > 1 && xs.every((x) => x.what === xs[0].what);
+    const said = alike ? `Both ${xs[0].what}` : xs.map((x) => (x.who ? `${x.who} ${x.what}` : x.what.charAt(0).toUpperCase() + x.what.slice(1))).join(", ");
+    return { t, label: `${said} ${xs[0].clock}` };
+  });
 }
 
 /** A pair as seen from x: the server stores each pair once. */

@@ -670,7 +670,9 @@ def test_the_page_is_told_that_its_backtest_is_out_of_date(page, real, monkeypat
     monkeypatch.setattr(A, "_toolkit", lambda: real)
     ask = lambda rid: page.post("/api/account/pass-rate", json={"result_id": rid, "rules": RULES_1500}).json()["backtest"]
     assert ask(real.keep("aaaaaaaaaaaa", "7.2.2"))["stale"]["level"] == "affected"
-    assert ask(real.keep("bbbbbbbbbbbb"))["stale"] is None
+    fresh = ask(real.keep("bbbbbbbbbbbb"))
+    from strata.plan import words
+    assert fresh["stale"] is None and fresh["title"] == words.title(real.results.load("bbbbbbbbbbbb")["plan"]), "it is named by its plan, not by what somebody typed"
 
 
 def test_a_withheld_backtest_is_refused_on_the_page_in_words_that_name_no_tool(page, real, monkeypatch):

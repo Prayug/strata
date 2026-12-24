@@ -13,6 +13,7 @@ import { contractPanes, marksOf, underlyingPane } from "../result/tradeChart";
 import { weekday } from "../result/TradeDesk";
 import { every, pairDays, type PairDay, type PairShow, type SideBySide, type State } from "./api";
 import { short, Tag, tone, type Strat } from "./ComparePage";
+import { FuturesDay } from "./FuturesDay";
 
 const CLEAR = 0.05;
 
@@ -100,6 +101,7 @@ function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: 
     { key: "gap", label: `${x.letter} ahead by`, width: "76px", right: true, sort: { key: "gap", first: "down" }, cell: (d) => (d.gap === null ? <span className="q">left out</span> : short(d.gap)), hint: "Ordered by size, whichever is ahead. A day a rule sat out counts as $0." },
   ];
   const go = (i: number) => rows[i] && later({ day: rows[i].date });
+  const leave = () => day && set({ without: [...v.without, day.date].join(","), day: null });
   return (
     <>
       <div className="desk-bar pair-bar">
@@ -113,7 +115,9 @@ function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: 
       <div className="desk-two">
         <List rows={rows} cols={cols} id={(d) => d.date} open={open} onOpen={(d) => later({ day: d.date })} sort={sort} onSort={(s) => set({ sort: sortTo(s) === "-gap" ? null : sortTo(s), day: null })} label="Days. Up and down open the next one."
           testid="top-sessions" rowTestid="pair-day" height={520} empty={<>No day matches. <button className="lnk" onClick={() => set({ show: null, find: null })}>Show every day</button></>} />
-        <div className="desk-open">{day && <OpenDay key={x.id + y.id} v={v} d={day} moving={shown !== open} x={x} y={y} at={at} of={rows.length} go={go} leave={() => set({ without: [...v.without, day.date].join(","), day: null })} />}</div>
+        <div className="desk-open">{day && (v.all.every((s) => s.asset_class === "future")
+          ? <FuturesDay d={day} x={x} y={y} step={{ at, of: rows.length, go }} leave={leave} why={(id) => reasons(v, id)} />
+          : <OpenDay key={x.id + y.id} v={v} d={day} moving={shown !== open} x={x} y={y} at={at} of={rows.length} go={go} leave={leave} />)}</div>
       </div>
     </>
   );
