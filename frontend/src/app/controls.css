@@ -11,6 +11,7 @@
 .askbox-go:disabled { opacity: 0.45; cursor: default; }
 .who { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
 .who.warn { color: var(--paper-2); }
+.who .lnk, .old .lnk, .old .btn2 { margin-left: 3px; }
 .askbox-note { margin: 8px 2px 0; font-size: 13.5px; color: var(--amber-2); }
 .lnk { border: 0; background: none; padding: 0; font: inherit; color: var(--amber); cursor: pointer; }
 .lnk:hover { color: var(--amber-2); text-decoration: underline; text-underline-offset: 3px; }
@@ -29,6 +30,14 @@
 /* a menu: the Mac's own web view draws an unstyled one as a glossy button */
 select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-right: 26px !important; background-repeat: no-repeat !important; background-position: right 9px center !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='6'%3E%3Cpath d='M1 1l3.5 3.5L8 1' fill='none' stroke='%23969085' stroke-width='1.3'/%3E%3C/svg%3E") !important; }
+/* the same for a box to tick and a round one: drawn here, so that they look alike in the Mac's window and in a browser */
+input[type="checkbox"], input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; display: inline-block; width: 15px; height: 15px; box-sizing: border-box; vertical-align: -3px; border: 1px solid var(--faint); border-radius: 3px; background: var(--ink-0) center / 11px no-repeat; cursor: pointer; }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]:hover, input[type="radio"]:hover { border-color: var(--paper-2); }
+input[type="checkbox"]:checked { border-color: var(--amber); background-color: var(--amber); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Cpath d='M2 5.8l2.4 2.4L9 3' fill='none' stroke='%2317130a' stroke-width='1.7'/%3E%3C/svg%3E"); }
+input[type="radio"]:checked { border: 4.5px solid var(--amber); background-color: #17130a; }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
 /* a number with its sign stays on one line */
 .nb { white-space: nowrap; }
 

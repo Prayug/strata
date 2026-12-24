@@ -242,6 +242,7 @@ export const MAKER_WORDS: Record<string, string> = {
   claude_code: "made by Claude",
   website: "made in Strata",
   command_line: "made from the command line",
+  practice: "made by you",
   older_notebook: "an older notebook",
   older_run: "an older run",
   not_recorded: "maker not recorded",
