@@ -444,6 +444,9 @@ def test_entries_the_stored_finer_bars_would_settle_are_not_said_to_be_unknowabl
     assert coarse["figures"]["all"]["both_in_one_bar"] == len(ds) and coarse["finer_stored"] == "1m"
     assert words._unknown(3, 10, 20.0, 50.0, 30, "1m") == ("In 3 of 10 entries one bar held both levels, and 30-minute bars cannot say which came first, so they are left out of that share. "
                                                            "Counting all of them as stops it is 20.0%, all as targets 50.0%. 1-minute bars are stored: choose them to settle most of these.")
+    # what cannot be compared with chance is said before the bars that would settle it, and those are named once
+    said = words.conclusion({**passed(30, 40, 30, (30.0, 55.0)), "finer_stored": "1m"})["why"]
+    assert said.endswith("They could turn the answer round, so it cannot be compared with chance. 1-minute bars are stored: choose them to settle most of these.") and "finer bars" not in said
 
 
 # ----------------------------------------------------------------------------- a plan that can never do what it says

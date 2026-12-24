@@ -45,10 +45,10 @@ def _against(value: float, iv: tuple[float, float], base: float, low: float | No
     return "less often than" if iv[1] + (high - value) < base else None
 
 
-def _too_open(minutes: Any) -> str:
-    """Why a share is not compared with chance, and what would settle it."""
-    return ("They could turn the answer round, so it cannot be compared with chance: "
-            + ("distances wider than a one-minute bar would leave fewer of them open." if minutes == 1 else "finer bars would settle more of them."))
+def _too_open(minutes: Any, finer: str | None = None) -> str:
+    """Why a share is not compared with chance, and what would settle it; finer bars that are stored are named by the sentence after it."""
+    return "They could turn the answer round, so it cannot be compared with chance" + (
+        "." if finer else ": distances wider than a one-minute bar would leave fewer of them open." if minutes == 1 else ": finer bars would settle more of them.")
 
 
 def _distance(d: Any) -> str:
@@ -81,11 +81,10 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
         base, minutes = (r.get("baseline") or {}).get("break_even_percent"), (r.get("plan") or {}).get("bar_minutes")
         if lo.get("target_first_percent") is None or sh.get("target_first_percent") is None:
             return None
-        why = _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None, minutes, r.get("finer_stored"))
-        for side, x in (("long", lo), ("short", sh)):
-            iv = _pair((r.get("intervals") or {}).get(f"target_first_percent:{side}"))
-            if base is not None and iv and _against(x["target_first_percent"], iv, base, x.get("target_first_percent_low"), x.get("target_first_percent_high")) is None:
-                base, why = None, f"{why} {_too_open(minutes)}"
+        ivs = [(x, _pair((r.get("intervals") or {}).get(f"target_first_percent:{side}"))) for side, x in (("long", lo), ("short", sh))]
+        turns = base is not None and any(iv and _against(x["target_first_percent"], iv, base, x.get("target_first_percent_low"), x.get("target_first_percent_high")) is None for x, iv in ivs)
+        why = _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None, minutes, r.get("finer_stored"), turns)
+        base = None if turns else base
         lead = f"The target came first {_pct(lo['target_first_percent'])} of the time for a long and {_pct(sh['target_first_percent'])} for a short."
         second = f"A price without drift would reach it first {_pct(base)} of the time." if base is not None else None
         return _said(lead, second, why, None, base)
@@ -96,10 +95,10 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
     n = k + (stopped or 0)
     low, high, minutes = g.get("target_first_percent_low"), g.get("target_first_percent_high"), (r.get("plan") or {}).get("bar_minutes")
-    why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, low, high, minutes, r.get("finer_stored"))
     than = _against(p, iv, base, low, high) if base is not None and iv else None
-    if base is not None and iv and than is None:
-        base, why = None, f"{why} {_too_open(minutes)}"
+    turns = base is not None and iv is not None and than is None
+    why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, low, high, minutes, r.get("finer_stored"), turns)
+    base = None if turns else base
     lead = f"The target came first {_times(k)} in {n:,} ({_pct(p)})"
     lead += f", {than} a price without any drift would do it." if than else "."
     second = (f"Without drift it would be {_pct(base)}. " if base is not None else "") + (f"The 95% range of what was measured is {_pct(iv[0])} to {_pct(iv[1])}." if iv else "")
@@ -111,14 +110,16 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     return _said(lead, second.strip() or None, why, p, base)
 
 
-def _unknown(both: int, entries: int, low: float | None, high: float | None, minutes: Any = None, finer: str | None = None) -> str | None:
-    """`finer`: the size of finer bars of the same series that are stored; this study reads the bars it is given only."""
+def _unknown(both: int, entries: int, low: float | None, high: float | None, minutes: Any = None, finer: str | None = None, turns: bool = False) -> str | None:
+    """`finer`: the size of finer bars of the same series that are stored; this study reads the bars it is given only. `turns`: what is open could turn the answer round."""
     if not both:
         return None
     which = f"{minutes}-minute bars cannot say" if finer else "the bars do not say"
     out = f"In {both:,} of {entries:,} entries one bar held both levels, and {which} which came first, so {'it is' if both == 1 else 'they are'} left out of that share."
     if low is not None and high is not None:
         out += f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
+    if turns:
+        out += f" {_too_open(minutes, finer)}"
     if finer:
         out += f" {T.BAR_SIZES[finer] // 60}-minute bars are stored: choose them to settle most of these."
     return out
