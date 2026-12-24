@@ -59,8 +59,9 @@ interface Instead { figure: string; held: string }
 export type CheckOfFigures = FiguresCheck & { side?: Instead[]; opposite?: Instead[] };
 const SIDES: Record<string, [string, string]> = {
   won: ["what won", "what lost"], up: ["higher", "lower"], on: ["what went on", "what turned back"], call: ["the calls", "the puts"], long: ["the long side", "the short side"], target: ["the target", "the stop"],
+  high: ["the high", "the low"], broke: ["what broke out", "what stayed inside"],
 };
-const OTHER: Record<string, string> = { lost: "won", down: "up", back: "on", put: "call", short: "long", stop: "target" };
+const OTHER: Record<string, string> = { lost: "won", down: "up", back: "on", put: "call", short: "long", stop: "target", low: "high", held: "broke" };
 /** "346: the results hold this for what lost, not for what won." */
 function sideWords({ figure, held }: Instead): string {
   const [a, b] = SIDES[held] ?? [...(SIDES[OTHER[held]] ?? ["the opposite", "this"])].reverse();

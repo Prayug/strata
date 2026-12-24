@@ -48,6 +48,8 @@ test("a figure said the wrong way round is named with what the results hold", ()
   ]);
   assert.equal(c.ok, null);
   assert.equal(checkWords({ checked: 1, not_found: ["48.6%"], opposite: [{ figure: "48.6%", held: "up" }] }, 3).warn[0].text, "48.6%: the results hold this for higher, not for lower.");
+  assert.equal(checkWords({ checked: 2, not_found: ["34", "87"], opposite: [{ figure: "34", held: "low" }, { figure: "87", held: "broke" }] }, 3).warn[0].text,
+    "34: the results hold this for the low, not for the high. 87: the results hold this for what broke out, not for what stayed inside.");
 });
 
 test("the plan's allowance is said for now under a new answer, and as it was under an old one", () => {

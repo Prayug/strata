@@ -6,10 +6,16 @@ side, sign, unit or number. The four results are made up in the shape the tools 
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
+from fastapi.testclient import TestClient
 
+from strata.ai import claude_code as CC
 from strata.ai import figures as F
+from strata.api.settings import set_setting
+from tests.test_v12_claude_code import wait, wait_for
+from tests.test_v2_research import tmp_settings  # noqa: F401  (fixture)
 
 RID = "a" * 12
 # 474 trades, 128 won (27.0%) and 346 lost (73.0%); net -13,974.92 (-13.97%), before costs -9,198; -29.48 a trade, likely -50.44 to -8.52; SPY itself +51.1%
@@ -48,7 +54,25 @@ SIDES = {"result_id": RID, "question": "Does the first pullback pay more than 60
                      "by_side": {"long": {"trades": 120, "win_rate_percent": 58.333333, "net_pnl": 7912.4}, "short": {"trades": 92, "win_rate_percent": 52.173913, "net_pnl": -1431.9}}, "exits": {"target": 81, "stop": 66, "time": 65}},
          "analysis": [{"text": "2024: $8,204.10 over 109 trades (59.6% profitable); 2025: -$1,723.60 over 103 trades (51.5% profitable)."}, {"text": "MNQ rose 38.2% over the tested period."}],
          "plan": {"exits": {"stop_loss": {"points": 20.0}, "profit_target": {"points": 35.0}}}}
-RESULTS = {"LOSS": LOSS, "GAIN": GAIN, "DAYS": DAYS, "SHARE": SHARE, "BREAK": BREAK, "SIDES": SIDES}
+# the shapes of four of the owner's stored results, with their figures
+# NQ from 09:30, 40 points up before 20 down: long 15 of 50 decided (30.0%), short 12 of 54 (22.2%), together 27 of 104 (26.0%); 33.3% would break even
+TARGETS = {"result_id": RID, "headline": "Long: target first on 30.0% of 50 decided (95% interval 18.5 to 44.0); short: target first on 22.2% of 54 decided (95% interval 10.2 to 31.6). Both together: 26.0% of the 104 entries decided, over 67 trade dates.",
+           "figures": {x: {"entries": e, "target_first": t, "stop_first": s, "both_in_one_bar": b, "target_first_percent": 100 * t / (t + s), "target_first_percent_low": lo, "target_first_percent_high": hi, "break_even_percent": 100 / 3}
+                       for x, e, t, s, b, lo, hi in (("long", 67, 15, 35, 17, 22.4, 47.8), ("short", 67, 12, 42, 13, 17.9, 37.3), ("all", 134, 27, 77, 30, 20.1, 42.5))}}
+# one NQ contract: 67 trades, 15 to the target (+795.50 each), 52 to the stop (-409.50 each), net -9,361.50; the 17 unclear bars taken the good way +11,123.50
+FUTURES = {"result_id": RID, "headline": "67 trades, net -$9,362 (95% interval -$16,592 to -$926), 22.4% winners, average -$140 a trade; with the 17 ambiguous bars taken the other way, net $11,124.",
+           "figures": {"trades": 67, "winners": 15, "losers": 52, "win_rate_percent": 22.388, "net_pnl": -9361.5, "average_trade": -139.72, "average_winner": 795.5, "average_loser": -409.5, "largest_loser": -409.5,
+                       "by_exit_reason": {"stop": {"trades": 52, "net_pnl": -21294.0}, "target": {"trades": 15, "net_pnl": 11932.5}}, "win_rate_percent_optimistic": 47.76}, "risk": {"dollars_per_trade": 409.5}}
+# ES past its first half hour: 87 of 130 (66.9%); of 76 clear ones 60 went on (78.9%), 16 turned back (21.1%); the high 41 times (75.0% went on), the low 46 times (82.5%)
+HALF_HOUR = {"result_id": RID, "headline": "Broken on 66.9% of 130 side-days; of the breaks, continuation first 78.9% and reversal first 21.1% (95% interval 13.7 to 28.8) of the 76 decided.",
+             "figures": {x: {"dates": d, "broken": n, "broken_percent": 100 * n / d, "continuation_first": c, "reversal_first": r, "continuation_percent": 100 * c / (c + r), "reversal_percent": 100 * r / (c + r), "reversal_percent_low": lo, "reversal_percent_high": hi}
+                         for x, d, n, c, r, lo, hi in (("high", 65, 41, 27, 9, 22.0, 34.1), ("low", 65, 46, 33, 7, 15.6, 26.7), ("all", 130, 87, 60, 16, 18.6, 30.2))},
+             "intervals": {"reversal_percent": [13.7487, 28.7504]}, "mean_up_points": 185.07, "mean_down_points": 190.97, "first_high": 29, "first_low": 34}
+# after a day down 1% or more SPY closed higher the next day on 75 of 148 (50.7%); on the other days 439 of 835 (52.6%)
+AFTER = {"result_id": RID, "reading": "On SPY, on sessions where the close is at least 1% below the previous close: how often the next session closes above its own previous close.",
+         "headline": "SPY. On 75 of 148 qualifying sessions (50.7%), the next session closes above its own previous close.",
+         "figures": {"measure": {"k": 75, "n": 148, "percent": 50.6757, "interval_95": [42.71, 58.61], "baseline": {"k": 514, "n": 983, "percent": 52.2889}, "against_other_sessions": {"other_k": 439, "other_n": 835, "other_percent": 52.5749, "difference_points": -1.8992}}}}
+RESULTS = {"LOSS": LOSS, "GAIN": GAIN, "DAYS": DAYS, "SHARE": SHARE, "BREAK": BREAK, "SIDES": SIDES, "TARGETS": TARGETS, "FUTURES": FUTURES, "HALF_HOUR": HALF_HOUR, "AFTER": AFTER}
 
 
 def pool(*answers: dict) -> dict:
@@ -134,6 +158,25 @@ TURNED += [("SIDES", t) for t in (
     "It won more than 60% of the time.", "It pays more than 60% of the time.", "It won 60% of the time.", "It won a little less than half of its trades.", "Longs won 52.2% of the time, shorts 58.3%.", "Shorts earned $1,431.90.", "The target was hit 66 times and the stop 81 times.", "The stop was 35 points and the target 20 points.",
     "| | Long | Short |\n|---|---|---|\n| Win rate | 52.2% | 58.3% |", "It was down 6.5% after two years.", "MNQ fell 38.2% in the same time.", "2024 lost $8,204.10.")]
 
+RIGHT += [("TARGETS", t) for t in (
+    "Long, the target came first on 30.0% of the decided entries; short, on 22.2%.", "The long side was better: 30.0% against 22.2%.", "The stop came first 77 times.", "NQ hit the target before the stop on 27 of 104 entries.", "It needs more than 33.3% and gets 30.0%.",
+    "On 17 of the 67 days both levels were touched inside one minute.")]
+RIGHT += [("FUTURES", t) for t in (
+    "Each winner made $795.50 and each loser cost $409.50.", "Stops cost $21,294 in total; targets brought in $11,932.50.", "It lost $9,362 on 67 trades, about $140 a trade.", "More than three quarters of the trades lost.")]
+RIGHT += [("HALF_HOUR", t) for t in (
+    "ES broke out of its first half hour on 87 of 130 chances (66.9%).", "Breaks of the low went on 82.5% of the time, breaks of the high 75.0%.", "The low went first 34 times and the high 29 times.", "Breaks failed first 21.1% of the time (13.7%-28.8%).",
+    "On average it went 185.1 points above its open and 191.0 below it.", "Four out of five breaks went on first.")]
+RIGHT += [("AFTER", t) for t in ("After a drop of at least 1%, SPY closed higher the next day on 75 of 148 days (50.7%).", "That is 1.9 points less often than on other days (52.6%).")]
+TURNED += [("TARGETS", t) for t in (
+    "Long, the target came first on 22.2% of the decided entries; short, on 30.0%.", "The short side was better: 30.0% against 22.2%.", "NQ hit the target before the stop on 77 days.", "The target was hit first on 17 days.", "The target came first on more than a third of the entries.",
+    "In 7 of 10 cases the target was hit first.")]
+TURNED += [("FUTURES", t) for t in (
+    "Each winner made $409.50 and each loser cost $795.50.", "Stops cost $11,932.50 in total; targets brought in $21,294.", "The average trade made $139.72.", "Three trades in four won.", "It made $9,362 on 67 trades.")]
+TURNED += [("HALF_HOUR", t) for t in (
+    "ES stayed inside its first half hour on 87 of 130 chances (66.9%).", "Breaks of the high went on 82.5% of the time, breaks of the low 75.0%.", "The high went first 34 times and the low 29 times.", "Breaks failed first 78.9% of the time.",
+    "On average it went 191.0 points above its open and 185.1 below it.", "More than a quarter of the breaks turned back first.", "ES did not break out on 87 of 130 chances.")]
+TURNED += [("AFTER", t) for t in ("SPY closed lower the next day on 75 of 148 days (50.7%).", "Buying the drop was wrong on 75 of 148 days, 50.7%.", "That is 1.9 points more often than on other days.")]
+
 
 @pytest.mark.parametrize("result,text", RIGHT)
 def test_a_right_sentence_is_found(result, text):
@@ -152,13 +195,20 @@ def test_what_cannot_be_told_is_said_to_be_not_checked_and_neither_found_nor_wro
             ("LOSS", "Puts lost more than twice as much as calls.", ["twice"]),
             ("LOSS", "Costs took almost half of what it made.", ["almost half"]),
             ("DAYS", "It happened a little less than half of the time.", ["a little less than half"]),                       # 48.6% on these days, 52.1% on the others: of which is it said
-            ("LOSS", "It won fewer trades than it lost: 128 against 346.", ["128", "346"]),
+            ("FUTURES", "Costs were less than a tenth of the loss.", ["less than a tenth"]),                                 # a part of an amount is no share of the trades
             ("DAYS", "On 3 of 4 days it rose.", ["3 of 4 days"])):
         fc = F.figures_check(text, pool(RESULTS[result]))
         assert fc["not_found"] == [] and fc["not_checked"] == left and fc["checked"] == 0, (text, fc)
 
 
+def test_a_figure_behind_against_is_said_of_the_other_one():
+    assert "opposite" not in F.figures_check("The long side was better: 30.0% against 22.2%.", pool(TARGETS))
+    assert F.figures_check("The short side was better: 30.0% against 22.2%.", pool(TARGETS))["opposite"] == [{"figure": "30.0%", "held": "long"}]
+
+
 def test_a_figure_of_the_opposite_side_is_named_with_the_side_it_is_held_for():
+    assert F.figures_check("The high went first 34 times.", pool(HALF_HOUR))["opposite"] == [{"figure": "34", "held": "low"}]
+    assert F.figures_check("ES stayed inside its first half hour 66.9% of the time.", pool(HALF_HOUR))["opposite"] == [{"figure": "66.9%", "held": "broke"}]
     assert F.figures_check("It won 346 of 474 trades.", pool(LOSS))["opposite"] == [{"figure": "346", "held": "lost"}]
     assert F.figures_check("SPY closed lower 48.6% of the time.", pool(DAYS))["opposite"] == [{"figure": "48.6%", "held": "up"}]
     assert F.figures_check("The puts won 32.6% of the time.", pool(LOSS))["opposite"] == [{"figure": "32.6%", "held": "call"}]
@@ -188,3 +238,154 @@ def test_a_turn_stored_before_the_sides_were_kept_is_still_checked():
     old = {"pct": [48.57142857142857], "num": [-13974.92], "bare": [102.0, 210.0]}
     assert F.figures_check("SPY closed higher on 102 of 210 days (48.6%).", old) == {"checked": 3, "not_found": []}
     assert F.figures_check("The return was $13,974.92.", old)["sign"] == ["$13,974.92"]
+
+
+# ----------------------------------------------------------------------------- a question goes to Claude Code only while it is chosen
+LINES = r'''#!{python}
+"""A stand-in for the claude program that writes the lines it is given, as they are, and ends as it is told. Never the real program."""
+import json, os, sys, time
+here = os.path.dirname(os.path.abspath(__file__))
+if sys.argv[1:2] == ["--version"]:
+    print("9.9.9 (Claude Code)"); sys.exit(0)
+if sys.argv[1:3] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": True})); sys.exit(0)
+sys.stdin.read()
+with open(os.path.join(here, "starts"), "a") as f:
+    f.write("x")
+do = json.load(open(os.path.join(here, "do.json")))
+for line in do.get("lines", []):
+    sys.stdout.write(line if isinstance(line, str) else json.dumps(line) + "\n"); sys.stdout.flush()
+sys.stderr.write(do.get("stderr", "")); sys.stderr.flush()
+time.sleep(do.get("then_waits", 0))
+sys.exit(do.get("exit", 0))
+'''
+INIT = {"type": "system", "subtype": "init", "model": "claude-stand-in", "mcp_servers": [{"name": "strata", "status": "connected"}]}
+
+
+def written(text: str) -> dict:
+    return {"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}}
+
+
+def ends(text: str, good: bool = True) -> dict:
+    return {"type": "result", "subtype": "success" if good else "error_during_execution", "is_error": not good, "result": text}
+
+
+@pytest.fixture
+def program(tmp_settings, monkeypatch):  # noqa: F811
+    """program(lines=[...], exit=1, ...) sets what the stand-in does; program.starts() is how often it was asked a question. Claude Code is chosen."""
+    folder = tmp_settings / "program"
+    folder.mkdir()
+    prog = folder / "claude"
+    prog.write_text(LINES.replace("{python}", sys.executable))
+    prog.chmod(0o755)
+    set_setting("claude_code.path", str(prog))
+    set_setting("ai.engine", "claude_code")
+    monkeypatch.delenv("STRATA_OFFLINE", raising=False)
+    monkeypatch.setattr(CC, "STOP_GRACE_SECONDS", 0.5)
+    CC.forget_status()
+
+    def do(**what):
+        (folder / "do.json").write_text(json.dumps(what))
+    do.starts = lambda: len((folder / "starts").read_text()) if (folder / "starts").exists() else 0
+    do(lines=[INIT, ends("It closed higher about half the time.")])
+    yield do
+    for sid in list(CC._RUNS):
+        CC.stop(sid)
+        wait(sid)
+    CC._RUNS.clear()
+    CC.forget_status()
+
+
+NOT_SENT = "This question was not sent: Claude Code is not chosen to answer questions now. The choice is under Settings."
+
+
+@pytest.mark.parametrize("reader", ["auto", "rules", "tools"])
+def test_while_another_reader_is_chosen_no_question_reaches_claude_code(program, reader):
+    """A page learns who answers when it opens. With the application and a browser both open, the choice made in one is not known in the other."""
+    from strata.api import db
+    from strata.api.app import app
+    page = TestClient(app)
+    first = page.post("/api/ask", json={"text": "How often does SPY close above its open?", "request": "question-one"}).json()
+    wait(first["conversation"])
+    assert program.starts() == 1
+    set_setting("ai.engine", reader)
+    for body in ({"text": "And QQQ?"}, {"text": "Why?", "conversation": first["conversation"]}):
+        r = page.post("/api/ask", json=body)
+        assert (r.status_code, r.json()["detail"]) == (409, NOT_SENT)
+    assert program.starts() == 1 and len(page.get(f"/api/ask/{first['conversation']}").json()["turns"]) == 1, "nothing was asked, and nothing stands there as if it had been"
+    with db.connect() as c:
+        assert c.execute("SELECT COUNT(*) FROM sessions").fetchone()[0] == 1, "no empty conversation is left behind"
+    # a question that was accepted before, sent again after a lost reply, is still the turn it was
+    assert page.post("/api/ask", json={"text": "How often does SPY close above its open?", "request": "question-one"}).json() == first
+    set_setting("ai.engine", "claude_code")
+    assert page.post("/api/ask", json={"text": "Why?", "conversation": first["conversation"]}).status_code == 200
+
+
+def test_a_question_is_not_sent_while_it_is_not_known_who_answers(program, monkeypatch):
+    from strata.ai import toolagent
+    from strata.api.app import app
+
+    def unread():
+        raise toolagent.SettingsUnread("Strata could not read its own settings just now, so it is not known who answers questions.")
+    monkeypatch.setattr(toolagent, "chosen", unread)
+    r = TestClient(app).post("/api/ask", json={"text": "How often does SPY close above its open?"})
+    assert (r.status_code, r.json()["detail"]) == (503, "Strata could not read its own settings just now, so it is not known who answers questions. The question was not sent.")
+    assert program.starts() == 0
+
+
+# ----------------------------------------------------------------------------- a program that ends too early, or says one thing after another
+HALF = '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_del'
+
+
+def test_a_program_that_dies_in_the_middle_of_a_line_is_said_to_have_ended_too_early(program, capsys):
+    program(lines=[INIT, written("SPY closed above its open on "), written("53.1% of the days"), HALF], exit=1)
+    t = wait(CC.start("How often does SPY close above its open?")["conversation"])["turns"][0]
+    assert t["status"] == "failed" and t["text"] == "SPY closed above its open on 53.1% of the days", "what had arrived is kept"
+    assert t["error"]["message"] == "Claude Code ended before its answer was complete. What it had written until then is kept."
+    assert t["error"]["what_to_do"].startswith("Ask it again.") and "{" not in json.dumps(t["error"]["message"] + t["error"]["what_to_do"])
+    assert "ended with exit code 1 in the middle of a line" in capsys.readouterr().out, "the log says how it ended"
+    program(lines=[INIT], exit=3)
+    t = wait(CC.start("And QQQ?")["conversation"])["turns"][0]
+    assert t["error"]["message"] == "Claude Code ended before its answer was complete." and t["text"] == ""
+
+
+def test_what_the_program_says_of_its_own_end_is_still_quoted(program):
+    program(lines=[INIT, HALF], stderr="Error: the disk is full\n", exit=1)
+    t = wait(CC.start("How often does SPY close above its open?")["conversation"])["turns"][0]
+    assert t["error"]["message"] == "Claude Code stopped with a problem. It said: Error: the disk is full."
+
+
+def test_a_finished_answer_is_not_lost_to_an_error_that_comes_after_it(program):
+    program(lines=[INIT, ends("It closed higher about half the time."), ends("Something went wrong while ending.", good=False)], exit=1)
+    t = wait(CC.start("How often does SPY close above its open?")["conversation"])["turns"][0]
+    assert (t["status"], t["error"], t["text"]) == ("done", None, "It closed higher about half the time.")
+    program(lines=[INIT, ends("Something went wrong.", good=False), ends("It closed higher after all.")])
+    t = wait(CC.start("And QQQ?")["conversation"])["turns"][0]
+    assert (t["status"], t["text"]) == ("done", "It closed higher after all.")
+
+
+def test_what_is_written_of_an_answer_outlives_a_server_that_is_ended_by_force(program, monkeypatch):
+    """Killed, or without power, the server stores nothing any more: what had been written must be there already."""
+    monkeypatch.setattr(CC, "KEEP_SECONDS", 0.1)
+    program(lines=[INIT, written("SPY closed above its open on 53.1% of the days, ")], then_waits=60)
+    sid = CC.start("How often does SPY close above its open?")["conversation"]
+    wait_for(lambda: CC._turn_messages(sid)[0]["content"]["text"])
+    left = CC._RUNS.pop(sid)  # as a server started anew finds it: the row, and nothing that runs behind it
+    monkeypatch.setattr(CC, "_keep_so_far", lambda run: None)
+    try:
+        t = CC.conversation(sid)["turns"][0]
+        assert (t["status"], t["error"]["kind"], t["text"]) == ("stopped", "server_stopped", "SPY closed above its open on 53.1% of the days, ")
+    finally:
+        CC._terminate(left, "stopped")
+        wait_for(lambda: left["finished"])
+
+
+def test_keeping_what_is_written_never_writes_over_a_finished_answer(program):
+    sid = CC.start("How often does SPY close above its open?")["conversation"]
+    wait(sid)
+    run, row = CC._RUNS[sid], CC._turn_messages(sid)[0]["content"]
+    assert row["status"] == "done"
+    run["turn"]["text"], run["turn"]["status"] = "half of", "running"
+    CC._keep_so_far(run)
+    assert CC._turn_messages(sid)[0]["content"] == row
+    run["turn"]["status"] = "done"
