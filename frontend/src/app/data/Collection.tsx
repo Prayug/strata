@@ -164,36 +164,3 @@ function Waiting({ queue }: { queue: any }) {
   ));
   return <>{lines.length ? lines : <p className="note">No day is waiting to be tried again.</p>}</>;
 }
-
-/* ------------------------------------------------------------------------------------------------ a folder of files */
-export function BulkImportPanel({ onJob }: { onJob: (id: string) => void }) {
-  const [path, setPath] = useState(""), [symbol, setSymbol] = useState(""), [provider, setProvider] = useState("import");
-  const [info, setInfo] = useState<any>(null);
-  const inspect = useMutation({ mutationFn: () => api.post<any>("/api/data/import/inspect", { path }), onSuccess: setInfo, onError: (e: Error) => { setInfo(null); toast.error(e.message); } });
-  const go = useMutation({ mutationFn: () => api.post<{ id: string }>("/api/data/import/bulk", { path, symbol: symbol || null, provider: provider || "import" }), onSuccess: (r) => { onJob(r.id); toast.success("Import started"); }, onError: (e: Error) => toast.error(e.message) });
-  return (
-    <section data-testid="bulk-import">
-      <h2 className="data-h">A folder, a ZIP archive or a large file</h2>
-      <p className="note">Files from the usual sellers of prices are recognised by their columns. Look first: what would be read is listed, and nothing is stored until you press Import.</p>
-      <div className="data-free">
-        <div className="data-path"><FieldBox label="Where it is on this Mac" type="text" placeholder="/Users/you/Downloads/spy_options.zip" value={path} onChange={(v) => { setPath(v); setInfo(null); }} testid="import-path" /></div>
-        <FieldBox label="Symbol" type="text" value={symbol} onChange={(v) => setSymbol(v.toUpperCase())} note="only if the files do not say" />
-        <FieldBox label="Dataset name" type="text" value={provider} onChange={(v) => setProvider(v.replace(/[^a-z0-9_]/gi, "").toLowerCase())} note="kept apart under this name" />
-        <button className="btn2" disabled={!path || inspect.isPending} onClick={() => inspect.mutate()} data-testid="import-inspect">{inspect.isPending ? "Looking…" : "Look first"}</button>
-        <button className="btn2 main" disabled={!info?.files?.length || go.isPending} onClick={() => go.mutate()} data-testid="import-go">Import</button>
-      </div>
-      {info && <>
-        <p className="note" role="status">{plural(info.files.length, "importable file")}, {bytes(info.bytes)}{info.kinds.length ? `: ${info.kinds.map((k: string) => k.replace(/_/g, " ")).join(", ")}` : ""}. {info.note}</p>
-        <div className="tbl-x"><table className="tbl"><tbody>
-          {info.files.slice(0, 30).map((f: any) => <tr key={f.path}><th scope="row" title={f.path}>{f.path.split("/").slice(-1)[0]}</th><td>{f.label}</td><td>{f.archive ? `${plural(f.members, "file")} inside, ${bytes(f.uncompressed_bytes)}` : ""}</td></tr>)}
-          {info.unrecognised.map((f: any) => <tr key={f.path}><th scope="row" title={f.path}>{f.path.split("/").slice(-1)[0]}</th><td className="warn" colSpan={2}>not recognised; its columns are {f.columns.slice(0, 6).join(", ")}</td></tr>)}
-        </tbody></table></div>
-      </>}
-      <details className="more"><summary>Files that are recognised</summary>
-        <p className="note">{Object.values((info?.formats as Record<string, string>) || FORMATS).join("; ")}. Trades are stored as trades and bids and offers as bids and offers. A row whose bid and offer are crossed or missing is counted and said, never repaired. What is imported never overwrites what was downloaded.</p>
-      </details>
-    </section>
-  );
-}
-const FORMATS = { a: "OptionsDX (calls and puts side by side)", b: "Cboe DataShop option quotes, at the close or at intervals", c: "historicaloptiondata.com", d: "a DoltHub option_chain export", e: "ThetaData end-of-day exports",
-  f: "Polygon or Massive aggregates of options and shares", g: "Databento price bars with OCC symbols", h: "Stooq bars", i: "Yahoo Finance daily files", j: "bars without a header row (Kibot, FirstRate)", k: "any file with expiration, strike, type, bid and ask" };

@@ -482,7 +482,7 @@ class MarketStore:
         return df.select(cols)
 
     def write_daily(self, sym: str, df: pl.DataFrame, provider: str = "import", obs: str = "trade", source: str | None = None, **desc) -> Path:
-        df = self._conform(df, DAILY_SCHEMA, ["date", "open", "high", "low", "close"])
+        df = self._conform(df, DAILY_SCHEMA, ["date", "open", "high", "low", "close"]).drop_nulls(["date"])
         key = self.ensure_dataset(provider, sym, "underlying", obs, "1d", **desc)
         p = self.dataset_dir(key) / "data" / "daily.parquet"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -500,7 +500,7 @@ class MarketStore:
         """Intraday bars at resolution `res` (bar START time). Merges/dedupes by ts."""
         if res not in INTRADAY_RES:
             raise ValueError(f"unsupported resolution {res}")
-        df = self._conform(df, BAR_SCHEMA, ["ts", "open", "high", "low", "close"]).drop_nulls(["open", "high", "low", "close"])
+        df = self._conform(df, BAR_SCHEMA, ["ts", "open", "high", "low", "close"]).drop_nulls(["ts", "open", "high", "low", "close"])
         key = self.ensure_dataset(provider, sym, "underlying", obs, res, **desc)
         n, out = 0, []
         with self._lock:
@@ -527,7 +527,8 @@ class MarketStore:
         for rank, k in enumerate(self._underlying_sets(sym, "1d", provider)):
             p = self.dataset_dir(k) / "data" / "daily.parquet"
             if p.exists():
-                frames.append(pl.read_parquet(p).with_columns(pl.lit(rank, dtype=pl.Int32).alias("_r"), pl.lit(k.provider).alias("provider")))
+                # an import before V14 could store a row without a date (the empty last line of a spreadsheet): it is no day, and every reader skips it
+                frames.append(pl.read_parquet(p).drop_nulls(["date"]).with_columns(pl.lit(rank, dtype=pl.Int32).alias("_r"), pl.lit(k.provider).alias("provider")))
         if frames:
             df = pl.concat(frames).sort(["date", "_r"]).unique(subset=["date"], keep="first", maintain_order=True).drop("_r").sort("date")
             return df if with_provider else df.drop("provider")
@@ -551,7 +552,7 @@ class MarketStore:
             files = [f for f in files if (not start or int(f.stem) >= start.year) and (not end or int(f.stem) <= end.year)]
             if not files:
                 continue
-            df = pl.concat([pl.read_parquet(f) for f in files]).with_columns(_et_date().alias("_d"))
+            df = pl.concat([pl.read_parquet(f) for f in files]).drop_nulls(["ts"]).with_columns(_et_date().alias("_d"))
             if start:
                 df = df.filter(pl.col("_d") >= start)
             if end:

@@ -13,10 +13,12 @@ import { Fold } from "../Fold";
 import { useOverview } from "../futures/api";
 import { barSizes, spanOf, symbolsOf } from "../futures/forms";
 import { Access, Bars, Quotes, UseCase } from "./Access";
-import { BulkImportPanel, CollectorPanel } from "./Collection";
+import { CollectorPanel } from "./Collection";
 import { doneWords, type DataJob } from "./done";
+import { plainly } from "./found";
+import { BulkImportPanel, ImportForm } from "./Import";
 import { Marketplace } from "./Marketplace";
-import { ChainPicker, Datasets, DemoForm, EachSource, FreeHistory, ImportForm, Providers, refreshData } from "./Panels";
+import { ChainPicker, Datasets, DemoForm, EachSource, FreeHistory, Providers, refreshData } from "./Panels";
 import { OneSymbol } from "./OneSymbol";
 import "./data.css";
 
@@ -119,12 +121,14 @@ export default function DataPage() {
   const cov = useQuery({ queryKey: ["coverage"], queryFn: () => api.get<Row[]>("/api/data/coverage") });
   const storage = useQuery({ queryKey: ["storage"], queryFn: () => api.get<any>("/api/data/storage") });
   const [jobId, setJobId] = useState<string | null>(null);
-  const job = useJob(jobId, (s) => {
+  const last = useJob(jobId, (s) => {
     if (s.status === "done") toast.success("The data job has finished.");
-    if (s.status === "error") toast.error(`The data job did not finish. ${s.message}`);
+    if (s.status === "error") toast.error(`The data job did not finish. ${plainly(s.message)}`);
     refreshData();
     for (const k of ["readiness", "alpaca-access", "databento-access", "usecase", "bars-audit"]) queryClient.invalidateQueries({ queryKey: [k] });
   });
+  // until a job just started has said its first word the state is still that of the job before it: its record would be read as finished and empty
+  const job = last && last.id === jobId ? last : null;
   const rows = cov.data ?? [], empty = cov.isSuccess && !rows.some((r) => !r.synthetic);
   const asked = params.get("tab") ?? "", at = WHERE[asked] ? asked : "";
   const part: Part = PARTS.find(([p]) => p === asked)?.[0] ?? WHERE[asked] ?? (empty ? "more" : "stored");

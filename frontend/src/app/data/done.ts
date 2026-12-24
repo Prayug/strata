@@ -1,6 +1,7 @@
 /* What a finished data job stored and what it left out, in sentences. Every number is the job's own (the summary it is stored with); of a kind
    of job whose summary is not read here only that it has finished is said. */
 import { dateRange, int, listed, plural } from "@/pages/v12/format";
+import { leftWords, plainly } from "./found";
 
 export interface DataJob { kind: string; status: string; message?: string | null; summary?: any }
 
@@ -16,17 +17,22 @@ function lacking(x: any, at = ""): string[] {
 /** The first sentence says what is stored now, the others what is not. */
 export function doneWords(j: DataJob): string[] {
   const s = j.summary ?? {}, out: string[] = [];
-  if (j.status === "error") return [`It did not finish. ${j.message ?? ""}`.trim()];
+  if (j.status === "error") return [`It did not finish. ${plainly(j.message)}`.trim()];
   if (j.status === "cancelled") return ["It was stopped. What had been stored by then is kept."];
   if (j.kind === "import") {
     const left = Number(s.rejected) || 0, days = Number(s.sessions) || 0, short = (s.sessions_without_daily_bar ?? []).length;
     out.push(s.rows ? `Stored ${plural(s.rows, "row")}${s.input_rows ? ` of ${int(s.input_rows)}` : ""}${s.symbol ? ` for ${s.symbol}` : ""}${days ? `, ${plural(days, "day")}` : ""}.` : "Nothing in the file could be stored.");
-    if (left) out.push(`${plural(left, "row")} could not be right and ${were(left)} left out.`);
-    if (s.outside_session && s.note) out.push(String(s.note));
+    const why = leftWords(Object.entries(s.left_out ?? {}) as [string, number][], s.input_rows);      // jobs before V14 only counted them
+    if (why) out.push(why);
+    else {
+      if (left) out.push(`${plural(left, "row")} could not be right and ${were(left)} left out.`);
+      if (s.outside_session && s.note) out.push(String(s.note));
+    }
     if (short) out.push(`${plural(short, "day")} ${were(short)} not covered from open to close, so ${short === 1 ? "it has" : "they have"} no daily price.`);
   } else if (j.kind === "bulk_import") {
     const spans = Object.values(s.ranges ?? {}).filter(Array.isArray) as [string, string][];
     const span = spans.length ? `, ${dateRange(spans.map((r) => r[0]).sort()[0], spans.map((r) => r[1]).sort().at(-1))}` : "";
+    if (s.dry) return [`${plural(s.rows_written ?? 0, "row")} ${were(s.rows_written ?? 0)} read. Nothing was stored.`];
     out.push(s.rows_written ? `Stored ${plural(s.rows_written, "row")}${s.symbols?.length ? ` for ${listed(s.symbols)}` : ""}${span}.` : "Nothing in these files could be stored.");
     for (const [why, n] of Object.entries(s.rejected ?? {}) as [string, number][]) if (n) out.push(`${plural(n, "row")} ${were(n)} left out: ${why}.`);
     const parts = Object.keys(s.partial_sessions ?? {}).length;

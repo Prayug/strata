@@ -1,7 +1,7 @@
 /* The parts of the Data page that fetch, take in or list prices. Each asks for as little as it can; what a source gives and what it
    does not give stands beside the button, not in a notice afterwards. */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Failed } from "@/components/common";
 import { api, queryClient } from "@/lib/api";
@@ -176,54 +176,6 @@ export function Providers({ onJob }: { onJob: (id: string) => void }) {
       </div>
       {off && <p className="note warn">{OFF}</p>}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------------------------------------ one file */
-const KINDS: Record<string, [string, string]> = {
-  option_quotes: ["Option bids and offers", "ts, expiration, strike, right (C or P), bid, ask; also read when there: bid_size, ask_size, volume, open_interest, iv, delta, gamma, theta, vega, underlying_price, quote_ts"],
-  underlying_minutes: ["Prices by the minute", "ts (when the bar starts), open, high, low, close; also volume"],
-  underlying_daily: ["Daily prices", "date, open, high, low, close; also volume"],
-  events: ["Events", "date, event_type; also time, description"],
-  corporate_actions: ["Splits and dividends", "ex_date, action (split or dividend); also ratio, amount"],
-};
-const CLOCKS: [string, string][] = [["America/New_York", "New York"], ["America/Chicago", "Chicago"], ["America/Los_Angeles", "Pacific"], ["UTC", "UTC"], ["Europe/London", "London"]];
-
-export function ImportForm({ onJob }: { onJob: (id: string) => void }) {
-  const file = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ kind: "option_quotes", symbol: "", tz: "America/New_York", settlement: "physical", exercise: "american", multiplier: "100" });
-  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
-  const up = useMutation({
-    mutationFn: () => {
-      const chosen = file.current?.files?.[0];
-      if (!chosen) throw new Error("Choose a file first.");
-      const fd = new FormData();
-      fd.append("file", chosen); fd.append("kind", f.kind); fd.append("symbol", f.symbol); fd.append("tz", f.tz);
-      fd.append("meta", JSON.stringify({ settlement: f.settlement, exercise: f.exercise, multiplier: Number(f.multiplier) || 100 }));
-      return api.form<{ id: string }>("/api/data/import", fd);
-    },
-    onSuccess: (r) => onJob(r.id), onError: failed,
-  });
-  const priced = f.kind.startsWith("option") || f.kind.startsWith("underlying");
-  return (
-    <section>
-      <h2 className="data-h">One file with plain columns</h2>
-      <div className="data-free">
-        <div className="fld" data-type="file"><label htmlFor="data-file">File</label><input id="data-file" ref={file} type="file" accept=".csv,.parquet,.pq" /></div>
-        <FieldBox label="What it holds" type="choice" value={f.kind} onChange={set("kind")} choices={Object.entries(KINDS).map(([k, [l]]) => [k, l])} />
-        <FieldBox label="Symbol" type="text" value={f.symbol} onChange={(v) => set("symbol")(v.toUpperCase())} placeholder="SPY" />
-        <FieldBox label="Its clock" type="choice" value={f.tz} onChange={set("tz")} choices={CLOCKS} />
-        <button className="btn2 main" onClick={() => up.mutate()} disabled={up.isPending}>{up.isPending ? "Reading…" : "Import"}</button>
-      </div>
-      <p className="note">Columns it needs: {KINDS[f.kind][1]}. The usual other names for them are understood. A row with an offer below its bid, a negative price or neither call nor put is left out and counted, never repaired.</p>
-      {priced && <details className="more"><summary>What kind of contract its options are (American, settled in shares, 100 a contract)</summary>
-        <div className="flds">
-          <FieldBox label="Settled in" type="choice" value={f.settlement} onChange={set("settlement")} choices={[["physical", "shares"], ["cash", "cash"]]} />
-          <FieldBox label="Exercise" type="choice" value={f.exercise} onChange={set("exercise")} choices={[["american", "American"], ["european", "European"]]} />
-          <FieldBox label="Shares a contract" type="int" value={f.multiplier} onChange={set("multiplier")} />
-        </div>
-      </details>}
-    </section>
   );
 }
 

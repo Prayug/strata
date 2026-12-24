@@ -10,6 +10,13 @@ test("a finished import says what is stored and every row that is not", () => {
   assert.deepEqual(doneWords({ kind: "import", status: "done", summary: { symbol: "SPY", input_rows: 5, rows: 0, rejected: 5 } }), ["Nothing in the file could be stored.", "5 rows could not be right and were left out."]);
 });
 
+test("a file read by reason says each reason, and a reading that stored nothing says so", () => {
+  assert.deepEqual(doneWords({ kind: "import", status: "done", summary: { symbol: "SPY", input_rows: 1000, rows: 960, rejected: 30, outside_session: 10, sessions: 3, left_out: { "a price is zero or below": 30, "it is outside the regular session (before 09:30, or at or after the close)": 10 }, note: "10 rows were …" } }), [
+    "Stored 960 rows of 1,000 for SPY, 3 days.", "40 of the 1,000 rows are left out: a price is zero or below (30); it is outside the regular session (before 09:30, or at or after the close) (10)."]);
+  assert.deepEqual(doneWords({ kind: "bulk_import", status: "done", summary: { dry: true, rows_written: 5 } }), ["5 rows were read. Nothing was stored."]);
+  assert.deepEqual(doneWords({ kind: "import", status: "error", message: "ValueError: the file is empty" }), ["It did not finish. the file is empty"]);
+});
+
 test("an archive names its symbols, its dates, what was left out and why, and the files that were skipped", () => {
   assert.deepEqual(doneWords({ kind: "bulk_import", status: "done", summary: { rows_in: 10, rows_written: 8, symbols: ["SPY", "QQQ"], rejected: { "duplicate bars": 1, "bars with high below low or a non-positive close": 0 },
     ranges: { "SPY daily bars": ["2024-01-02", "2024-01-31"], "QQQ daily bars": ["2023-12-01", "2024-01-05"], "IWM daily bars": null }, skipped: [{ file: "notes.csv", reason: "layout not recognised" }], partial_sessions: { "2024-01-05": {} } } }), [

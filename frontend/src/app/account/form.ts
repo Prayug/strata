@@ -1,6 +1,9 @@
 /* The account's rules as they are typed, and the rules object they stand for. Only the fields strata.account.rules knows; the server
    checks them and refuses in its own words. */
+import { typedNumber } from "../typed";
 import type { Rules } from "./api";
+
+export { typedNumber };
 
 /** The form's state: text as typed, turned into the rules JSON by `toRules`. */
 export interface Form {
@@ -36,12 +39,8 @@ export const EMPTY: Form = {
   payout_split: "", payout_threshold: "", payout_between: "", payout_buffer: "", source: "", checked_on: "",
 };
 
-// A number as typed, with or without its dollar sign and with its thousands set apart (50,000) or not. Anything else is sent as typed, so that the
-// server refuses it in its own words: a comma in any other place is no part of a number here ("0,70" once became $70 a contract).
-const n = (s: string): number | string => {
-  const t = s.trim().replace(/^([+-]?)\$\s*|\s*\$$/g, "$1").replace(/^[+-]?[1-9]\d{0,2}(?:[,\s]\d{3})+(?=\.\d*$|$)/, (whole) => whole.replace(/[,\s]/g, ""));
-  return t !== "" && Number.isFinite(Number(t)) ? Number(t) : s.trim();
-};
+// A number as typed (app/typed.ts); anything else is sent as typed, so that the server refuses it in its own words ("0,70" once became $70 a contract).
+const n = (s: string): number | string => typedNumber(s) ?? s.trim();
 const has = (s: string) => s.trim() !== "";
 
 export function toRules(f: Form): Rules {
