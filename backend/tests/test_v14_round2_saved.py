@@ -548,8 +548,8 @@ def test_a_result_that_cannot_be_saved_says_so_and_why(kit, futures, monkeypatch
         why = "its result could not be saved: the folder Strata keeps its results in cannot be written. Make it writable and run this again. The results saved before are untouched."
         assert kit.call("run_study", {"plan": other})["error"]["message"] == f"Nothing was calculated, because {why}" and not calls
         assert kit.call("run_study", {"plan": PLAN})["status"] == "confirmed", "what is stored is still handed back"
-        many = kit.call("run_backtests", {"plans": [{**BT, "direction": "long"}, {**BT, "direction": "short"}]})
-        assert all("could not be saved" in str(x.get("error")) or "error" in x for x in many.get("results", [many]))
+        many = futures.call("run_backtests", {"plans": [{**BT, "direction": "long"}, {**BT, "direction": "short"}]})
+        assert [x["error"]["message"] for x in many["results"]] == [f"Nothing was calculated, because {why}"] * 2
         assert futures.call("get_result", {"result_id": held})["status"] == "confirmed"
         assert "could not be saved" in futures.call("run_study", {"plan": ST})["error"]["message"]
     finally:
