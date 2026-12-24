@@ -196,6 +196,8 @@ RIGHT += [("LOSS", "128 of the 474 trades finished with a gain."), ("BREAK", "Tw
 TURNED += [("LOSS", "128 of the 474 trades finished with a loss."), ("BREAK", "The range held on 89.2% of the 130 side-days."), ("SHARE", "Most of them (48.6%) closed higher."), ("DAYS", "The other days were better: SPY rose on most of them (48.6%).")]
 RIGHT += [("LOSS", "Of 474 trades, 128 came out ahead."), ("LOSS", "Overall the idea cost you $13,975, or roughly 14% of the account."), ("GAIN", "It finished $959 in front."), ("FUTURES", "15 of the 67 trades reached the target, 52 were stopped.")]
 TURNED += [("LOSS", "Of 474 trades, 128 came out behind."), ("LOSS", "The idea paid you $13,975, or roughly 14% of the account."), ("GAIN", "It finished $959 behind."), ("FUTURES", "52 of the 67 trades reached the target, 15 were stopped.")]
+RIGHT += [("HALF_HOUR", "ES passed one end of its first half hour on 66.9% of the chances.")]
+TURNED += [("HALF_HOUR", "The first half hour stayed intact on 66.9% of the chances."), ("HALF_HOUR", "The break flipped 78.9% of the time.")]
 TURNED += [("TARGETS", t) for t in ("The target comes first most of the time.", "Going long was stopped out in 30.0% of the decided cases.", "The target was struck 77 times.")]
 
 
@@ -237,9 +239,9 @@ def test_two_counts_that_are_not_of_one_group_are_not_confirmed_as_one_of_the_ot
 
 def test_costs_and_a_drawdown_are_found_only_as_what_they_are():
     """$9,565.33 is what the puts lost, $13,974.92 what all trades lost, 32.6% how often the calls won: none of them is what these sentences say."""
-    for text in ("Costs were $9,565.33.", "Costs came to $13,974.92.", "Slippage was $654.50.", "Commissions took $4,122.42.", "The maximum drawdown was $13,974.92.", "The drawdown was 14.0%.", "The win rate was 32.6%.", "It won 22.0% of its trades."):
+    for text in ("Costs were $9,565.33.", "Costs came to $13,974.92.", "Slippage was $654.50.", "Commissions took $4,122.42.", "Of the costs, $4,776.92 was slippage.", "Costs come to $4,122.42.", "The maximum drawdown was $13,974.92.", "The drawdown was 14.0%.", "The win rate was 32.6%.", "It won 22.0% of its trades."):
         assert said(text, "LOSS") == "not checked", (text, F.figures_check(text, pool(LOSS)))
-    for text in ("Costs were $4,776.92.", "Slippage was $4,122.42.", "Commissions took $654.50.", "The maximum drawdown was $22,273.04.", "The drawdown was 22.3%.", "The win rate was 27.0%.", "It paid $654.50 in commissions.", "Before costs of $4,776.92 it lost $9,198.", "Even with no costs it lost $9,198."):
+    for text in ("Costs were $4,776.92.", "Slippage was $4,122.42.", "Commissions took $654.50.", "The maximum drawdown was $22,273.04.", "The drawdown was 22.3%.", "The win rate was 27.0%.", "It paid $654.50 in commissions.", "Costs come to $4,776.92, of which $4,122.42 is slippage.", "Before costs of $4,776.92 it lost $9,198.", "Even with no costs it lost $9,198."):
         assert said(text, "LOSS") == "found", (text, F.figures_check(text, pool(LOSS)))
 
 

@@ -67,12 +67,12 @@ _SIDE = re.compile("|".join(f"(?P<{side}>{words})" for side, words in {
     "lost": r"\b(?:lost|loses?|losing|losers?|unprofitable|(?<!stop )(?<!stop-)loss(?:es)?|c[ao]mes? out behind|(?-i:L))\b",
     "up": r"\b(?:higher|bounced?|bounces|rose|rises?|rising|above|gained|climbed|rall(?:y|ied)|advanced|recover(?:ed|s)?|jumped|surged|over(?=\s+(?:the|its)\s+(?:open|close|range|high|start|previous|prior|opening)\b)|stronger|strengthened|" + _NOT_RISEN + r"(?<!gap-)up(?! to\b| until\b| of\b)|" + _ENDED + r"green)\b" + _THAN_USUAL,
     "down": r"\b(?:under(?=\s+(?:the|its)\s+(?:open|close|range|low|start|previous|prior|opening)\b)|beneath|lower|fell|falls?|fallen|falling|below|dropped|drops?|declined|declines?|slipped|slips|slid|sank|sagged|slumped|eased|tumbled|plunged|retreated|weaker|weakened|gave up|s(?:old|ells?) off|(?<!broken )(?<!break )(?<!breaks )(?<!written )(?<!wrote )(?<!narrowed )(?<!slowed )(?<!gap )(?<!gap-)(?<!gaps )(?<!gapped )down(?! by\b| to\b)|" + _ENDED + r"red)\b" + _THAN_USUAL,
-    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carr(?:ied|y|ies) on|follow(?:ed|s)? through|ke(?:eps?|pt) (?:going|running|moving)|r[au]ns? on|r[au]ns?(?=\s*(?:$|of the time|first|further))|extend(?:s|ed)?)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|(?:snap(?:ped|s)?|pull(?:ed|s)?|fell) back|fail(?:s|ed|ing)?|fade[sd]?|fizzle[sd]?|traps?)\b",
+    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carr(?:ied|y|ies) on|follow(?:ed|s)? through|ke(?:eps?|pt) (?:going|running|moving)|r[au]ns? on|r[au]ns?(?=\s*(?:$|of the time|first|further))|extend(?:s|ed)?)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|(?:snap(?:ped|s)?|pull(?:ed|s)?|fell) back|fail(?:s|ed|ing)?|fade[sd]?|fizzle[sd]?|flip(?:ped|s)|traps?)\b",
     "call": r"\bcalls?\b", "put": r"\bputs?\b",
     "long": r"\b(?:longs|long (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?) long)\b", "short": r"\b(?:shorts|short (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?|sold) short)\b",
     "target": r"\btargets?\b", "stop": r"\bstops?\b|\bstopped\b",
     **{x: rf"\b(?:the|its|this|that|each|every|range|session|day's|opening|overnight|morning)\s+{x}s?\b(?!\s+(?:share|rate|number|percentage|level|win|figure|proportion|cost)|-)|\b{x}s?\s+(?:first|breaks?|went|broke|came)\b|\b{x}[- ]vol\w*" for x in ("high", "low")},
-    "broke": r"\b(?:broke|broken|breached|taken out)\b(?!\s+even)", "held": r"\b(?:stay(?:ed|s)?|remain(?:ed|s)?|kept|held)\s+(?:\w+\s+)?(?:inside|within)\b|\b(?:ranges?|levels?|highs?|lows?)\s+(?:held|stood)\b|\bunbroken\b|\bintact\b"}.items()), re.I)
+    "broke": r"\b(?:broke|broken|breached|passed|crossed|pierced|t(?:ook|aken) out|we?nt through)\b(?!\s+even)", "held": r"\b(?:stay(?:ed|s)?|remain(?:ed|s)?|kept|held)\s+(?:\w+\s+)?(?:inside|within)\b|\b(?:ranges?|levels?|highs?|lows?)\s+(?:held|stood)\b|\bunbroken\b|\bintact\b"}.items()), re.I)
 # "Long, the target came first on 30.0%": what a sentence begins with is said of all that follows
 _LEAD = re.compile(r"^[\s*_#>-]*(?:(?:on|for|in|taken|going)\s+)?(?:the\s+)?(?:(?P<long>longs?)|(?P<short>shorts?)|(?P<call>calls?)|(?P<put>puts?)|(?P<high>highs?)|(?P<low>lows?))(?:\s+(?:side|trades|entries|only))?[\s*_]*[,:]", re.I)
 _WON_NOUN = re.compile(r"\b(?:(?P<won>winners?|winning (?:trades?|days?)|(?:average|typical|mean|median|largest|biggest) win)|(?P<lost>losers?|losing (?:trades?|days?)|(?:average|typical|mean|median|largest|biggest) loss))\b", re.I)
@@ -160,6 +160,8 @@ def _kind(key: str, beside: str, whole: bool) -> str:
 
 
 def _sides_of_key(key: str) -> frozenset:
+    if key in ("both_percent", "neither_percent"):  # of the days on which the range was left at both ends, or at none
+        return frozenset({"broke" if key[0] == "b" else "held"})
     key = re.sub(r"_(?:low|high)$", "", key) if _RANGE_KEY.search(key) else key  # the least a share can be, and not the share of the low
     return frozenset(side for word in re.findall(r"[a-z]+", key.lower().replace("break_even", "")) if (side := _SIDE_KEY.get(word)) or word in _ASIDE_KEY and (side := "aside"))
 
@@ -805,6 +807,8 @@ class _Home:
         outcomes = [v for side, v in named.items() if side in _OUTCOME]
         if outcomes and "yes" not in outcomes:  # an amount of dollars or points need not be held for a side; a share or a count of days must be
             return "other" if "other" in outcomes else "open" if f.unit == "pct" or f.whole else "yes"
+        if f.unit == "pct" and any(named.get(side) == "" and self.marks(side, "pct") + self.marks(_OTHER[side], "pct") for side in ("broke", "held")):
+            return "open"
         if not outcomes and not any(v == "yes" for side, v in named.items() if side not in ("trades", "days")) and _NEUTRAL.sub("", words) and not any(abs(abs(v) - f.value) <= 0.05 for v in self.marks("set", f.unit)):
             lo, hi = _window(f)
             if any(lo - 0.05 <= v <= hi + 0.05 for side in (*_OUTCOME, "broke") for v in self.marks(side, f.unit)):
@@ -828,8 +832,8 @@ def _way(s: _Said, whole: bool = True) -> int:
     return 1 if _SIGNED.search(before) else 0
 
 
-_THING_BEFORE = re.compile(r"(?:" + _THING.pattern + r")(?:\s*[:=]|\s+(?:was|were|is|are|of|at|came to|comes to|took|takes|totall?ed|reached|cost|ate|add(?:ed|s)? up to))?\s+" + _HEDGE + "$", re.I)
-_THING_AFTER = re.compile(r"\s*(?:(?:of|in|for)\s+)?(?:(?:total|all|the|its|trading|max(?:imum)?)\s+)*(?:" + _THING.pattern + r")(?!\s*(?:of|:|=|was|were|came|took))", re.I)
+_THING_BEFORE = re.compile(r"(?:" + _THING.pattern + r")(?:\s*[:=]|\s+(?:was|were|is|are|of|at|c[ao]mes? to|amount(?:ed|s)? to|took|takes|totall?ed|reached|cost|ate|add(?:ed|s)? up to))?\s+" + _HEDGE + "$", re.I)
+_THING_AFTER = re.compile(r"\s*(?:(?:of|in|for|is|was|are|were)\s+)?(?:(?:total|all|the|its|trading|max(?:imum)?)\s+)*(?:" + _THING.pattern + r")(?!\s*(?:of|:|=|was|were|came|took))", re.I)
 
 
 def _named_thing(s: _Said) -> str:
