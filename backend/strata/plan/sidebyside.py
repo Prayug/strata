@@ -543,6 +543,11 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     if short:   # a total that stops where the money did is no measure of the rule
         why.append(f"{_list([i['letter'] for i in short])} could not pay for every entry ({_list([format(i['unpaid'], ',') for i in short])} left out), so "
                    f"{'its total stops' if len(short) == 1 else 'their totals stop'} short.")
+    gone = [i for i in items if i.get("wiped")]
+    if gone:    # trades after the account was at zero are in its total, and could not have been placed
+        late = sum(i["wiped"]["later"] for i in gone)
+        why.append(f"The {'account' if len(gone) == 1 else 'accounts'} of {_list([i['letter'] for i in gone])} {'was' if len(gone) == 1 else 'were'} wiped out on the way ({_list([day_words(i['wiped']['on']) for i in gone])})"
+                   + (f"; {'its total counts' if len(gone) == 1 else 'their totals count'} {W._n(late, 'later trade')} that could not have been placed." if late else "."))
     if n > 1:
         why += _totals(acting, ranked, name, common, days, same, len(items) > n)
     if not after:
@@ -661,7 +666,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     for it in v["items"]:
         r, i = by[it["id"]], it["id"]
         f = v["scopes"]["full"]["items"][i]
-        it.update({"unpaid": W.unpaid(r.get("entries")), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
+        it.update({"unpaid": W.unpaid(r.get("entries")), "wiped": r.get("_wiped"), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
                    "trades": f["trades"], "none": None if f["trades"] else _none(whole[i]), "could_not": _reasons(r, False), "held": _reasons(r, True), "what_if": whatif.rows(r, costs)})
         for scope, on in (("full", None), ("common", shared)):  # the same trades with fewer of them, and at other costs, for the days that are looked at
             v["scopes"][scope]["items"][i]["what_if"] = it["what_if"] if on is None else whatif.rows(r, costs, on)

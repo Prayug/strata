@@ -261,6 +261,16 @@ def test_a_futures_rule_that_holds_for_days_is_compared_over_every_day_too():
     assert v["items"][0]["held"]["reasons"] == [{"words": "still in an earlier trade", "count": 7}]
 
 
+def test_a_futures_account_that_was_wiped_out_is_said_beside_the_totals():
+    a = future("a", [(DAYS[0], DAYS[0], -300.0), (DAYS[1], DAYS[1], -150.0), (DAYS[2], DAYS[2], 500.0), (DAYS[3], DAYS[3], 20.0)], DAYS, account={"equity": 400.0})
+    b = future("b", [(DAYS[0], DAYS[0], 10.0)], DAYS, exits={"flat_at": "15:00"}, account={"equity": 400.0})
+    v = S.page([a, b])
+    assert v["items"][0]["wiped"] == {"on": DAYS[1], "later": 2} and v["items"][1]["wiped"] is None
+    assert v["conclusion"]["why"].startswith(f"The account of A was wiped out on the way ({S.day_words(DAYS[1])}); its total counts 2 later trades that could not have been placed.")
+    both = S.page([a, future("b", [(DAYS[0], DAYS[0], -410.0)], DAYS, exits={"flat_at": "15:00"}, account={"equity": 400.0})])["conclusion"]["why"]
+    assert both.startswith(f"The accounts of A and B were wiped out on the way ({S.day_words(DAYS[1])} and {S.day_words(DAYS[0])}); their totals count 2 later trades that could not have been placed.")
+
+
 def test_two_futures_markets_are_compared_over_the_dates_each_was_tested_on():
     """NQ has bars on nine of the ten dates: over those nine ES made 1 + 2 + ... + 10 less 4, and NQ 1 on each."""
     days = [d for d in DAYS if d != DAYS[3]]

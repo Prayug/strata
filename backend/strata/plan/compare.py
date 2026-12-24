@@ -81,7 +81,9 @@ def as_compared(record: dict) -> dict:
             continue
         on = (days or {}).get(why) or []
         skipped.append({"reason": COULD_NOT[why], "count": len(on) if on else n, "examples": on})  # an older record has no dates: how many, not when
-    return {**record, "_trades": trades, "entries": {**entries, "skipped": skipped},
+    from strata.futures.run import account_state
+    state = account_state(record) or {}
+    return {**record, "_trades": trades, "_wiped": {"on": state["wiped_out"]["date"], "later": state["later_trades"]} if state.get("wiped_out") else None, "entries": {**entries, "skipped": skipped},
             "period": {**period, "tested": {"start": period.get("first"), "end": period.get("last"), "sessions": len(record.get("equity") or [])}}}
 
 
