@@ -53,7 +53,7 @@ def _widened(at: float, drawn, n: int, pairs: int = 1) -> tuple[float, float]:
 
 def ahead(first: np.ndarray, others: np.ndarray) -> list[tuple[float, float] | None]:
     """By how much `first` exceeds each column of `others` on average, trade date by trade date (nan: nothing on that date): the 95% range of each
-    difference, wide enough for every pair of so many columns, because the first was picked from them. None where fewer than 15 dates have both."""
+    difference, wide enough for all of them to hold at once, because the first was picked from many. None where fewer than 15 dates have both."""
     n, columns = others.shape
     less = first[:, None] - others
     both = ~np.isnan(less)
@@ -64,7 +64,7 @@ def ahead(first: np.ndarray, others: np.ndarray) -> list[tuple[float, float] | N
     for j in range(columns):
         days = int(both[:, j].sum())
         d = drawn[:, j]
-        out.append(None if days < LEAST_DATES else _widened(float(less[both[:, j], j].mean()), d[~np.isnan(d)], days, columns * (columns + 1) // 2))
+        out.append(None if days < LEAST_DATES else _widened(float(less[both[:, j], j].mean()), d[~np.isnan(d)], days, columns))
     return out
 
 

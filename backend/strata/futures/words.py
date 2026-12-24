@@ -229,12 +229,12 @@ def _by_range(f: dict) -> list[tuple[str, dict]]:
 
 
 def not_told_apart(r: dict) -> str | None:
-    """Of a study of sessions: that chance can explain which of them moved furthest, or that there are too few days to say."""
+    """Of a study of sessions: that its days do not settle which of them moves most, or that they are too few to say."""
     rows = _by_range(r.get("figures") or {})
     ahead = _ahead(r, "window", "range_points", rows[0][0]) if len(rows) > 1 else {}
     close = sum(x is False for x in ahead.values())
     if close:
-        return "Which of the two moves more is not certain: the difference can be chance." if close == 1 else "Which of these moves most is not certain: the differences can be chance."
+        return f"Which of {'the two moves more' if close == 1 else 'these moves most'} is not certain from these {rows[0][1]['dates']:,} days."
     return NOT_SAID if None in ahead.values() else None
 
 
@@ -379,8 +379,8 @@ def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
         others = f"{'one' if n == 1 else n} other {part if size == 60 else 'stretch'}{'' if n == 1 else 's' if size == 60 else 'es'}"
         lead = f"{few}{sym} moved furthest in {the}, {far}, but {others} may move as far."
         named = " and ".join(x for x in (", ".join(begins[k] for k in close[:-1]), begins[close[-1]]) if x)
-        why = (f"The {'hour' if n == 1 else 'hours'} from {named} {'is' if n == 1 else 'are'} not told apart from it: the difference{'' if n == 1 else 's'} can be chance." if size == 60 and n <= 4 else
-               f"{'That one is' if n == 1 else 'Those are'} not told apart from it: the difference{'' if n == 1 else 's'} can be chance.")
+        named = f"{'That is the hour' if n == 1 else 'Those are the hours'} from {named}: w" if size == 60 and n <= 4 else "W"
+        why = f"{named}hich of {'the two moves more' if n == 1 else 'them moves most'} is not certain from these {top['dates']:,} days."
     else:
         lead = (f"{few}{sym} {'moved' if few else 'moves'} most in {the}: {far}." if low is not top else
                 f"{few or 'On an average day '}{sym} moved {points}{' on average' if few else ''} in {the}.")

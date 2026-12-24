@@ -550,7 +550,7 @@ def windows_of(tmp_path, morning: list[int], afternoon: list[int], measure: dict
 
 
 TWO = {"type": "sessions", "windows": ["ny_morning", "ny_afternoon"]}
-UNSURE = "Which of the two moves more is not certain: the difference can be chance."
+UNSURE = "Which of the two moves more is not certain from these 20 days."
 
 
 def test_two_sessions_that_move_alike_are_not_said_to_differ(tmp_path):
@@ -613,7 +613,7 @@ def test_hours_that_move_alike_are_named_beside_the_one_that_moved_furthest(tmp_
     hours = {"type": "time_profile", "bucket_minutes": 60, "window": {"start": "10:00", "end": "15:00"}}
     said = words.conclusion(windows_of(tmp_path, [30, 50], [50, 28], hours))
     assert said["lead"] == "NQ moved furthest in the hour from 10:00 New York, 41 points from high to low on an average day, but one other hour may move as far."
-    assert said["why"] == "The hour from 14:00 is not told apart from it: the difference can be chance."
+    assert said["why"] == "That is the hour from 14:00: which of the two moves more is not certain from these 20 days."
     said = words.conclusion(windows_of(tmp_path / "b", [60, 80], [30, 28], hours))
     assert said["lead"] == "NQ moves most in the hour from 10:00 New York: 71 points from high to low on an average day." and said["why"] is None
     said = words.conclusion(windows_of(tmp_path / "c", [60, 80], [30, 28], hours, n=6))
