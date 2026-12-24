@@ -60,7 +60,7 @@ export function Account({ id, bt, onTrade }: { id: string; bt: BV; onTrade: (n: 
       <p className="cap">
         {look === "value" ? <>Started at {moneyTrade(start)}, ended at {moneyTrade(end)}. Click a day to open its trade.</>
           : look === "fall" ? drawdownBasis(bt.drawdown_dates)
-          : look === "months" ? "Profit after costs in each month. Green made money, red lost it."
+          : look === "months" ? "Profit after costs of the trades closed in each month. Green made money, red lost it."
           : look === "spread" ? spreadWords(bt) : "The account at each day's close."}
       </p>
     </div>

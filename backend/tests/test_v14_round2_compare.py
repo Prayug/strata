@@ -271,6 +271,9 @@ def test_a_futures_account_that_was_wiped_out_is_said_beside_the_totals():
     assert v["conclusion"]["why"].startswith(f"The account of A was wiped out on the way ({S.day_words(DAYS[1])}); its total counts 2 later trades that could not have been placed.")
     both = S.page([a, future("b", [(DAYS[0], DAYS[0], -410.0)], DAYS, exits={"flat_at": "15:00"}, account={"equity": 400.0})])["conclusion"]["why"]
     assert both.startswith(f"The accounts of A and B were wiped out on the way ({S.day_words(DAYS[1])} and {S.day_words(DAYS[0])}); their totals count 2 later trades that could not have been placed.")
+    # on fewer days it is said of those days: without the first loss the account never stood at zero, and without a later trade one less could not have been placed
+    assert [S.page([a, b], without=[d])["items"][0]["wiped"] for d in DAYS[:3]] == [None, None, {"on": DAYS[1], "later": 1}]
+    assert "wiped out" not in (S.page([a, b], without=[DAYS[0]])["conclusion"]["why"] or "")
 
 
 def test_two_futures_markets_are_compared_over_the_dates_each_was_tested_on():

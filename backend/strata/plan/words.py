@@ -22,6 +22,8 @@ from typing import Any, Callable
 
 from strata.plan.insight import MODELED, SMALL_SAMPLE, few_trades, modeled, times_in_100
 
+LETTERS = "ABCDEFGHJKLM"      # what results side by side are called: without I, because "I made $959 on 79 trades" reads as the reader
+
 STALE_IN_LABEL = re.compile(r"\d|%|\$|commission|slippage|\bcosts?\b|\bfees?\b|\bfree\b", re.I)
 ALWAYS = re.compile(r"\balways\b|\bevery (day|session|time)\b|\bbaseline\b|\bbenchmark\b|\bcoin ?flip\b", re.I)
 DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday"}
@@ -1110,6 +1112,15 @@ def _benchmark(groups: list[dict]) -> tuple[dict, dict] | None:
     return (first, base) if base else None
 
 
+def split_by_chance(p: float) -> str:
+    """What the days on which two rules part say of either, by how often chance alone parts them at least that unevenly (a sentence, with the space before it)."""
+    if p <= 0.05:
+        return " Chance alone would rarely split them that unevenly. It is still one past period."
+    if p >= 0.5:
+        return " A split that even is what chance alone would give, so neither is shown to be better."
+    return f" Chance alone splits them at least that unevenly {times_in_100(p)}, so neither is shown to be better."
+
+
 def _study_conclusion(record: dict) -> dict | None:
     study = record.get("study") if isinstance(record.get("study"), dict) else record
     ms = study.get("measures") or []
@@ -1130,8 +1141,7 @@ def _study_conclusion(record: dict) -> dict | None:
         if two and two["only_first"] + two["only_second"]:
             n = two["only_first"] + two["only_second"]
             split = f"They disagreed on {_n(n, 'day')}: the first was right on {two['only_first']:,}, the second on {two['only_second']:,}."
-            why = split + (" A split that even is what chance alone would give, so neither is shown to be better." if two["p_value"] > 0.05 else
-                           " Chance alone would rarely split them that unevenly. It is still one past period.")
+            why = split + split_by_chance(two["p_value"])
         return {"lead": lead, "second": second, "why": why, "asked": name, "benchmark": other, "gap_points": round(gap, 2), "paired": two}
     f = m.get("figure") or {}
     if f.get("type") == "frequency" and f.get("n") and not m.get("groups"):

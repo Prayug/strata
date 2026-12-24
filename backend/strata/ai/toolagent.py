@@ -694,7 +694,12 @@ def _backtest_numbers(rec: dict) -> list[dict]:
     if f.get("win_rate_percent") is not None:
         out.append({"label": "Winning trades", "value": _pc(f.get("win_rate_percent")), "detail": f"{_n(f.get('winners'))} won, {_n(f.get('losers'))} lost",
                     "explore": _explore("plan_trades", rid, "winners")})
-    iv = f.get("average_pnl_interval_95")
+    if rec.get("asset_class") == "future":
+        iv = f.get("average_pnl_interval_95")
+    else:   # as it is judged on the result's page: none from under ten trades, none where luck cannot be told
+        from strata.plan import insight
+        s = insight.backtest(rec).get("sample") or {}
+        iv = None if s.get("luck") else s.get("interval_95")
     if f.get("average_pnl") is not None:
         out.append({"label": "Average per trade", "value": _money(f.get("average_pnl")), "detail": f"95% interval {_money(iv[0])} to {_money(iv[1])}" if iv else None})
     if f.get("worst_pnl") is not None:

@@ -186,7 +186,7 @@ def names(recs: list[dict]) -> dict[str, str]:
 
 def letters(ids: list[str]) -> dict[str, str]:
     """A, B, C ... by the order they were chosen in: what a sentence calls each of them."""
-    return {i: "ABCDEFGHIJKL"[k] for k, i in enumerate(ids)}
+    return {i: W.LETTERS[k] for k, i in enumerate(ids)}
 
 
 # ----------------------------------------------------------------------------- each day of each strategy
@@ -777,7 +777,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
     for it in v["items"]:
         r, i = by[it["id"]], it["id"]
         f = v["scopes"]["full"]["items"][i]
-        it.update({"modeled": I.modeled(r), "unpaid": W.unpaid(r.get("entries")), "wiped": r.get("_wiped"), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
+        it.update({"modeled": I.modeled(r), "unpaid": W.unpaid(r.get("entries")), "wiped": CP.wiped(r, rows[i]), "letter": called[i], "name": named[i], "title": W.title(r.get("plan") or {}), "symbol": r.get("symbol") or (r.get("plan") or {}).get("symbol"), "tested": _tested(r), "net": f["net"] if f["trades"] else None, "costs": f.get("costs") if f["trades"] else None,
                    "trades": f["trades"], "none": None if f["trades"] else _none(whole[i]), "could_not": _reasons(r, False), "held": _reasons(r, True), "what_if": whatif.rows(r, costs)})
         for scope, on in (("full", None), ("common", shared)):  # the same trades with fewer of them, and at other costs, for the days that are looked at
             v["scopes"][scope]["items"][i]["what_if"] = it["what_if"] if on is None else whatif.rows(r, costs, on)

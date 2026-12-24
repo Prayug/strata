@@ -83,10 +83,24 @@ def as_compared(record: dict) -> dict:
             continue
         on = (days or {}).get(why) or []
         skipped.append({"reason": COULD_NOT[why], "count": len(on) if on else n, "examples": on})  # an older record has no dates: how many, not when
-    from strata.futures.run import account_state
-    state = account_state(record) or {}
-    return {**record, "_trades": trades, "_wiped": {"on": state["wiped_out"]["date"], "later": state["later_trades"]} if state.get("wiped_out") else None, "entries": {**entries, "skipped": skipped},
+    return {**record, "_trades": trades, "entries": {**entries, "skipped": skipped},
             "period": {**period, "tested": {"start": period.get("first"), "end": period.get("last"), "sessions": len(record.get("equity") or [])}}}
+
+
+def wiped(record: dict, rows: list[dict]) -> dict | None:
+    """When the account of a futures test (`as_compared`) stood at zero on the trades that are looked at, and how many of them were entered after that and
+    could not have been placed. `rows`: those trades, some days left out or at other costs. None: it never did, or this is another kind of test, whose
+    account takes no entry it cannot pay."""
+    if not _is_future(record):
+        return None
+    from strata.futures.run import DEFAULT_START
+    given, made = _num(((record.get("plan") or {}).get("account") or {}).get("equity")), {r["n"]: float(r["pnl"] or 0) for r in rows}
+    left, trades = DEFAULT_START if given is None else given, sorted(_trades(record), key=lambda t: (t.get("exit_ts") or 0, t.get("id") or 0))
+    for t in trades:
+        left += made.get(t.get("id"), 0.0)
+        if left <= 0:
+            return {"on": t.get("exit_date"), "later": sum(1 for x in trades if x is not t and (x.get("entry_ts") or 0) >= (t.get("exit_ts") or 0))}
+    return None
 
 
 def _future_costs(record: dict) -> dict:

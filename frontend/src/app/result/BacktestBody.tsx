@@ -53,7 +53,9 @@ export function BacktestBody({ v }: { v: ResultView }) {
 }
 
 function Facts({ v, bt }: { v: ResultView; bt: BV }) {
-  const f = bt.figures ?? {}, c = bt.costs, r = f.average_pnl_interval_95 as [number, number] | null | undefined, dd = bt.drawdown_dates;
+  const f = bt.figures ?? {}, c = bt.costs, dd = bt.drawdown_dates;
+  // the range as it is judged below (insight.trade_test): none from under ten trades, and none beside a sentence that says why it cannot be trusted
+  const s = bt.insight?.sample, r = (s && !s.luck ? s.interval_95 : null) as [number, number] | null | undefined;
   const fall = ok(f.max_drawdown_dollars) ? -Math.abs(f.max_drawdown_dollars) : null;
   const span = dd && typeof dd.trough_date === "string" ? `${typeof dd.peak_date === "string" ? fmtDate(dd.peak_date) : "the start"} to ${fmtDate(dd.trough_date)}` : null;
   const start = bt.account?.start, end = bt.account?.end;

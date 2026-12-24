@@ -61,6 +61,10 @@ def test_two_rules_on_one_symbol_go_by_their_letters_and_three_studies_have_no_p
                                        "B (\u201cBet against the candle\u201d) was right on 4 (50.0%).")
     three = TG.view([a, b, rec("c" * 12, D[0:2], D[2:6])])
     assert three["pair"] is None and three["conclusion"]["why"] is None and three["common"]["days"] == 6 and three["conclusion"]["lead"].startswith("On the 6 days all of them counted, ")
+    # one of the two has no rule with a name: on its days it happened, nobody was right (V14 said "was right" of both)
+    plain = TG.view([a, rec("e" * 12, D[1:6], D[6:8] + D[0:1])])["conclusion"]
+    assert "was right on 4 (50.0%) and B (" in plain["lead"] and plain["lead"].endswith(") happened on 5 (62.5%).")
+    assert plain["why"].startswith("They parted on 3 days: A alone said yes on 1, B alone on 2.")
     same = TG.view([a, rec("d" * 12, D[0:4], D[4:8], base=base)])
     assert same["conclusion"]["why"] == "Day by day, the two came out the same."
 

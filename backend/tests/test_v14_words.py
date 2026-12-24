@@ -271,3 +271,11 @@ def test_sessions_are_ranked_and_a_lean_that_is_chance_is_called_chance():
                                     {"status": "confirmed", "kind": "study", "plan": {"measure": {"type": "sessions"}}, "figures": {"asia": {"mean_range_points": "damaged"}}}])
 def test_a_futures_record_without_confirmed_figures_says_nothing(record):
     assert FW.conclusion(record) is None
+
+
+def test_a_split_is_told_with_how_often_chance_alone_gives_it():
+    """43 days against 28 (p 0.10) was called a split "that even is what chance alone would give"."""
+    assert W.split_by_chance(0.0498).startswith(" Chance alone would rarely split them that unevenly.")
+    assert W.split_by_chance(0.0963) == " Chance alone splits them at least that unevenly about 10 times in 100, so neither is shown to be better."
+    assert W.split_by_chance(0.72) == " A split that even is what chance alone would give, so neither is shown to be better."
+    assert "I" not in W.LETTERS and len(set(W.LETTERS)) == 12

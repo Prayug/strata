@@ -713,7 +713,7 @@ def _lead_of(rec: dict) -> str:
             said = FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})
         else:
             study = rec.get("kind") == "study"
-            said = W.conclusion({"kind": rec.get("kind"), "status": "confirmed", **({"measures": I.study_measures(rec)} if study else {"figures": rec.get("figures")})})
+            said = W.conclusion({"kind": rec.get("kind"), "status": "confirmed", **({"measures": I.study_measures(rec)} if study else {"figures": rec.get("figures"), "prices": rec.get("prices")})})
     except Exception:  # noqa: BLE001  (a record of another version is listed without it, never hidden)
         said = None
     return said["lead"] if said else ""
@@ -1846,7 +1846,7 @@ def _hhmm(ts, on: str | None) -> str | None:
 
 
 def _row_legs(t: dict) -> list[dict]:
-    """Each leg of a position as the table names it: side, contracts for one unit, strike, right, kind."""
+    """Each leg of a position as the table names it: side, contracts of the whole trade, strike, right, kind."""
     return [{"side": l.get("side"), "contracts": int(abs(_num(l.get("contracts")) or 0)), "strike": _num(l.get("strike")),
              "right": l.get("right"), "kind": l.get("kind") or "option", "expiration": l.get("expiration")}
             for l in t.get("legs") or [] if isinstance(l, dict)]

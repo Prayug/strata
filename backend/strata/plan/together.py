@@ -16,8 +16,6 @@ from typing import Any
 from strata.plan import stats as ST
 from strata.plan import words as W
 
-LETTERS = "ABCDEFGHJKLM"      # without I: "I was right on 151" reads as the reader
-
 
 def counts(rec: dict) -> list[dict]:
     """What a study counts a share of its days for: [{"name", "n", "right", "wrong", "span", "asks"}], what was asked first, then the simpler rule it
@@ -87,11 +85,11 @@ def view(recs: list[dict]) -> dict:
     if any(c["n"] != len(c["right"] | c["wrong"]) for cs in counted for c in cs):
         raise ValueError("The record of one of these does not hold the days it counted, so it cannot be held against another day by day. Run it again, then compare the two.")
     symbols = [str(r.get("symbol") or "") for r in recs]
-    who = symbols if len(set(symbols)) == len(symbols) else list(LETTERS[:len(recs)])
+    who = symbols if len(set(symbols)) == len(symbols) else list(W.LETTERS[:len(recs)])
     own = [c[0]["right"] | c[0]["wrong"] for c in counted]
     both = set.intersection(*own)
     days = sorted(both, reverse=True)
-    items = [{"id": r.get("result_id"), "letter": LETTERS[i], "who": who[i], "symbol": symbols[i], "title": W.title(r.get("plan")),
+    items = [{"id": r.get("result_id"), "letter": W.LETTERS[i], "who": who[i], "symbol": symbols[i], "title": W.title(r.get("plan")),
               "counts": [{"name": c["name"], "own": _share(c, c["right"] | c["wrong"]), "common": _share(c, both)} for c in counted[i]],
               "only_here": len(own[i] - both)} for i, r in enumerate(recs)]
     out = {"kind": "study", "items": items, "common": {"days": len(both), "first": days[-1] if days else None, "last": days[0] if days else None}, "pair": None}
@@ -102,6 +100,11 @@ def view(recs: list[dict]) -> dict:
     out["conclusion"] = _said(out)
     out["rows"] = [[d, *(1 if d in c[0]["right"] else 0 for c in counted)] for d in days]
     return out
+
+
+def _did(item: dict, at: int) -> str:
+    """What a count of days says: a rule with a name was right on them, anything else happened on them."""
+    return "was right" if item["counts"][at]["name"] else "happened"
 
 
 def _said(v: dict) -> dict:
@@ -122,7 +125,7 @@ def _said(v: dict) -> dict:
             name = names.pop()
             did = f"\u201c{W._cap(name)}\u201d was right" if name else "it happened"
             return f"{did}{there} " + W._and([f"on {s['k']:,} for {i['who']} ({W.percent(s['percent'])})" for i, s in zip(items, shares)])
-        return W._and([f"{i['who']} (\u201c{W._cap(i['counts'][at]['name'] or i['title'])}\u201d) was right{there} on {s['k']:,} ({W.percent(s['percent'])})" for i, s in zip(items, shares)])
+        return W._and([f"{i['who']} (\u201c{W._cap(i['counts'][at]['name'] or i['title'])}\u201d) {_did(i, at)}{there} on {s['k']:,} ({W.percent(s['percent'])})" for i, s in zip(items, shares)])
     lead = f"On the {W._n(n, 'day')} {'both' if len(items) == 2 else 'all of them'} counted, {line(0)}."
     second, two, why = line(1, " there"), v["pair"], None
     if two:
@@ -131,11 +134,11 @@ def _said(v: dict) -> dict:
         if not parted:
             why = "Day by day, the two came out the same."
         else:
-            did = "was right" if items[0]["counts"][0]["name"] else "had it"
+            does = {_did(i, 0) for i in items}
+            did = {"was right": "was right", "happened": "had it"}[does.pop()] if len(does) == 1 else "said yes"
             why = f"They parted on {W._n(parted, 'day')}: {a} alone {did} on {two['only_first']:,}, {b} alone on {two['only_second']:,}."
             if two["p_value"] is not None:
-                why += (" A split that even is what chance alone would give, so neither is shown to be better." if two["p_value"] > 0.05 else
-                        " Chance alone would rarely split them that unevenly. It is still one past period.")
+                why += W.split_by_chance(two["p_value"])
     return {"lead": lead, "second": f"{second}." if second else None, "why": why}
 
 
