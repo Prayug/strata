@@ -4,11 +4,13 @@ An answer may only state figures that Strata calculated. This module reads the f
 unit its words give them ("a $7,747 profit" is +7,747 dollars, "44.4 percentage points" is no percentage), and looks for each among the
 numbers of the results the conversation has seen. Those are kept PER RESULT, so that the page can say in which one a figure stands.
 
-What it says is only this: the figure stands there, with that sign and that unit, to the precision written. It does not say that it is
-stated of the right thing, with one exception: where a result holds a number for one of two opposites (the trades that won, the days that
-closed higher, the calls), a sentence that states it of the other one is not confirmed. "More than", "almost" and the like say on which side
-of a figure the number lies, and are taken at their word. What it did not look at, or could not tell, it lists (`not_checked`), so that
-silence is not taken for a clean answer. It informs the reader and never changes the answer.
+What it says is only this: the figure stands there, with that sign and that unit, to the precision written. It cannot know that it is
+stated of the right thing, but where a result says of what it holds a number, a sentence that says it of something else is not confirmed:
+of the other one of two opposites (the trades that won, the days that closed higher, the calls), of another year, of the costs or the
+drawdown, of all when it is of one group, or as the result when it is only the end of its likely range or true of the days it is compared
+with. "More than", "almost" and the like say on which side of a figure the number lies, and are taken at their word. What it did not look
+at, or could not tell, because it does not know the words, it lists (`not_checked`), so that silence is not taken for a clean answer. It
+informs the reader and never changes the answer.
 
 RULE is kept with every turn that is checked: turns stored without it were checked by the rule before V14, those with 2 by the first of V14,
 which took "more than" for "about" and a number without a sign for either."""
@@ -471,10 +473,12 @@ def _day(y: Any, m: Any, d: Any) -> str | None:
 
 
 def _ends(t: str, a: int, b: int) -> tuple[int, int]:
-    """Where the sentence (or the cell of a table) begins and ends in which a..b stands."""
-    starts = [m.end() for m in re.finditer(r"[.!?;](?=\s)|\n|\|", t[:a])]
-    stop = re.search(r"[.!?;](?=\s|$)|\n|\|", t[b:])
-    return starts[-1] if starts else 0, b + stop.start() if stop else len(t)
+    """Where the sentence (or the cell of a table) begins and ends in which a..b stands. No further than 600 letters back and 400 on: a text without
+    a full stop must not keep the end of an answer waiting."""
+    low, high = max(0, a - 600), min(len(t), b + 400)
+    starts = [m.end() for m in re.finditer(r"[.!?;](?=\s)|\n|\|", t[low:a])]
+    stop = re.search(r"[.!?;](?=\s|$)|\n|\|", t[b:high])
+    return low + (starts[-1] if starts else 0), b + stop.start() if stop else high
 
 
 def _table(t: str, at: int) -> tuple[str, str]:
