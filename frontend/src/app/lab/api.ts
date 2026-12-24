@@ -87,7 +87,7 @@ export interface FindingFull {
             heatmap_missing?: "options" | "single_configuration" | "custom_not_in_grid" | "not_in_grid" | "custom_layout" | "layout" | "no_rules" | null;
             stability_now?: { stable: boolean | null; share_positive?: number; neighbours?: number; missing?: number; own_over_median?: number | null; own_mean_bp?: number | null; neighbour_median_bp?: number | null; reason?: string } | null;
             cost_stress: Record<string, number | boolean | null> | null };
-  holdout: { available: boolean; confirm: string | null; status: string | null; candidate?: string | null };
+  holdout: { available: boolean; confirm: string | null; status: string | null; candidate?: string | null; /** why it is closed, when the record itself knows */ why?: string | null };
   /** the server's: validation's mean has the opposite sign of development's */
   reversed_in_validation?: boolean;
   unit?: LabUnit; validation?: ValidationState; validation_reason?: string | null; read_only?: string | null; own?: boolean;

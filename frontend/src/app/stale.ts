@@ -35,6 +35,9 @@ export const bySource = (stale: unknown): boolean => { const why = against(stale
 /** Only what is set for its instrument is another than it was; the stored prices are the same. */
 const bySetting = (stale: unknown): boolean => { const why = levelOf(stale) === "data" ? against(stale) : []; return why.length > 0 && why.every((w) => w.includes(" set otherwise now than when this was calculated")); };
 
+/** Made by a version that did not keep which prices it used, and something of its instrument was stored since: whether a price was corrected cannot be told. */
+export const untold = (stale: unknown): boolean => !!stale && typeof stale === "object" && (stale as { untold?: unknown }).untold === true;
+
 /** One line beside a result in a list. */
 const LINE: Record<Level, string> = {
   affected: "May change: a correction made since applies to it",
@@ -44,7 +47,7 @@ const LINE: Record<Level, string> = {
   older: "Made with an earlier version; no known mistake applies",
   unknown: "May be out of date",
 };
-export const staleLine = (stale: unknown): string => (undecided(stale) ? "May change: a correction made since may apply to it" : bySetting(stale) ? "May change: what is set for its instrument has changed since" : LINE[levelOf(stale) ?? "unknown"]);
+export const staleLine = (stale: unknown): string => (untold(stale) ? "May change: its version did not keep which prices it used" : undecided(stale) ? "May change: a correction made since may apply to it" : bySetting(stale) ? "May change: what is set for its instrument has changed since" : LINE[levelOf(stale) ?? "unknown"]);
 
 /** The first sentence on the result itself. */
 const NOTICE: Record<Level, string> = {
@@ -55,7 +58,7 @@ const NOTICE: Record<Level, string> = {
   older: "It was made with an earlier version of the calculation. No known mistake applies to it.",
   unknown: "It may be out of date: what it was calculated from has changed since.",
 };
-export const staleNotice = (stale: unknown): string => (undecided(stale) ? "A correction made since may apply to it. Only a new run can tell." : bySource(stale) ? "The result its days come from is out of date."
+export const staleNotice = (stale: unknown): string => (untold(stale) ? `It was made with an earlier version of the calculation${levelOf(stale) === "report" ? ", and a new run says more about some of its trades" : ""}.` : undecided(stale) ? "A correction made since may apply to it. Only a new run can tell." : bySource(stale) ? "The result its days come from is out of date."
   : bySetting(stale) ? "What is set for its instrument has changed since it was calculated." : NOTICE[levelOf(stale) ?? "unknown"]);
 
 /** The end of a sentence that names the result: "The backtest behind these figures ...". */
@@ -69,7 +72,7 @@ const BECAUSE: Record<Level, string> = {
 };
 /** `many`: the sentence names several results. */
 export function staleBecause(stale: unknown, many = false): string {
-  const said = undecided(stale) ? "may change: a correction made since may apply to it" : bySetting(stale) ? "may change: what is set for its instrument has changed since" : BECAUSE[levelOf(stale) ?? "unknown"];
+  const said = untold(stale) ? "may change: the version that made it did not keep which prices it used" : undecided(stale) ? "may change: a correction made since may apply to it" : bySetting(stale) ? "may change: what is set for its instrument has changed since" : BECAUSE[levelOf(stale) ?? "unknown"];
   return many ? said.replace(/ to it$/, " to them") : said;
 }
 

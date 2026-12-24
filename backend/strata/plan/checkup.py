@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from strata.api import refusals
 from strata.core import calendar as cal
 from strata.plan import drift, insight as I, library as L, work
 from strata.plan import words as W
@@ -48,23 +49,11 @@ def _facts(rid: str) -> dict:
     return (L._record_facts(p, sig) if sig is not None else None) or {}
 
 
-def _earlier_looks(items: list[dict]) -> set[str]:
-    """What looks at a followed idea calculated, all but the latest look of each idea: each calculates the plan up to its day, and none of them was asked."""
-    from strata.plan import follow
-    looks = sorted((e for e in items if (e.get("_origin") or {}).get("by") == "follow"), key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0))
-    if not looks:
-        return set()
-    now = {str((x.get("latest") or {}).get("result")) for x in follow._all()}
-    stand = {e.get("_again") or e["_id"] for e in looks if e["_id"] in now}
-    last = {of: e["_id"] for e in looks if (of := e.get("_again") or e["_id"]) not in stand}   # of an idea whose record is not here: its newest look
-    return {e["_id"] for e in looks} - now - set(last.values())
-
-
 def _by_plan() -> dict[str, list[dict]]:
     """The saved results of each plan, the earliest first; of a followed idea only what its latest look calculated."""
     out: dict[str, list[dict]] = {}
     items = L._all()[0]
-    passed = _earlier_looks(items)
+    passed = L._earlier_looks(items)
     for e in items:
         if e["kind"] in ("study", "backtest") and e["_id"] not in passed and (same := _facts(e["_id"]).get("same")):
             out.setdefault(same, []).append(e)
@@ -287,16 +276,9 @@ def start(what: str, scope: str, have: dict, futures: Callable[[], list[dict]], 
 
 
 def owners(text: str) -> str:
-    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan: what it tells the assistant to do, and what
-    only the assistant can look up, is left out; what stands in the way stays."""
-    kept = []
-    for said in re.split(r"(?<=[.!?])\s+", text.strip()):
-        if to_assistant := re.search(r"\b(?:tell|ask) the user\b", said, re.I):
-            head = re.sub(r"(?:[:;,]\s*)?\bdo not guess\s*$", "", said[:to_assistant.start()].rpartition(":")[0], flags=re.I)
-            said = f"{head}{')' * (head.count('(') - head.count(')'))}." if head.strip() else ""
-        if said and not re.search(r'`|\{"|\b[a-z]+_[a-z_]+\b|\bthe user\b', said):
-            kept.append(said)
-    return " ".join(kept) or OTHERWISE
+    """A refusal of the toolkit, for the owner to read. It is written for the assistant that sent the plan; the pages' words for it are in one place."""
+    said = refusals.words(text) if text.strip() else refusals.UNSAID
+    return OTHERWISE if said == refusals.UNSAID else said
 
 
 def _why(error: dict) -> str:

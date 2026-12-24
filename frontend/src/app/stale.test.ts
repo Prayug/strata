@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { against, AGE, bySource, levelOf, LEVELS, staleBecause, staleLine, staleNotice, undecided } from "./stale";
+import { against, AGE, bySource, levelOf, LEVELS, staleBecause, staleLine, staleNotice, undecided, untold } from "./stale";
 
 test("every level the server sends has words of its own in each place", () => {
   for (const words of [staleLine, staleNotice, staleBecause]) {
@@ -34,6 +34,18 @@ test("a correction that may not reach the result is not said to apply to it", ()
   for (const words of [staleLine, staleNotice, staleBecause]) {
     assert.match(words(may), /may apply to it/);
     assert.doesNotMatch(words(both), /may apply/);
+  }
+});
+
+test("of an answer that did not keep which prices it used, nothing says that its figures stand", () => {
+  const older = { level: "older", untold: true, reasons: ["It was calculated by engine 7.2.4; the current engine is 7.3.0", "Strata 13 did not keep which prices it used, so whether they were corrected since cannot be told."] };
+  assert.ok(untold(older) && !untold({ level: "older" }) && !untold(null));
+  assert.equal(staleNotice(older), "It was made with an earlier version of the calculation.");
+  assert.deepEqual(against(older), ["Strata 13 did not keep which prices it used, so whether they were corrected since cannot be told."]);
+  assert.equal(staleNotice({ ...older, level: "report" }), "It was made with an earlier version of the calculation, and a new run says more about some of its trades.");
+  for (const level of ["older", "report"]) {
+    for (const said of [staleNotice({ ...older, level }), staleLine({ ...older, level }), staleBecause({ ...older, level })]) assert.doesNotMatch(said, /stands?\b|no known mistake/i);
+    assert.match(staleLine({ ...older, level }), /^May change/);
   }
 });
 

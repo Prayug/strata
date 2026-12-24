@@ -127,7 +127,8 @@ def plain(message: str) -> str:
         cut = next((i for i, p in enumerate(parts) if TO_ASSISTANT.search(p) or LEFT.search(p)), None)
         if cut == 0:
             continue
-        keep.append(sentence if cut is None else "; ".join(parts[:cut]).rstrip(" .,") + ".")
+        said = sentence if cut is None else "; ".join(parts[:cut]).rstrip(" .,")
+        keep.append(said if cut is None else f"{said}{')' * (said.count('(') - said.count(')'))}.")
     out = " ".join(keep).strip()
     if not out:
         return UNSAID

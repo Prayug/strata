@@ -453,7 +453,7 @@ def test_days_that_cannot_be_calculated_are_said_and_not_an_error(world, monkeyp
         return real(self, plan, *a, **kw)
     monkeypatch.setattr(type(world.kit), "parse", parse)
     one = F.look(made, world.store)
-    assert one["failed"] == "none of these dates falls in the period" and one["sessions"] == 0
+    assert one["failed"] == "None of these dates falls in the period." and one["sessions"] == 0
 
 
 def test_a_field_that_holds_no_number_is_answered_in_words(world):  # noqa: F811
@@ -747,7 +747,7 @@ def test_a_source_run_again_with_the_same_days_no_longer_marks_what_was_built_on
 # ------------------------------------------------------------------------------------------------ 13, 16: the page speaks to its reader; a period is covered or not
 @pytest.mark.parametrize("written,read", [
     ("QQQ is not stored. The stored instruments are SPY. A question about another instrument cannot be answered here: tell the user.",
-     "QQQ is not stored. The stored instruments are SPY. A question about another instrument cannot be answered here."),
+     "No prices of QQQ are stored on this Mac. Stored are SPY."),
     ("No prices reach that far. What is stored: up to 45 days. Tell the user; a nearer expiration is a different trade, to be tested only if the user asks for it.",
      "No prices reach that far. What is stored: up to 45 days."),
     ("The exit is at another moment every day. Either tell the user it cannot be tested as asked, or test each stretch.", "The exit is at another moment every day."),
@@ -756,9 +756,9 @@ def test_a_source_run_again_with_the_same_days_no_longer_marks_what_was_built_on
     ("09:00 is inside the session in several US zones: do not guess: ask the user which zone they meant.", "09:00 is inside the session in several US zones."),
     ("No option prices of it are stored. So this cannot be tested as asked: tell the user. describe_data lists which instruments have which.",
      "No option prices of it are stored. So this cannot be tested as asked."),
-    ("The stored SPY history ends on 2026-12-04; this period starts after it.", "The stored SPY history ends on 2026-12-04; this period starts after it."),
+    ("The stored SPY history ends on 2026-12-04; this period starts after it.", "The stored prices of SPY end on 4 Dec 2026, before the first day chosen."),
     ('Do not guess: ask the user which zone they meant and write it as {"clock": "09:00", "zone": "<that zone>"}.', C.OTHERWISE),
-    ("use a moment at or before the entry (`entry` is the moment of entry itself)", C.OTHERWISE), ("", C.OTHERWISE)])
+    ("use a moment at or before the entry (`entry` is the moment of entry itself)", "Use a moment at or before the entry."), ("", C.OTHERWISE)])
 def test_what_the_toolkit_tells_the_assistant_is_not_shown_to_the_owner(written, read):
     assert C.owners(written) == read
     assert C._why({"message": "The plan cannot be calculated as written.", "problems": [{"path": "symbol", "message": written}]}) == (read if written else "The plan cannot be calculated as written.")

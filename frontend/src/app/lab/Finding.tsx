@@ -478,7 +478,7 @@ function Holdout({ f }: { f: FindingFull }) {
   if (ho || r.holdout) {
     body = <p data-testid="dv-holdout-spent">The holdout of this candidate was evaluated once ({r.holdout_status ?? `evaluation ${ho?.evaluation}`}). It made {bp(ho?.mean_bp)} per trade over {trades(ho?.trades)}, interval {bpRange(ho?.ci_bp)}. It is not evaluated again.</p>;
   } else if (!f.holdout.available) {
-    body = <p data-testid="dv-holdout-closed">{!f.holdout.candidate && !r.candidate
+    body = <p data-testid="dv-holdout-closed">{f.holdout.why ? f.holdout.why : !f.holdout.candidate && !r.candidate
       ? "This finding has no registered candidate, so there is nothing that could be frozen and evaluated on the holdout."
       : `This finding is ${r.classification}, so it is not waiting for a holdout evaluation: the holdout is offered only for one that is Promising but unvalidated (it passed validation). Spending it here would also spend the holdout of every later candidate of the same family.`}</p>;
   } else if (spend.data) {

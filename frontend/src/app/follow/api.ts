@@ -1,7 +1,7 @@
 /* An answer followed forward: frozen today, judged only on days that had not begun (backend/strata/plan/follow.py). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, ApiError, queryClient } from "@/lib/api";
-import { EMPTY, toRules } from "../account/form";
+import { typedNumber } from "@/lib/typed";
 import { WORK_KEY } from "../work";
 
 export type Judge = { of: "days" | "trades"; after: number; than: "other" | "level"; above: number | null };
@@ -19,11 +19,8 @@ export type Idea = { id: string; idea: string; title: string | null; symbol: str
 export type Day = { date: string; judged: boolean; right?: boolean; against?: boolean | null; entered?: string; pnl?: number; how?: string };
 export type FullIdea = Idea & { days: Day[]; revisions: { session: string; at: string; what: string }[]; missing: string[]; late?: string[]; not_taken?: { date: string; why: string }[]; updated?: string | null; sound: boolean; entries: number; to_write: number; ready: number; plan: Record<string, unknown>; hash: string };
 
-/** A number as it is typed in any field of the app (account/form.ts reads it): null where it is none, as "2,5" is. */
-export function typed(text: string): number | null {
-  const v = toRules({ ...EMPTY, starting_balance: text.trim().replace(/\s*%$/, "") }).starting_balance;
-  return typeof v === "number" ? v : null;
-}
+/** A number as it is typed in any box of the app, here also with its percent sign: null where it is none, as "2,5" is. */
+export const typed = (text: string): number | null => typedNumber(text.trim().replace(/\s*%$/, ""));
 /** What is said of a field that holds no number. */
 export const notANumber = (text: string) => `“${text.trim()}” is not read as a number here. Write it with a point for the decimals, as in 2.5 or 1,000.`;
 

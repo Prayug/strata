@@ -140,7 +140,15 @@ def test_another_likely_range_is_said_and_one_that_takes_in_zero_first():
                           "Its 3 trades are the same, to the cent.")
     del b["figures"]["average_pnl_interval_95"]
     assert D.between(a, b)["words"].startswith("Its likely range is no longer given.")
-    assert D.between(b, a)["words"] == ("It now says as well: “The average trade lost $0.50, further below zero than chance usually gives.” Its 3 trades are the same, to the cent.")
+    assert D.between(b, a)["words"] == "All 3 trades came out the same, to the cent.", "of three trades nothing is said about chance, with a range or without one"
+
+
+def test_a_sentence_about_chance_that_is_new_is_said():
+    trades = [{**copy.deepcopy(t), "id": k + 1, "pnl": p} for k, (t, p) in enumerate(zip(three_trades() * 14, [-60.0, 20.0, -40.0] * 14))]
+    a, b = backtest_record("a" * 12, trades), backtest_record("b" * 12, copy.deepcopy(trades))
+    a["figures"]["average_pnl_interval_95"], b["figures"]["average_pnl_interval_95"] = [-40.0, -12.0], None
+    d = D.between(b, a)
+    assert d["words"] == "It now says as well: “The average trade lost $26.67, further below zero than chance usually gives.” Its 42 trades are the same, to the cent."
 
 
 def test_a_gap_that_chance_would_give_now_is_said_first():
