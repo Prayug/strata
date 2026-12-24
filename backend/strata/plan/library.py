@@ -659,6 +659,16 @@ def _short_of(rec: dict) -> str:
         return ""
 
 
+def _tested(rec: dict) -> list[str] | None:
+    """The first and the last day that were really calculated, as the record says them."""
+    for part, first, last in (("sessions", "first", "last"), ("period", "start", "end"), ("period", "first", "last")):
+        d = rec.get(part) if isinstance(rec.get(part), dict) else {}
+        d = d["tested"] if isinstance(d.get("tested"), dict) else d
+        if ISO_DAY.fullmatch(str(d.get(first))) and ISO_DAY.fullmatch(str(d.get(last))):
+            return [d[first], d[last]]
+    return None
+
+
 def _took(rec: dict) -> float:
     """How long it was calculated for, in seconds, as its record says; 0 when it does not."""
     s = rec.get("seconds") if isinstance(rec.get("seconds"), dict) else {}
@@ -681,7 +691,7 @@ def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
     parts = {str(x.get("path") or x.get("part")): str(x.get("text") or "") for x in rec.get("parts") or []
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
-    f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
+    f = {"id": str(rec.get("result_id") or p.stem), "tested": _tested(rec), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
          "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
@@ -719,6 +729,10 @@ def _short(text: str, most: int = 60) -> str:
 
 def _phrase(path: str, me: dict, other: dict) -> list[str]:
     text = me["parts"].get(path)
+    if path == "period" and me.get("tested") and text:
+        # the days that were counted, not the ones asked for: "since 2020" stood on a test that begins where the stored prices do, in 2025 (V14)
+        days = f"{I.day_words(me['tested'][0])} to {I.day_words(me['tested'][1])}"
+        return [f"{days}, all that is stored of what was asked" if me["tested"] == other.get("tested") else days]
     if path == "costs":
         return _cost_phrases(me, other) or ([_short(text)] if text else [])
     if text is None:   # a part the sibling's plan has and this one does not
@@ -804,7 +818,11 @@ def _beside_others() -> tuple[dict[str, str], dict[str, dict]]:
     if hit is not None and hit[0] == sig_all:
         return hit[1], hit[2]
     facts = [f for p, sig in files if (f := _record_facts(p, sig)) is not None]
-    subs = {f["id"]: subtitle_between(f, _sibling(f, facts)) for f in facts}
+    named: dict[str, list[dict]] = {}
+    for f in facts:
+        named.setdefault(f["title"], []).append(f)
+    # beside another one of the same name only: the name says the plan, and a second line repeated a piece of it, cut off (V14)
+    subs = {f["id"]: subtitle_between(f, _sibling(f, named[f["title"]])) for f in facts}
     newest: dict[str, dict] = {}
     for f in facts:
         held = newest.get(f["same"])
@@ -857,10 +875,16 @@ def _state(e: dict) -> str:
     return "current" if not stale else (stale.get("level") if isinstance(stale, dict) else None) or "unknown"
 
 
+def _plain(x: Any) -> str:
+    """A text as the search compares it: a figure is found as it is shown and as it is typed ("$13,975", "13,975", "13975"), with either minus sign."""
+    return " ".join(re.sub(r"(?<=\d),(?=\d{3})|\$", "", str(x or "").lower().replace("\u2212", "-")).split())
+
+
 def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
             state: str | None = None, recent: bool = False) -> dict:
     """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
-    both kinds of result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. `symbol`, `by` (who made
+    both kinds of result); `q` is found in the title, the question, the sentence shown, the headline, the symbol, the id or the reading, as
+    one text or, where no entry holds it so, word by word. `symbol`, `by` (who made
     it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
     `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
     with its full count. `recent` leaves out what the page Check the numbers and a followed idea calculated: a short list of the last answers is for what was asked."""
@@ -876,9 +900,11 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
         items = [e for e in items if e["kind"] in ("study", "backtest")]
     elif kind and kind != "all":
         items = [e for e in items if e["kind"] == kind]
-    needle = (q or "").strip().lower()[:200]
+    needle = _plain((q or "")[:200])
     if needle:
-        items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+        held = [(e, [_plain(x) for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e.get("figure"), e.get("subtitle"), e["symbol"], e["_id"], e["_reading"])]) for e in items]
+        whole, words = [e for e, xs in held if any(needle in x for x in xs)], needle.split()
+        items = whole or [e for e, xs in held if all(any(w in x for x in xs) for w in words)]   # the words apart, when nothing holds them together
     offers = {"symbols": _held(items, lambda e: e["symbol"]), "makers": _held(items, lambda e: e["source"]), "states": _held(items, _state)}
     found = len(items)
     items = [e for e in items if (not symbol or e["symbol"] == symbol) and (not by or e["source"] == by) and (not state or _state(e) == state)]
@@ -1667,7 +1693,8 @@ def _what(t: dict, with_exp: bool = False) -> str:
 
 
 def _unit_price(t: dict, key: str) -> float | None:
-    """The price per share of one unit of the position (a debit positive), after slippage: a single leg's own price."""
+    """The price per share of one unit of the position (a debit positive), after slippage: a single leg's own price. Every leg counts for the
+    shares it stands for, a contract for its 100: a share bought and a call sold on it are what both cost together a share (V14: 100 shares were added a hundred times)."""
     legs = [l for l in t.get("legs") or [] if isinstance(l, dict)]
     if len(legs) == 1:
         return _num(legs[0].get(key))
@@ -1678,7 +1705,8 @@ def _unit_price(t: dict, key: str) -> float | None:
             return None
         # the engine stores `ratio` already signed (-1 on a sold leg; its `side` is derived from that sign), so the side gives
         # the sign and the ratio only its size: multiplying by both turned a sold leg into a bought one and summed a spread
-        total += (1 if l.get("side") == "buy" else -1) * v * abs(float(l.get("ratio") or 1))
+        each = _num(l.get("multiplier")) or (1.0 if l.get("kind") == "stock" else 100.0)
+        total += (1 if l.get("side") == "buy" else -1) * v * abs(float(l.get("ratio") or 1)) * each / 100.0
     return total
 
 

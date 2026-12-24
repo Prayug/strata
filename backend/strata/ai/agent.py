@@ -2176,6 +2176,9 @@ class Agent(ResearchV8, ResearchV5):
             db.update_session(sid, state={**s["state"], "pending": None})
             s, version, cur = self._state(sid)
             prev_state = dict(s["state"])
+        future = I.about_a_future(text, sorted(self.store.stored_symbols()))
+        if future:  # V14: never answered with the fund that follows the same index
+            return out + [self._say(sid, future["text"], declined=True, options=future["options"], link={"to": "/futures", "label": "Open Futures"})]
         go = I.go_ahead(text)
         if go:  # V10: a reply that only agrees or only refuses is about what is waiting, in whatever words
             res = self._go_ahead(sid, go, text, s, version)

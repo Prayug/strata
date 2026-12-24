@@ -1854,8 +1854,31 @@ def command_of(text: str) -> dict | None:
 _REMOVE = r"(?:kill|remove|drop|lose|ditch|scrap|forget|skip|nix|axe|cut out|take (?:out|off|away)|get rid of|without|no more|no)"
 _SLOT_WORDS = (("stop", r"stops?(?: ?loss(?:es)?)?|sl"), ("target", r"(?:profit )?targets?|take ?profits?|tp|pt"), ("exit_time", r"time ?(?:stop|exit)|exit time|timed exit"),
                ("hold_to_expiration", r"hold(?:ing)? to exp\w*"), ("sizing", r"sizing|risk (?:rule|limit)|daily (?:loss )?(?:stop|limit)"), ("conditions", r"conditions?|filters?"))
-TICKER_NICK = {"the q's": "QQQ", "the qs": "QQQ", "qs": "QQQ", "q's": "QQQ", "cubes": "QQQ", "the nasdaq": "QQQ", "nasdaq": "QQQ", "nq": "QQQ", "spyder": "SPY", "spiders": "SPY", "spooz": "SPY", "spoos": "SPY", "the s&p": "SPY", "s&p": "SPY",
+TICKER_NICK = {"the q's": "QQQ", "the qs": "QQQ", "qs": "QQQ", "q's": "QQQ", "cubes": "QQQ", "the nasdaq": "QQQ", "nasdaq": "QQQ", "spyder": "SPY", "spiders": "SPY", "spooz": "SPY", "spoos": "SPY", "the s&p": "SPY", "s&p": "SPY",
                "the russell": "IWM", "russell": "IWM", "small caps": "IWM", "smallcaps": "IWM", "rut": "IWM"}
+
+
+# The futures a trader names by their letters. The notebook holds shares, funds and their options only: it used to read NQ as QQQ and ES as SPY, and
+# "40 points" of the future became $40 of the fund (V14).
+_FUTURES = {"NQ": ("the Nasdaq-100 future", "QQQ"), "MNQ": ("the micro Nasdaq-100 future", "QQQ"), "ES": ("the S&P 500 future", "SPY"), "MES": ("the micro S&P 500 future", "SPY"),
+            "RTY": ("the Russell 2000 future", "IWM"), "M2K": ("the micro Russell 2000 future", "IWM"), "YM": ("the Dow future", "DIA"), "MYM": ("the micro Dow future", "DIA")}
+
+
+def about_a_future(text: str, known: list[str] | None = None) -> dict | None:
+    """Why a message about a futures contract is not answered here, with the same question about the fund where its prices are stored.
+    None for any other message; a share whose own symbol has these letters is that share."""
+    known = [str(k).upper() for k in known or []]
+    m = next((m for m in re.finditer(r"(?<![\w$.'])/?(M?NQ|M?ES|RTY|M2K|M?YM)(?:[FGHJKMNQUVXZ]\d{1,2})?(?!\w)", text, re.I) if m.group(1).upper() not in known), None)
+    if m is None:
+        if not re.search(r"\bfutures\b|\be-?minis?\b", text, re.I):
+            return None
+        return {"text": "The notebook reads the prices of shares, funds and their options, not of futures. The Futures page answers questions about futures.", "options": []}
+    what, fund = _FUTURES[m.group(1).upper()]
+    said_, again = m.group(0).lstrip("/").upper(), text[:m.start()] + fund + text[m.end():]
+    points = re.search(r"\b(?:points?|pts|ticks?|handles?)\b", text, re.I)
+    return {"text": f"{said_} is {what}, and the notebook reads only the prices of shares, funds and their options. The Futures page answers questions about {said_}."
+                    + (f" The fund {fund} follows the same index, but a point of {said_} is not a dollar of {fund}." if points else f" The fund {fund} follows the same index in its own trading hours."),
+            "options": [{"label": f"Ask it about {fund}", "ask": again}] if fund in known and not points else []}
 
 
 def named_ticker(text: str, known: list[str] | None = None) -> str | None:

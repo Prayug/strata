@@ -62,7 +62,7 @@ WORD_MAP = {
     "entering": "enter", "entered": "enter", "enters": "enter", "exiting": "exit", "exited": "exit", "exits": "exit",
     "fills": "fill", "filled": "fill", "filling": "fill", "reclaims": "reclaim", "reclaimed": "reclaim",
     "spy's": "spy", "qqq's": "qqq", "iwm's": "iwm", "its": "its", "it's": "it is", "whats": "what is", "what's": "what is",
-    "s&p": "spy", "sp500": "spy", "nasdaq": "qqq", "nq": "qqq", "russell": "iwm", "rut": "iwm",
+    "s&p": "spy", "sp500": "spy", "nasdaq": "qqq", "russell": "iwm", "rut": "iwm",
     "greens": "green", "reds": "red", "mornings": "morning", "afternoons": "afternoon",
     "losers": "losing", "winners": "winning", "loser": "losing", "winner": "winning", "loses": "lose", "lost": "lose",
     # V10: short words typed in a hurry (too short for the one-letter-away rule below)

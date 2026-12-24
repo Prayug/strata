@@ -3,6 +3,7 @@
 import { ArrowUp, ChevronDown, ChevronRight, Loader2, MoreHorizontal, RotateCcw } from "lucide-react";
 import { gently } from "@/lib/focus";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { AiMessage, AiPayload } from "@/lib/lab";
@@ -198,7 +199,7 @@ function Reply({ m, sid, nb, open, onOpen, onTrade, symbols, ctx }: { m: AiMessa
   // a question back (clarify), a refusal (with the closest question that can be answered, when there is one), a note
   return (
     <div data-testid={c.declined ? "declined" : c.clarify ? "clarify" : "note"}>
-      <p className={c.declined ? "lede soft" : "lede"}>{c.text}</p>
+      <p className={c.declined ? "lede soft" : "lede"}>{c.text}{c.link && <> <Link to={c.link.to}>{c.link.label}</Link></>}</p>
       {(c.options || []).length > 0 && <div className="mt-3 flex flex-wrap gap-2">{c.options.map((o: any, i: number) => <button key={i} className={o.ask ? "act primary" : "act"} onClick={() => nb.send(o.ask || o.label)} data-testid={o.ask ? "closest-question" : "clarify-option"}>{o.label}</button>)}</div>}
     </div>
   );

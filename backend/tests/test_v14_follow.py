@@ -312,7 +312,7 @@ def test_the_answer_says_that_it_is_followed_and_is_not_said_to_be_run_again(wor
     v, w = L.result_view(rid), L.result_view(one["result"])
     assert [(f["of"], f["id"]) for f in v["followed"]] == [("source", made["id"])] and v["neighbours"]["run_again_as"] == []
     [entry] = [e for e in L.entries()["entries"] if e["ref"] == f"result:{one['result']}"]
-    assert entry["made_by"] == "follow" and "from 1 Apr 2024 to 5 Apr 2024" in entry["subtitle"], entry["subtitle"]
+    assert entry["made_by"] == "follow" and "1 Apr 2024 to 5 Apr 2024" in entry["subtitle"], entry["subtitle"]
     assert [(f["of"], f["id"]) for f in w["followed"]] == [("days", made["id"])] and w["neighbours"]["run_again_from"]["ref"] == f"result:{rid}"
 
 
