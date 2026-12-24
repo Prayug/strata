@@ -203,13 +203,13 @@ def test_a_flat_time_after_the_last_stored_bar_is_named_end_of_data():
     assert t["exit_reason"] == "end_of_data"
 
 
-def test_a_short_date_inside_the_data_keeps_its_plan_exit():
-    """SYNTHETIC. The same short first date, then a second date: the first date's last bar is not the end of the data, so its exit is
-    flat_at (an early close is not the end of the data)."""
+def test_a_short_date_inside_the_data_is_named_as_one_whose_bars_end_early():
+    """SYNTHETIC. The same short first date, then a second date: the first date's last bar is not the end of the data (an early close is not),
+    but 15:00 never came either: data_end_early. V13 pinned flat_at here, which said the trade was closed at a time that had no bar."""
     rows = bars(datetime(2026, 3, 3, 9, 30), [(100, 101, 99, 100), 100, 100, (100, 101, 99, 101)])
     rows += bars(datetime(2026, 3, 4, 9, 30), [101, 101])
     t = confirmed_backtest(frame(rows), backtest(exits={"flat_at": "15:00"}, weekdays=["tue"]))["trades"][0]
-    assert (t["exit_reason"], t["exit_time"]) == ("flat_at", "2026-03-03T14:50:00Z")
+    assert (t["exit_reason"], t["exit_time"]) == ("data_end_early", "2026-03-03T14:50:00Z")
 
 
 # ----------------------------------------------------------------------------- F5: mfe counts only what came while the trade was open

@@ -101,6 +101,65 @@ def _consecutive(spec: T.InstrumentSpec, a: str, b: str) -> bool:
     return nxt == (pb["year"], pb["month"])
 
 
+def runs_of(ids, spec: T.InstrumentSpec) -> list[list[str]]:
+    """Dated contracts in order of expiration, cut wherever a contract between two of them is missing: only the contracts of one run are
+    ever joined into one series."""
+    def when(c: str) -> tuple[int, int]:
+        p = specs.parse_series(c)
+        return p["year"], p["month"]
+    out: list[list[str]] = []
+    for c in sorted(ids, key=when):
+        if out and _consecutive(spec, out[-1][-1], c):
+            out[-1].append(c)
+        else:
+            out.append([c])
+    return out
+
+
+def missing_between(ids, spec: T.InstrumentSpec) -> list[str]:
+    """The contracts that are listed between the first and the last of `ids` and are not among them, in order."""
+    got = [c for run in runs_of(ids, spec) for c in run]
+    months, out, at = sorted(T.MONTH_CODES[c] for c in spec.months), [], got[0]
+    while at != got[-1]:
+        p = specs.parse_series(at)
+        i = months.index(p["month"])
+        at = specs.contract_id(spec.root, p["year"] + (i + 1 == len(months)), months[(i + 1) % len(months)])
+        if at not in got:
+            out.append(at)
+    return out
+
+
+def read_from(held: list[dict], rule: T.RollRule) -> list[date]:
+    """The first trade date each contract of one run is read from. `held`, in order of expiration: {"expiration", "front_from", "dates"
+    (its trade dates with bars, in order), "volume" (contracts traded on each)}. Shorter than `held` when a contract has no bars from the
+    day the series would change to it: the series ends before it. The check of a plan and the builder both ask here."""
+    froms: list[date] = []
+    for k, h in enumerate(held):
+        tds, ff = h["dates"], h["front_from"]
+        if k == 0:
+            froms.append(max(tds[0], ff) if ff and ff <= tds[-1] else tds[0])
+            continue
+        prev = held[k - 1]
+        if rule.type == "calendar":
+            due = prev["expiration"] - timedelta(days=rule.days)
+            d = next((x for x in tds if x >= due), None)
+        else:
+            cross = next((x for x in tds if x >= froms[-1] and x in prev["volume"] and (h["volume"].get(x) or 0) > (prev["volume"][x] or 0)), None)
+            latest = max((x for x in tds if x < prev["expiration"]), default=None)
+            d = next((x for x in tds if x > cross), None) if cross else None
+            if d is None or (latest is not None and d > latest):
+                d = latest
+        if d is None:
+            break
+        froms.append(d)
+    return froms
+
+
+def _held(f: pl.DataFrame, i: T.SeriesInfo) -> dict:
+    g = f.group_by("trade_date").agg(pl.col("volume").sum().alias("v")).sort("trade_date")
+    return {"expiration": i.expiration, "front_from": i.front_from, "dates": g["trade_date"].to_list(), "volume": dict(zip(g["trade_date"].to_list(), g["v"].to_list()))}
+
+
 def build(contracts: list[tuple[pl.DataFrame, T.SeriesInfo]], spec: T.InstrumentSpec, rule: T.RollRule = T.RollRule(),
           adjust: str = "none") -> tuple[pl.DataFrame, T.SeriesInfo, pl.DataFrame]:
     """A continuous series (`<ROOT>.b`) from stored dated contracts at one bar size: each row keeps its own contract's price, a
@@ -119,31 +178,7 @@ def build(contracts: list[tuple[pl.DataFrame, T.SeriesInfo]], spec: T.Instrument
         if not _consecutive(spec, kept[-1][1].series_id, it[1].series_id):
             break  # a hole: two series are not joined across it
         kept.append(it)
-    # the first trade date each contract is read from
-    froms: list[date] = []
-    for k, (f, i) in enumerate(kept):
-        tds = sorted(set(f["trade_date"].to_list()))
-        if k == 0:
-            froms.append(max(tds[0], i.front_from) if i.front_from and i.front_from <= tds[-1] else tds[0])
-            continue
-        pf, pi = kept[k - 1]
-        if rule.type == "calendar":
-            due = pi.expiration - timedelta(days=rule.days)
-            d = next((x for x in tds if x >= due), None)
-        else:
-            pv = pf.group_by("trade_date").agg(pl.col("volume").sum().alias("a"))
-            nv = f.group_by("trade_date").agg(pl.col("volume").sum().alias("b"))
-            both = pv.join(nv, on="trade_date").filter(pl.col("trade_date") >= froms[-1]).sort("trade_date")
-            cross = both.filter(pl.col("b") > pl.col("a"))["trade_date"].to_list()
-            latest = max((x for x in tds if x < pi.expiration), default=None)
-            d = None
-            if cross:
-                d = next((x for x in tds if x > cross[0]), None)
-            if d is None or (latest is not None and d > latest):
-                d = latest
-        if d is None:
-            break
-        froms.append(d)
+    froms = read_from([_held(f, i) for f, i in kept], rule)
     parts, rolls = [], []
     for k in range(len(froms)):
         f, i = kept[k]
@@ -178,7 +213,7 @@ def build(contracts: list[tuple[pl.DataFrame, T.SeriesInfo]], spec: T.Instrument
     i0 = kept[0][1]
     info = T.SeriesInfo(provider=i0.provider, series_id=f"{spec.root}.b", root=spec.root, kind="built_continuous", res=i0.res, bar_seconds=i0.bar_seconds,
                         adjustment="none", signal_adjust=adjust, rolls="known", roll_rule={**rule.model_dump(), "adjust": adjust},
-                        synthetic=any(i.synthetic for _, i in kept),
+                        synthetic=any(i.synthetic for _, i in kept), contracts=tuple(i.series_id for _, i in kept[:len(froms)]),
                         limitations=tuple(dict.fromkeys(x for _, i in kept for x in i.limitations)) + (
                             (f"the series ends at {kept[-1][1].series_id}: the next contract is not stored",) if len(kept) < len(items) else ()))
     return frame, info, (pl.DataFrame(rolls, schema=T.ROLL_SCHEMA) if rolls else _empty_rolls())

@@ -51,11 +51,13 @@ def job(payload: dict, store) -> dict:
     t_load = time.perf_counter() - t0
     first, last = str(frame["trade_date"].min()), str(frame["trade_date"].max())
     quality = _quality(frame, info, spec)
+    said = P.cautions(node, store)
     series = {"provider": info.provider, "id": info.series_id, "res": info.res, "kind": info.kind, "rolls": info.rolls, "contract": info.contract,
               "priced_from": info.priced_from, "fingerprint": info.fingerprint, "limitations": list(info.limitations), "synthetic": info.synthetic,
-              "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique()}
+              "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique(),
+              "contracts": list(info.contracts), "left_out": list(info.left_out)}
     rec: dict = {"kind": "study" if node.kind == "futures_study" else "backtest", "asset_class": "future", "plan": P.plan_json(node), "symbol": node.symbol,
-                 "reading": R.sentence(node, info, spec, first, last), "parts": R.parts(node, info, spec, first, last),
+                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": said,
                  "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "series": series, "quality": quality,
                  "period": {"first": first, "last": last}}
     if node.kind == "futures_backtest" and start_given(payload) is not None:

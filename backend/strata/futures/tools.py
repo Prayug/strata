@@ -107,7 +107,7 @@ def series_refusal(node, fs, want: T.Series | None = None) -> str | None:
         return None
     root = node.symbol.upper()
     try:
-        ch = fs.choose(node.symbol, want, node.bar_minutes)
+        ch = fs.choose(node.symbol, want, node.bar_minutes, node.period)
     except LookupError as e:
         ch, why = None, str(e)
     if ch is not None and (not want.provider or ch.get("provider") == want.provider) and (not want.id or ch.get("id") == want.id):
@@ -150,23 +150,16 @@ def describe_plan(node, store) -> dict:
     fs = _fs(store)
     spec = specs.get(node.symbol, fs.m)
     try:
-        ch = fs.choose(node.symbol, node.series, node.bar_minutes)
+        ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
     except LookupError:
         ch = {}
-    first = str(node.period.start) if node.period.start else ch.get("first")
-    last = str(node.period.end) if node.period.end else ch.get("last")
-    info = None
-    if ch:
-        info = P._info_of(fs, ch, node, spec)
-        if ch.get("priced_from") and not getattr(info, "priced_from", None):
-            # V13 integration: a micro priced from its mini's bars says so in check_plan's reading too, as the run's reading does
-            import dataclasses
-            info = dataclasses.replace(info, priced_from=ch["priced_from"])
-        if info.kind == "contract" and not node.period.start and info.front_from:
-            first = max(first or "", str(info.front_from))
-    return {"kind": node.kind, "reading": R.sentence(node, info, spec, first, last), "parts": R.parts(node, info, spec, first, last),
-            "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec),
-            "series": {k: ch.get(k) for k in ("provider", "id", "res", "kind", "priced_from", "why")}}
+    info = P._info_of(fs, ch, node, spec) if ch else None
+    # the trade dates the run will read, not the ones asked: the run's own reading names the same two
+    first, last = (str(ch["dates"][0]), str(ch["dates"][-1])) if ch.get("dates") else (None, None)
+    said = P.cautions(node, store)
+    return {"kind": node.kind, "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last),
+            "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "cautions": said,
+            "series": {k: ch.get(k) for k in ("provider", "id", "res", "kind", "priced_from", "why", "contracts", "left_out")}}
 
 
 def check_plan(plan, store) -> dict:

@@ -162,6 +162,8 @@ class SeriesInfo:
     fingerprint: str = ""                # of every dataset the frame was read from, the specification and the roll rule
     synthetic: bool = False
     limitations: tuple[str, ...] = ()    # sentences a result on this frame must carry in its notes
+    contracts: tuple[str, ...] = ()      # a built series: the dated contracts joined, in order
+    left_out: tuple[str, ...] = ()       # sentences: what else is stored for the dates asked and is not read, and why (V14)
 
 
 # ----------------------------------------------------------------------------- plan: moments, windows, distances
@@ -219,8 +221,8 @@ class Distance(Node):
     """A price distance, exactly one of: points, ticks, percent (of the entry price) or atr (a multiple of the average true
     range of the `atr_bars` bars before the entry, at the plan's bar size, or of daily bars with "atr_of": "day"). A bare
     number is points."""
-    points: Optional[float] = Field(None, gt=0)
-    ticks: Optional[int] = Field(None, gt=0)
+    points: Optional[float] = Field(None, gt=0, le=1_000_000)  # a larger one (or infinity) is a slip of the pen, and no price can hold it
+    ticks: Optional[int] = Field(None, gt=0, le=10_000_000)
     percent: Optional[float] = Field(None, gt=0, lt=50)
     atr: Optional[float] = Field(None, gt=0, le=20)
     atr_bars: int = Field(14, ge=2, le=200)
@@ -313,7 +315,7 @@ class Size(Node):
     """Exactly one of: a number of contracts; dollars risked a trade (needs a stop: the largest whole number of contracts whose
     loss at the stop, costs included, is within it); a percentage of the account's equity at the entry risked the same way."""
     contracts: Optional[int] = Field(None, ge=1, le=1000)
-    risk_dollars: Optional[float] = Field(None, gt=0)
+    risk_dollars: Optional[float] = Field(None, gt=0, le=1_000_000_000)
     risk_percent: Optional[float] = Field(None, gt=0, le=100)
 
     @model_validator(mode="after")
@@ -324,8 +326,8 @@ class Size(Node):
 
 
 class Account(Node):
-    equity: float = Field(50_000.0, gt=0)
-    daily_loss_limit: Optional[float] = Field(None, gt=0, description="Dollars. Checked at the end of every bar on the trade date's realised and open result; when reached, everything is closed at that bar's close and nothing is entered until the next trade date.")
+    equity: float = Field(50_000.0, gt=0, le=1_000_000_000_000)
+    daily_loss_limit: Optional[float] = Field(None, gt=0, le=1_000_000_000_000, description="Dollars. Checked at the end of every bar on the trade date's realised and open result; when reached, everything is closed at that bar's close and nothing is entered until the next trade date.")
     max_contracts: Optional[int] = Field(None, ge=1, le=10_000, description="The largest position, all open trades together.")
     max_open_trades: int = Field(1, ge=1, le=50)
     max_trades_per_day: Optional[int] = Field(None, ge=1, le=1000)
@@ -499,11 +501,13 @@ class FuturesStudy(Node):
 PLAN_KINDS = ("futures_study", "futures_backtest")
 
 # ----------------------------------------------------------------------------- what the engine returns
-EXIT_REASONS = ("stop", "target", "trail", "break_even", "max_minutes", "flat_at", "session_end", "daily_loss_limit", "roll", "end_of_data")
+# data_end_early: a flat time or a holding time was meant, and the bars stop more than a bar before it: an early close, or missing bars (V14)
+EXIT_REASONS = ("stop", "target", "trail", "break_even", "max_minutes", "flat_at", "session_end", "daily_loss_limit", "roll", "data_end_early", "end_of_data")
 ENTRY_REASONS = ("at_time", "every", "on_move", "on_break", "roll_reopen", "add")
-SKIP_REASONS = ("no_bar", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
+# market_closed: the moment is in the daily halt on that date; after_flat: the trade could not be closed at its flat time any more (V14)
+SKIP_REASONS = ("no_bar", "market_closed", "after_flat", "incomplete_window", "max_open_trades", "max_contracts", "max_trades_per_day", "daily_loss_limit", "risk_too_small",
                 "distance_unavailable", "segment_end", "end_of_data")
-LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar",
+LEFT_OUT = ("no_bars", "window_missing", "window_incomplete", "windows_overlap", "holiday", "spans_roll", "not_enough_history", "not_aligned", "no_bar", "market_closed",
             "distance_unavailable", "path_incomplete")  # path_incomplete: the stored bars do not finish the path (review F4)
 # The features a plan may ask of the engine; engine.SUPPORTED says which exist, and the plan check refuses the others by name.
 FEATURES = ("stop", "targets", "partial_exits", "trail", "break_even", "max_minutes", "flat_at", "overnight", "risk_sizing", "daily_loss_limit",
