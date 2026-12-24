@@ -488,11 +488,16 @@ def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
         return None
     mean, iv, p = e["mean_difference"], e["interval_95"], e.get("p_adjusted", e["p_value"])
     over = f"Over the {_days(e['days'])} on which both could trade" if e["left_out"] else f"Over all {_days(e['days'])} both were tested on"  # some days are left out: these are not all of them
-    if abs(mean) < 0.005:
-        if not iv:
-            return f"{over.replace('Over all', 'Over the')}, {na} and {nb} made the same."
-        return f"{over}, {na} and {nb} made the same on average (likely range of the gap {_money(min(iv), True)} to {_money(max(iv), True)} a day)."
     up, down = (na, nb) if mean >= 0 else (nb, na)
+    if abs(mean) < 0.005:   # under half a cent a day: the same, or a few dollars over many days
+        total = abs(e.get("total_difference") or 0.0)
+        if total >= 0.005 and e.get("same_trades"):
+            return f"{na} and {nb} make the same trades at different costs. {down} pays {_money(total)} more for them in all, so the gap is certain: it is cost, not luck."
+        if iv and not e.get("luck"):
+            return f"{over}, {na} and {nb} made the same on average (likely range of the gap {_money(min(iv), True)} to {_money(max(iv), True)} a day)."
+        if total >= 0.005:
+            return f"{over}, {up} ended {_money(total)} ahead of {down} in all, which is less than a cent a day." + (f" {e['luck']}" if e.get("luck") else "")
+        return f"{over.replace('Over all', 'Over the')}, {na} and {nb} made the same."
     if e.get("same_trades"):
         return f"{na} and {nb} make the same trades at different costs. {down} pays {_money(abs(mean), True)} a day more for them, so the gap is certain: it is cost, not luck."
     if e["days"] == 1:
@@ -609,7 +614,7 @@ def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
     close, thin = [p for p in told if p not in clear], [p for p in draws if p not in told]
     between = lambda ps: ("the gap " if len(ps) == 1 else "the gaps ") + _list(["between " + name[p["a"]] + " and " + name[p["b"]] for p in ps])  # noqa: E731
     if every and all(p["every"].get("same_trades") for p in every):
-        if all(abs(p["every"]["mean_difference"]) < 0.005 for p in every):
+        if all(abs(p["every"].get("total_difference") or 0.0) < 0.005 for p in every):
             return "They make the same trades at the same costs."
         return "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
     if not draws:

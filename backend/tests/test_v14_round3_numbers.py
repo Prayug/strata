@@ -447,6 +447,25 @@ def test_ties_are_said_as_ties():
     assert same([5, -5, 0, 0], [1, -1, 0, 0])["conclusion"]["lead"].startswith("Both came out at exactly nothing")
 
 
+def test_a_gap_of_a_few_dollars_over_many_days_is_no_tie():
+    """Two trades in 500 days that made $2.00 more: less than a cent a day, and still not the same."""
+    days = weekdays(500)
+    def dear(rid, made, commission):
+        r = ran(rid, made, 500.0, days)
+        for t in r["_trades"]:
+            t["commissions"] = commission
+        return r
+    page = lambda *recs: S.page(list(recs), calendar=lambda _: days)  # noqa: E731
+    a, b, c = dear("a", [10.0, 20.0], 1.0), dear("b", [9.0, 19.0], 2.0), dear("c", [8.5, 18.5], 2.5)
+    two = page(a, b)["pairs"][0]["every"]["words"]
+    assert two == "A and B make the same trades at different costs. B pays $2.00 more for them in all, so the gap is certain: it is cost, not luck."
+    assert page(a, b, c)["conclusion"]["second"] == "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
+    other = page(a, dear("d", [4.0, 24.0], 1.0))["pairs"][0]["every"]["words"]
+    assert other == ("Over all 500 days both were tested on, A ended $2.00 ahead of B in all, which is less than a cent a day. "
+                     "The gap comes from only 1 of these days: too little to tell it from luck.")
+    assert "A and B made the same on average (likely range of the gap " in page(a, dear("e", [5.0, 25.0], 1.0))["pairs"][0]["every"]["words"]
+
+
 def test_after_costs_is_said_only_when_all_of_them_paid_costs():
     days = weekdays(4)
     paid = {"costs": {"commission_per_contract": 0.7, "slippage_percent": 3.0, "slippage_dollars": 0.0}}
