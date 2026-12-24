@@ -285,6 +285,77 @@ def test_a_command_that_meets_a_full_disk_says_so(tmp_path):
     assert r.returncode == 3 and "NOT FINISHED. The disk that holds /x is full, so this could not be done. Make some room on it" in r.stderr and "Traceback" not in r.stderr, r.stderr
 
 
+def test_a_research_tool_on_a_full_disk_says_so(client, monkeypatch):  # noqa: F811
+    """"failed inside Strata (OSError) … Call it again": calling again does not help."""
+    from strata.plan import jobs as plan_jobs
+    from strata.plan.toolkit import Toolkit
+    words = "The disk your Strata library is on is full, so this could not be done. Make some room on it, then try again. What was saved before is not lost."
+
+    def no_room(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(Toolkit, "tool_describe_data", no_room)
+    monkeypatch.setattr(Toolkit, "tool_run_study", no_room)
+    assert Toolkit().call("describe_data") == {"error": {"kind": "disk", "message": words}}
+    r = client.post("/api/plan/run", json={"plan": {"kind": "study"}})
+    assert r.status_code == 507 and r.json()["error"]["message"] == words, r.text[:300]
+    assert plan_jobs.describe(OSError(errno.ENOSPC, "No space left on device")) == {"kind": "disk", "message": words}
+    assert plan_jobs.describe(ValueError("x"))["kind"] == "internal"
+    # the lab's own files are left as they are, since their code is stamped into its record: they only say that something failed, and the tool looks at the disk
+    from strata.core import disk
+    from strata.lab import tools as lab_tools
+    failed = {"error": {"kind": "internal", "message": "`lab_findings` failed inside Strata (OSError: [Errno 28] No space left on device). Say so rather than answering without it."}}
+    monkeypatch.setattr(lab_tools, "call", lambda *a, **k: failed)
+    assert Toolkit().call("lab", {"action": "findings"})["error"]["kind"] == "internal"
+    monkeypatch.setattr(disk, "refuses", lambda *a, **k: "full")
+    assert Toolkit().call("lab", {"action": "findings"}) == {"error": {"kind": "disk", "message": words}}
+
+
+def test_a_job_that_fills_the_disk_is_over_and_says_so(tmp_settings, monkeypatch):  # noqa: F811
+    """A download that fills the disk was shown as running until Strata was started anew: neither the job nor the server could write
+    down that it had ended. The page is told at once, and the record follows when there is room again."""
+    import queue
+    import threading
+
+    from strata.api import db, jobs, tasks
+    db.init_db()
+    told, silent = (db.create_run("demo_data", "made-up prices", {}) for _ in range(2))
+    write, full, words = db.update_run, [True], "The disk your Strata library is on is full, so this could not be done."
+
+    def no_room(rid, **k):
+        if full[0] and k.get("status") == "error":
+            raise _sqlite(full=True)
+        return write(rid, **k)
+    monkeypatch.setattr(db, "update_run", no_room)
+    monkeypatch.setattr(tasks, "execute", lambda *a: (_ for _ in ()).throw(pl.exceptions.ComputeError(CUT_OFF)))
+    q = queue.Queue()
+    with pytest.raises(sqlite3.Error):
+        jobs._worker(told, "demo_data", {}, str(tmp_settings), q, threading.Event())
+    last = list(q.queue)[-1]
+    assert last["status"] == "error" and last["message"].startswith(words), last
+    write(silent, status="running")
+    jm = jobs.JobManager()
+    ended = SimpleNamespace(is_alive=lambda: False, join=lambda t: None, exitcode=1)
+    try:
+        with jm.lock:
+            jm.state.update({told: {"id": told, **last}, silent: {"id": silent, "status": "running", "message": "NVDA chains 3/9"}})
+            jm.running.update({told: (ended, None, 0.0), silent: (ended, None, 0.0)})
+        assert _until(lambda: not jm.active(), 10) and jm.state[told]["message"].startswith(words), jm.state
+        assert {db.get_run(r)["status"] for r in (told, silent)} == {"running"} and set(jm.running) == {told, silent}
+        full[0] = False
+        assert _until(lambda: not jm.running, 20) and not jm.unrecorded, "the record follows by itself"
+        a, b = db.get_run(told), db.get_run(silent)
+        assert all(r["status"] == "error" and r["message"].startswith(words) and r["error"].startswith(words) and r["finished_at"] for r in (a, b)), (a, b)
+        from strata.core import instance
+        away = db.create_run("demo_data", "made-up prices", {})
+        monkeypatch.setattr(db, "get_run", lambda rid: (_ for _ in ()).throw(instance.Gone("Strata's data folder is not there any more.")))
+        with jm.lock:
+            jm.state[away] = {"id": away, "status": "running", "message": "NVDA chains 3/9"}
+            jm.running[away] = (ended, None, 0.0)
+        assert _until(lambda: not jm.running, 10) and jm.state[away]["status"] == "running", "with the folder away its end is recorded when the folder is back"
+    finally:
+        jm._stop = True
+
+
 # ----------------------------------------------------------------------------- a library without its database
 @pytest.fixture
 def lost(usual):  # noqa: F811

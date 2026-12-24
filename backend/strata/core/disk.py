@@ -105,7 +105,11 @@ def said(e: BaseException) -> str:
     if not why:
         return ""
     name = getattr(e, "filename2", None) or getattr(e, "filename", None)  # (a copy names both files, and the second is the one that is written)
-    at = Path(os.fsdecode(name)).parent if isinstance(name, (str, bytes, os.PathLike)) else None
+    return sentence(why, Path(os.fsdecode(name)).parent if isinstance(name, (str, bytes, os.PathLike)) else None)
+
+
+def sentence(why: str, at: Path | None = None) -> str:
+    """The sentences for a reason, when what was to be written lies in the folder `at` (the library itself when it is not named)."""
     ours = at is None or at == _library() or _library() in at.parents
     what = STATE[why].format(disk="the disk your Strata library is on" if ours else f"the disk that holds {_tilde(at)}")
     return f"{what[0].upper()}{what[1:]}, so this could not be done. {WAY[why]}, then try again. What was saved before is not lost."

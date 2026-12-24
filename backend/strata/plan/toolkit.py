@@ -671,6 +671,9 @@ class Toolkit:
             return ToolError("invalid_plan", "The plan cannot be calculated as written.", [{"path": p.path, "message": p.message} for p in e.problems], NOTHING_RAN).body()
         except Exception as e:  # noqa: BLE001  (a tool call is answered in words, never as a protocol error carrying a path)
             logging.getLogger("strata.plan").exception("tool %s failed", name)
+            from strata.core import disk
+            if words := disk.said(e):  # a disk that is full or can only be read is said to be one
+                return ToolError("disk", words).body()
             return ToolError("internal", f"`{name}` failed inside Strata ({type(e).__name__}); nothing was changed by this call. "
                                          "Call it again; if it fails again, say so rather than answering without it.").body()
 
@@ -2112,6 +2115,9 @@ class Toolkit:
             out = LT.call(lab, f"lab_{action}", kw)
             if isinstance(out, dict) and "error" in out:
                 e = out["error"]
+                from strata.core import disk
+                if e.get("kind") == "internal" and (why := disk.refuses(self.store.root.parent, sure=True)):
+                    raise ToolError("disk", disk.sentence(why))  # the lab's own files say only that something failed; they are not edited (their code is stamped into the record)
                 said = str(e.get("message", "the lab refused")).replace(f"`lab_{action}`", f'`lab` (action "{action}")')
                 raise ToolError(e.get("kind", "invalid_arguments"), said, e.get("problems"), e.get("hint", ""))
         return out

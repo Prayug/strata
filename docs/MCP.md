@@ -59,7 +59,7 @@ appears in your library. To keep what it wrote, name a folder: `--self-test --re
 
 | option | default | meaning |
 |---|---|---|
-| `--data-dir PATH` | `STRATA_DATA_DIR`, else the repository's `data/` | the Strata data folder to read |
+| `--data-dir PATH` | `STRATA_DATA_DIR`, else the repository's `data/` | the Strata data folder to read. If your `.env` names another data folder, give it here: this server does not read `.env` |
 | `--results-dir PATH` | `<data>/plan_results` | the one folder the server writes to |
 | `--workers N` | half the cores, 4 at most, with 16 GB of memory or more, else 2 | calculations that can run at the same time (1 to 8) |
 | `--memory-mb N` | 4096 | memory limit of one calculation |

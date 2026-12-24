@@ -268,7 +268,7 @@ test("a data folder that is away, or in use on another computer, is said as that
   });
   await page.goto("/library");
   const sb = page.getByTestId("standby");
-  await expect(sb.getByRole("heading")).toHaveText("The data folder is not there");
+  await expect(sb.getByRole("heading")).toHaveText("Waiting for the data folder");
   await expect(sb.getByTestId("standby-why")).toHaveText(state.message);
   await expect(sb).not.toContainText(/copy|container/);
   state = { standby: true, holder: { where: "Strata on another computer", url: null, elsewhere: true }, message: "Strata's data folder is in use by Strata on another computer. Quit Strata on that computer: this one continues by itself within about 20 seconds." };

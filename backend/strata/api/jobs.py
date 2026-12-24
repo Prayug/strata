@@ -11,6 +11,7 @@ import asyncio
 import multiprocessing as mp
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -19,6 +20,7 @@ from collections import deque
 
 from strata.api import db
 from strata.config import get_settings
+from strata.core import instance
 
 
 def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
@@ -70,13 +72,16 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
             # api-db-security-16). The traceback goes to the server's log in full; the row keeps it with the home folder
             # written as ~, since the error is returned by /api/runs and /api/jobs.
             from strata.api.settings import redact
-            err = redact(f"{type(e).__name__}: {e}")
+            from strata.core import disk
+            err = disk.said(e) or redact(f"{type(e).__name__}: {e}")
             tb = redact(traceback.format_exc())
             print(f"[strata] job {run_id} ({kind}) failed:\n{tb}", file=sys.stderr, flush=True)
             home = os.path.expanduser("~")
             tb_row = tb.replace(home + os.sep, "~" + os.sep) if home and home != os.sep else tb
-            _db.update_run(run_id, status="error", error=err + "\n" + tb_row[-4000:], finished_at=_db.now(), message=err[:300])
-            q.put({"id": run_id, "status": "error", "message": err[:300]})
+            try:
+                _db.update_run(run_id, status="error", error=err + "\n" + tb_row[-4000:], finished_at=_db.now(), message=err[:300])
+            finally:  # a disk that this job has filled does not take the record either: the page is told all the same
+                q.put({"id": run_id, "status": "error", "message": err[:300]})
 
 
 SERVER_GONE = "Strata's server stopped while this was running. Run it again."
@@ -212,6 +217,7 @@ class JobManager:
         # runs whose cancelling is under way: their end is recorded by cancel(), never by the scheduler as a worker that
         # "died without reporting" (the two wrote the status at the same time, and a cancelled run could read as an error)
         self.cancelling: set[str] = set()
+        self.unrecorded: dict[str, float] = {}  # ended jobs whose record could not be written (a full disk) -> when it is tried again
         threading.Thread(target=self._reader, daemon=True).start()
         threading.Thread(target=self._scheduler, daemon=True).start()
 
@@ -303,7 +309,10 @@ class JobManager:
             if proc.is_alive():
                 _end_tree(proc)
         for rid, _item in running:
-            row = db.get_run(rid) or {}
+            try:
+                row = db.get_run(rid) or {}
+            except (OSError, sqlite3.Error):  # a full disk: the next start marks the run
+                continue
             if row.get("status") in (None, "queued", "running"):  # a worker that finished or cancelled in time wrote its own
                 self._closed(rid, why)
         return len(queued) + len(running)
@@ -354,19 +363,37 @@ class JobManager:
             for rid, (proc, ev, started) in list(self.running.items()):
                 if not proc.is_alive():
                     proc.join(0.1)
-                    del self.running[rid]
-                    if rid in self.cancelling:  # cancel() records how it ended
-                        continue
-                    st = self.state.get(rid, {})
-                    if st.get("status") in ("queued", "running"):  # died without reporting
-                        run = db.get_run(rid) or {}
-                        self.state[rid] = {**st, "status": run.get("status", "error"), "message": run.get("message") or "worker exited"}
-                        if run.get("status") in (None, "running", "queued"):
-                            db.update_run(rid, status="error", error=f"worker exited with code {proc.exitcode}", finished_at=db.now())
-                            self.state[rid]["status"] = "error"
-                        self._publish(rid)
+                    if rid in self.cancelling or self._ended(rid, proc.exitcode):  # cancel() records how it ended
+                        del self.running[rid]
             while self.pending and len(self.running) < self.max_concurrent:
                 self._start(*self.pending.popleft())
+
+    def _ended(self, rid: str, code: int | None) -> bool:
+        """A job's process has ended: what is shown and what is recorded say how, also when it died without a word. False while the
+        database cannot be used (the job has filled the disk): the page is told why at once, and the record follows when there is room."""
+        if time.monotonic() < self.unrecorded.get(rid, 0.0):
+            return False
+        st = self.state.get(rid, {})
+        silent = st.get("status") in ("queued", "running")
+        try:
+            run = db.get_run(rid) or {}
+            still_open = run.get("status") in (None, "running", "queued")
+            if still_open:
+                db.update_run(rid, status="error", finished_at=db.now(), **({"error": f"worker exited with code {code}"} if silent else {"error": st.get("message"), "message": st.get("message")}))
+        except instance.Busy:
+            return True  # the data folder is away: this job's end is recorded when it is back (tasks.data_folder_back)
+        except (OSError, sqlite3.Error) as e:
+            self.unrecorded[rid] = time.monotonic() + 5.0
+            if silent:
+                from strata.core import disk
+                self.state[rid] = {**st, "status": "error", "message": disk.said(e) or "worker exited"}
+                self._publish(rid)
+            return False
+        self.unrecorded.pop(rid, None)
+        if silent:
+            self.state[rid] = {**st, "status": "error" if still_open else run["status"], "message": run.get("message") or "worker exited"}
+            self._publish(rid)
+        return True
 
     def _reader(self):
         while not self._stop:

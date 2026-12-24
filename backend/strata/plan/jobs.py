@@ -38,6 +38,9 @@ def describe(e: BaseException) -> dict:
         return {"kind": "memory", "message": "The calculation ran out of memory and was stopped."}
     if isinstance(e, (FileNotFoundError, LookupError)) and not isinstance(e, (KeyError, IndexError)):
         return {"kind": "unsupported", "message": str(e)}
+    from strata.core import disk
+    if words := disk.said(e):
+        return {"kind": "disk", "message": words}
     tail = traceback.format_exception_only(type(e), e)[-1].strip()
     where = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
     return {"kind": "internal", "message": f"The calculation failed inside Strata ({tail}{f' at {Path(where.filename).name}:{where.lineno}' if where else ''}). This is a defect, not a result."}

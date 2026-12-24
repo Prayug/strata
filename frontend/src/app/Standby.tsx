@@ -11,7 +11,7 @@ export function Standby({ s }: { s: StandbyState }) {
   return (
     <div className="standby" data-testid="standby">
       <div className="pg">
-        <h1 className="pg-h">{s.starting ? "Starting…" : s.gone ? "The data folder is not there" : h.elsewhere ? "The data folder is in use on another computer" : "Another copy of Strata has the data open"}</h1>
+        <h1 className="pg-h">{s.starting ? "Starting…" : s.gone ? "Waiting for the data folder" : h.elsewhere ? "The data folder is in use on another computer" : "Another copy of Strata has the data open"}</h1>
         {s.starting ? <p className="lead" role="status">{s.gone ? "The data folder is there again." : "The other copy has gone. This one takes over."}</p>
           : itself ? <p className="lead" data-testid="standby-why">{itself}</p> : (
           <>

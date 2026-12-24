@@ -19,7 +19,7 @@ from strata.api.research_api import J
 router = APIRouter()
 
 STATUS = {"not_found": 404, "invalid_plan": 422, "invalid_arguments": 422, "unknown_tool": 422, "unsupported": 422, "unconfirmed": 409, "data_changed": 409, "busy": 503,
-          "timeout": 504, "memory": 507, "limit": 422, "code_changed": 409, "stopped": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
+          "timeout": 504, "memory": 507, "disk": 507, "not_saved": 507, "limit": 422, "code_changed": 409, "stopped": 409}  # a worker whose code is not the server's refuses (review 2, R2-2)
 
 
 def _store():
