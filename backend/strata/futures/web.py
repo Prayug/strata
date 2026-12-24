@@ -129,7 +129,7 @@ def series_with_quality(fs) -> list[dict]:
     return rows
 
 
-_reads: dict[str, tuple[str, list[dict]]] = {}  # store -> (its mark, what plans read): choosing for every contract and bar size takes a tenth of a second
+_reads: dict[str, tuple] = {}  # store -> (its mark, the instruments known, what plans read): choosing for every contract and bar size takes a tenth of a second
 
 
 def plans_read(fs) -> list[dict]:
@@ -137,16 +137,16 @@ def plans_read(fs) -> list[dict]:
     it reads it for and its trade dates: what the page offers is then what a plan gets. More than one row where another bar size reads another series."""
     from strata.futures.plan import BAR_MINUTES
     from strata.futures.tools import mark
-    now, hit = mark(fs), _reads.get(str(fs.m.root))
-    if hit is not None and hit[0] == now:
-        return hit[1]
+    now, hit = (mark(fs), specs.all_specs(fs.m)), _reads.get(str(fs.m.root))
+    if hit is not None and hit[:2] == now:
+        return hit[2]
     held: dict[str, set[int]] = {}
     for k in fs.keys():
         p = specs.parse_series(k.symbol)
         if k.res != "1d" and p["kind"] in ("contract", "provider_continuous"):
             held.setdefault(p["root"], set()).add(T.BAR_SIZES[k.res] // 60)
     out = []
-    for root, s in sorted(specs.all_specs(fs.m).items()):
+    for root, s in sorted(now[1].items()):
         sizes = held.get(root) or held.get(s.mini) if s.asset_class == "future" else None
         found: dict[tuple, dict] = {}
         for n in BAR_MINUTES if sizes else ():
@@ -157,7 +157,7 @@ def plans_read(fs) -> list[dict]:
                     "bar_minutes": [], "trade_dates": len(got["dates"]), "first": str(got["dates"][0]), "last": str(got["dates"][-1]), "why": got["why"], "left_out": got["left_out"]})
                 row["bar_minutes"].append(n)
         out += found.values()
-    _reads[str(fs.m.root)] = (now, out)
+    _reads[str(fs.m.root)] = (*now, out)
     return out
 
 

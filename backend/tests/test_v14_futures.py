@@ -1271,6 +1271,17 @@ def test_a_continuous_intraday_file_can_be_asked_about(page_of):
     assert got["valid"] is True and "NQ.c.mine" in got["reading"]
 
 
+def test_a_micro_the_user_adds_is_offered_at_once(page_of):
+    from dataclasses import replace
+
+    from strata.futures import specs
+    web, m, _ = page_of
+    put(FuturesStore(m), "import", "NQZ2026", DAYS)
+    assert [r["root"] for r in web.overview()["plans_read"]] == ["MNQ", "NQ"]
+    specs.save_user_spec(m, replace(NQ, root="XNQ", name="A tenth of a micro", multiplier=0.2, mini="NQ"))  # no bar is stored for it
+    assert [r["root"] for r in web.overview()["plans_read"]] == ["MNQ", "NQ", "XNQ"]
+
+
 def test_the_page_offers_the_dates_a_plan_reads_when_contracts_are_joined(page_of):
     web, m, _ = page_of
     fs = FuturesStore(m)
