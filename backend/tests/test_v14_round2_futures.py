@@ -501,3 +501,19 @@ def test_a_break_watched_before_its_range_is_complete_is_refused_with_the_time_t
     assert "measure.watch" in refused(ask("asia", {"start": "20:00", "end": "23:00"}), m)
     accepted(ask(ny, {"start": "10:00", "end": "16:00"}), m)
     accepted(ask(ny, {"start": "11:00", "end": "16:00"}), m)
+
+
+def test_the_exact_sentence_of_a_plan_names_its_weekdays_and_when_a_trading_day_begins(tmp_path):
+    """"Monday" with an entry at 18:30 New York is entered on Sunday evening: 9 November 2026 is a Monday."""
+    m = MarketStore(tmp_path)
+    put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-13"))
+    eve = backtest(entry={"type": "at_time", "at": "18:30"}, weekdays=["mon", "wed"])
+    r = ran(eve, m)
+    assert "on Monday and Wednesday trade dates (which begin at 18:00 New York time the evening before) at 18:30 New York time, long" in r["reading"] == accepted(eve, m)["reading"]
+    assert [(t["trade_date"], t["entry_time"]) for t in r["_trades"]][:2] == [("2026-11-02", "2026-11-01T23:30:00Z"), ("2026-11-04", "2026-11-03T23:30:00Z")]   # Sunday and Tuesday, 18:30
+    assert "on Monday trade dates at 09:30 New York time, long" in accepted(backtest(weekdays=["mon"]), m)["reading"]
+    # a study chooses its days in the same way
+    st = study({"type": "first_passage", "entries": {"type": "at_time", "at": "18:30"}, "side": "long", "target": 20, "stop": 20, "horizon": {"until": "16:00"}}, weekdays=["mon"])
+    r = ran(st, m)
+    assert "on Monday trade dates (which begin at 18:00 New York time the evening before)" in r["reading"]
+    assert [(x["trade_date"], x["time"]) for x in r["_rows"]] == [("2026-11-02", "2026-11-01T23:30:00Z"), ("2026-11-09", "2026-11-08T23:30:00Z")]

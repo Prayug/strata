@@ -5,6 +5,9 @@ provider, the bar size and the trade dates; a commission the plan leaves out is 
 """
 from __future__ import annotations
 
+from datetime import date
+from zoneinfo import ZoneInfo
+
 from strata.futures import feasible, sessions
 from strata.futures import types as T
 from strata.futures.specs import round_to_tick
@@ -66,8 +69,16 @@ def _dates(node, first: str | None, last: str | None) -> str:
     return ", every stored trade date)"
 
 
+_DAY = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday"}
+
+
 def _days(node) -> str:
-    return f"on {', '.join(node.weekdays)} trade dates" if node.weekdays else "every trade date"
+    """A weekday is that of the trade date: an entry at 18:30 New York time on Monday trade dates is made on Sunday evening, and that is said."""
+    if not node.weekdays:
+        return "every trade date"
+    at, monday = node.entry if node.kind == "futures_backtest" else getattr(node.measure, "entries", None), date(2026, 1, 5)
+    eve = at is not None and at.type == "at_time" and sessions.resolve(at.at, monday).astimezone(ZoneInfo(T.NY)).date() < monday
+    return f"on {_and(_DAY.get(d, d) for d in node.weekdays)} trade dates{' (which begin at 18:00 New York time the evening before)' if eve else ''}"
 
 
 def _entry(e) -> str:
