@@ -33,7 +33,7 @@ test("a backtest that stopped to ask opens as a page that says it has no result,
   await expect(box).toContainText("stopped before any trade was simulated, so it has no result");
   await expect(box).toContainText("None of the 12 qualifying sessions has usable bid/ask quotes");
   await expect(box).toContainText("Use option trade prices instead");
-  await expect(box).toContainText("interrupted: server restarted");
+  await expect(box).toContainText("Strata was restarted while it was being calculated.");
   await expect(box.getByRole("link", { name: "Open the raw stored record" })).toHaveAttribute("href", `/api/runs/${STOPPED.id}`);
   await expect(page.getByText("Unexpected Application Error")).toHaveCount(0);
   await expect(page.getByText("Net P&L")).toHaveCount(0); // no figure is drawn for a run that has none

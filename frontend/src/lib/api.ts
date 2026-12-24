@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Meta, RunRow } from "./types";
 
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { refetchOnWindowFocus: false, staleTime: 15_000, retry: 1 } },
+  defaultOptions: { queries: { refetchOnWindowFocus: false, staleTime: 15_000,
+    retry: (failed, error) => failed < 1 && (error as { status?: number } | null)?.status !== 404 } },   // what is not there is not there a second later either
 });
 
 export class ApiError extends Error {

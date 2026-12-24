@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { date, money, moneySigned } from "@/pages/v12/format";
+import { Said } from "../Said";
 import { useDrift, type Drift, type DriftRow } from "./api";
 import "./difference.css";
 
@@ -17,7 +18,7 @@ export function Difference({ now, than, words = null, listed = false }: { now: s
   const some = q.data ? q.data.rows.length > 0 : listed;
   return (
     <span className="diff" data-testid="difference">
-      <span data-testid="difference-words">{said}</span>{" "}
+      <span data-testid="difference-words"><Said text={said} /></span>{" "}
       {some && (
         <button className="lnk" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="difference-open">{open ? "Hide them" : "Show them"}</button>
       )}

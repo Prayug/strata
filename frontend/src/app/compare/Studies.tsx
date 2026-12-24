@@ -14,6 +14,7 @@ import { dateMatches, sortFrom, sortTo } from "../result/desk";
 import { List, Step, type Col } from "../result/List";
 import { Odds, type Odd } from "../result/Odds";
 import { weekday } from "../result/TradeDesk";
+import { Said } from "../Said";
 import { levelOf, staleBecause } from "../stale";
 import { studyRows, type StudyShow, type StudySide, type Together } from "./api";
 
@@ -40,9 +41,9 @@ export function Studies({ v, choosing, choose, toggle }: { v: Together; choosing
       <header className="ans">
         <p className="ans-top"><b data-testid="compare-title">{a.who === a.symbol ? "" : `${a.symbol}: `}{two ? `${a.who} against ${b.who}` : listed(v.items.map((i) => i.who))}</b>
           {v.common.first && v.common.last && <span>{dateRange(v.common.first, v.common.last)}</span>}<span>{plural(v.common.days, "day")} {two ? "both" : "all of them"} counted</span></p>
-        <h1 data-testid="compare-lead">{v.conclusion.lead}</h1>
-        {v.conclusion.second && <p className="ans-second" data-testid="compare-second">{v.conclusion.second}</p>}
-        {v.conclusion.why && <p className="ans-why" data-testid="compare-why">{v.conclusion.why}</p>}
+        <h1 data-testid="compare-lead"><Said text={v.conclusion.lead} /></h1>
+        {v.conclusion.second && <p className="ans-second" data-testid="compare-second"><Said text={v.conclusion.second} /></p>}
+        {v.conclusion.why && <p className="ans-why" data-testid="compare-why"><Said text={v.conclusion.why} /></p>}
         <ul className="cmp-names">{v.items.map((i) => <li key={i.id}><b>{i.who}</b> <Link className="lnk" to={`/r/${i.id}`}>{i.title.replace(new RegExp(`^${i.symbol}: `), "")}</Link></li>)}</ul>
       </header>
       {old.length > 0 && <div className="old" role="note" data-testid="compare-stale"><p>{old.map((i) => <span key={i.id}>{i.who} {staleBecause(i.stale)}. <Link className="lnk" to={`/r/${i.id}`}>Open it</Link> to run it again. </span>)}</p></div>}

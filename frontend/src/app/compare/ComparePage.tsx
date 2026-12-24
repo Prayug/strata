@@ -15,6 +15,7 @@ import { patch } from "../choice";
 import { typedQuestion } from "../plan/edit";
 import type { WhatIfView } from "../result/WhatIf";
 import { useRun } from "../run";
+import { Said } from "../Said";
 import { levelOf, staleBecause } from "../stale";
 import { costWords } from "../result/words";
 import { colourOf, isStudies, running, shareDays, testedOn, useSideBySide, type Item, type SideBySide } from "./api";
@@ -121,9 +122,9 @@ function Head({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippag
   return (
     <header className="ans">
       <p className="ans-top"><b data-testid="compare-title">{plural(strats.length, "backtest")}{symbols.length === 1 ? ` on ${symbols[0]}` : `: ${symbols.join(", ")}`}</b>{top.filter(Boolean).map((x) => <span key={x}>{x}</span>)}</p>
-      <h1 data-testid="compare-lead">{v.conclusion?.lead ?? "Switch on at least two of these."}</h1>
-      {v.conclusion?.second && <p className="ans-second" data-testid="compare-second">{v.conclusion.second}</p>}
-      {v.conclusion?.why && <p className="ans-why" data-testid="compare-why">{v.conclusion.why}</p>}
+      <h1 data-testid="compare-lead"><Said text={v.conclusion?.lead ?? "Switch on at least two of these."} /></h1>
+      {v.conclusion?.second && <p className="ans-second" data-testid="compare-second"><Said text={v.conclusion.second} /></p>}
+      {v.conclusion?.why && <p className="ans-why" data-testid="compare-why"><Said text={v.conclusion.why} /></p>}
     </header>
   );
 }

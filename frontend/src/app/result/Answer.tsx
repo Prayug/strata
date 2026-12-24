@@ -7,6 +7,7 @@ import { date, when } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { typedQuestion } from "../plan/edit";
 import { useRun } from "../run";
+import { Said } from "../Said";
 import { against, bySource, levelOf, staleNotice } from "../stale";
 import { Difference } from "../recheck/Difference";
 import { basis, changesFrom, mainFigure } from "./words";
@@ -27,9 +28,9 @@ export function Answer({ v }: { v: ResultView }) {
   return (
     <header className="ans">
       <p className="ans-top"><b className="name" data-testid="result-title">{title}</b>{basis(v).map((x) => <span key={x}>{x}</span>)}</p>
-      <h1 data-testid="result-lead">{lead}</h1>
-      {(c?.second || more) && <p className="ans-second" data-testid="result-second">{c?.second ?? more}</p>}
-      {c?.why && <p className="ans-why" data-testid="result-why">{c.why}</p>}
+      <h1 data-testid="result-lead"><Said text={lead ?? ""} /></h1>
+      {(c?.second || more) && <p className="ans-second" data-testid="result-second"><Said text={c?.second ?? more ?? ""} /></p>}
+      {c?.why && <p className="ans-why" data-testid="result-why"><Said text={c.why} /></p>}
       {asked && plain(asked) !== plain(title) && <p className="ans-asked" data-testid="result-question">You asked: “{asked}”</p>}
       <OutOfDate v={v} />
       <Lineage v={v} />
