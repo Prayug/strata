@@ -150,7 +150,9 @@ the two independently written study programs, and the results are compared sessi
 **`max_open`** is how many positions may be open at once across the whole account, all alternatives together. Left out,
 it is 1. It must be given whenever two positions could be open together: several entry times; `sessions_later`;
 `hold_to_expiration` or `on_expiration_day` with a leg that can expire after the entry day; or alternatives. An entry
-that would exceed it is skipped, counted as "a position was already open (the plan allows N at a time)".
+that would exceed it is skipped, counted as "a position was already open (the plan allows N at a time)". A position held to
+expiration is open until that day's close: "every Friday, 7 days" with one position at a time takes every second Friday, because
+at the next Friday's entry the last one has not expired yet; every Friday takes `max_open` 2.
 
 **Alternatives** (`positions`): at each entry moment, every position whose own `when` holds is opened, subject to
 `max_open`. Each is compiled as its own engine strategy in one shared account.
@@ -168,7 +170,7 @@ each reason with its count and up to five example dates, and a check fails when 
 | the exit time does not exist on the exit session, which closes early, at 13:00 (the plan's early-close policy is "keep_times", the default) | a clock exit at or after 13:00 on an early close, under `keep_times` or `skip_day` (section 7) |
 | the session closes early, at 13:00, and the plan's early-close policy "skip_day" opens no position on such a session | `skip_day`: an entry on an early close |
 | the planned exit session closes early, at 13:00, and the plan's early-close policy "skip_day" opens no position that is planned to close on such a session | `skip_day` with an exit `time`: the exit's session closes early |
-| the entry time does not exist on this session, which closes early, at 13:00 (the plan's early-close policy is "...") | an `at` time at or after 13:00 on an early close that meets the conditions: counted among the moments (`entries.entry_times_not_on_early_closes` says how many) and skipped, not left out |
+| the entry time does not exist on this session, which closes early, at 13:00 (the plan's early-close policy is "...") | an `at` time after 13:00 on an early close that meets the conditions (13:00 itself is the close, and an entry then is made at the last prices): counted among the moments (`entries.entry_times_not_on_early_closes` says how many) and skipped, not left out |
 | no option trades are stored for an expiration N days out on this session | intraday trades: the index does not hold the expiration the leg asks for on that session, even when it holds a nearer or a longer one (section 2); a day on which the market is closed is not said so (see "no contract with that expiration") |
 | the option with the expiration the plan asks for had not traded by the entry time, so no entry is taken | intraday trades, a leg picked by anything but `exact`: the index holds the expiration the plan's rule gives, but none of its contracts had traded by the entry minute, and the engine took another expiration. The moment is skipped and the engine run again, at most three times (section 10) |
 | the option trade history of this session is stored only in part, so no entry is taken on it | the store marks the session as stored in part |
@@ -485,12 +487,12 @@ A trade still open when the stored prices end fails a check (section 10); such m
 
 - The shares are bought and sold with the options, at the underlying's price at that moment, with no slippage and no
   commission.
-- When the options are settled at expiration, the shares are closed with them, by one rule read from the trade record:
-  shares recorded with the settlement's name (held to expiration, nothing else closes them) are closed at the same
-  official close; shares recorded with the name of an exit of the plan (a time exit at the close of the expiration day,
-  or an exit decided earlier that session and finished by the settlement, section 7) were sold by that exit at the close,
-  at the underlying's price at that minute, which can differ from the official close. The audit checks each against that
-  price, and that the shares were closed on the session the options were settled; a note counts the two kinds.
+- When all the options of a position are settled at a close, its shares end with them at the same official close, whatever
+  rule of the plan falls on that minute (V14, round 3: a target, a stop or a time exit "at the close" sold them at the last
+  minute's price before, which can be cents away, so that a covered call whose most is $60 could be recorded with $90). In
+  that minute nothing is decided on a mixture of the two prices: the position is settled, and its exit is called an
+  expiration. The audit checks the shares against that close, and that they were closed on the session the options were
+  settled. Stored results of before are marked where the two prices differ.
 - Shares alone are not a position: a plan needs at least one option leg.
 - Dividends are not paid on shares in a position: no figure includes them. A holder of record (shares held at the close
   of the session before an ex-dividend date) would have received the dividend on long shares and owed it on short ones.
@@ -499,9 +501,8 @@ A trade still open when the stored prices end fails a check (section 10); such m
   amount.
   Where the store does not hold the dividends of the days the shares were held, the record says that they are not known, and why, and never
   that there were none (V14).
-- For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined. A position closed "at the close" of
-  its expiration day sells its shares at the last minute's price and settles its options at the official close, a few cents away: it can lose
-  that little more than its maximum, and the result says so.
+- For the maximum loss, 100 shares count as one bought call. Short shares make the maximum loss undefined. A position whose options are all
+  settled cannot lose more than it: its shares end at the same official close.
 - **Splits.** Every question about a period with a split uses the shares of each day, for the share's price, the strikes and the settlement
   alike, and the check allows for the split by its own means (V14). A position held across the split itself is withheld.
 

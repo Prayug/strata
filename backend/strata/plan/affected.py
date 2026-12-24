@@ -994,6 +994,76 @@ def _beyond_its_worth(rec: dict) -> bool | str:
             + ("The size of a trade entered while such a one was open can change too." if resized else "What each trade made stays as it is."))
 
 
+def _last_prices(store, symbol: str, year: int) -> dict[str, tuple[float, float]]:
+    """{session: (the last price of its regular hours, its official close)} of a year, as the prices are stored."""
+    files = _bar_files(store, symbol, "1m", f"{year}.parquet")
+    days = _daily_rows(store, symbol)
+    if not files or days is None:
+        return {}
+
+    def work():
+        import polars as pl
+        from strata.core import calendar as cal
+        ny = pl.col("ts").dt.convert_time_zone("America/New_York")
+        df = store.read_minutes(symbol, date(year, 1, 1), date(year, 12, 31)).select(ny.dt.date().alias("d"), (ny.dt.hour().cast(pl.Int32) * 60 + ny.dt.minute().cast(pl.Int32)).alias("m"),
+                                                                                    pl.col("close").cast(pl.Float64)).drop_nulls()
+        early = sorted(cal.early_closes(year))
+        df = df.filter(pl.col("m").is_between(570, 959) & ((pl.col("m") < 780) | ~pl.col("d").is_in(early))).sort("d", "m")
+        close = {d: float(days[1][i][3]) for i, d in enumerate(days[0])}
+        return {str(d): (float(p), close[str(d)]) for d, p in df.group_by("d", maintain_order=True).agg(pl.col("close").last()).iter_rows() if str(d) in close}
+    return _once(("last", str(store.root), symbol, year), (files, _bar_files(store, symbol, "1d", "daily.parquet")), work)
+
+
+def _with_shares_settled(rec: dict, store) -> list[tuple[dict, bool, float | None]]:
+    """The trades whose options were all settled beside shares: (trade, whether a rule sold the shares apart, the last minute's price over the official
+    close; None when the store cannot say)."""
+    from strata.plan.insight import SETTLED
+    out = []
+    for t in _trades(rec) if rec.get("kind") == "backtest" and rec.get("status") != "withheld" else []:
+        stock = [l for l in t.get("legs") or [] if isinstance(l, dict) and l.get("kind") == "stock"]
+        if not stock or not _options(t) or any(str(l.get("exit_reason")) not in SETTLED for l in _options(t)):
+            continue
+        d = str(t.get("exit_time") or t.get("exit_date"))[:10]
+        last, close = _last_prices(store, str(rec.get("symbol")), int(d[:4])).get(d, (None, None)) if store is not None else (None, None)
+        out.append((t, any(str(l.get("exit_reason")) not in (*SETTLED, "expiration") for l in stock), last / close if last and close else None))
+    return out
+
+
+def _shares_beside_a_settlement(rec: dict, store=None) -> bool | None | str:
+    """V14, round 3: shares that a rule sold at the last minute's price while the options they were held with were settled at the official close; and a
+    worst or best while open that was taken in that minute, the shares at the one price and the options at the other."""
+    of, all_, maybe = _with_shares_settled(rec, store), _trades(rec), False
+    sold = [t for t, apart, r in of if apart and r is not None and abs(r - 1) * float(t.get("exit_spot") or 100) > 0.005]
+    marked = []
+    fee = float(((_plan(rec).get("costs") or {}).get("commission_per_contract")) or 0)
+    for t, apart, r in of:
+        maybe = maybe or r is None
+        if apart or r is None or t in sold or t.get("mae") is None or t.get("mfe") is None or abs(r - 1) * float(t.get("exit_spot") or 100) <= 0.005:
+            continue
+        def worth(shares_at: float, t=t) -> float:  # noqa: E306
+            return float(t.get("entry_cash") or 0) - fee * sum(float(l.get("contracts") or 0) for l in _options(t)) + sum(
+                (1 if l.get("side") == "buy" else -1) * float(l.get("contracts") or 0) * float(l.get("multiplier") or 1) * float(l.get("exit_mid") or 0)
+                * (shares_at if l.get("kind") == "stock" else 1) for l in t["legs"])
+        then, now = worth(r), worth(1.0)   # that last minute as it was valued, and as it is
+        if abs(t["mae"] - then) < 0.011 or abs(t["mfe"] - then) < 0.011 or not t["mae"] - 0.011 < now < t["mfe"] + 0.011:
+            marked.append(t)
+    if sold:
+        return (f"In {f'{len(sold):,} of its {len(all_):,} trades' if len(all_) > 1 else 'its only trade'} {_first(sold)} the shares were sold at the last minute's price while the options held with them "
+                "were settled at the official close. They end at that close together now, so what such a trade made, and every figure, can change.")
+    if marked:
+        return (f"In {f'{len(marked):,} of its {len(all_):,} trades' if len(all_) > 1 else 'its only trade'} {_first(marked)} the last minute counted the shares at their last trade and the options at "
+                "the official close. Both stand at the official close now, so worst and best while open can change; what each trade made does not.")
+    return None if maybe else False
+
+
+def _ended_with_its_options(rec: dict, store=None) -> bool | None | str:
+    """The same where the two prices are equal: only what the end of the trade is called changes."""
+    of = _with_shares_settled(rec, store)
+    n = sum(1 for _, apart, r in of if apart and r is not None and abs(r - 1) < 5e-5)
+    return (f"{n:,} of its trades {'is' if n == 1 else 'are'} said to have been closed by a rule in the minute in which its options were settled. A position whose options are settled ends with them, "
+            "and is now called held to expiration. No amount changes.") if n else False
+
+
 def _price_exit_slipped(rec: dict) -> bool | None | str:
     """users r1 A1 (engine 7.2.3): a backtest with a profit target or a stop and slippage other than zero. Until 7.2.3 those were checked
     on the position's value after slippage against its entry after slippage, so every one of its trades could have closed at another
@@ -1275,6 +1345,11 @@ FIXES: tuple[Fix, ...] = (
     # 7.3.0, the third review of V14 (tests/test_v14_round3_numbers.py)
     Fix("options-held-to-worth", "7.3.0", ("backtest",), _beyond_its_worth,
         "An open position is now held between the least and the most its options can be worth together, so worst and best while open and the account's largest fall can change."),
+    Fix("options-shares-at-settlement", "7.3.0", ("backtest",), _shares_beside_a_settlement,
+        "Shares held with options that are settled at a close now end at that official close too, not at the last minute's price; what such a trade made, or its worst and best while "
+        "open, can change by the cents between the two.", uses_store=True),
+    Fix("options-shares-end-with-options", "7.3.0", ("backtest",), _ended_with_its_options,
+        "A position whose options are settled at a close ends with them, and is called held to expiration. No figure changes.", uses_store=True, changes="report"),
 )
 
 

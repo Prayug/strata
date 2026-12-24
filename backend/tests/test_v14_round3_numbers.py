@@ -378,3 +378,48 @@ def test_a_day_a_strategy_was_not_tested_on_is_said_as_that():
     assert v["days"]["state"]["a"] == "o" * 40 + "t" * 20 and v["days"]["state"]["b"] == "t" * 60 and v["tested"]["same"] is False
     # without the stored days of the market the stretch each was tested on tells it all the same
     assert S.page([a, b])["days"]["state"]["a"][:40] == "o" * 40
+
+
+# ----------------------------------------------------------------------------- 7: options that settle in the closing minute, and the shares held with them
+OFF = date(2024, 6, 26)
+
+
+def covered(tmp_path, official: float, last_call: float):
+    """100 shares at 100.00 and the same-day 100 call sold for 0.60 at 14:00: the most this makes is 60 dollars. The share trades at 100.50 from 15:00
+    to the last minute, the call at `last_call`; the official close is `official`."""
+    prints = [(OFF, fx.hm(q), 100, "C", OFF, 0.60 if q <= 900 else last_call) for q in range(571, 961)]
+    st = fx.build(tmp_path, [OFF], lambda d, i: 100.0 if d < OFF or i < 330 else 100.5, prints)
+    daily = st.read_daily("SPY")
+    import polars as pl
+    st.write_daily("SPY", daily.with_columns(pl.when(pl.col("date") == OFF).then(pl.lit(official)).otherwise(pl.col("close")).alias("close")))
+    return st
+
+
+@pytest.mark.parametrize("exits, official, last_call", [({"profit_target": {"dollars": 20}, "hold_to_expiration": True}, 100.20, 0.95), ({"stop_loss": {"dollars": 20}, "hold_to_expiration": True}, 100.80, 1.05),
+                                                        ({"time": "close"}, 100.20, 0.95)], ids=["target", "stop", "time"])
+def test_shares_end_at_the_official_close_with_the_options_that_settle_there(tmp_path, exits, official, last_call):
+    call = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "fixed", "strike": 100}, "expiration": {"days": 0}}
+    rec = fx.run(covered(tmp_path, official, last_call), fx.plan(period={"start": "2024-06-26", "end": "2024-06-26"}, entry={"at": ["14:00"]}, exits=exits, shares=100, legs=[call]), real_audit=True)
+    t = rec["_trades"][0]
+    # at the prices of 16:00 the gain was 15 (or 5): neither level was met. Held to the end it makes its 60, whatever the last minute's price was
+    assert rec["status"] == "confirmed" and t["pnl"] == pytest.approx(60.0) and t["mfe"] == pytest.approx(60.0)
+    assert t["exit_reason"] == "expiration" and [l["exit_price"] for l in t["legs"] if l["kind"] == "stock"] == [pytest.approx(official)]
+
+
+def test_a_stored_result_that_sold_the_shares_apart_is_marked(tmp_path):
+    st = covered(tmp_path, 100.20, 0.95)
+    call = {"id": "c", "side": "sell", "right": "call", "strike": {"type": "fixed", "strike": 100}, "expiration": {"days": 0}}
+    rec = fx.run(st, fx.plan(period={"start": "2024-06-26", "end": "2024-06-26"}, entry={"at": ["14:00"]}, exits={"hold_to_expiration": True}, shares=100, legs=[call]))
+    rec = {**rec, "symbol": "SPY", "engine_version": "7.2.4"}
+    t = rec["_trades"][0]
+    assert A._shares_beside_a_settlement(rec, st) is False and A._ended_with_its_options(rec, st) is False
+    old = lambda reason, px, **more: {**rec, "_trades": [{**t, **more, "legs": [l if l["kind"] == "option" else {**l, "exit_reason": reason, "exit_price": px, "exit_mid": px} for l in t["legs"]]}]}  # noqa: E731
+    apart = A._shares_beside_a_settlement(old("profit_target", 100.50, pnl=90.0), st)
+    assert apart.startswith("In its only trade (on 2024-06-26 at 14:00) the shares were sold at the last minute's price") and "every figure" in apart
+    # held to the end: only the best while open held the 90 of the last minute, the shares at 100.50 beside a call worth 0.20
+    best = A._shares_beside_a_settlement(old("expiration", 100.20, mfe=90.0), st)
+    assert "the last minute counted the shares at their last trade" in best and "what each trade made does not" in best
+    assert A._shares_beside_a_settlement(old("profit_target", 100.50, pnl=90.0)) is None     # without the stored prices it cannot be told
+    same = covered(tmp_path / "same", 100.50, 0.95)
+    assert A._shares_beside_a_settlement(old("profit_target", 100.50), same) is False
+    assert A._ended_with_its_options(old("profit_target", 100.50), same).startswith("1 of its trades is said to have been closed by a rule")

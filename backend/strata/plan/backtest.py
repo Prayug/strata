@@ -2270,29 +2270,17 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
 
 
 def _settled_shares(plan: S.Backtest, trades: list[dict]) -> str:
-    """What happened to the shares of the trades whose options were all settled: closed by the settlement itself, at the official
-    close (the shares recorded with the settlement's name), or sold by the plan's exit at that close, at the underlying's price at
-    the minute of the exit (the shares recorded with the exit's name). The audit checks each against that price."""
+    """What happened to the shares of the trades whose options were all settled: they end with them, at the same official close (V14, round 3), whatever
+    rule of the plan fell on that minute. The audit checks them against that close."""
     if not any(pos.shares for pos in plan.alternatives()):
         return ""
-    by_close, by_exit = [], []
+    n = 0
     for t in trades:
         opts = [l for l in t.get("legs") or [] if l.get("kind", "option") == "option"]
-        stock = [l for l in t.get("legs") or [] if l.get("kind") == "stock"]
-        if not stock or not opts or not all((l.get("exit_reason") or "") in SETTLED for l in opts):
-            continue
-        r = stock[0].get("exit_reason") or ""
-        (by_close if r in SETTLED or r == "expiration" else by_exit).append(t)
-    if not by_close and not by_exit:
-        return " The shares of a position whose options are settled are closed at that same official close." if plan.exits.hold_to_expiration else ""
-    out = ""
-    if by_close:
-        out += f" In {len(by_close)} of them the shares were closed at that same official close, by the settlement."
-    if by_exit:
-        out += (f" In {len(by_exit)} of them the plan's exit sold the shares at the close at which the options were settled (for example the "
-                f"trade entered {by_exit[0]['entry_date']}), at the underlying's price at the minute of that exit, which can differ from the "
-                "official close.")
-    return out
+        n += bool(opts) and all((l.get("exit_reason") or "") in SETTLED for l in opts) and any(l.get("kind") == "stock" for l in t.get("legs") or [])
+    if n:
+        return f" In {n} of them the shares were closed at that same official close."
+    return " The shares of a position whose options are settled are closed at that same official close." if plan.exits.hold_to_expiration else ""
 
 
 # ----------------------------------------------------------------------------- the chart

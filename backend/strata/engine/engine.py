@@ -699,8 +699,8 @@ class Backtester:
     # ------------------------------------------------------------------ marks
     def _mark_leg(self, l: LegState, ch: DayChain | None, si: int, t: int, pos: Position, later: dict | None = None):
         if l.kind == "stock":
-            s = self.series[pos.symbol].price_at(t, self.ctx.today)
-            l.bid = l.ask = l.mid = s
+            last = self._ends_now(pos, t)
+            l.bid = l.ask = l.mid = self._expiry_spot(pos, last, t) if last is not None else self.series[pos.symbol].price_at(t, self.ctx.today)
             return
         if t >= l.exp_close:
             # at/after its expiration close a contract no longer trades: its value is its
@@ -758,6 +758,15 @@ class Backtester:
             l._stale_seen = l.quote_ts
             self.diag.stale_marks += 1
             pos.flags.add("stale_quotes")
+
+    def _ends_now(self, pos: Position, t: int) -> LegState | None:
+        """One of the options of a position that holds shares with them, when all that are open are settled at this close; else None. The shares end
+        with them, at the same official close, so they are worth that already in this minute and no order sells them apart (V14, round 3: a target
+        met by the last trade of the share and the settlement of the call paid $90 where $60 is the most there is)."""
+        if not self.ex.stock_ends_with_options:
+            return None
+        opts = [l for l in pos.legs if l.kind == "option" and l.is_open]
+        return opts[-1] if opts and all(t >= l.exp_close for l in opts) and any(l.kind == "stock" and l.is_open and l.leg_id != "_hedge" for l in pos.legs) else None
 
     def _expiry_spot(self, pos: Position, l: LegState, t: int) -> float:
         """The underlying's official close of the leg's last session (its expiration, or the session before it when that date is
@@ -1120,9 +1129,9 @@ class Backtester:
         # for a sale and not an exercise (see RuleStrategy.check_exits)
         at_close = bool(pos.meta.get("exit_at_close")) and ctx.is_last_tick and not self.ex.expiring_legs_settle_at_close
         targets = [i for i, l in enumerate(pos.legs) if l.is_open and (leg_idx is None or i in leg_idx) and (t < l.exp_close or (at_close and t == l.exp_close))]
-        if not targets:
-            # nothing left that can be traded. A rule that fires on the last tick of the legs' life places no order: the
-            # position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
+        if not targets or (leg_idx is None and self._ends_now(pos, t) is not None):
+            # nothing left that can be traded, or only shares that end with their options at this close. A rule that fires on the last
+            # tick of the legs' life places no order: the position expires, and is recorded as an expiration (strata.audit.reference agrees since V10)
             return True
         blocked = [pos.legs[i] for i in targets if pos.legs[i].stale or not math.isfinite(pos.legs[i].mid)]
         if blocked and self.ex.pending_exits_end_with_session and leg_idx is None and ctx.is_last_tick:

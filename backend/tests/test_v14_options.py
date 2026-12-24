@@ -1139,7 +1139,7 @@ def test_a_correction_of_words_alone_is_never_said_to_change_a_figure():
     """Where the list of corrections says what each one changes, these say so (`changes`, 7.3.0)."""
     by = {f.key: f for f in AF.FIXES if f.key.startswith("options-")}
     assert {f.fixed_in for f in by.values()} == {"7.3.0"} and {f.kinds for f in by.values()} == {("backtest",)}
-    words = {"options-A1-not-dated", "options-A6", "options-A7", "options-A11"}
+    words = {"options-A1-not-dated", "options-A6", "options-A7", "options-A11", "options-shares-end-with-options"}
     assert {k for k, f in by.items() if "no figure changes" in f.sentence.lower()} == words
     assert {getattr(by[k], "changes", "report") for k in words} == {"report"} and getattr(by["options-A8"], "changes", "recheck") == "recheck"
     assert {getattr(f, "changes", "figures") for k, f in by.items() if k not in words | {"options-A8"}} == {"figures"}
