@@ -15,6 +15,7 @@
 .flw-back { margin: 0 0 6px; font-size: 13px; }
 .flw-lead { max-width: 760px; margin: 22px 0 0; font-family: var(--serif); font-size: 21px; line-height: 1.35; text-wrap: pretty; }
 .flw-second { max-width: 720px; margin: 6px 0 0; color: var(--paper-2); }
+.flw-aside { max-width: 720px; margin: 6px 0 0; font-size: 13.5px; color: var(--paper-2); }
 .flw-why { max-width: 720px; margin: 4px 0 0; font-size: 13.5px; color: var(--mute); }
 .flw-do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 18px 0 0; }
 .flw-ask { font-size: 13.5px; color: var(--paper-2); }
