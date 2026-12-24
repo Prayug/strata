@@ -199,7 +199,7 @@ def _times(node, bar: int, x: dict[str, tuple[T.Moment, int]]) -> Iterator[tuple
             yield "measure.then", "overlap", True, (f"the second window starts, at {said('measure.then.start')}, before the first has ended, at {said('measure.given.end')}: it is not what came after it. "
                                                     "Write a second window that starts when the first has ended, or later.")
     elif m.type == "opening_range":
-        s, u = at("measure.start"), at("measure.until")
+        s = at("measure.start")
         if s >= CLOSE or s + m.minutes > CLOSE:
             yield "measure.start", "halt", True, (f"the range of the {m.minutes} minutes from {said('measure.start')} runs into {HALT}. Write a start that leaves the whole range before 17:00 New York time.")
         else:
@@ -311,7 +311,7 @@ def steps(node, spec) -> list[Problem]:
             continue
         near = " or ".join(str(k) for k in (v // bar * bar, (v // bar + 1) * bar) if k)
         short = f"shorter than one {bar}-minute bar" if v < bar else f"not a whole number of {bar}-minute bars"
-        out.append(Problem(path, f"{what}, {v} minutes, is {short}: it must be a whole number of {bar}-minute bars. Write {near}, or a smaller bar size"))
+        out.append(Problem(path, f"{what}, {v} minute{'s' if v != 1 else ''}, is {short}: it must be a whole number of {bar}-minute bars. Write {near}, or a smaller bar size"))
     return out
 
 

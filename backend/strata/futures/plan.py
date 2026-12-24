@@ -6,6 +6,7 @@ here calculates; nothing here writes to the store.
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any, Union
 
 from pydantic import Field, TypeAdapter, ValidationError
@@ -132,6 +133,22 @@ def review(node, store) -> tuple[list[Problem], list[str]]:
     else:
         out += _measure_problems(node, fs)
     return out, said
+
+
+def refused_now(rec: dict, store=None) -> str | None:
+    """What the check says today against the plan of a stored result, on the weekdays it covered: before V14 such a plan ran as something else than
+    written, or could never trade. None when it says nothing. No bar is looked for: what is stored now does not matter here."""
+    try:
+        node = _PLAN.validate_python(rec["plan"])
+    except ValidationError as e:
+        return _explain(e)[0].message
+    spec, p = specs.get(node.symbol, store), rec.get("period") or {}
+    found = feasible.steps(node, spec) + (feasible.sizes(node, spec) if node.kind == "futures_backtest" else [])
+    if not found and p.get("first") and p.get("last"):
+        a, z = date.fromisoformat(p["first"]), date.fromisoformat(p["last"])
+        dates = [d for d in (a + timedelta(days=k) for k in range((z - a).days + 1)) if d.weekday() < 5 and (not node.weekdays or DAYS[d.weekday()] in node.weekdays)]
+        found = feasible.clock_times(node, dates)[0] if dates else []
+    return found[0].message if found else None
 
 
 def _info_of(fs, ch: dict, node, spec) -> T.SeriesInfo:
