@@ -1087,6 +1087,52 @@ def test_a_stored_result_that_counts_no_dividend_is_told_when_the_store_cannot_k
     assert not [s for s in told(r, st) if "ividend" in s]  # the result as it is made now says it itself
 
 
+def marked(w: World) -> dict:
+    """A 10:00 result of the day as it would be stored, with the marks of its data."""
+    from strata.config import ENGINE_VERSION
+    AF.clear()
+    plan = fx.plan(period=one_day(), legs=[leg({"type": "atm"})], entry={"at": ["10:00"]}, exits={"time": "15:00"})
+    rec = {**fx.run(w.store, plan, real_audit=True), "symbol": "SPY", "engine_version": ENGINE_VERSION, "created": datetime.now(timezone.utc).isoformat()}
+    return {**rec, "period_data": AF.period_data(rec, w.store)}
+
+
+@pytest.mark.parametrize("change", ["strikes known earlier in the day", "a contract that never traded"])
+def test_a_result_is_out_of_date_when_only_the_list_of_contracts_changed(tmp_path, monkeypatch, change):
+    """No price is downloaded, and yet the plan has other strikes to choose from. The same contracts asked for again are no change."""
+    w = World(tmp_path, monkeypatch, 545.0)
+    w.band()
+    w.question("13:15", 545.0)
+    rec = marked(w)
+    w.band()
+    w.question("13:15", 545.0)
+    AF.clear()
+    assert AF.stale(rec, w.store) is None and AF.same_data(rec, w.store) is True
+    if change.startswith("strikes"):
+        w.question("09:45", 545.0)
+    else:
+        w.store.write_option_bars("SPY", "testfeed", pl.DataFrame(schema=TRADE_SCHEMA), [
+            {"date": D, "occ": SRC.occ_symbol("SPY", D, "P", 545.5), "expiration": D, "strike": 545.5, "right": "P", "bars": 0, "status": "empty", "asked_ts": 0}])
+        w.store.rebuild_manifest("SPY")
+    AF.clear()
+    old = AF.stale(rec, w.store)
+    assert old["level"] == "data" and old["reasons"] == ["The stored option prices of SPY in November 2024 are not what they were when this was calculated."]
+    assert AF.same_data(rec, w.store) is False
+
+
+def test_a_moment_that_is_recorded_only_now_marks_no_result(tmp_path, monkeypatch):
+    """A store of before 7.3.0 whose usual download is asked for again: its contracts are now known by the open. They counted before too."""
+    w = World(tmp_path, monkeypatch, 545.0)
+    w.band()
+    v13_index(w.store)
+    w.store.rebuild_manifest("SPY")
+    rec, key = marked(w), w.store.option_dataset("SPY", "trade")
+    was = w.store.head(key)["version"]
+    w.band()
+    AF.clear()
+    assert w.store.head(key)["version"] != was and set(w.asked().values()) == {0}
+    assert AF.stale(rec, w.store) is None and AF.same_data(rec, w.store) is True
+
+
 def test_a_correction_of_words_alone_is_never_said_to_change_a_figure():
     """Where the list of corrections says what each one changes, these say so (`changes`, 7.3.0)."""
     by = {f.key: f for f in AF.FIXES if f.key.startswith("options-")}
