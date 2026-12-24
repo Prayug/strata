@@ -72,7 +72,10 @@ export interface Entry {
   /** V13: what differs from the closest sibling result, written by the server ("QQQ instead of SPY", "stop 50%"); "" or absent
       when nothing tells them apart or the server is older */
   subtitle?: string;
+  /** V14: the same plan calculated again since, on other data or by corrected code */
+  newer?: Newer | null;
 }
+export interface Newer { id: string; href: string; created: string; status: string; text: string }
 export interface Group {
   id: string;
   label: string;
@@ -280,7 +283,7 @@ export interface ResultView {
   /** other results of the same batch, and the address that compares them */
   batch?: { size: number; stored: number; compare: string | null } | null;
   /** V14: the same plan calculated again since, on other data or by corrected code */
-  newer?: { id: string; href: string; created: string; status: string; text: string } | null;
+  newer?: Newer | null;
   /** V14: ideas frozen from this answer ("source"), and those whose days since it holds ("days") */
   followed?: { of: "source" | "days"; id: string; idea: string; active: boolean; state: string; lead: string; frozen: string; first_session: string }[];
   /** V14: what was changed from the result it was made from, in words */

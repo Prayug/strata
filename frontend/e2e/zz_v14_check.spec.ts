@@ -77,6 +77,11 @@ test("the earlier answer says what a new calculation found, and a check does not
   await expect(page.getByTestId("side-recent").locator(`a[href="/r/${now}"]`)).toHaveCount(0);
   await page.goto(`/library?q=${now}`);
   await expect(page.getByTestId("entry")).toHaveCount(1);
+  // the older one's row says that it was calculated again, no longer that it may change
+  await page.goto(`/library?q=${OLD}`);
+  const said = page.getByTestId("entry").filter({ has: page.locator(`a[href="/r/${OLD}"]`) }).getByTestId("entry-stale");
+  await expect(said).toContainText("The same plan was calculated again on");
+  await expect(said).not.toContainText("May change");
 });
 
 test("the questions with a known answer say what they need when their prices are not here", async ({ page }) => {

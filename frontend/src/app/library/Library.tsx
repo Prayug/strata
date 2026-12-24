@@ -39,6 +39,8 @@ const typed = (g: Group, e: Entry) => { const s = (g.how === "time" ? "" : g.tit
 
 function Row({ e, asked, twin, fresh, ticked, tick, full }: { e: Entry; asked?: string | null; twin: boolean; fresh: boolean; ticked: boolean; tick: ((on: boolean) => void) | null; full: boolean }) {
   const old = staleOf(e.stale), sim = isSimulatedSymbol(e.symbol);
+  // calculated again since: that is what there is to say of the older one, no longer that it may change
+  const again = e.newer && (e.newer.status === "confirmed" || e.newer.status === "empty") ? e.newer.text : null;
   const line = e.status === "withheld" ? "Withheld: its two calculations did not agree, so no figures are shown." : e.figure || e.headline;
   return (
     <div className="lib-row" data-testid="entry" data-kind={e.kind} data-fresh={fresh || undefined}>
@@ -49,7 +51,7 @@ function Row({ e, asked, twin, fresh, ticked, tick, full }: { e: Entry; asked?: 
         {twin && e.subtitle && <em data-testid="entry-subtitle">{e.subtitle}</em>}
         {line && <span className="lib-line">{line}</span>}
         {sim && <span className="lib-mark" data-testid="entry-simulated">Simulated market ({e.symbol}), not history</span>}
-        {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
+        {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""} data-again={again ? "" : undefined}>{again ?? staleLine(e.stale)}<span className="sr-only">{again ? "" : "."} What changed: {staleWords(old)}</span></span>}
       </Link>
       <span className="lib-kind">{KIND[e.kind] ?? e.kind}<small data-testid="entry-maker">{BY[e.made_by ?? ""] ?? makerWords(e.source).replace(/^made /, "")}</small></span>
       <time dateTime={e.created}>{fresh ? "new" : whenShort(e.created)}</time>

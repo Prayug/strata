@@ -59,7 +59,7 @@ function Earlier({ o, busy }: { o: Older; busy: boolean }) {
       <p data-testid="check-older-lead">{olderLead(o)}</p>
       {first.length > 0 && (
         <p className="chk-go">
-          <Start what="older" scope={o.can_change ? undefined : "all"} main busy={busy} testid="check-older-run">{most === 1 ? "Calculate it again" : `Calculate ${o.can_change && o.can_change < o.open ? "those" : "all"} ${int(most)} again`}</Start>{" "}
+          <Start what="older" scope={o.can_change ? undefined : "all"} main busy={busy} testid="check-older-run">{most === 1 ? "Calculate it again" : `Calculate ${o.can_change && o.can_change < o.open ? `those ${int(most)}` : most === 2 ? "both" : `all ${int(most)}`} again`}</Start>{" "}
           {o.can_change > 0 && o.can_change < first.length && <Start what="older" scope="all" busy={busy} testid="check-older-all">All {int(first.length)} that are out of date</Start>}{" "}
           {o.seconds >= 1 && <span className="q">When they were first calculated, all of them together took {duration(o.seconds)}.</span>}
         </p>
