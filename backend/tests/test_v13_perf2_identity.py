@@ -429,10 +429,12 @@ def _engine(store, cfg: dict, plain: bool, monkeypatch) -> tuple[str, list, dict
     return _text(view), list(bt.quiet_minutes), json.loads(_text(view))
 
 
-def test_a_clock_exit_later_than_an_early_close_fires_at_the_last_tick_even_when_that_tick_is_before_the_close(early_store, monkeypatch):
-    """RuleStrategy.check_exits: a time exit later than the session's close fires at the session's last tick, and that tick can be
-    before the closing minute (here the underlying's bars stop three minutes early). So the last tick of a session is never quiet
-    for a position with a clock exit. The engine is run directly: its configuration enters at 10:00 on the early close too."""
+def test_a_position_with_a_clock_exit_later_than_an_early_close_ends_at_the_close_even_when_the_share_s_bars_stop_before_it(early_store, monkeypatch):
+    """RuleStrategy.check_exits: a time exit later than the session's close fires at the session's last tick, which is never quiet for
+    such a position. A plan is followed to the closing minute (V14, round 2), though the underlying's bars stop three minutes early
+    here: until then this one was sold at 12:57, which the check called wrong; now the option, which expires that day, is settled at
+    its close as on a session with every bar (an option that lives longer is sold then: test_v14_round2_options.py). The engine is
+    run directly: its configuration enters at 10:00 on the early close too."""
     short = EARLY[2]
     plan = fx.plan(legs=[{"id": "call", "side": "buy", "right": "call", "strike": {"type": "atm"}, "expiration": {"days": 0}}], entry={"at": ["10:00"]}, exits={"time": "15:30"},
                    period={"start": EARLY[0].isoformat(), "end": EARLY[-1].isoformat()})
@@ -446,6 +448,7 @@ def test_a_clock_exit_later_than_an_early_close_fires_at_the_last_tick_even_when
     assert fast == plain
     close = int(cal.session_bounds(short)[1].timestamp())
     last = max(t for t in view["minutes"]["t"] if close - 4 * 3600 < t <= close)
-    assert last == close - 180, "the fixture's early close must end three minutes before its closing minute"
+    assert early_store.read_minutes("SPY", short, short)["ts"].max().timestamp() + 60 == close - 180, "the fixture's bars end three minutes before the closing minute"
+    assert last == close
     on_short = [t for t in view["trades"] if close - 4 * 3600 < int(t["entry_ts"]) < close]
-    assert len(on_short) == 1 and on_short[0]["exit_reason"] == "time_exit" and int(on_short[0]["exit_ts"]) == last, [(t["exit_reason"], t["exit_ts"]) for t in on_short]
+    assert len(on_short) == 1 and on_short[0]["exit_reason"] == "expiration" and int(on_short[0]["exit_ts"]) == last, [(t["exit_reason"], t["exit_ts"]) for t in on_short]

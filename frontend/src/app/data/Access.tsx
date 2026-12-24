@@ -114,7 +114,8 @@ export function UseCase({ onJob }: { onJob: (id: string) => void }) {
         <>
           <div className="mt-3 flex flex-wrap items-center gap-2"><span className="text-xs dim">After a fall of at least</span>{ths.map((t) => <button key={t.threshold_pct} className={cn("chip", cur.threshold_pct === t.threshold_pct && "on")} onClick={() => setPick(t.threshold_pct)}>{t.threshold_pct}%</button>)}{u.run_at && <span className="ml-auto text-xs dim">computed {ago(u.run_at)}</span>}</div>
           <CoverageHero className="mt-3" n={all.priced} of={all.qualifying} what="qualifying sessions are priced on stored option observations"
-            counts={{ quotes: cur.counts?.priced_by_reference_only || 0, trades: cur.counts?.priced_by_engine || 0, missing: cur.counts?.missing || 0, no_contract: cur.counts?.no_contract || 0 }} first={u.history?.[0]} last={u.history?.[1]} testid="usecase-coverage" />
+            counts={{ trades: cur.counts?.priced_by_engine || 0, missing: cur.counts?.missing || 0, no_contract: cur.counts?.no_contract || 0 }} first={u.history?.[0]} last={u.history?.[1]} testid="usecase-coverage" />
+          {cur.counts?.priced_by_reference_only > 0 && <p className="mt-1.5 px-1 text-xs dim" data-testid="usecase-second-only">{cur.counts.priced_by_reference_only === 1 ? "1 of these sessions was" : `${cur.counts.priced_by_reference_only.toLocaleString()} of these sessions were`} priced by the second calculation only: Strata's own engine made no trade on {cur.counts.priced_by_reference_only === 1 ? "it" : "them"}.</p>}
           <div className="mt-3 overflow-x-auto rounded-lg border border-line">
             <table className="t" data-testid="usecase-periods">
               <thead><tr><th>Period</th><th className="r">Rule fired</th><th className="r">No 0DTE listed</th><th className="r">Listing unknown</th><th className="r">Priced</th><th className="r">Priced, of fired</th><th className="r">No option prices</th></tr></thead>

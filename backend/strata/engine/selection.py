@@ -583,6 +583,13 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 # the at-the-money contract is not stored and a neighbour must not be passed off as ATM
                 if not (k_lo - half <= spot <= k_hi + half):
                     return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {k_lo:g}-{k_hi:g} for this session", details
+                # V14: nor in a hole of the band, as in _listed_choice: the 480 strike asked for by a question about 13:15 is not known at 10:00,
+                # and 481 was bought as "at the money" without a word
+                hole = _in_hole(all_k, spot, _ladder_step(all_k))
+                if hole is not None:
+                    return None, (f"leg {leg.id}: the underlying ({spot:.2f}) lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and {hole[1]:g}, each "
+                                  f"more than half the usual spacing ({_ladder_step(all_k):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
+                                  "contract is taken in its place"), details
             atm = all_k[np.argmin(np.abs(all_k - spot))]
             if selective and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
                 return beyond(f"the strike {sm.value:+g} strikes from the money")

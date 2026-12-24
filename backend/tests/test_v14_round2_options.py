@@ -8,6 +8,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
+from strata.audit import reference as R
 from strata.core import calendar as cal
 from strata.data.providers import sources as SRC
 from strata.data.store import MarketStore, minutes_to_daily
@@ -151,6 +152,19 @@ def test_a_delayed_exit_is_made_at_the_option_s_first_trade(tmp_path, monkeypatc
     assert (one(rec, WEDNESDAY), round(rec["figures"]["net_pnl"], 2)) == (("10:00", "15:47", "time_exit", 10.0), 10.0)  # 1.00 to 1.10
 
 
+def test_an_exit_at_an_early_close_is_made_at_the_close_though_the_share_s_bars_stop_before_it(tmp_path, monkeypatch, each_path):
+    """3 July 2024 closes at 13:00. The share has no bar after 12:57; the call expiring on 5 July trades each minute, at 1.00 until 12:57 and then at 1.10,
+    1.20 and 1.30. The plan sells at 15:30, on such a day at the close: +30."""
+    early, end = date(2024, 7, 3), date(2024, 7, 5)
+    prints = [(early, fx.hm(m), k, "C", end, round(1.00 + 0.10 * max(0, m - 777), 2)) for m in range(571, 781) for k in range(497, 504)]
+    monkeypatch.setattr(fx, "write_minutes", lambda st, sym, days, spot: without_minutes(st, days, 500.11, {(early, x) for x in ("12:58", "12:59", "13:00")}, sym))
+    rec = fx.run(fx.build(tmp_path, [early], None, prints), fx.plan(period={"start": early.isoformat(), "end": early.isoformat()}, legs=[leg(days=2)], entry={"at": ["10:00"]},
+                                                                    exits={"time": "15:30"}, early_close="exit_at_close"), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    begun, ended, _rule, profit = one(rec, early)
+    assert (begun, ended, profit) == ("10:00", "13:00", 30.0)
+
+
 def test_the_check_finds_a_target_met_exactly_that_was_not_carried_out(tmp_path, monkeypatch):
     """The check is not the engine: an engine that passes over the 11:00 minute sells on Wednesday at 15:45 for 1.10, +10. The option was worth exactly the
     target at 11:00, so that result is not confirmed."""
@@ -288,3 +302,63 @@ def test_an_expiration_asked_for_earlier_is_offered_at_once(tmp_path):
     assert days() == []
     assert st.note_asked(st.option_dataset("SPY", "trade"), {(MON, row["occ"]): et_epoch(MON, "09:45")}) == 1
     assert days() == [1]
+
+
+# ============================================================================ the Builder and the second simulator, when the strike at the money is not known yet
+def around_480(tmp_path: Path, later: set[float] = frozenset(), absent: set[float] = frozenset()) -> MarketStore:
+    """SPY stands at 480.11 on Monday. The same-day calls and puts from 477 to 483 trade every minute; those of `later` were asked for by a question about
+    13:15, those of `absent` are not stored. A call costs what it is worth plus 2.00 x (1 - minutes since 9:31 / 400)."""
+    level, days = 480.11, [MON]
+    prints = [(MON, fx.hm(m), k, r, MON, round(max((level - k) * (1 if r == "C" else -1), 0) + 2.0 * (1 - (m - 571) / 400), 2))
+              for m in range(571, 961) for k in range(477, 484) if k not in absent for r in "CP"]
+    st = fx.build(tmp_path, days, lambda d, i: level, prints)
+    the_list(st).unlink()
+    st.write_option_bars("SPY", "testfeed", None, [{"date": MON, "occ": SRC.occ_symbol("SPY", MON, r, float(k)), "expiration": MON, "strike": float(k), "right": r, "bars": 390, "status": "ok",
+                                                   "pages": 1, "asked_ts": IN_THE_AFTERNOON if k in later else 0} for k in range(477, 484) if k not in absent for r in "CP"])
+    return st
+
+
+BUILDER = {"start": MON.isoformat(), "end": MON.isoformat(), "pricing": {"mode": "trades"}, "execution": {"signal_interval_minutes": 1},
+           "strategies": [{"name": "ATM call", "symbol": "SPY", "legs": [{"id": "c", "side": "buy", "right": "C", "dte": 0, "dte_mode": "exact", "strike": {"method": "atm_offset", "value": 0.0}}],
+                           "entry": {"conditions": {"kind": "group", "op": "and", "children": [{"kind": "cond", "type": "entry_times", "params": {"times": "10:00"}}]}},
+                           "exits": {"profit_target": {"enabled": False}, "stop_loss": {"enabled": False}, "time_exit": {"enabled": True, "time": "15:00", "dte_lte": None}}}]}
+
+
+def built(st: MarketStore) -> tuple:
+    """(strikes bought, reasons of the signals not filled) of the Builder's question."""
+    r = E.run_backtest(BUILDER, store=st, record_paths=False)
+    return [t["legs"][0]["strike"] for t in r.trades], " ".join(str(x.get("reason") or x) for x in (r.diagnostics or {}).get("skipped_signals") or [])
+
+
+def second(st: MarketStore) -> tuple:
+    """The same question in the second simulator: (strike and entry price, or None; why not)."""
+    out = R.simulate_session(R.load_session(st, "SPY", MON, "trade"), R.Spec(legs=[R.Leg("buy", "C")], entry="10:00", time_exit="15:00", observation="trade", signal_interval_min=1))
+    leg_ = (out["trade"] or {}).get("legs")
+    return (leg_[0]["strike"], round(leg_[0]["entry_price"], 2)) if leg_ else None, out["skipped"]
+
+
+def test_the_builder_buys_the_strike_at_the_money_or_none(tmp_path):
+    """At 10:00 the 480 call costs 0.11 + 2.00 x (1 - 29/400) = 1.965, so 1.96 or 1.97. Where 480 was asked for at 13:15 only, or was never downloaded, the 481 call
+    is a different contract: the plan refuses it, and so do the Builder and the second simulator."""
+    st = around_480(tmp_path / "known")
+    assert built(st) == ([480.0], "")
+    assert second(st)[0] in ((480.0, 1.96), (480.0, 1.97))
+    for name, kw in {"asked for later": {"later": {480}}, "not stored": {"absent": {480}}}.items():
+        st = around_480(tmp_path / name, **kw)
+        strikes, why = built(st)
+        assert strikes == [] and "lies in a gap of the stored strike range, between the stored strikes 479 and 481" in why, (name, strikes, why)
+        assert second(st) == (None, "no_contract"), name
+
+
+def test_a_ladder_of_wider_steps_has_no_hole_at_the_money(tmp_path):
+    """Strikes 477, 479, 481 and 483 are two apart: 481 is 0.89 from the price, less than half a step, and is the strike at the money."""
+    st = around_480(tmp_path, absent={478, 480, 482})
+    assert built(st) == ([481.0], "") and second(st)[0][0] == 481.0
+
+
+def test_the_second_simulator_knows_a_session_s_strikes_from_the_moment_they_were_asked_for(tmp_path):
+    st = around_480(tmp_path, later=set(range(477, 484)))
+    assert second(st) == (None, "no_contract")
+    session = R.load_session(st, "SPY", MON, "trade")
+    late = R.simulate_session(session, R.Spec(legs=[R.Leg("buy", "C")], entry="13:20", time_exit="15:00", observation="trade", signal_interval_min=1))
+    assert late["trade"]["legs"][0]["strike"] == 480.0
