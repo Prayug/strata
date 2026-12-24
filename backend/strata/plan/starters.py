@@ -10,7 +10,7 @@ Nothing here calculates anything: the plans run the way every other plan does.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable
 
 MINUTES = {5: "five-minute", 10: "ten-minute", 15: "fifteen-minute", 30: "thirty-minute", 60: "one-hour"}
@@ -306,7 +306,9 @@ _ZONE = r"pacific|pt|pst|pdt|la|los angeles|new york|ny|eastern|et|est|edt|centr
 _CLOCK = re.compile(rf"\b(\d{{1,2}})(?::(\d\d)(?: ?(am|pm)\b)?| ?(am|pm)\b)(?: ({_ZONE})\b(?: time\b)?)?")
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _DAY = rf"\d{{4}}-\d\d-\d\d|\d{{1,2}} (?:{'|'.join(_MONTHS)})[a-z]* \d{{4}}"
-_SPAN = re.compile(rf"\b(?:(?:from|between) ({_DAY}) (?:to|and|until) ({_DAY})|since ({_DAY})|(?:up to|until) ({_DAY}))\b")
+_YEAR = rf"(?:(?:{'|'.join(_MONTHS)})[a-z]* )?(?:19|20)\d\d(?![-\d])"  # "2024" or "march 2024"; "until 2024" is not read: with it or without it is not ours to guess
+_SPAN = re.compile(rf"\b(?:(?:from|between) ({_DAY}) (?:to|and|until) ({_DAY})|since ({_DAY})|(?:up to|until) ({_DAY})"
+                   rf"|(?:from|between) ({_YEAR}) (?:to|and|through) ({_YEAR})|since ({_YEAR})|(?:in|during) ({_YEAR}))\b")
 
 _N = r"(?:\d+(?:\.\d+)?|\.\d+)"
 _SIZE = rf"(?:at least |more than |over )?(?P<n>{_N})%(?: or (?:more|greater|bigger|larger))?"
@@ -378,6 +380,16 @@ def _iso(day: str | None) -> str | None:
     return date.fromisoformat(day).isoformat() if day else None
 
 
+def _whole(span: str | None) -> tuple[str | None, str | None]:
+    """The first and the last day of a year ("2024") or a month ("march 2024")."""
+    if not span:
+        return None, None
+    *month, year = span.split()
+    a = date(int(year), _MONTHS.index(month[0][:3]) + 1 if month else 1, 1)
+    after = date(a.year + (not month or a.month == 12), a.month % 12 + 1 if month else 1, 1)
+    return a.isoformat(), (after - timedelta(days=1)).isoformat()
+
+
 def _ny_time(hour: int, minute: str, half: str | None, zone: str) -> str | None:
     if half:
         hour = hour % 12 + (12 if half == "pm" else 0)
@@ -401,7 +413,7 @@ def read(question: str, have: dict) -> dict | None:
     text = plain[1]
     if m := _SPAN.search(text):
         try:
-            v["start"], v["end"] = _iso(m[1] or m[3]), _iso(m[2] or m[4])
+            v["start"], v["end"] = _iso(m[1] or m[3]) or _whole(m[5] or m[7] or m[8])[0], _iso(m[2] or m[4]) or _whole(m[6] or m[8])[1]
         except ValueError:
             return None  # a day that does not exist
         text = " ".join((text[:m.start()] + text[m.end():]).split())
