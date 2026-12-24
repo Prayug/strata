@@ -176,6 +176,19 @@ TURNED += [("HALF_HOUR", t) for t in (
     "ES stayed inside its first half hour on 87 of 130 chances (66.9%).", "Breaks of the high went on 82.5% of the time, breaks of the low 75.0%.", "The high went first 34 times and the low 29 times.", "Breaks failed first 78.9% of the time.",
     "On average it went 191.0 points above its open and 185.1 below it.", "More than a quarter of the breaks turned back first.", "ES did not break out on 87 of 130 chances.")]
 TURNED += [("AFTER", t) for t in ("SPY closed lower the next day on 75 of 148 days (50.7%).", "Buying the drop was wrong on 75 of 148 days, 50.7%.", "That is 1.9 points more often than on other days.")]
+# short notes, and other words for up and down, won and lost
+RIGHT += [("LOSS", t) for t in ("128 W / 346 L.", "For every dollar lost it won back 68 cents.", "It loses even with zero costs (-$9,198).", "The strategy coughed up $13,974.92.", "You would be $13,975 poorer.", "It burned through $13,975 of the account.")]
+RIGHT += [("GAIN", "It scraped together $959.24."), ("SIDES", "It was out at -20 in 66 of the 212 trades."), ("FUTURES", "-$9,362 in 67 trades: 15 targets, 52 stops."), ("FUTURES", "It risks $409.50 to make $795.50."),
+          ("HALF_HOUR", "When ES left its first half hour, it ran on 78.9% of the time."), ("HALF_HOUR", "Only 21.1% of the breaks were traps."), ("AFTER", "The next day it bounced 50.7% of the time.")]
+TURNED += [("LOSS", t) for t in ("346 W / 128 L.", "It gains even with zero costs ($9,198).", "The strategy pocketed $13,974.92.", "It handed you $13,975.", "346 trades paid.", "It was good for $13,975.", "Trades ended in the black 73.0% of the time.",
+                                 "The biggest single loser was $1,936.96.", "Just 128 trades finished in the red.")]
+TURNED += [("GAIN", t) for t in ("It squandered $959.24.", "The account shrank by $959.24.", "It leaked $959.24 over two years.", "You would have to pay in $959.24.", "The average trade threw away $12.14.")]
+TURNED += [("DAYS", t) for t in ("Sellers had the last word on 102 of 210 days.", "SPY sagged on 48.6% of the days.", "On 102 of 210 days it slumped into the close.", "The day was red 48.6% of the time.", "SPY finished in negative territory 48.6% of the time.",
+                                 "SPY ended the day under the close before on 102 of 210 days.")]
+TURNED += [("AFTER", t) for t in ("The day after, SPY sank again on 75 of 148 occasions.", "It gave up more ground the next day 50.7% of the time.", "It was another losing day on 75 of 148 occasions.")]
+TURNED += [("FUTURES", t) for t in ("$9,362 in 67 trades: 52 targets, 15 stops.", "It risks $795.50 to make $409.50.", "It banked about $140 per trade.")]
+TURNED += [("HALF_HOUR", t) for t in ("When ES left its first half hour, it snapped back 78.9% of the time.", "78.9% of the breaks were traps.", "Breaks of the low fizzled 82.5% of the time.", "On average ES eased by 185.1 points.")]
+TURNED += [("TARGETS", t) for t in ("The target comes first most of the time.", "Going long was stopped out in 30.0% of the decided cases.", "The target was struck 77 times.")]
 
 
 @pytest.mark.parametrize("result,text", RIGHT)
@@ -196,6 +209,8 @@ def test_what_cannot_be_told_is_said_to_be_not_checked_and_neither_found_nor_wro
             ("LOSS", "Costs took almost half of what it made.", ["almost half"]),
             ("DAYS", "It happened a little less than half of the time.", ["a little less than half"]),                       # 48.6% on these days, 52.1% on the others: of which is it said
             ("FUTURES", "Costs were less than a tenth of the loss.", ["less than a tenth"]),                                 # a part of an amount is no share of the trades
+            ("DAYS", "Buyers had the last word 48.6% of the time.", ["48.6%"]),                                               # the days that closed higher: words that say so to a reader, and not to this check
+            ("DAYS", "SPY closed near its lows on 48.6% of the days.", ["48.6%"]),
             ("DAYS", "On 3 of 4 days it rose.", ["3 of 4 days"])):
         fc = F.figures_check(text, pool(RESULTS[result]))
         assert fc["not_found"] == [] and fc["not_checked"] == left and fc["checked"] == 0, (text, fc)

@@ -55,15 +55,18 @@ _OTHER = {a: b for pair in _PAIRS for a, b in (pair, pair[::-1])}
 _OTHER["right"] = "lost"  # "it was right 80.6% of the time" is wrong of what lost; a study that knows no winners does not contradict it
 _OUTCOME = frozenset({"won", "lost", "up", "down", "on", "back"})  # what came of it: never said of "210 days" in "102 of 210 days"
 _THAN_USUAL = r"(?!\s+(?:than\s+)?(?:(?:the|its|their|on)\s+)?(?:usual|average|normal|other|rest|ordinary|typical|overall|baseline|random|coin|break))"  # "below the usual 52.3%" compares
+_NOT_RISEN = "".join(rf"(?<!{verb} )" for verb in ("gave", "give", "gives", "given", "giving", "coughed", "burned", "burnt", "used", "ate", "eats", "eaten", "chewed", "racked", "piled", "soaked", "took", "takes", "taken", "ended", "wound", "came", "comes",
+                                                     "showed", "shows", "blew", "turned", "backed", "made", "make", "makes", "set", "add", "adds", "follow", "gap", "gaps", "gapped"))  # "gave up", "used up", "a gap up"
+_ENDED = r"(?:end(?:ed|s)?|clos(?:ed|es?)|finish(?:ed|es)?|(?:was|were|is|are))\s+(?:in the\s+)?"
 _SIDE = re.compile("|".join(f"(?P<{side}>{words})" for side, words in {
-    "won": r"\b(?:won|wins?|winning|winners?|profitable|made money|made a (?:profit|gain)|(?:ended|closed|finished) in profit|pa(?:id|ys?) off)\b",
+    "won": r"\b(?:won|wins?|winning|winners?|profitable|made money|made a (?:profit|gain)|(?:end(?:ed|s)?|clos(?:ed|es?)|finish(?:ed|es)?) in profit|pa(?:id|ys?) off|(?-i:W))\b",
     "right": r"\b(?:was|were|is|are|been)\s+right\b",
-    "lost": r"\b(?:lost|loses?|losing|losers?|unprofitable|(?<!stop )(?<!stop-)loss(?:es)?)\b",
-    "up": r"\b(?:higher|rose|rises?|rising|above|gained|climbed|rall(?:y|ied)|advanced|(?<!made )(?<!make )(?<!makes )(?<!set )(?<!add )(?<!adds )(?<!follow )(?<!gap )(?<!gaps )(?<!gapped )up(?! to\b| until\b| of\b))\b" + _THAN_USUAL,
-    "down": r"\b(?:lower|fell|falls?|fallen|falling|below|dropped|drops?|declined|declines?|(?<!broken )(?<!break )(?<!breaks )(?<!gap )(?<!gaps )(?<!gapped )down(?! by\b| to\b))\b" + _THAN_USUAL,
-    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carried on|follow(?:ed|s)? through)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|fail(?:s|ed|ing)?|faded)\b",
+    "lost": r"\b(?:lost|loses?|losing|losers?|unprofitable|(?<!stop )(?<!stop-)loss(?:es)?|(?-i:L))\b",
+    "up": r"\b(?:higher|bounced?|bounces|rose|rises?|rising|above|gained|climbed|rall(?:y|ied)|advanced|recover(?:ed|s)?|jumped|surged|stronger|strengthened|" + _NOT_RISEN + r"(?<!gap-)up(?! to\b| until\b| of\b)|" + _ENDED + r"green)\b" + _THAN_USUAL,
+    "down": r"\b(?:lower|fell|falls?|fallen|falling|below|dropped|drops?|declined|declines?|slipped|slips|slid|sank|sagged|slumped|eased|tumbled|plunged|retreated|weaker|weakened|gave up|(?<!broken )(?<!break )(?<!breaks )(?<!written )(?<!wrote )(?<!narrowed )(?<!slowed )(?<!gap )(?<!gap-)(?<!gaps )(?<!gapped )down(?! by\b| to\b)|" + _ENDED + r"red)\b" + _THAN_USUAL,
+    "on": r"\b(?:continu\w+|went on|go(?:es)? on|carr(?:ied|y|ies) on|follow(?:ed|s)? through|ke(?:eps?|pt) (?:going|running)|r[au]ns? on|extend(?:s|ed)?)\b", "back": r"\b(?:revers\w+|turn(?:ed|s)? (?:back|around|round)|came back|(?:snap(?:ped|s)?|pull(?:ed|s)?|fell) back|fail(?:s|ed|ing)?|fade[sd]?|fizzle[sd]?|traps?)\b",
     "call": r"\bcalls?\b", "put": r"\bputs?\b",
-    "long": r"\b(?:longs|long (?:trades?|entries|side|positions?)|(?:went|go(?:es|ing)?) long)\b", "short": r"\b(?:shorts|short (?:trades?|entries|side|positions?)|(?:went|go(?:es|ing)?|sold) short)\b",
+    "long": r"\b(?:longs|long (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?) long)\b", "short": r"\b(?:shorts|short (?:trades?|entries|side|positions?|ones?)|(?:went|go(?:es|ing)?|sold) short)\b",
     "target": r"\btargets?\b", "stop": r"\bstops?\b|\bstopped out\b",
     **{x: rf"\b(?:the|its|this|that|each|every|range|session|day's|opening|overnight|morning)\s+{x}s?\b(?!\s+(?:share|rate|number|percentage|level|win|figure|proportion|cost)|-)|\b{x}s?\s+(?:first|breaks?|went|broke|came)\b|\b{x}[- ]vol\w*" for x in ("high", "low")},
     "broke": r"\b(?:broke|broken|breached|taken out)\b(?!\s+even)", "held": r"\b(?:stay(?:ed|s)?|remain(?:ed|s)?|kept|held)\s+(?:\w+\s+)?(?:inside|within)\b|\bunbroken\b|\bintact\b"}.items()), re.I)
@@ -227,7 +230,8 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                 if not single:
                     aside = {"aside"} if _REST.search(f"{s.earlier} {s.before}") else set()
                     own = _sides(s, f)[0]
-                    said = {side for side in own | {x for x in sides if _OTHER.get(x) not in own} | aside if not (setting and side in _OUTCOME | {"trades", "days"})}  # what was asked is not what came of it
+                    size = f.whole and not _OF_NUMBER.match(x[f.at[1]:])
+                    said = {side for side in own | {y for y in sides if _OTHER.get(y) not in own and not (size and y in _OUTCOME)} | aside if not (setting and side in _OUTCOME | {"trades", "days"})}  # what was asked is not what came of it
                     _keep(to, "range" if f.span[1] > f.at[1] or f.span[0] < f.at[0] and not f.bound else kind, f.value, said)
                     if f.unit == "usd" and not setting:
                         _keep(to, kind, to[kind][-1], ("cash",))
@@ -247,6 +251,11 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                 for side, n in (("won", x["winners"]), ("lost", x["losers"])):  # "73% of the trades lost" beside a win rate of 27%
                     at(whose, single)["pct"].append(100.0 * n / x["trades"])
                     _keep(at(whose, single), "pct", 100.0 * n / x["trades"], sides | {side})
+            if all(isinstance(x.get(k), int) for k in ("target_first", "stop_first")) and x["target_first"] + x["stop_first"] and not withheld:
+                for side in ("target", "stop"):  # "the stop came first 70% of the time" beside 30% for the target
+                    pct = 100.0 * x[f"{side}_first"] / (x["target_first"] + x["stop_first"])
+                    at(whose, single)["pct"].append(pct)
+                    _keep(at(whose, single), "pct", pct, sides | {side})
             for k, v in sorted(x.items(), key=lambda kv: str(kv[0]) not in ("all", "total", "overall")):
                 k = str(k)
                 if k in _NAMES and not isinstance(v, (dict, list)):
@@ -317,6 +326,12 @@ _BOUND = re.compile(
 # the words of a sentence that speaks of all that was tested, and names no year, no group and no condition
 _PLAIN = re.compile(r"(?i:\b(?:it|its|the|an?|of|on|in|at|to|by|that|this|these|was|were|is|are|be|has|had|have|all|there|trades?|days?|sessions?|times?|cases?|breaks?|entries|positions?|strategy|rule|idea|setup|market|index|price|money|made|wins?|won|winning|rate|lost"
                     r"|loses?|losing|closed?|closes|higher|lower|up|down|rose|fell|continu\w+|revers\w+|came|comes|went|goes|back|first|only|just|so|overall|total|shares?|profitable|happened|right|ended|buying|edge|and|or|but|also|range|net|loss|profit|result|account|altogether|in total)\b)|\b[A-Z]{2,5}\b|[^A-Za-z]")
+# words that say of no share which way it went: with only these (and those of _PLAIN) beside it, a share that is held is found
+_NEUTRAL = re.compile(_PLAIN.pattern + r"|(?i:\b(?:points?|less|more|fewer|often|than|others?|any|same|as|such|another|ones?|next|which|who|years?|months?|weeks?|here|includ\w+|show\w*|what|how|got|gets?|about|roughly|nearly|almost|around|some|bit|little|lot|much|many|finish\w*"
+                      r"|candles?|bars?|minutes?|hours?|mornings?|afternoons?|follow\w*|giv\w+|gave|count\w*|rang\w+|calendar|var(?:y|ies|ied)|every|each|then|again|with|for|from|between|likely|probab\w+|chances?|odds|uncertain|confiden\w*|sample|holding|periods?|random|coin|flip"
+                      r"|differen\w+|differs?|makes?|gaps?|special|nothing|basically|barely|exactly|compared|against|usual\w*|typical\w*|normal\w*|average|mean|median|directions?|results?|figures?|numbers?|percent\w*|out|takes?|took|when|where|if|after|before|during|over|across|groups?|whole"
+                      r"|tested|history|stored|qualifying|decided|clear|unclear|actual\w*|measured|found|see|seen|saw|means?|two|three|four|five|six|seven|eight|nine|ten|thirds?|half|quarters?|their|our|we|you|your|i|my|they|them|those|new york|london|asia|opens?|opening|prices?|vs"
+                      r"|really|fact|indeed|well|thus|therefore|yet|still|even|though|however|while|because|since|once|no|not|plausible|possible|true|recorded|value)\b)")
 _REST = re.compile(r"\b(?:others?|rest|remaining|usual\w*|normal\w*|baseline|control|any|every|ordinary|otherwise|typical\w*)\b", re.I)  # said of the days it is compared with
 _NET = re.compile(r"\b(?:after|net of)\s+(?:all\s+)?(?:costs?|fees?|commissions?)\b", re.I)  # what is left after costs is the main amount
 _PLUS = re.compile(r"\+(?!\s?\d)")  # "400+ trades"
@@ -328,15 +343,15 @@ _CONDITION = re.compile(r"\b(?:when|whenever|if|after|once|until|unless|where|da
 _HEDGE = (r"(?:(?:about|around|roughly|nearly|almost|approximately|over|under|some|another|a further|only|just|exactly|a total of|as much as|up to|at least|at most|(?:no |not )?(?:more|less) than|slightly|barely|not quite|well|between"
           r"|an average of|on average|a net|net|a|an)\s+)*")
 _LINK = r"[^.;:!?\d$]{0,30}?(?:\s*[:=]|\s(?:was|were|is|are|of|at|by|came to|comes to|totall?ed|reached))\s+"
-_LOST = re.compile(r"(?:\b(?:lost|lose|loses|losing|down|fell|falls|dropped|declined|shrank|minus|negative|gave back|(?:g[ai]ve[sn]?|giving|ate|eats?|eaten|eating|used?|uses|using|took|takes?|taken|burn(?:s|t|ed)?) up)(?:\s+by)?\s+"
+_LOST = re.compile(r"(?:\b(?:lost|lose|loses|losing|down|fell|falls|dropped|declined|shrank|minus|negative|gave back|(?:g[ai]ve[sn]?|giving|ate|eats?|eaten|eating|used?|uses|using|took|takes?|taken|burn(?:s|t|ed)?|coughed|chewed) up|burn(?:s|t|ed)? through|drain(?:s|ed)?|thr(?:ew|ows) away|squander(?:s|ed)?|leak(?:s|ed)?|set (?:it|you|the account) back)(?:\s+by)?\s+"
                    r"|(?<!stop )(?<!stop-)\bloss(?:es)?\b(?:" + _LINK + r"|\s+))" + _HEDGE + "$", re.I)
-_MADE = re.compile(r"(?:\b(?:made|make|makes|making|gained|gains|earned|earns|won|returned|returns|netted|yielded|banked|ahead|up|rose|grew|grows|added|adds|brought in|brings in|delivered|delivers|produced|generated|plus|positive|(?:was|is|been) worth)(?:\s+by)?\s+"
+_MADE = re.compile(r"(?:\b(?:made|make|makes|making|gained|gains|earned|earns|won|returned|returns|netted|yielded|banked|pocket(?:s|ed)?|rak(?:es|ed) in|scrap(?:es|ed) together|ahead|" + _NOT_RISEN + r"up|rose|grew|grows|added|adds|brought in|brings in|delivered|delivers|produced|generated|plus|positive|(?:was|is|been) worth)(?:\s+by)?\s+"
                    r"|\b(?:profit|gain)s?\b(?:" + _LINK + r"|\s+))" + _HEDGE + "$", re.I)
-_A_LOSS = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:loss(?:es)?\b|losers?\b|in the red\b|under\s?water\b|down\b(?!\s+(?:to|from|by)\b)|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?lost\b)", re.I)
-_A_GAIN = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:profits?\b|gains?\b|winners?\b|in the (?:green|black)\b|in profit\b|ahead\b|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?(?:made|gained|earned|won)\b)", re.I)
+_A_LOSS = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:loss(?:es)?\b|losers?\b|in the red\b|under\s?water\b|poorer\b|worse off\b|down\b(?!\s+(?:to|from|by)\b)|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?lost\b)", re.I)
+_A_GAIN = re.compile(r"\s*(?:-|\s)?(?:(?:net|gross|total|overall|average)\s+)?(?:profits?\b|gains?\b|winners?\b|in the (?:green|black)\b|in profit\b|ahead\b|richer\b|better off\b|(?:was|were|is|has been|had been)\s+(?:\w+\s+)?(?:made|gained|earned|won)\b)", re.I)
 # a percentage is signed by a word of change only: "lost 36% of its trades" says how many, not how far
-_FELL = re.compile(r"(?:\b(?:fell|falls?|fallen|falling|dropped|drops?|declined|declines?|slid|sank|slipped|shrank|lost|loses|down|minus|negative|loss of|g[ai]ve[sn]? (?:up|back))(?:\s+(?:by|of))?\s+|\b(?:falls?|drops?|declines?|loss|slide|sell-?off|drawdown)\b" + _LINK + ")" + _HEDGE + "$", re.I)
-_ROSE = re.compile(r"(?:\b(?:rose|rises?|risen|rising|gained|gains?|climbed|climbs?|jumped|advanced|(?<!gave )(?<!give )(?<!gives )(?<!given )up|grew|grows|grown|made|makes?|earned|earns|added|adds|delivered|delivers|returned|returns|plus|profit of)(?:\s+(?:by|of))?\s+|\b(?:rises?|gains?|rally|increase|profit)\b" + _LINK + ")" + _HEDGE + "$", re.I)
+_FELL = re.compile(r"(?:\b(?:fell|falls?|fallen|falling|dropped|drops?|declined|declines?|slid|sank|slipped|sagged|slumped|eased|tumbled|plunged|retreated|shrank|lost|loses|down|minus|negative|loss of|g[ai]ve[sn]? (?:up|back))(?:\s+(?:by|of))?\s+|\b(?:falls?|drops?|declines?|loss|slide|sell-?off|drawdown)\b" + _LINK + ")" + _HEDGE + "$", re.I)
+_ROSE = re.compile(r"(?:\b(?:rose|rises?|risen|rising|gained|gains?|climbed|climbs?|jumped|advanced|" + _NOT_RISEN + r"up|grew|grows|grown|made|makes?|earned|earns|added|adds|delivered|delivers|returned|returns|plus|profit of)(?:\s+(?:by|of))?\s+|\b(?:rises?|gains?|rally|increase|profit)\b" + _LINK + ")" + _HEDGE + "$", re.I)
 _A_FALL = re.compile(r"\s*(?:-|\s)?(?:drops?|declines?|falls?|loss|sell-?off|slide|down|in the red|under\s?water)\b", re.I)
 _A_RISE = re.compile(r"\s*(?:-|\s)?(?:rises?|gains?|rally|advance|jump|increase|profit|up)\b", re.I)
 _FEWER = re.compile(r"\s+(?:less|fewer|lower|below|worse|under|short of|behind)\b", re.I)  # "5.2 percentage points less often"
@@ -355,7 +370,9 @@ _MONEY_IN = re.compile(r"\b(?:made|makes?|making|gain\w*|earn\w*|won|wins?|winne
 # a quantity that is a gain when nothing says otherwise: "the return was 14%"
 _SIGNED = re.compile(r"\breturns?\b|\bresults?\b|\bnet\b|\bP\s?(?:&|and)\s?L\b|\bpnl\b|\brange\b|\binterval\b|\bCI\b|\bbetween\b|\bexpectancy\b|\bt(?:-?\s?(?:stat\w*|value|score))?\s*(?:=|:|\bis\b|\bwas\b|\bof\b)|\bt-stat\w*", re.I)
 _APART_BY = re.compile(r"\bdifferences?\b|\bdiffer(?:s|ed)?\b|\bapart\b|\bgap of\b", re.I)
-_APART = re.compile(r"\b(?:after|before|without|net of|including|excluding|ignoring|even with|even without|with)\s+(?:(?:all|the|any|its|trading|those|these)\s+)*(?:costs?|fees?|commissions?|slippage)(?:\s+(?:and|or)\s+(?:costs?|slippage|commissions?|fees?))?\b(?!\s*(?:of|:|=|\(|were|was|totall?\w*|came|took|at)\b)", re.I)
+_APART = re.compile(r"\b(?:after|before|without|net of|including|excluding|ignoring|even with|even without|with|at)\s+(?:(?:all|the|any|its|trading|those|these|zero|no)\s+)*(?:costs?|fees?|commissions?|slippage)(?:\s+(?:and|or)\s+(?:costs?|slippage|commissions?|fees?))?\b(?!\s*(?:of|:|=|\(|were|was|totall?\w*|came|took|at)\b)", re.I)
+
+_NO_COSTS = re.compile(r"\b(?:zero|no)\s+(?:costs?|fees?|commissions?|slippage)\b", re.I)
 
 # ---- the words said of a figure
 _CUT = re.compile(r"[;:()\[\]|]|,(?!\d)|\s[-–—]\s|—|\b(?:and|but|while|whereas|versus|vs|although|though|yet|against|compared|or|with|because|since|so|when|whenever|if|unless|after|before(?!\s+(?:(?:the|its|a|any)\s+)?(?:stop|target)s?\b)|instead)\b", re.I)
@@ -363,6 +380,11 @@ _LATER = re.compile(r"\bbefore\s+(?:(?:the|its|a|any)\s+)?(?:stop|target)s?\b", 
 _LIKELIER = re.compile(r"\bthan\b|\bas\s+\w+\s+(?:\w+\s+){0,4}?as\b", re.I)
 _VERSUS = re.compile(r"against|versus|vs|compared|instead", re.I)
 # it says that something did not happen, or was not so: what the results hold is how often it did
+_RISKED = re.compile(r"\b(?:risk\w*|los(?:t|es?|ing|ers?|s(?:es)?)|gave up|costs?)\b(?![^.]*\b(?:ma[dk]e\w*|gain\w*|earn\w*|won|win\w*|profit\w*|left|leaving)\b)", re.I)
+# beside an amount that is held as a gain, these say nothing against it
+_OF_MONEY = re.compile(_NEUTRAL.pattern + r"|(?i:\b(?:up|ahead|above|positive|plus|green|black|best|biggest|largest|great\w*|single|good|better|well|final\w*|left|leaves?|leaving|bring\w*|brought|worth|balance|sum|amount\w*|cash|dollars?|cents?|p&l|pnl|costs?|commissions?|slippage|fees?|puts?|calls?"
+                      r"|longs?|shorts?|sides?|targets?|stops?|legs?|hits?|reached|get|got|per|gross|after|mon\w*|tue\w*|wed\w*|thu\w*|fri\w*|weekdays?|january|february|march|april|may|june|july|august|september|october|november|december|quarter\w*|last|first|second|third|version|runs?|zero"
+                      r"|contracts?|units?|shares?|instead|alone|without|would|could|have|been|be|being|into|came|come|to|too|most\w*|only|bulk|part|share|small\w*|modest\w*|tiny|low\w*|high\w*|start\w*|account|size|level|peak|top|expect\w*|expired|sold|bought|filled|strike|entry|exit|holding|buy\w*)\b)")
 _WRONG = re.compile(r"\b(?:wrong(?:ly)?|incorrect(?:ly)?|mistaken|missed)\b", re.I)
 _NOT_SO = re.compile(_WRONG.pattern + r"|\b(?:not|never|nor|neither|none|without|cannot|unable|no)\b|n['’]t\b", re.I)
 _OF_AMOUNT = re.compile(r"\s+of\s+(?:(?:the|its|this|that|all|your|my|their)\s+)?(?:\w+\s+)?(?:loss(?:es)?|profits?|gains?|costs?|account|money|total|range|move|risk|way|premium|capital|result|difference|gap|drawdown|return|distance)\b", re.I)
@@ -384,7 +406,7 @@ _WORD = r"(?:(?:" + "|".join(_TENS) + r")(?:[- ](?:" + "|".join(_ONES[:9]) + r")
 _WORD_PCT = re.compile(r"\b(" + _WORD + r")\s+per\s?cent\b", re.I)
 _TIMES = re.compile(r"\b(?:doubled|tripled|quadrupled|halved|twice|double the|triple the|half as|(?:" + "|".join(_ONES[1:10]) + r") times (?:as|more|the|higher|larger|bigger|that))\b", re.I)
 _WORD_OF = re.compile(r"\b(?!one of\b)(" + _WORD + r")\s+(?:" + _CASES + r"\s+)?(?:out of|in|of)\s+(?:every\s+)?(" + _WORD + r")\b", re.I)
-_OF_TEN = re.compile(r"(?<![\w.,$/-])([1-9])\s+(?:" + _CASES + r"\s+)?(?:out of|in|of)\s+(?:every\s+)?10\b(?![.,:/]?\d|\s?%|\s+(?:minutes?|years?|months?|weeks?|points?|seconds?)\b)", re.I)  # "7 of 10 cases"
+_OF_TEN = re.compile(r"(?<![\w.,$/-])([1-9])\s+(?:" + _CASES + r"\s+)?(?:(?:out of|in|of)\s+(?:every\s+)?(10)|(?:in|out of every)\s+(?:every\s+)?([2-9]))\b(?![.,:/]?\d|\s?%|\s+(?:minutes?|years?|months?|weeks?|points?|seconds?)\b)", re.I)  # "7 of 10 cases"
 _WORD_ALONE = re.compile(r"\b((?:" + "|".join(_TENS) + r")(?:[- ](?:" + "|".join(_ONES[:9]) + r"))?|" + "|".join(sorted(_ONES[9:], key=len, reverse=True)) + r")\b", re.I)
 _PARTS = {"third": 3, "quarter": 4, "fourth": 4, "fifth": 5, "sixth": 6, "eighth": 8, "tenth": 10}
 _AFTER_BOUND = r"(?:(?<=than )|(?<=over )|(?<=under )|(?<=above )|(?<=below )|(?<=least )|(?<=most )|(?<=almost )|(?<=nearly )|(?<=about )|(?<=around )|(?<=roughly )|(?<=quite )|(?<=exactly ))"
@@ -473,9 +495,9 @@ def _sign(m: re.Match, unit: str, before: str, after: str, sentence: str, table:
         return -1 if _FEWER.match(after) else 1
     if not unit and _COUNTED.match(after):
         return 0  # "lost 186 of 247": how many
-    if _LOST.search(before) or _A_LOSS.match(after):
+    if _LOST.search(before) or _A_LOSS.match(after) or unit == "pts" and _FELL.search(before):
         return -1
-    if _MADE.search(before) or _A_GAIN.match(after):
+    if _MADE.search(before) or _A_GAIN.match(after) or unit == "pts" and _ROSE.search(before):
         return 1
     # "The average trade was $78.25", or "| Net | $78.25 |", with no word of a loss near it, says a profit
     return 1 if unit == "usd" and (table or _SAID_OF.search(before)) and not _MONEY_OUT.search(table or _APART.sub(" ", sentence)) else 0
@@ -517,7 +539,7 @@ def read(text: Any) -> list[Figure]:
         if plain and not kind and not m["s1"] and _YEAR.fullmatch(m["whole"]):
             out.append(Figure(raw, value, 0.0, "year", 0, False, m.span()))
             continue
-        bound, back = _bound(before, after)
+        bound, back = _bound("" if m["open"] else before, after)  # "they turn around (65.5%)"
         tol = 0.5 * 10 ** (-decimals)
         if not m["frac"] and not scale and bound == "about":  # "about $9,800", "about 45%": round on purpose
             tol = max(tol, 2.0 if kind == "pct" and value % 5 == 0 else min(0.5 * _step(value), 0.07 * value))
@@ -564,7 +586,7 @@ def _in_words(text: str) -> tuple[list[Figure], list[tuple[str, tuple]]]:
         return " " * len(m.group(0))
     t = _TIMES.sub(name, _WORD_PCT.sub(lambda m: " " * len(m.group(0)), text))
     t = _WORD_OF.sub(lambda m: share(m, 100.0 * _word(m.group(1)) / _word(m.group(2))) if _word(m.group(1)) < _word(m.group(2)) else m.group(0), t)
-    t = _OF_TEN.sub(lambda m: share(m, 10.0 * int(m.group(1))), t)
+    t = _OF_TEN.sub(lambda m: share(m, 100.0 * int(m.group(1)) / int(m.group(2) or m.group(3))) if int(m.group(1)) < int(m.group(2) or m.group(3)) else m.group(0), t)
     t = _FRACTION.sub(lambda m: share(m, 100.0 * {"two": 2, "three": 3, "four": 4}.get((m["n"] or m["n2"]).lower(), 1) / _PARTS[(m["of"] or m["of2"]).lower().rstrip("s")] if m["of"] or m["of2"] else 50.0), t)
     for m in _MOST.finditer(t):  # said of one side, "most" is more than half
         out.append(Figure(" ".join(m.group(0).split()), 50.0, ROUGH, "pct", 0, False, (m.start(), m.end()), "most", m.span(), True))
@@ -612,7 +634,7 @@ def _said(t: str, f: Figure) -> _Said:
     if not cuts and stop and not lent and not _FILL.sub("", before + " " + _OF_CASES.sub("", after, count=1)) and stop.group(0).strip().lower() in ("after", "when", "if", "with"):
         return _Said(before, t[b:end], "", titles, True, False)  # "75 of the 148 days after a drop were up days"
     # behind a bracket the words before it are said of the figure in it; behind a colon or a joining word they may be said of more than one thing
-    return _Said(before, after, t[start:here] if not other or before else t[start:a], titles, bool(lent) and lent not in "([", not lent)
+    return _Said(before, after, t[start:here] if not other or before else t[start:a], titles, bool(lent) and lent not in "([", not lent and t[a:a + 1] not in ("(", "["))
 
 
 def _sides(s: _Said, f: Figure) -> tuple[frozenset, frozenset]:
@@ -626,7 +648,7 @@ def _sides(s: _Said, f: Figure) -> tuple[frozenset, frozenset]:
         return frozenset(x for x in named if _OTHER[x] not in named), frozenset()
     before, after, found = _LATER.sub(lambda m: " " * len(m.group(0)), s.before), s.after, {}
     points = not f.whole and f.unit in ("pts", "")
-    for used in (*_USED.finditer(before), *(_USED_PCT.finditer(before) if f.whole else ())):  # "lost $500 over 40 trades": the word is said of the $500
+    for used in (*_USED.finditer(before), *(_USED_PCT.finditer(before) if f.whole and s.own else ())):  # "lost $500 over 40 trades": the word is said of the $500
         before = " " * used.end() + before[used.end():]
     after = _OF_CASES.sub("", after, count=1) if _OF_CASES.match(after) else after  # "48.6% of the down days": what the share is taken of
     for m in _SIDE.finditer(before):
@@ -660,6 +682,7 @@ def _sides(s: _Said, f: Figure) -> tuple[frozenset, frozenset]:
 # ----------------------------------------------------------------------------- the check
 _SINGLE = re.compile(r"\b(?:trade|day|session|entry|entered|exit|exited|bought|sold|filled|strike|expired|worst|best|largest|smallest|biggest|single)\b", re.I)
 _ONE_EACH = re.compile(r"\b(?:trade|day|date|session)\b", re.I)  # the first line of a table with one day or trade in each row
+_OF_NUMBER = re.compile(r"\s*(?:out of|of|/)\s*(?:the\s+)?\d", re.I)
 _FEW_OF_FEW = re.compile(r"\s*(?:out of|of|in)\s+\d\b(?![.,]?\d|\s?%)", re.I)  # "3 of 4 months": a result holds some 3, which says nothing
 _SURE = re.compile(r"\b(?:between|range|interval|confiden\w+|certain\w*|sure|likely)\b", re.I)
 _CHART = re.compile(r"[^.!?\n]*(?:\b(?:chart|graph|plot|curve|picture)s?\s+(?:above|below|shows?|makes?|reveals?|looks?|illustrates?|confirms?|tells?)\b"
@@ -698,7 +721,7 @@ class _Home:
         """`sign` 0: with either sign."""
         lo, hi = _window(f)
         lists, (lo, hi) = (self.signed, (lo, hi) if sign > 0 else (-hi, -lo)) if sign else (self.sizes, (lo, hi))
-        for k in kinds or {"pct": ("pct", "stat", "frac"), "pts": ("pts",) if re.search(r"percentage|pp", f.raw) else ("pts", "stat"), "usd": ("num", "stat", "pts")}.get(f.unit, ("num", "bare", "pct", "frac", "stat", "pts")):
+        for k in kinds or {"pct": ("pct", "stat", "frac"), "pts": ("pts",) if re.search(r"percentage|pp", f.raw) else ("pts", "stat"), "usd": ("num", "stat", "pts", "bare") if "cent" in f.raw.lower() else ("num", "stat", "pts")}.get(f.unit, ("num", "bare", "pct", "frac", "stat", "pts")):
             by = 100.0 if f.unit == "pct" and k in ("frac", "any", "withheld") else 1.0
             if _near(lists[k], lo / by, hi / by) or (by != 1.0 and k != "frac" and _near(lists[k], lo, hi)):
                 return True
@@ -714,8 +737,9 @@ class _Home:
         room = 0.05 if f.unit == "pct" else 0.0  # a result's own sentence rounds its share
         return any(lo - room - 1e-9 <= v <= hi + room + 1e-9 for v in (*self.marks(side, f.unit, True), *(self.marks(side, "pts") if not f.unit and not f.whole else ())))
 
-    def fits(self, f: Figure, sides: frozenset, both: frozenset) -> str:
-        """Of a figure held here: whether it is held for what the words name ("yes"), only for the opposite ("other"), or cannot be told ("open")."""
+    def fits(self, f: Figure, sides: frozenset, both: frozenset, words: str = "") -> str:
+        """Of a figure held here: whether it is held for what the words name ("yes"), only for the opposite ("other"), or cannot be told ("open"):
+        a share or a count of one of two outcomes, said in words of which none is known to name an outcome ("51.8% closed on their lows")."""
         if not self.sides:
             return "yes"  # stored before the sides were kept
         named = {side: "yes" if self.is_for(side, f) else "other" if self.is_for(_OTHER[side], f) else "" for side in sides}
@@ -724,13 +748,17 @@ class _Home:
         outcomes = [v for side, v in named.items() if side in _OUTCOME]
         if outcomes and "yes" not in outcomes:  # an amount of dollars or points need not be held for a side; a share or a count of days must be
             return "other" if "other" in outcomes else "open" if f.unit == "pct" or f.whole else "yes"
+        if not outcomes and not any(v == "yes" for side, v in named.items() if side not in ("trades", "days")) and _NEUTRAL.sub("", words) and not any(abs(abs(v) - f.value) <= 0.05 for v in self.marks("set", f.unit)):
+            lo, hi = _window(f)
+            if any(lo - 0.05 <= v <= hi + 0.05 for side in _OUTCOME for v in self.marks(side, f.unit)):
+                return "open"
         return "open" if (not outcomes and both & _OUTCOME) or named.get("trades") == "other" or named.get("days") == "other" else "yes"
 
 
 def _way(s: _Said, whole: bool = True) -> int:
     """What the words make of an amount written without a sign where the results hold a loss: -1 it is one, +1 they say a gain, 0 they do not say.
     `whole`: also by what the sentence said before the figure's own part ("on calls it lost $4,409 and on puts $9,565")."""
-    before, after = _APART.sub(" ", s.titles or s.before), "" if s.titles else _APART.sub(" ", s.after)
+    before, after = (_NO_COSTS.sub(" ", _APART.sub(" ", x)) for x in ((s.titles, "") if s.titles else (s.before, s.after)))
     seen = [(len(before) - m.end(), way) for words, way in ((_MONEY_OUT, -1), (_MONEY_IN, 1)) for m in words.finditer(before)]
     seen += [(m.start(), way) for words, way in ((_MONEY_OUT, -1), (_MONEY_IN, 1)) for m in words.finditer(after)]
     if seen:
@@ -773,8 +801,9 @@ def _limit(f: Figure, s: _Said, sides: frozenset, both: frozenset, homes: list[_
     def right(v: float) -> bool:
         lo, hi = _window(f)
         return lo - 1e-9 <= v <= hi + 1e-9 if near else (v > x if f.bound == "more" else v < x) or abs(v - x) <= _exact(f)
-    outcomes, others = sides & _OUTCOME, sides - _OUTCOME - {"trades", "days"}
-    share = _is_share(f, s, sides)
+    came = _OUTCOME | {"target", "stop"} if f.unit == "pct" else _OUTCOME
+    outcomes, others = sides & came, sides - came - {"trades", "days"}
+    share = _is_share(f, s, sides) or f.spoken and bool(outcomes)
     kinds = {"pct": ("pct", "stat"), "pts": ("pts",), "usd": ("num",)}.get(f.unit, ("bare",) if f.whole else ("num", "bare", "stat"))
     if not any(h.sizes[k] for h in homes for k in (*kinds, "any", "frac")):
         return "none", None, set()
@@ -889,7 +918,7 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
         a, b = _ends(text, *f.at)
         after, sentence, s = text[f.at[1]:b], text[a:b], _said(text, f)
         sides, both = _sides(s, f)
-        counts, kinds = bool(_COUNTED.match(after)), None
+        counts, kinds = bool(_COUNTED.match(after)) and not f.sign, None
         if f.whole and counts and not _ON_AVERAGE.search(sentence):  # "3 of 4 years": a count is that count, and no 3.2%
             f, kinds = f._replace(tol=0.0 if f.tol == 0.5 else f.tol), ("bare", "num")
         elif not f.unit and not f.whole and _NOUN.match(after):
@@ -908,7 +937,7 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
                 unsure.append(_phrase(text, f))
             continue
         if f.bound == "most":
-            if sides & _OUTCOME:
+            if sides & (_OUTCOME | {"target", "stop"}):
                 limits.append((f._replace(bound="more"), s, sides, both, "most"))
             continue
         limit = f.bound in ("more", "less") or f.bound in ("almost", "past") and f.unit == "pct" and not f.sign
@@ -918,12 +947,21 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
         if across:  # "over 474 trades" is said of what came of them all
             limit, sides, both, phrase = False, frozenset(), frozenset(), f.raw
         way = f.sign
+        if way < 0 and f.unit in ("", "pts") and f.raw[0] in "-−–" and any(abs(v - f.value) <= 1e-9 for h in homes for v in h.marks("set", "pts")):
+            way = 1  # "+40 before -20": the stop that was asked for, 20 points away
         if not way and not any(h.has(look, 1, kinds) for h in places) and any(h.has(look, -1, kinds) for h in places):
             way = _way(s)  # written without a sign, and held as a loss only
             if not way and not limit:
                 unsure.append(phrase)
                 continue
-        fit = {h.rid: h.fits(look, sides, both) for h in places if h.has(look, way or 1, kinds)}
+        # the words that must name an outcome when the results hold it for one: not of a size ("102 of 210 days"), nor of an amount
+        words = f"{s.titles} {s.before} {_OF_CASES.sub('', s.after, count=1)}" if f.unit == "pct" or f.whole and not _PART_OF.search(s.before) else ""
+        words = f"{words} {s.earlier}" if words and not s.titles and not _NEUTRAL.sub("", words) else words
+        fit = {h.rid: h.fits(look, sides, both, words) for h in places if h.has(look, way or 1, kinds)}
+        if f.unit == "usd" and not way and _RISKED.search(re.split(r"\d\s?%?", s.before)[-1]) and not any(h.has(look, -1, kinds) for h in places):  # held as a gain, and said to be a loss
+            fit = {rid: "open" for rid in fit}
+        elif f.unit == "usd" and not way and fit and not any(h.has(look, -1, kinds) for h in places) and not _MONEY_IN.search(told := f"{s.titles} {s.before} {s.after}") and _OF_MONEY.sub("", told):
+            fit = {rid: "open" if v == "yes" and any(abs(c - f.value) <= f.tol for h in places if h.rid == rid for c in h.marks("cash", "usd")) else v for rid, v in fit.items()}  # "it squandered $959.24"
         happened = _is_share(f, s, sides) or f.whole and counts and not _PART_OF.search(s.before)  # how often it did, and not out of how many
         if limit and _is_share(f, s, sides):  # "more than 60% of the time", when 60% is what was asked, or what one part of it did
             fit = {}
