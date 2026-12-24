@@ -250,6 +250,16 @@ export interface ResultView {
   subtitle?: string;
   /** a backtest that made no trade although every check passed: there is no statistic to show, only what was skipped and why */
   empty?: boolean;
+  /** V14: the result's name, written from the plan that was run (the question is what was typed) */
+  title?: string;
+  /** V14: what happened, against what, and how far to trust it, each one sentence; null when the figures hold no such sentence */
+  conclusion?: Conclusion | null;
+  /** other results of the same batch, and the address that compares them */
+  batch?: { size: number; stored: number; compare: string | null } | null;
+}
+export interface Conclusion {
+  lead: string; second: string | null; why: string | null; asked: string | null; benchmark: string | null; gap_points: number | null;
+  paired?: { only_first: number; only_second: number; p_value: number } | null;
 }
 
 export interface AskedAgain { created: string; question: string; source: string; source_label: string; conversation: string | null }

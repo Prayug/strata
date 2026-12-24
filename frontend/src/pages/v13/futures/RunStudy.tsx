@@ -10,7 +10,8 @@ import { useNavigate } from "react-router-dom";
 import { queryClient } from "@/lib/api";
 import { Problem } from "@/pages/v12/ui";
 import { duration } from "@/pages/v12/format";
-import { checkPlan, getAt, PlanRefusal, runPlan, setAt, type CheckAnswer, type PathKey, type Plan } from "@/pages/v12/resultActions";
+import { getAt, setAt, type PathKey } from "@/app/plan/edit";
+import { checkPlan, PlanRefusal, runPlan, type CheckAnswer, type Plan } from "@/app/plan/send";
 import type { Overview } from "./api";
 
 interface ReadyField { path: PathKey; label: string; kind: "number" | "clock" | "choice"; choices?: string[] }

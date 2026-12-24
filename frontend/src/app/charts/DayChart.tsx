@@ -37,6 +37,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
   const [zoomed, setZoomed] = useState(false);
   const [read, setRead] = useState<number | null>(null);         // the place on the grid under the crosshair
   const [flags, setFlags] = useState<Placed[]>([]);
+  const [levels, setLevels] = useState<{ y: number; text: string; tone?: "gain" | "loss" }[]>([]);  // the names of the level lines
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<"Candlestick">[]>([]);
@@ -61,6 +62,15 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
     const w = el.clientWidth - c.priceScale("right").width();
     const at = ms.map((m) => ({ x: Number(c.timeScale().timeToCoordinate(etChartTime(d.times[placeOf(d.times, m.t)]) as Time) ?? -1), text: m.label })).filter((m) => m.x >= 0 && m.x <= w);
     setFlags(placeLabels(at, w));
+    let top = 0;
+    setLevels(now.current.drawn.flatMap((p, i) => {
+      const from = top, tall = c.panes()[i]?.getHeight() ?? p.height;
+      top += tall + 1;
+      return (p.lines ?? []).flatMap((l) => {
+        const y = series.current[i]?.priceToCoordinate(l.price);
+        return y === null || y === undefined || y < 12 || y > tall - 2 ? [] : [{ y: from + y, text: `${l.label} ${(p.fmt ?? dollars)(l.price)}`, tone: l.tone }];
+      });
+    }));
   }, []);
   const whole = useCallback(() => {
     const n = now.current.data.times.length;
@@ -172,6 +182,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
           <div ref={host} style={{ height }} />
           <div className="day-over" aria-hidden>
             {flags.map((f) => <i key={`${f.text}${f.x}`} style={{ left: f.x }}><span data-side={f.side} style={{ top: 2 + f.row * 15 }}>{f.text}</span></i>)}
+            {levels.map((l) => <em key={l.text} data-tone={l.tone} style={{ top: l.y - 17 }}>{l.text}</em>)}
             {drawn.length > 1 && drawn.map((p, i) => <b key={p.id} style={{ top: drawn.slice(0, i).reduce((s, q) => s + q.height, 0) + (i ? 6 : 18) }}>{p.name}</b>)}
           </div>
         </div>

@@ -14,28 +14,6 @@
 .home-sec span, .home-sec a { font-size: 12.5px; font-weight: 400; color: var(--mute); }
 .home-sec a { margin-left: auto; }
 
-.askbox { margin: 0; }
-.askbox-in { position: relative; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); transition: border-color 120ms; }
-.askbox-in:focus-within { border-color: var(--amber); }
-.askbox textarea { display: block; width: 100%; resize: none; border: 0; outline: 0; background: none; color: var(--paper); font: inherit; font-size: 15px; line-height: 1.45; padding: 11px 54px 11px 14px; }
-.askbox.big textarea { font-family: var(--serif); font-size: 19px; padding: 14px 58px 14px 16px; }
-.askbox textarea::placeholder { color: var(--faint); }
-.askbox-go { position: absolute; right: 10px; bottom: 10px; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--rule-2); border-radius: 4px; background: none; color: var(--paper-2); cursor: pointer; }
-.askbox-go:not(:disabled) { background: var(--amber); border-color: var(--amber); color: #17130a; }
-.askbox-go:disabled { opacity: 0.45; cursor: default; }
-.who { margin: 8px 2px 0; font-size: 12.5px; line-height: 1.5; color: var(--mute); }
-.who.warn { color: var(--paper-2); }
-.askbox-note { margin: 8px 2px 0; font-size: 13.5px; color: var(--amber-2); }
-.lnk { border: 0; background: none; padding: 0; font: inherit; color: var(--amber); cursor: pointer; }
-.lnk:hover { color: var(--amber-2); text-decoration: underline; text-underline-offset: 3px; }
-.lnk:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
-.lnk.quiet { color: var(--mute); }
-.lnk.quiet:hover { color: var(--paper); }
-.btn2 { display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 2px 13px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-2); color: var(--paper); font: inherit; font-size: 13px; text-decoration: none; white-space: nowrap; cursor: pointer; }
-.btn2:hover { border-color: var(--paper-2); }
-.btn2:disabled { opacity: 0.5; cursor: default; }
-.btn2.main { background: var(--amber); border-color: var(--amber); color: #17130a; }
-
 .ready { display: grid; grid-template-columns: 158px minmax(0, 1fr); column-gap: 18px; border-top: 1px solid var(--rule); }
 .ready h3 { margin: 0; padding: 11px 0; font-size: 13px; font-weight: 500; color: var(--mute); }
 .ready ul { list-style: none; margin: 0; padding: 0; }
@@ -52,26 +30,6 @@
 .ready-edit { grid-column: 1 / -1; margin: 12px 0 6px; padding: 14px 16px 12px; border-left: 2px solid var(--rule-2); background: var(--ink-1); }
 .ready-edit .mute { margin: 12px 0 0; font-size: 12.5px; color: var(--mute); }
 .ready-run { grid-column: 1 / -1; display: flex; align-items: center; gap: 9px; margin: 8px 0 2px; font-size: 13px; color: var(--paper-2); }
-.pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.25; } }
-@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
-
-.fields { display: flex; flex-wrap: wrap; gap: 14px 18px; }
-.field { display: flex; flex-direction: column; gap: 4px; min-width: 104px; }
-.field label { font-size: 12px; color: var(--mute); }
-.field small { font-size: 11.5px; color: var(--mute); max-width: 190px; line-height: 1.35; }
-.field select, .field .in { height: 32px; box-sizing: border-box; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13.5px; color-scheme: dark; }
-.field select { padding: 0 8px; }
-.field select:disabled { opacity: 1; color: var(--paper-2); }
-.field .in { display: inline-flex; align-items: center; padding: 0 9px; gap: 5px; }
-.field .in:focus-within, .field select:focus-visible { border-color: var(--amber); outline: none; }
-.field .in i { font-style: normal; font-size: 12.5px; color: var(--mute); }
-.field .in input { flex: 1; min-width: 0; width: 74px; border: 0; outline: 0; background: none; color: var(--paper); font: inherit; font-variant-numeric: tabular-nums; }
-.field[data-type="date"] .in input { width: 122px; }
-.field[data-type="int"] .in input { width: 46px; }
-.field[data-type="percent"] .in input, .field[data-type="dollars"] .in input { width: 52px; }
-.field-problem { margin: 10px 0 0; font-size: 13px; color: var(--amber-2); }
-
 .nodata { margin-top: 28px; padding: 18px 20px 14px; border: 1px solid var(--rule-2); border-radius: 5px; background: var(--ink-1); }
 .nodata h2 { margin: 0 0 6px; font-family: var(--serif); font-size: 19px; font-weight: 400; }
 .nodata p { margin: 0 0 12px; color: var(--paper-2); font-size: 14px; }

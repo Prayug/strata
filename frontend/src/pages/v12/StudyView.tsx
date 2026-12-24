@@ -55,7 +55,7 @@ const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 /** A year or weekday holding fewer sessions than this: its share says little, and the page says how many it holds. */
 const THIN = 20;
 /** Fewer sessions than this in the group compared with: no comparison is made at all. */
-const TOO_FEW = 30;
+export const TOO_FEW = 30;
 /** Fewer sessions than this in the group compared with: the group is called small and no conclusion is drawn. */
 const ENOUGH = 100;
 
@@ -99,7 +99,7 @@ export function valueIn(kind: string | null | undefined, x: number | null | unde
   return measureValue(kind, unit)(x);
 }
 
-const isFrequency = (f: any): f is FrequencyFigure => f && f.type === "frequency" && ok(f.percent);
+export const isFrequency = (f: any): f is FrequencyFigure => f && f.type === "frequency" && ok(f.percent);
 
 /** How a stored 95% range was worked out, in the server's own words (figure.interval_method), as a sentence; "" when the
     record names no method. Without it a reader could not tell a range that allows for overlapping outcomes from one that
@@ -387,12 +387,12 @@ function RateCompare({ rows }: { rows: RateRow[] }) {
     outcome cannot happen (a flat first candle), and the groups are the answer. */
 /** The one chance figure for three or more groups (the groups finding's numbers.spread, worked out by insight.study): its
     sentence, or the sentence saying why none is given. Null when the study has fewer than three groups. */
-function spreadSentence(ins: { findings?: { id: string; numbers?: Record<string, any> }[] } | null | undefined): string | null {
+export function spreadSentence(ins: { findings?: { id: string; numbers?: Record<string, any> }[] } | null | undefined): string | null {
   const sp = ins?.findings?.find((f) => f.id === "groups")?.numbers?.spread;
   return sp && typeof sp.sentence === "string" ? sp.sentence : null;
 }
 
-function GroupsSection({ groups, bands, spread, first, finding }: {
+export function GroupsSection({ groups, bands, spread, first, finding }: {
   groups: StudyGroup[]; bands: boolean; spread?: string | null; first?: MeasureView; finding?: string | null;
 }) {
   const freq = groups.filter((g) => g.type === "frequency" && ok(g.percent) && ok(g.n) && g.n > 0);
@@ -519,7 +519,7 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
     in words, the 95% range of a share), the measure over all sessions labelled so, and the server's own "Group by group"
     finding, which holds the chance figure between two groups or the reason none is given. For a server whose MeasureView
     does not carry the groups' own figures (then ByGroup has nothing to draw). */
-function GroupTableFromInsight({ groups, bands, first, finding }: {
+export function GroupTableFromInsight({ groups, bands, first, finding }: {
   groups: StudyGroup[]; bands: boolean; first?: MeasureView; finding?: string | null;
 }) {
   const word = bands ? "band" : "group";
@@ -618,7 +618,7 @@ function ByYear({ m, f, scope, served }: { m: MeasureView; f: FrequencyFigure; s
   );
 }
 
-function ByWeekday({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?: string }) {
+export function ByWeekday({ m, f, scope }: { m: MeasureView; f: FrequencyFigure; scope?: string }) {
   const ws = m.by_weekday ?? [];
   if (!ws.length) return null;
   // a weekday of three sessions drew a 100% bar as solid as one of 1,700 (users r1 #185): with thin days each bar says its count
@@ -686,7 +686,7 @@ export function measureSentence(m: MeasureView): string {
 /** "Values are in bp." for a measure whose values are not percents (C-1); "" otherwise. */
 const unitSentence = (m: MeasureView) => (unitLabelOf(m) ? ` Values are in ${unitLabelOf(m)}.` : "");
 
-function StatisticsMeasure({ m, answered }: { m: MeasureView; answered: string }) {
+export function StatisticsMeasure({ m, answered }: { m: MeasureView; answered: string }) {
   const h = m.values?.histogram;
   const hasHist = !!h && !!h.counts?.length;
   // the server's sentence for this measure, unless the answer above already says it (users r2 A3)
@@ -740,7 +740,7 @@ export function RowsTable({ f }: { f: Record<string, any> }) {
   );
 }
 
-function OtherMeasure({ m }: { m: MeasureView }) {
+export function OtherMeasure({ m }: { m: MeasureView }) {
   return (
     <Section q="What did the study find?" testid="first-measure">
       {isRows(m.figure) ? <RowsTable f={m.figure as Record<string, any>} /> : <FigureFields f={m.figure as Record<string, any>} />}
@@ -752,7 +752,7 @@ function OtherMeasure({ m }: { m: MeasureView }) {
 
 /** A further measure: its short name, its exact wording once, and what the answer above does not already say (the
     share itself is in the answer: here only its range and its years). */
-function MoreMeasure({ m, grouped = false }: { m: MeasureView; grouped?: boolean }) {
+export function MoreMeasure({ m, grouped = false }: { m: MeasureView; grouped?: boolean }) {
   const f = m.figure as any;
   const freq = m.type === "frequency" && isFrequency(f);
   const stats = m.type === "statistics" && ok(f?.mean);
@@ -806,14 +806,14 @@ const weekday = (d: string) => {
   return m ? WEEKDAY[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : "";
 };
 const OUTCOME_WORD: Record<string, string> = { hit: "yes", miss: "no", unknown: "not known" };
-const OUTCOME_SAID: Record<string, string> = {
+export const OUTCOME_SAID: Record<string, string> = {
   hit: "it happened on this session", miss: "it did not happen on this session", unknown: "whether it happened could not be told",
 };
 const hm = (mi: number) => `${String(Math.floor(mi / 60)).padStart(2, "0")}:${String(mi % 60).padStart(2, "0")}`;
 
 /** The times of day the plan names in New York time (minutes after midnight): "open + 5 minutes", "10:30". At most three.
     `prices`: the moments at which the plan reads a price ({"type": "price", "at": ...}), the close of the bar that ended then. */
-function planMoments(plan: unknown, prices?: Set<number>): number[] {
+export function planMoments(plan: unknown, prices?: Set<number>): number[] {
   const out = new Set<number>();
   const walk = (x: unknown) => {
     if (!x || typeof x !== "object") return;
@@ -856,7 +856,7 @@ export function laterSessions(measure: unknown): number {
 const NY_HM = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** A New York clock time on a date as unix seconds (daylight saving included). */
-function nyUnix(day: string, minutes: number): number | null {
+export function nyUnix(day: string, minutes: number): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
   if (!m) return null;
   const want = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -868,7 +868,7 @@ function nyUnix(day: string, minutes: number): number | null {
 }
 
 /** The plan's measure of index i (0: plan.measure, i: plan.more_measures[i - 1]), as written; null when not found. */
-function measurePlan(plan: unknown, i: number): unknown {
+export function measurePlan(plan: unknown, i: number): unknown {
   const p = (plan ?? {}) as Record<string, any>;
   if (i === 0) return p.measure ?? null;
   const more = Array.isArray(p.more_measures) ? p.more_measures : [];
@@ -1088,7 +1088,7 @@ function whyNotJudged(notes: string[]): string | null {
   return i >= 0 ? stop(cap(n.slice(i + 1).trim())) : null;
 }
 
-function LeftOut({ view, grouped = false }: { view: ResultView; grouped?: boolean }) {
+export function LeftOut({ view, grouped = false }: { view: ResultView; grouped?: boolean }) {
   const s = view.study!;
   const notes = view.notes ?? [];
   const why = whyNotJudged(notes);

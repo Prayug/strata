@@ -56,10 +56,36 @@ def columns(plan: Any) -> list[dict]:
     return [{"label": (lambda s: s[:1].upper() + s[1:])(f"{_words(a)} to {_words(b)}"), "from": seen[a], "to": seen[b]} for a, b in pairs]
 
 
+def groups(rec: dict) -> list[dict]:
+    """The days of each group of a study with what its own measure said on each, from the record's stored lists:
+    [{"label", "hit": [dates], "miss": [...], "unknown": [...], "years": [{"year", "k", "n"}]}], or with "values" {date: value}
+    instead for a measure that is an amount. The groups of one study may count different things (a rule, and always guessing up)."""
+    out = []
+    for g in ((rec.get("_raw") or {}).get("first") or {}).get("groups") or []:
+        m = g.get("measure") if isinstance(g, dict) else None
+        if not isinstance(m, dict):
+            continue
+        if isinstance(m.get("values"), list):
+            out.append({"label": str(g.get("label")), "values": {str(x[0]): x[1] for x in m["values"] if isinstance(x, (list, tuple)) and len(x) >= 2}})
+            continue
+        hit, miss = ([str(d) for d in m.get(k) or []] for k in ("hits", "misses"))
+        if not hit and not miss:
+            continue
+        years: dict[str, list[int]] = {}
+        for days, right in ((hit, 1), (miss, 0)):
+            for d in days:
+                y = years.setdefault(d[:4], [0, 0])
+                y[0] += right
+                y[1] += 1
+        out.append({"label": str(g.get("label")), "hit": hit, "miss": miss, "unknown": [str(d) for d in m.get("unknown") or []],
+                    "years": [{"year": int(y), "k": k, "n": n} for y, (k, n) in sorted(years.items())]})
+    return out
+
+
 def moves(rec: dict, kit: Any) -> dict:
-    """{"columns": [labels], "rows": {date: [percent, ...]}} for a confirmed study, or {"columns": [], "why": a sentence}."""
+    """{"columns": [labels], "rows": {date: [percent, ...]}, "why": a sentence or None, "groups": groups(rec)} of a confirmed study."""
     from strata.plan import schema as S
-    none = {"columns": [], "rows": {}}
+    none = {"columns": [], "rows": {}, "groups": groups(rec) if rec.get("kind") == "study" else []}
     cols = columns(rec.get("plan"))
     if rec.get("kind") != "study" or not cols:
         return {**none, "why": None}
@@ -72,4 +98,4 @@ def moves(rec: dict, kit: Any) -> dict:
     if not got.get("agree"):
         return {**none, "why": "The two calculations of each day's move do not agree, so none is shown."}
     rows = {r["date"]: [None if v is None else round(float(v), 4) for v in r["values"]] for r in (got.get("measure") or {}).get("rows") or []}
-    return {"columns": [c["label"] for c in cols], "rows": rows}
+    return {**none, "columns": [c["label"] for c in cols], "rows": rows, "why": None}

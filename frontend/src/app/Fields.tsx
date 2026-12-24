@@ -1,6 +1,6 @@
 /* The editable fields of a plan, drawn one way everywhere: a label, an input of the right kind, its unit, and for a time of
    day the same moment on the Pacific clock. */
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 export interface Field {
   key: string; label: string; type: "choice" | "time" | "date" | "percent" | "dollars" | "points" | "int" | "number"; default: any;
@@ -14,30 +14,40 @@ export function pacific(hhmm: string): string | null {
   return `${(+m[1] + 21) % 24}:${m[2]} Pacific`;
 }
 
-export function Fields({ fields, values, onChange, disabled }: { fields: Field[]; values: Record<string, any>; onChange: (key: string, value: any) => void; disabled?: boolean }) {
-  return <div className="fields">{fields.map((f) => <One key={f.key} f={f} value={values[f.key] ?? f.default ?? ""} onChange={(v) => onChange(f.key, v)} disabled={disabled} />)}</div>;
-}
-
-function One({ f, value, onChange, disabled }: { f: Field; value: any; onChange: (v: any) => void; disabled?: boolean }) {
+/** One labelled input. `note` is the small line under it; `changed` and `problem` mark it. */
+export function FieldBox({ label, type, value, onChange, choices, before, after, note, disabled, changed, problem, testid, dataPath, placeholder }: {
+  label: string; type: Field["type"]; value: string; onChange: (v: string) => void; choices?: [string | number, string][]; before?: string; after?: string; note?: ReactNode;
+  disabled?: boolean; changed?: boolean; problem?: boolean; testid?: string; dataPath?: string; placeholder?: string;
+}) {
   const id = useId();
-  const note = f.type === "time" ? pacific(String(value)) : f.hint;
-  const unit = f.unit ?? (f.type === "percent" ? "%" : f.type === "points" ? "points" : "");
   return (
-    <div className="field" data-type={f.type}>
-      <label htmlFor={id}>{f.label}</label>
-      {f.type === "choice" ? (
-        <select id={id} value={String(value)} onChange={(e) => onChange(e.target.value)} disabled={disabled || (f.choices ?? []).length < 2} data-testid={`field-${f.key}`}>
-          {(f.choices ?? []).map(([v, words]) => <option key={String(v)} value={String(v)}>{words}</option>)}
+    <div className="fld" data-type={type} data-changed={changed || undefined} data-problem={problem || undefined} data-path={dataPath}>
+      <label htmlFor={id}>{label}</label>
+      {type === "choice" ? (
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled || (choices ?? []).length < 2} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid}>
+          {(choices ?? []).map(([v, words]) => <option key={String(v)} value={String(v)}>{words}</option>)}
         </select>
       ) : (
         <span className="in">
-          {f.type === "dollars" && <i>$</i>}
-          <input id={id} type={f.type === "date" ? "date" : "text"} inputMode={f.type === "int" ? "numeric" : f.type === "time" || f.type === "date" ? undefined : "decimal"} value={String(value)}
-            onChange={(e) => onChange(e.target.value)} disabled={disabled} spellCheck={false} autoComplete="off" aria-describedby={note ? `${id}-n` : undefined} data-testid={`field-${f.key}`} />
-          {unit && <i>{unit}</i>}
+          {before && <i>{before}</i>}
+          <input id={id} type={type === "date" ? "date" : "text"} inputMode={type === "int" ? "numeric" : type === "time" || type === "date" ? undefined : "decimal"} value={value} placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value)} disabled={disabled} spellCheck={false} autoComplete="off" aria-invalid={problem || undefined} aria-describedby={note ? `${id}-n` : undefined} data-testid={testid} />
+          {after && <i>{after}</i>}
         </span>
       )}
       {note && <small id={`${id}-n`}>{note}</small>}
+    </div>
+  );
+}
+
+export function Fields({ fields, values, onChange, disabled }: { fields: Field[]; values: Record<string, any>; onChange: (key: string, value: any) => void; disabled?: boolean }) {
+  return (
+    <div className="flds">
+      {fields.map((f) => {
+        const value = String(values[f.key] ?? f.default ?? "");
+        return <FieldBox key={f.key} label={f.label} type={f.type} value={value} onChange={(v) => onChange(f.key, v)} choices={f.choices} disabled={disabled} testid={`field-${f.key}`}
+          before={f.type === "dollars" ? "$" : undefined} after={f.unit ?? (f.type === "percent" ? "%" : f.type === "points" ? "points" : undefined)} note={f.type === "time" ? pacific(value) : f.hint} />;
+      })}
     </div>
   );
 }

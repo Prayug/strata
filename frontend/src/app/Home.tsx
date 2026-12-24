@@ -157,7 +157,7 @@ function Ready({ s, run }: { s: Starter; run: ReturnType<typeof useRun> }) {
       {open && (
         <div className="ready-edit" data-testid="ready-edit">
           <Fields fields={s.fields} values={values} onChange={change} disabled={mine} />
-          {problem && <p className="field-problem" role="alert" data-testid="ready-problem">{problem}</p>}
+          {problem && <p className="fld-problem" role="alert" data-testid="ready-problem">{problem}</p>}
           <p className="mute">Times are New York time.{s.from && s.to && ` Stored history: ${date(s.from)} to ${date(s.to)}.`}</p>
         </div>
       )}

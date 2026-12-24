@@ -52,7 +52,7 @@ export function Sidebar({ onSearch, onExpand, narrow }: { onSearch: () => void; 
   const { pathname } = useLocation();
   const entries = useEntries({ limit: 12 });
   useLibraryLive();
-  const recent = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.href).slice(0, 8), [entries.data]);
+  const recent = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.href).slice(0, 6), [entries.data]);
   const tool = TOOLS.flatMap((g) => g.items).find((p) => isAt(p, pathname));
   // the window's own title says where you are (the Mac's Window menu and Mission Control show it)
   const here = [...PLACES, ...SUPPORT].find((p) => isAt(p, pathname)) ?? tool;

@@ -146,7 +146,7 @@ export function tradedWords(r: Row): string {
 type Leg = TradeView["legs"][number];
 
 /** How many contracts of a leg the trade held (the row's count for a single leg, else the leg's own count). */
-function countOf(v: TradeView, leg: Leg): number {
+export function countOf(v: TradeView, leg: Leg): number {
   const units = ok((v.row as Row).units) ? (v.row as Row).units! : ok(leg.units) ? leg.units : 1;
   if (v.legs.length === 1 && ok(v.row.contracts)) return v.row.contracts;
   const c = Math.abs(Number(leg.contracts)) * units;
@@ -164,7 +164,7 @@ function legThing(v: TradeView, leg: Leg, symbol: string): string {
 }
 
 const SETTLED = ["expired_worthless", "cash_settled", "exercised", "assigned"];
-const settledLeg = (l: Leg) => !!l.exit_basis || SETTLED.includes(String(l.exit_reason ?? ""));
+export const settledLeg = (l: Leg) => !!l.exit_basis || SETTLED.includes(String(l.exit_reason ?? ""));
 
 /** "Bought 1 SPY 486 call expiring the same day at $1.16, sold at $2.68" (or settled at expiration, or bought back). */
 function legPhrase(v: TradeView, leg: Leg, symbol: string): string {
@@ -177,7 +177,8 @@ function legPhrase(v: TradeView, leg: Leg, symbol: string): string {
   return `${buy ? "Bought" : "Sold"} ${legThing(v, leg, symbol)} at ${optPrice(leg.entry_price)}, ${out}`;
 }
 
-function summary(v: TradeView): string {
+/** "Bought 1 SPY 463 put expiring the same day at $2.37, sold at $0.0097: lost $237.33 after $8.33 of costs." */
+export function tradeSentence(v: TradeView): string {
   const symbol = v.underlying?.symbol || "";
   const legs = v.legs.length
     ? v.legs.map((l, i) => (i === 0 ? legPhrase(v, l, symbol) : legPhrase(v, l, symbol).replace(/^./, (c) => c.toLowerCase())))
@@ -235,7 +236,7 @@ export function closedSentence(v: TradeView): string {
 }
 
 /** Which rule closed it: the view's own `rule` when given, else the first sentence of the view's exit explanation. */
-function ruleSentence(v: TradeView): string | null {
+export function ruleSentence(v: TradeView): string | null {
   const own = (v.exit as Exit | undefined)?.rule;
   if (own) return stop(cap(own));
   const first = (v.why?.exited ?? [])[0] ?? "";
@@ -305,7 +306,7 @@ function TradeBody({ v }: { v: TradeView }) {
   const settles = (v.legs ?? []).some(settledLeg);
   return (
     <div className="v12-trade">
-      <p className="v12-trade-lead" data-testid="trade-summary">{summary(v)}</p>
+      <p className="v12-trade-lead" data-testid="trade-summary">{tradeSentence(v)}</p>
 
       <section>
         <h3>Why it was opened</h3>

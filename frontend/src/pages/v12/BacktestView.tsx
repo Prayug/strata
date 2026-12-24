@@ -132,7 +132,7 @@ function BacktestBody({ view }: { view: ResultView }) {
 }
 
 /** True when the record says how old each exit price was (engine 7.1.0 or later records the age of every leg's price). */
-function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
+export function agesRecorded(view: ResultView, rows: Row[] | undefined): boolean {
   const m = /^(\d+)\.(\d+)/.exec(view.engine_version ?? "");
   if (m && (Number(m[1]) > 7 || (Number(m[1]) === 7 && Number(m[2]) >= 1))) return true;
   return (rows ?? []).some((r) => ok(r.exit_price_age_seconds));
@@ -170,7 +170,7 @@ function moneyForms(x: number): string[] {
     what plan/backtest._drawdown walks, so the fall during a day is not in it. The peak, trough and recovery dates are the
     server's (`drawdown_dates`, worked out from the stored daily account when the record is read); the page finds none itself.
     A peak date of null is the starting balance, before the first day. */
-function drawdownBasis(dd: BV["drawdown_dates"]): string {
+export function drawdownBasis(dd: BV["drawdown_dates"]): string {
   const basis = "Measured on the account at each day's close, a position still open at its mid price: falls during a day are not in it.";
   if (!dd || typeof dd.trough_date !== "string") return basis;
   const from = typeof dd.peak_date === "string" ? `From the peak on ${fmtDate(dd.peak_date)}` : "From the starting balance";
@@ -207,7 +207,7 @@ function TopFigures({ view, bt }: { view: ResultView; bt: BV }) {
 /* ------------------------------------------------------------------------------------------------ 2. where the money went */
 const moneyShown = (bt: BV) => !!bt.costs && [bt.costs.before_costs, bt.costs.slippage, bt.costs.commissions, bt.costs.net].every(ok);
 
-function MoneySection({ bt }: { bt: BV }) {
+export function MoneySection({ bt }: { bt: BV }) {
   const c = bt.costs;
   if (!c || !moneyShown(bt)) return null;
   const costs = c.slippage + c.commissions;
@@ -298,7 +298,7 @@ function CostBasis({ bt }: { bt: BV }) {
 const optCents = (x: number) => `$${x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: x < 0.1 ? 4 : 3 })}`;
 
 /* ------------------------------------------------------------------------------------------------ 3. the account over time */
-function dayNote(list: TradeRow[] | undefined): ReactNode | null {
+export function dayNote(list: TradeRow[] | undefined): ReactNode | null {
   if (!list || !list.length) return null;
   if (list.length === 1) return `Closed trade ${list[0].n} (${list[0].what}): ${moneySigned(list[0].pnl, true)}`;
   const sum = list.reduce((a, r) => a + (ok(r.pnl) ? r.pnl : 0), 0);
@@ -344,8 +344,8 @@ function AccountSection({ id, bt, byDate }: { id: string; bt: BV; byDate: Map<st
 
 /** The account value as a line with a 10% wash to the starting value, and the starting value as a faint line. It shares
     its time range and crosshair with the Drawdown pane under it through `link`. */
-function EquityChart({ points, start, link, note }: {
-  points: [string, number][]; start: number; link: TimeLink; note: (day: string) => ReactNode | null;
+export function EquityChart({ points, start, link, note, height: fixed, onPick }: {
+  points: [string, number][]; start: number; link: TimeLink; note: (day: string) => ReactNode | null; height?: number; onPick?: (day: string) => void;
 }) {
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const el = useRef<HTMLDivElement>(null);
@@ -353,7 +353,9 @@ function EquityChart({ points, start, link, note }: {
   const noteRef = useRef(note);
   noteRef.current = note;
   const [tip, setTip] = useState<TipState | null>(null);
-  const height = width < 600 ? 220 : 280;
+  const height = fixed ?? (width < 600 ? 220 : 280);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
   useEffect(() => {
     if (!el.current) return;
     // the axis's ticks must be told apart: a $9 move on a $100,000 account read "$100K, $100K, $100K" (round r1)
@@ -397,6 +399,7 @@ function EquityChart({ points, start, link, note }: {
         rows: [{ color: T.neutral, name: "Account", value: moneyTrade(d.value) }], note: n,
       });
     });
+    c.subscribeClick((m: MouseEventParams) => { if (m.time) pickRef.current?.(keyOf(m.time)); });
     const unlink = joinLink(link, host, { chart: c, first: () => seriesRef.current });
     return () => {
       unlink();
@@ -414,7 +417,7 @@ function EquityChart({ points, start, link, note }: {
 }
 
 /* ------------------------------------------------------------------------------------------------ 4. a single trade */
-function TradeSizeSection({ bt }: { bt: BV }) {
+export function TradeSizeSection({ bt }: { bt: BV }) {
   const f = bt.figures ?? {};
   const parts: string[] = [];
   if (ok(f.median_pnl)) parts.push(`The middle trade (the median) ${made(f.median_pnl)}.`);
@@ -432,7 +435,7 @@ function TradeSizeSection({ bt }: { bt: BV }) {
 }
 
 /* ------------------------------------------------------------------------------------------------ 5. months and years */
-function CalendarSection({ bt }: { bt: BV }) {
+export function CalendarSection({ bt }: { bt: BV }) {
   const years = bt.yearly ?? [];
   const months = bt.monthly ?? [];
   if (!months.length && !years.length) return null;
@@ -464,12 +467,12 @@ function CalendarSection({ bt }: { bt: BV }) {
 const showsExits = (bt: BV) => (bt.exit_kinds ?? []).some((k) => k.kind !== "on_time" && k.count > 0);
 /** The server's count of trades per rule that closed them (profit target, stop, planned exit time ...), in its own order;
     empty from a server that does not send it. The page never counts the rows itself: the table may be filtered or partial. */
-const exitReasons = (bt: BV): ExitReasonCount[] =>
+export const exitReasons = (bt: BV): ExitReasonCount[] =>
   ((bt as BacktestViewWithReasons).exit_reasons ?? []).filter((r) => !!r && !!r.reason && ok(r.count) && r.count > 0);
 /** A rule's words: the server's label, else the page's words for the engine's reason. */
-const reasonWords = (r: ExitReasonCount) => r.label || REASON_WORDS[r.reason] || r.reason.replace(/_/g, " ");
+export const reasonWords = (r: ExitReasonCount) => r.label || REASON_WORDS[r.reason] || r.reason.replace(/_/g, " ");
 
-function CarefulSection({ bt }: { bt: BV }) {
+export function CarefulSection({ bt }: { bt: BV }) {
   const all = bt.insight?.findings ?? [];
   if (!all.length) return null;
   // the costs finding says what "Where did the money go?" already says, and the exits finding what "How were the trades
@@ -517,21 +520,21 @@ function onTimeWords(recordedAges: boolean, every = false): string {
     "v12-exit-kinds"): the server's reason says so, or the engine that made it is older than 7.1.0. Its rows then carry the kind
     "on time" only because nothing else was recorded, so the page does not say "on time" of them. */
 const EXITS_NOT_RECORDED = "Its trades do not record how each one was closed";
-function exitsRecorded(view: ResultView, rows: Row[] | undefined): boolean {
+export function exitsRecorded(view: ResultView, rows: Row[] | undefined): boolean {
   if (staleOf(view.stale)?.reasons.some((r) => r.startsWith(EXITS_NOT_RECORDED))) return false;
   return agesRecorded(view, rows);
 }
-const EXIT_NOT_RECORDED_NOTE = "Each trade's planned closing time is shown; how each exit was carried out (on time, from an earlier " +
+export const EXIT_NOT_RECORDED_NOTE = "Each trade's planned closing time is shown; how each exit was carried out (on time, from an earlier " +
   "trade, at settlement) was not recorded by the engine that made this result.";
 /** A row of such a record: the rule that closed it (its planned closing time) and that how it was carried out is not known. */
-function rowExitNotRecorded(r: Row): string {
+export function rowExitNotRecorded(r: Row): string {
   // the server's own words name the rule ("Planned closing time, on time"): its rule is kept, its "on time" is not
   const own = /^(.+?),\s*on time\.?$/i.exec(((r as Row & { exit_words?: string }).exit_words ?? "").trim())?.[1];
   const rule = own || (r.exit_reason ? REASON_WORDS[r.exit_reason] || r.exit_reason.replace(/_/g, " ") : "planned closing time");
   return `${rule.charAt(0).toUpperCase()}${rule.slice(1)}; how it was carried out was not recorded`;
 }
 
-function ExitsSection({ view, bt, onShow, onShowReason }: {
+export function ExitsSection({ view, bt, onShow, onShowReason }: {
   view: ResultView; bt: BV; onShow: (kind: string) => void; onShowReason: (reason: string) => void;
 }) {
   const unresolved = unresolvedCount(bt);
@@ -621,7 +624,7 @@ function earlyCloseWords(bt: BV): string | null {
   return `${s}${bits.length ? `: ${and(bits)}` : none}.`;
 }
 
-function SkippedSection({ bt }: { bt: BV }) {
+export function SkippedSection({ bt }: { bt: BV }) {
   const e = bt.entries ?? {};
   const skipped: { reason: string; count: number; examples?: string[] }[] = Array.isArray(e.skipped) ? e.skipped : [];
   const met = ok(e.moments) ? e.moments : ok(e.sessions_meeting_conditions) ? e.sessions_meeting_conditions : null;
@@ -719,9 +722,11 @@ function TradeTotal({ bt, cols, narrow, position, filtered }: {
   );
 }
 
-function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilter, setReasonFilter }: {
+export function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilter, setReasonFilter, onOpen }: {
   view: ResultView; bt: BV; query: ReturnType<typeof useTrades>; exitFilter: string | null; setExitFilter: (k: string | null) => void;
   reasonFilter: string | null; setReasonFilter: (r: string | null) => void;
+  /** where a clicked trade is shown; left out: in the sheet at the side */
+  onOpen?: (n: number) => void;
 }) {
   const reasons = exitReasons(bt);
   const all = (query.data?.rows ?? []) as Row[];
@@ -729,7 +734,8 @@ function TradesSection({ view, bt, query, exitFilter, setExitFilter, reasonFilte
   const [position, setPosition] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "date", desc: false });
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setSheet] = useState<number | null>(null);
+  const setOpen = (n: number | null) => (n !== null && onOpen ? onOpen(n) : setSheet(n));
 
   const positions = useMemo(() => {
     const fromView = (bt.positions ?? []).map((p) => p.label).filter(Boolean);

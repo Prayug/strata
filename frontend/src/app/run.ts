@@ -5,16 +5,16 @@ import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { queryClient } from "@/lib/api";
-import { post, runPlan } from "@/pages/v12/resultActions";
+import { post, runPlan } from "./plan/send";
 import { WORK_KEY } from "./work";
 
-export interface RunAsk { plans: any[]; labels?: string[] | null; question: string; from?: string }
+export interface RunAsk { plans: any[]; labels?: string[] | null; question: string; from?: string; changes?: string[] }
 export interface RunDone { href: string; ids: string[]; problems: string[]; reused: boolean }
 
 /** Runs one plan, or several at once (then the answer is their comparison). Throws with the server's own words. */
-export async function runPlans({ plans, labels, question, from }: RunAsk): Promise<RunDone> {
+export async function runPlans({ plans, labels, question, from, changes }: RunAsk): Promise<RunDone> {
   if (plans.length === 1) {
-    const r = await runPlan(plans[0], question, from);
+    const r = await runPlan(plans[0], question, from, changes);
     return { href: `/r/${r.result_id}`, ids: [r.result_id], problems: [], reused: !!r.reused };
   }
   const r = await post("/api/plan/batch", { plans, labels: labels ?? undefined, question });
@@ -33,8 +33,8 @@ export function useRun() {
   const busy = useRef(false);
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const start = useCallback(async (key: string, ask: () => Promise<RunAsk> | RunAsk) => {
-    if (busy.current) return;
+  const start = useCallback(async (key: string, ask: () => Promise<RunAsk> | RunAsk): Promise<RunDone | null> => {
+    if (busy.current) return null;
     busy.current = true;
     const from = here();
     setRunning(key); setError(null);
@@ -45,10 +45,12 @@ export function useRun() {
       if (here() === from) nav(done.href, { state: { reused: done.reused, id: done.ids[0] } });
       else toast.success("The answer you asked for is ready.", { action: { label: "Open", onClick: () => nav(done.href) }, duration: 12_000 });
       for (const p of done.problems) toast.error(p, { duration: 12_000 });
+      return done;
     } catch (e) {
       const words = (e as Error)?.message || String(e);
       setError(words);
       if (here() !== from) toast.error(`The run you started did not finish. ${words}`, { duration: 12_000 });
+      return null;
     } finally {
       busy.current = false;
       setRunning(null);

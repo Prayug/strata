@@ -39,22 +39,28 @@ export function usePlace(scroller: () => HTMLElement | null) {
     const go = () => {
       if (!live) return;
       el.scrollTop = want;
-      if (want && Math.abs(el.scrollTop - want) > 2 && ++tries < 40) timer = setTimeout(go, 100);
+      if (want && Math.abs(el.scrollTop - want) > 2 && ++tries < 60) timer = setTimeout(go, 100);
+      else live = false;
     };
-    if (how === "POP") go();
-    let saved: ReturnType<typeof setTimeout> | undefined;
-    const save = () => {
-      clearTimeout(saved);
-      saved = setTimeout(() => {
-        const all = read<Record<string, number>>(localStorage, SCROLL) ?? {};
-        delete all[loc.pathname];
-        const next = { ...all, [loc.pathname]: Math.round(el.scrollTop) };
-        write(localStorage, SCROLL, Object.fromEntries(Object.entries(next).slice(-KEEP_PLACES)));
-      }, 150);
+    go();
+    // the line is read when it moves, never later: by then the next page may already be drawn in the same box
+    let line: number | null = null, saved: ReturnType<typeof setTimeout> | undefined;
+    const keep = () => {
+      if (line === null) return;
+      const all = read<Record<string, number>>(localStorage, SCROLL) ?? {};
+      delete all[loc.pathname];
+      write(localStorage, SCROLL, Object.fromEntries(Object.entries({ ...all, [loc.pathname]: line }).slice(-KEEP_PLACES)));
+      line = null;
     };
-    el.addEventListener("scroll", save, { passive: true });
+    const moved = () => { if (live) return; line = Math.round(el.scrollTop); clearTimeout(saved); saved = setTimeout(keep, 150); };
+    el.addEventListener("scroll", moved, { passive: true });
+    window.addEventListener("pagehide", keep);
     for (const e of ["wheel", "keydown", "pointerdown"]) el.addEventListener(e, stop, { passive: true, once: true });
-    return () => { live = false; clearTimeout(timer); el.removeEventListener("scroll", save); for (const e of ["wheel", "keydown", "pointerdown"]) el.removeEventListener(e, stop); };
+    return () => {
+      live = false; clearTimeout(timer); clearTimeout(saved); keep();
+      el.removeEventListener("scroll", moved); window.removeEventListener("pagehide", keep);
+      for (const e of ["wheel", "keydown", "pointerdown"]) el.removeEventListener(e, stop);
+    };
     // a place is its path: changing a filter on it must not move the page
   }, [loc.pathname]);
 }

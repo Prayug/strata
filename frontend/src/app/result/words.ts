@@ -1,0 +1,59 @@
+/* The small lines of a result, written from the plan and the stored figures: over which dates, on what size, at what costs, and
+   what differs from the result it was changed from. Nothing here works out a result. */
+import type { ResultView } from "@/pages/v12/api";
+import { dateRange, int, moneySigned, pct, plural } from "@/pages/v12/format";
+import { changesBetween } from "../plan/edit";
+import type { Plan } from "../plan/send";
+
+const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const some = (xs: (string | null | undefined | false)[]) => xs.filter((x): x is string => !!x);
+
+export function costWords(plan: Plan | null | undefined): string | null {
+  const c = plan?.costs;
+  if (!c || typeof c !== "object") return null;
+  const com = c.commission_per_contract, pc = c.slippage_percent, d = c.slippage_dollars;
+  const out: string[] = [];
+  if (ok(com)) out.push(com === 0 ? "no commission" : `$${com.toFixed(2)} a contract each way`);
+  if (ok(pc) && pc > 0) out.push(`${pc}% worse fills`);
+  if (ok(d) && d > 0) out.push(`fills $${d} worse`);
+  if (!(ok(pc) && pc > 0) && !(ok(d) && d > 0) && (ok(pc) || ok(d))) out.push("no slippage");
+  return out.length ? out.join(", ") : null;
+}
+
+/** "1 contract a trade" where the plan is that simple; otherwise the server's own words for the size. */
+export function sizeWords(v: ResultView): string | null {
+  const p = v.plan ?? {}, s = p.size;
+  const books: any[] = p.positions?.length ? p.positions : [{ legs: p.legs ?? [], shares: p.shares ?? 0 }];
+  if (s?.type === "contracts" && ok(s.value)) {
+    if (books.every((b) => (b.legs ?? []).length === 1 && !b.shares && (b.legs[0].quantity ?? 1) === 1)) return `${plural(s.value, "contract")} a trade`;
+    if (books.every((b) => !(b.legs ?? []).length && ok(b.shares) && b.shares === books[0].shares)) return `${plural(Math.abs(books[0].shares) * s.value, "share")} a trade`;
+  }
+  return v.parts?.find((x) => x.role === "size")?.text ?? null;
+}
+
+/** "2 Jan 2025 to 4 Dec 2026, 483 days · 1 contract a trade · $0.70 a contract each way, 3% worse fills" */
+export function basis(v: ResultView): string[] {
+  if (v.kind === "backtest") {
+    const t = v.backtest?.period?.tested;
+    return some([t && `${dateRange(t.start, t.end)}, ${plural(t.sessions, "trading day")}`, sizeWords(v), costWords(v.plan)]);
+  }
+  const s = v.study?.sessions;
+  return some([s && `${dateRange(s.first, s.last)}, ${plural(s.in_period, "trading day")}`]);
+}
+
+/** The figures two results are told apart by: the money and the number of trades, or the share. */
+export function mainFigure(v: ResultView): string | null {
+  if (v.status !== "confirmed") return null;
+  if (v.kind === "backtest") {
+    const f = v.backtest?.figures ?? {}, net = v.backtest?.costs?.net ?? f.net_pnl;
+    return ok(net) && ok(f.trades) ? `${moneySigned(net)} on ${plural(f.trades, "trade")}` : null;
+  }
+  const g = v.study?.insight?.groups ?? [];
+  const share = (x: any) => (ok(x?.percent) && ok(x?.k) && ok(x?.n) ? `${pct(x.percent)} (${int(x.k)} of ${int(x.n)})` : null);
+  if (g.length) return some(g.slice(0, 2).map((x: any) => { const s = share(x); return s && `${x.label} ${s}`; })).join(", ") || null;
+  const m = v.study?.measures?.[0]?.figure as any;
+  return share(m) ?? v.answer?.figure?.value ?? null;
+}
+
+/** What was changed on the way from one result to the other, from the two stored plans themselves. Empty: the plans are the same. */
+export const changesFrom = (old: ResultView, now: ResultView): string[] => (old.plan && now.plan ? changesBetween(old.plan as Plan, now.plan as Plan) : []);
