@@ -9,7 +9,8 @@ It is not a fresh start. Whoever asks has read what the closed record found, so 
   - the number of rules tried (distinct configurations: one tried in both records is one), which the deflated Sharpe ratio is worked out with;
   - the candidates: for the Benjamini-Hochberg step, for "at most three per idea" and for "one configuration is one candidate";
   - the final test years: a candidate whose configuration, parameter family or trades had its holdout evaluated in the closed record finds it spent here;
-    so does one that takes nearly the same trades (`NEARLY` of either's): one filter added to a rule whose final years were seen is not a new rule.
+    so does one that takes nearly the same trades (`NEARLY` of either's): one more filter, and an exit five minutes later, do not make a rule whose final
+    years were seen a new one.
 
 `Beside` is that registry and `OwnLab` the lab that works on it; the functions below say which record holds what. This file lives outside `strata/lab` because
 every evaluation is stamped with a hash of that folder's files.
@@ -29,6 +30,7 @@ from strata.lab.stats import per_day_sharpe
 
 NAME = "your own record"
 NEARLY = 0.8      # of the trades of one of two rules: from here on the final years of one say what those of the other would
+ALIKE = 0.95      # correlation of what two rules made on the days both traded: from here on they hold the same position but for a few minutes
 
 
 class Beside(Registry):
@@ -45,6 +47,7 @@ class Beside(Registry):
         self._memo = _Kept(self)
         self.dates: Callable[[str, str], list[str] | None] = lambda fingerprint, split: None  # the sessions a vector's values belong to (OwnLab.calendar)
         self._common: dict[tuple[str, str], tuple[int, int, int] | None] = {}
+        self._near: tuple[int, dict[str, dict], dict[str, dict], list[dict], dict[str, dict]] | None = None
 
     def _read(self, name: str) -> list[dict]:
         if name not in self._closed_lines:  # it does not change: read once
@@ -63,7 +66,8 @@ class Beside(Registry):
     # ------------------------------------------------------------------ nearly the same trades
     def _shared(self, a: dict, b: dict) -> tuple[int, int, int] | None:
         """(trades both took, those of `a`, those of `b`) of two development evaluations: one trade a session at most, the same one when it came to
-        the same. None when one of them holds no trades to compare, or not the days they belong to."""
+        the same, or when on all the days both traded they went up and down together (`ALIKE`). None when one of them holds no trades to compare, or
+        not the days they belong to."""
         key = (a["id"], b["id"])
         if key not in self._common:
             try:
@@ -78,7 +82,11 @@ class Beside(Registry):
                         row[[all_[q] for q in d]] = v
                     x, y = laid
                 fx, fy = np.isfinite(x), np.isfinite(y)
-                self._common[key] = (int((fx & fy & (np.abs(np.nan_to_num(x) - np.nan_to_num(y)) <= 1e-4)).sum()), int(fx.sum()), int(fy.sum())) if fx.any() and fy.any() else None
+                both = fx & fy
+                same = both & (np.abs(np.nan_to_num(x) - np.nan_to_num(y)) <= 1e-4)
+                if both.sum() >= 10 and x[both].std() > 0 and y[both].std() > 0 and np.corrcoef(x[both], y[both])[0, 1] >= ALIKE:
+                    same = both
+                self._common[key] = (int(same.sum()), int(fx.sum()), int(fy.sum())) if fx.any() and fy.any() else None
             except (KeyError, OSError, LookupError, ValueError, IndexError):
                 self._common[key] = None
         return self._common[key]
@@ -87,18 +95,25 @@ class Beside(Registry):
         """What a candidate of the owner's shares with the rules whose final years were evaluated before its own: {"overlap": {"family", "team", "shared", "mine",
         "theirs"}} with the one it shares most with, when that is nearly all of either's trades; {"unchecked": [family, ...]} for those whose record holds no
         trades to compare. Only rules of the same instrument and direction can take the same trades."""
-        ok = [r for r in self.rows() if r.get("status") == "ok"]
-        me = next((r for r in ok if r["id"] == c.get("development_evaluation")), None)
+        size = len(self.rows())
+        if self._near is None or self._near[0] != size:  # worked out once for each state of the record: a page asks for every candidate several times
+            ok = [r for r in self.rows() if r.get("status") == "ok"]
+            dev = [r for r in ok if r["split"] == "development"]
+            self._near = (size, {r["id"]: r for r in dev}, {r["spec_hash"]: r for r in dev}, [r for r in ok if r["split"] == "holdout"], {})
+        _, by_id, by_spec, spent, said = self._near
+        me = by_id.get(str(c.get("development_evaluation") or ""))
         if me is None:
             return {}
-        dev = {r["spec_hash"]: r for r in ok if r["split"] == "development"}
+        if me["id"] not in said:
+            said[me["id"]] = self._nearest(c, me, by_spec, spent)
+        return dict(said[me["id"]])
+
+    def _nearest(self, c: dict, me: dict, by_spec: dict[str, dict], spent: list[dict]) -> dict:
         best, blind = None, []
-        for h in ok:
-            if h["split"] != "holdout":
-                continue
+        for h in spent:
             if h["spec_hash"] == c["spec_hash"]:
                 break    # its own final test: what was evaluated later says nothing about it
-            other = dev.get(h["spec_hash"])
+            other = by_spec.get(h["spec_hash"])
             if _what(h.get("spec")) != _what(c.get("spec")):
                 continue
             n = self._shared(me, other) if other else None

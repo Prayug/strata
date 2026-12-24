@@ -446,9 +446,9 @@ def near_words(reg, cand: str, d: dict) -> str | None:
     name = lambda family: f"\u201c{str(family or '').rsplit(':', 1)[-1].replace('-', ' ')}\u201d"  # noqa: E731
     o = c.get("overlap")
     if o:
-        same = f"{o['shared']:,} of its {o['mine']:,} trades in the years it was chosen on are trades of {name(o['family'])} too" if o["shared"] / o["mine"] >= OL.NEARLY else \
-            f"It holds {o['shared']:,} of the {o['theirs']:,} trades that {name(o['family'])} made in the years it was chosen on"
-        return f"{same}, and the final years of that rule were already looked at. They count as used for this one as well."
+        same = f"{o['shared']:,} of its {o['mine']:,} trades in the years it was chosen on are trades of {name(o['family'])} too, or nearly the same ones" \
+            if o["shared"] / o["mine"] >= OL.NEARLY else f"It makes {o['shared']:,} of the {o['theirs']:,} trades of {name(o['family'])} in the years it was chosen on, or nearly the same ones"
+        return f"{same}. The final years of that rule were already looked at, so they count as used for this one as well."
     if c.get("unchecked") and not d.get("holdout") and not c.get("holdout_spent"):
         one, names = len(c["unchecked"]) == 1, ", ".join(name(f) for f in c["unchecked"][:3]) + (f" and {len(c['unchecked']) - 3} more" if len(c["unchecked"]) > 3 else "")
         return (f"The final years of {names} were already looked at, and the older record holds no trades of {'that rule' if one else 'those rules'}: whether this one takes "

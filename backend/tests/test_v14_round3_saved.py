@@ -519,12 +519,16 @@ def test_earlier_looks_at_an_idea_are_not_the_owners_answers(world):  # noqa: F8
 
 
 # ------------------------------------------------------------------------------------------------ 9: the final years of nearly the same rule
-def _narrower(lab, night, name="narrow"):  # noqa: F811
-    """The rule whose final years were seen, with one more filter that hardly leaves anything out: asked, chosen, tried on the later years, concluded."""
+def _narrower(lab, night, name="narrow", later=0):  # noqa: F811
+    """The rule whose final years were seen, with one more filter that hardly leaves anything out, and an exit some minutes `later`: asked, chosen, tried
+    on the later years, concluded."""
     more = {"feature": "gap_bp", "min": -80}
+    clock = lambda m: f"{(570 + m + later) // 60:02d}:{(570 + m + later) % 60:02d}"  # noqa: E731
     inv = ask(lab, "start", question="Does SPY drift up after it opens lower, but not too much lower?", title="gap down, not too far")["investigation"]
-    ask(lab, "run_family", investigation=inv, name=name, base={**GAP, "filters": [*GAP["filters"], more]}, grid=GAP_GRID, **WORDS)
-    v = ask(lab, "validate", investigation=inv, family=name, spec={**night["spec"], "filters": [*night["spec"]["filters"], more]})
+    ask(lab, "run_family", investigation=inv, name=name, base={**GAP, "exit": {"at": clock(60)}, "filters": [*GAP["filters"], more]},
+        grid={**GAP_GRID, "exit.at": [clock(m) for m in (30, 45, 60, 75, 90)]}, **WORDS)
+    spec = {**night["spec"], "exit": {"at": night["spec"]["exit"]["at"] + later}, "filters": [*night["spec"]["filters"], more]}
+    v = ask(lab, "validate", investigation=inv, family=name, spec=spec)
     ask(lab, "conclude", investigation=inv)
     return v, f"{inv}-{name}"
 
@@ -534,17 +538,24 @@ def test_one_more_filter_does_not_open_the_final_years_again(page, lab, night): 
     assert v["holdout_spent_at_registration"] is True
     d = page.get(f"/api/lab/findings/{fid}").json()
     said = d["holdout"]["why"]
-    assert d["holdout"]["available"] is False and "trades of “gap down” too, and the final years of that rule were already looked at" in said, said
+    assert d["holdout"]["available"] is False and "trades of “gap down” too, or nearly the same ones. The final years of that rule were already looked at" in said, said
     shared, mine = (int(x) for x in said.split(" trades")[0].split(" of its "))
     assert mine > shared >= 0.8 * mine or shared == mine
     assert said in [w["text"] for w in d["said"]["why"]], "the page prints it with the reasons of its class"
     r = page.post(f"/api/lab/findings/{fid}/holdout", json={"confirm": I.CONFIRM})
-    assert r.status_code == 409 and "They count as used for this one as well" in r.text, r.text
+    assert r.status_code == 409 and "so they count as used for this one as well" in r.text, r.text
     own = OL.beside(lab)
     with pytest.raises(I.LabError):
         I.spend_holdout(own, fid, I.CONFIRM)
     [line] = [x for x in own.registry.mine("candidates.jsonl") if x["event"] == "candidate"]
     assert line["holdout_spent"] is True and line["overlap"]["shared"] == shared and own.registry.verify()["intact"]
+
+
+def test_one_more_filter_and_an_exit_a_little_later_are_nearly_the_same_trades(lab, night):  # noqa: F811
+    v, fid = _narrower(lab, night, later=3)
+    assert v["holdout_spent_at_registration"] is True
+    [c] = OL.beside(lab).registry.candidates(fid.replace("-narrow", ":narrow"))
+    assert c["overlap"]["shared"] >= 0.8 * c["overlap"]["mine"] and c["overlap"]["family"].endswith(":gap-down")
 
 
 def test_a_rule_with_other_trades_keeps_its_own_final_test(lab, night):  # noqa: F811

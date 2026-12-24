@@ -49,7 +49,7 @@ def _files(root: Path, market: bool) -> list[Path]:
     out = []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
-        if not p.is_file() or p.is_symlink() or rel.parts[0] in SKIP_DIRS or p.name in SECRET_NAMES or p.name.startswith(".") and p.suffix in (".tmp", ".lock") or p.name == ".write.lock":
+        if not p.is_file() or p.is_symlink() or rel.parts[0] in SKIP_DIRS or p.name in SECRET_NAMES or p.name.startswith(".") and p.suffix in (".tmp", ".lock", ".claim"):
             continue
         if p.name.startswith("app.db"):
             continue  # the database is copied through SQLite, not as a file that may be mid-write
