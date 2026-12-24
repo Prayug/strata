@@ -166,12 +166,46 @@ export function joinLink(link: TimeLink | undefined, host: HTMLElement, m: Membe
   };
 }
 
+/* ------------------------------------------------------------------------------------------------ the keyboard */
+/** The keyboard on a line chart, as the mouse has it: Left and Right go point by point (with Shift twenty at a time), Home and End to the ends,
+    Return opens the day, + and - zoom around the point and 0 shows everything again. `show` marks a point and draws its tooltip. */
+export function readByKeys(host: HTMLElement, chart: IChartApi, o: { times: () => Time[]; show: (t: Time) => void; hide: () => void; pick?: (t: Time) => void }): () => void {
+  const scale = chart.timeScale();
+  let at = -1;
+  const around = (t: Time, half: number) => { const i = scale.timeToIndex(t, true); if (i !== null) scale.setVisibleLogicalRange({ from: i - half, to: i + half }); };
+  const key = (e: KeyboardEvent) => {
+    const ts = o.times(), n = ts.length, view = scale.getVisibleLogicalRange();
+    if (e.metaKey || e.ctrlKey || e.altKey || !n || !view) return;
+    const by = e.shiftKey ? 20 : 1, half = (view.to - view.from) / 2;
+    if (at >= n) at = -1;   // other lines are drawn now
+    const to = e.key === "ArrowLeft" ? (at < 0 ? n - 1 : at - by) : e.key === "ArrowRight" ? (at < 0 ? 0 : at + by) : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+    if (to !== null) {
+      at = Math.max(0, Math.min(n - 1, to));
+      const x = scale.timeToCoordinate(ts[at]);
+      if (x === null || x < 0 || x > scale.width()) around(ts[at], half);
+      requestAnimationFrame(() => { if (at >= 0 && at < n) o.show(ts[at]); });
+    } else if (e.key === "Enter" && at >= 0 && o.pick) o.pick(ts[at]);
+    else if (e.key === "+" || e.key === "=") around(ts[Math.max(0, at)], half * 0.6);
+    else if (e.key === "-" && half * 2 < n) around(ts[Math.max(0, at)], half / 0.6);
+    else if (e.key === "-" || e.key === "0") scale.fitContent();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const blur = () => { try { chart.clearCrosshairPosition(); } catch { /* gone */ } o.hide(); };
+  host.addEventListener("keydown", key);
+  host.addEventListener("blur", blur);
+  return () => { host.removeEventListener("keydown", key); host.removeEventListener("blur", blur); };
+}
+/** What a tooltip says, as one line to be read aloud. */
+export const tipWords = (t: TipState) => `${t.title}: ${t.rows.map((r) => (t.rows.length > 1 ? `${r.name} ${r.value}` : r.value)).join(", ")}${typeof t.note === "string" ? `. ${t.note}` : ""}`;
+
 /* ------------------------------------------------------------------------------------------------ tooltip */
-export interface TipState { left: number; top: number; title: string; rows: { color: string; name: string; value: string }[]; note?: ReactNode }
+export interface TipState { left?: number; right?: number; top: number; title: string; rows: { color: string; name: string; value: string }[]; note?: ReactNode }
 export function Tip({ tip }: { tip: TipState | null }) {
   if (!tip) return null;
   return (
-    <div className="v12-tip" style={{ left: tip.left, top: tip.top }} role="presentation">
+    <div className="v12-tip" style={{ left: tip.left, right: tip.right, top: tip.top }} role="presentation">
       <div className="d">{tip.title}</div>
       {tip.rows.map((r, i) => (
         <div className="row" key={i}>
@@ -184,11 +218,11 @@ export function Tip({ tip }: { tip: TipState | null }) {
     </div>
   );
 }
-/** Where a tooltip goes: beside the pointer, flipped to its left near the right edge, kept inside the box. */
+/** Where a tooltip goes: beside the pointer, flipped to its left near the right edge, kept inside the box. `x` counts from the box's own left edge:
+    the chart gives its points from the value axis on, whose width has to be added. */
 export function placeTip(x: number, y: number, boxW: number, boxH: number, tipW = 190, tipH = 70) {
-  const left = x + 16 + tipW > boxW ? Math.max(0, x - 16 - tipW) : x + 16;
   const top = Math.max(0, Math.min(Number.isFinite(y) ? y - tipH / 2 : 8, boxH - tipH - 30));
-  return { left, top };
+  return x + 16 + tipW > boxW && x > boxW / 2 ? { right: boxW - x + 16, top } : { left: x + 16, top };   // held by its near edge: how wide the words are does not matter
 }
 
 /* ------------------------------------------------------------------------------------------------ the chart */
@@ -263,7 +297,7 @@ function weekdays(a: string, b: string): string[] {
   return out;
 }
 
-interface Handle { id: string; name: string; color: string; api: ISeriesApi<any>; n: number }
+interface Handle { id: string; name: string; color: string; api: ISeriesApi<any>; at: Map<string, number> }
 
 function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSeries & { color: string })[]; valueFmt: (v: number) => string; axisFmt: (v: number) => string }) {
   const [boxRef, width] = useWidth<HTMLDivElement>();
@@ -275,6 +309,8 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
   const handles = useRef<Handle[]>([]);
   const fillerRef = useRef<ISeriesApi<any> | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
+  const [said, setSaid] = useState("");           // the point reached with the keyboard, for a screen reader
+  const times = useRef<Time[]>([]);
   const [ends, setEnds] = useState<{ id: string; name: string; color: string; y: number }[]>([]);
   const intraday = p.series.some((s) => s.points.some((q) => typeof q[0] === "number"));
   const height = p.height ?? (width < 600 ? 220 : 280);
@@ -325,19 +361,26 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
     ticksFor(0);
     chartRef.current = c;
     const host = el.current;
-    const onMove = (m: MouseEventParams) => {
-      if (!m.time || !m.point || m.point.x < 0) { setTip(null); return; }
-      const rows = handles.current.flatMap((h) => {
-        const d = m.seriesData.get(h.api) as any;
-        return d && Number.isFinite(d.value) ? [{ color: h.color, name: h.name, value: fmts.current.value(d.value) }] : [];
-      });
-      if (!rows.length) { setTip(null); return; }
-      const x = xOf.current.get(keyOf(m.time));
+    const tell = (time: Time, px: number, py: number): TipState | null => {
+      const k = keyOf(time), rows = handles.current.flatMap((h) => { const v = h.at.get(k); return v === undefined ? [] : [{ color: h.color, name: h.name, value: fmts.current.value(v) }]; });
+      if (!rows.length) { setTip(null); return null; }
+      const x = xOf.current.get(k);
       const note = fmts.current.note && x !== undefined ? fmts.current.note(x) : null;
-      const pos = placeTip(m.point.x, m.point.y, host.clientWidth, host.clientHeight, 200, 40 + rows.length * 18 + (note ? 20 : 0));
-      setTip({ ...pos, title: timeLabel(m.time), rows, note });
+      const got = { ...placeTip(px + c.priceScale("left").width(), py, host.clientWidth, host.clientHeight, 200, 40 + rows.length * 18 + (note ? 20 : 0)), title: timeLabel(time), rows, note };
+      setTip(got);
+      return got;
     };
-    c.subscribeCrosshairMove(onMove);
+    c.subscribeCrosshairMove((m: MouseEventParams) => { if (!m.time || !m.point || m.point.x < 0) setTip(null); else tell(m.time, m.point.x, m.point.y); });
+    const unkey = readByKeys(host, c, {
+      times: () => times.current, hide: () => setTip(null),
+      show: (t) => {
+        const k = keyOf(t), h = handles.current.find((q) => q.at.has(k)), px = c.timeScale().timeToCoordinate(t);
+        if (!h || px === null) { setTip(null); return; }
+        c.setCrosshairPosition(h.at.get(k)!, t, h.api);
+        const got = tell(t, px, h.api.priceToCoordinate(h.at.get(k)!) ?? 0);
+        if (got) setSaid(tipWords(got));
+      },
+    });
     const onRange = () => {
       const r = c.timeScale().getVisibleRange();
       if (r) ticksFor(dayNo(r.to) - dayNo(r.from));
@@ -348,6 +391,7 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
     const unlink = joinLink(p.link, host, { chart: c, first: () => handles.current[0]?.api ?? null });
     return () => {
       unlink();
+      unkey();
       c.remove();
       chartRef.current = null;
       fillerRef.current = null;
@@ -395,10 +439,12 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
       if (intraday) data.sort((a, b) => (a.time as number) - (b.time as number));
       api.setData(data);
       if (i === 0 && p.zeroLine) api.createPriceLine({ price: 0, color: T.rule2, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "" });
-      handles.current.push({ id: s.id, name: s.name, color: s.color, api, n: data.length });
+      handles.current.push({ id: s.id, name: s.name, color: s.color, api, at: new Map(data.flatMap((d) => (d.value === undefined ? [] : [[keyOf(d.time), d.value] as [string, number]]))) });
       // the whole series is in view at first: its span decides the ticks before the first paint
       if (i === 0 && data.length > 1) ticksRef.current?.(dayNo(data[data.length - 1].time) - dayNo(data[0].time));
     });
+    const every = new Map(p.series.flatMap((s) => s.points.filter((q) => q[1] !== null && Number.isFinite(q[1])).map((q) => { const t = toTime(q[0]); return [keyOf(t), t] as [string, Time]; })));
+    times.current = [...every.values()].sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : keyOf(a) < keyOf(b) ? -1 : 1));
     if (p.toScale && !intraday) {
       // a series of empty (whitespace) points on every weekday: it draws nothing and has no tooltip row, it only gives
       // the time axis a place for each day, so the drawn lines are spaced by the calendar instead of by their count
@@ -416,11 +462,14 @@ function TimeSeriesChart(p: Omit<TimeSeriesProps, "series"> & { series: (TSSerie
 
   useEffect(() => { requestAnimationFrame(() => placeRef.current()); }, [endLabels, height, width]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const ends0 = p.series.flatMap((s) => (s.points.length ? [s.points[0][0], s.points[s.points.length - 1][0]] : [])).sort((a, b) => (a < b ? -1 : 1));
   return (
     <div ref={boxRef} className="v12-chart" style={{ display: "flex", height }}>
-      <div ref={el} style={{ position: "relative", flex: 1, minWidth: 0, height }} onPointerLeave={() => setTip(null)}>
+      <div ref={el} style={{ position: "relative", flex: 1, minWidth: 0, height }} onPointerLeave={() => setTip(null)} tabIndex={0} role="img"
+        aria-label={`${p.series.map((s) => s.name).join(", ")}, from ${xLabel(ends0[0])} to ${xLabel(ends0[ends0.length - 1])}. The arrow keys go from point to point.`}>
         <Tip tip={tip} />
       </div>
+      <span className="sr-only" aria-live="polite">{said}</span>
       {band > 0 && (
         <div style={{ position: "relative", width: band, flex: "none", height }} aria-hidden={!endLabels}>
           {endLabels && (

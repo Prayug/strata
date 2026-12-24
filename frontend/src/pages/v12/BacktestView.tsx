@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useWidth } from "@/pages/v8/chartkit";
 import { type BacktestView as BV, type BacktestViewWithReasons, type ExitReasonCount, type ResultView, type TradeRow } from "./api";
 import { MonthGrid } from "./charts/MonthGrid";
-import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, Tip, tickMarkWithin, timeLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
+import { baseOptions, daysSpanned, joinLink, keyOf, placeTip, readByKeys, Tip, tickMarkWithin, timeLabel, tipWords, xLabel, type TimeLink, type TipState } from "./charts/TimeSeries";
 import { date as fmtDate, int, listed, money, moneyAxis, moneyAxisFor, moneySigned, moneyTrade, pct, plural } from "./format";
 import { CHART, T, toneColor, wash } from "./theme";
 import { REASON_WORDS, exitKindWords, type Row } from "@/app/result/trade";
@@ -162,6 +162,7 @@ export function EquityChart({ points, start, link, note, height: fixed, onPick }
   const noteRef = useRef(note);
   noteRef.current = note;
   const [tip, setTip] = useState<TipState | null>(null);
+  const [said, setSaid] = useState("");           // the day reached with the keyboard, for a screen reader
   const height = fixed ?? (width < 600 ? 220 : 280);
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
@@ -198,29 +199,44 @@ export function EquityChart({ points, start, link, note, height: fixed, onPick }
     });
     c.timeScale().fitContent();
     const host = el.current;
-    c.subscribeCrosshairMove((m: MouseEventParams) => {
-      if (!m.time || !m.point || m.point.x < 0) { setTip(null); return; }
-      const d = m.seriesData.get(s) as any;
-      if (!d || !ok(d.value)) { setTip(null); return; }
-      const n = noteRef.current(keyOf(m.time));
-      setTip({
-        ...placeTip(m.point.x, m.point.y, host.clientWidth, host.clientHeight, 230, 44 + (n ? 34 : 0)), title: timeLabel(m.time),
+    const tell = (time: Time, px: number, py: number): TipState | null => {
+      const d = seen.get(keyOf(time));
+      if (!d) { setTip(null); return null; }
+      const n = noteRef.current(keyOf(time));
+      const got = {
+        ...placeTip(px + c.priceScale("left").width(), py, host.clientWidth, host.clientHeight, 230, 44 + (n ? 34 : 0)), title: timeLabel(time),
         rows: [{ color: T.neutral, name: "Account", value: moneyTrade(d.value) }], note: n,
-      });
+      };
+      setTip(got);
+      return got;
+    };
+    c.subscribeCrosshairMove((m: MouseEventParams) => { if (!m.time || !m.point || m.point.x < 0) setTip(null); else tell(m.time, m.point.x, m.point.y); });
+    const unkey = readByKeys(host, c, {
+      times: () => data.map((d) => d.time), hide: () => setTip(null), pick: (t) => pickRef.current?.(keyOf(t)),
+      show: (t) => {
+        const v = seen.get(keyOf(t))!.value, px = c.timeScale().timeToCoordinate(t);
+        if (px === null) { setTip(null); return; }
+        c.setCrosshairPosition(v, t, s);
+        const got = tell(t, px, s.priceToCoordinate(v) ?? 0);
+        if (got) setSaid(tipWords(got));
+      },
     });
     c.subscribeClick((m: MouseEventParams) => { if (m.time) pickRef.current?.(keyOf(m.time)); });
     const unlink = joinLink(link, host, { chart: c, first: () => seriesRef.current });
     return () => {
       unlink();
+      unkey();
       c.remove();
       seriesRef.current = null;
     };
   }, [points, start, link]);
   return (
     <div ref={boxRef} className="v12-chart" data-testid="bt-equity">
-      <div ref={el} style={{ position: "relative", height }} onPointerLeave={() => setTip(null)}>
+      <div ref={el} style={{ position: "relative", height }} onPointerLeave={() => setTip(null)} tabIndex={0} role="img"
+        aria-label={`The account day by day${points.length ? `, from ${xLabel(points[0][0])} to ${xLabel(points[points.length - 1][0])}` : ""}. The arrow keys go from day to day${onPick ? ", Return opens a trade closed on it" : ""}.`}>
         <Tip tip={tip} />
       </div>
+      <span className="sr-only" aria-live="polite">{said}</span>
     </div>
   );
 }

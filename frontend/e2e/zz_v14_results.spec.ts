@@ -153,6 +153,26 @@ test("the account's other views: how the trades spread, with a bar over zero nam
   await expect(page.getByTestId("exits-on-time")).toContainText("Every trade was closed on time");
 });
 
+test("the account's line is read day by day with the keyboard, and Return opens a trade closed that day", async ({ page }) => {
+  await page.goto(`/r/${id.call}`);
+  const line = page.getByTestId("bt-equity").getByRole("img");
+  await expect(line).toHaveAttribute("aria-label", /^The account day by day, from .+ to .+\. The arrow keys go from day to day, Return opens a trade closed on it\.$/);
+  await line.focus();
+  await page.keyboard.press("End");
+  const tip = page.getByTestId("bt-equity").locator(".v12-tip");
+  await expect(tip).toContainText("Closed trade");
+  const last = await tip.innerText();
+  await page.keyboard.press("ArrowLeft");
+  await expect(tip).not.toHaveText(last);
+  await expect(page.getByTestId("bt-equity").locator("[aria-live]")).toHaveText(/^\d+ \w{3} \d{4}: \$[\d,]+\.\d\d\. Closed trade \d+ /);
+  const n = (await tip.innerText()).match(/trade (\d+)/)![1];
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("open-trade")).toHaveAttribute("data-trade", n);
+  await line.focus();
+  await page.keyboard.press("Tab");
+  await expect(tip).toHaveCount(0);
+});
+
 test("change and run again: only the period changes, a new result opens, and each names the other", async ({ page }) => {
   test.setTimeout(120_000);
   await change(page, id.study);
