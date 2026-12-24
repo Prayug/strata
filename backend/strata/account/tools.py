@@ -16,7 +16,7 @@ simulator then reports an account under a daily loss limit or an end-of-day trai
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -67,6 +67,17 @@ def trades_from_stored(stored: list[dict]) -> list[dict]:
     return out
 
 
+def _data_end(rec: dict) -> dict:
+    """The last day the stored backtest looked at, which can be long after its last trade: a calendar limit that ran out in between
+    has run out. Nothing when the record does not say."""
+    p = rec.get("period") if isinstance(rec.get("period"), dict) else {}
+    tested = p.get("tested") if isinstance(p.get("tested"), dict) else {}
+    try:
+        return {"data_end": date.fromisoformat(str(tested.get("end") or p.get("last"))[:10]).isoformat()}
+    except ValueError:
+        return {}
+
+
 def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[list[dict], dict]:
     if (trades is None) == (result_id is None):
         raise _err("invalid_arguments", f"Give either `{what}` (a trade path) or `result_id` (a stored backtest), not both and not neither.")
@@ -89,14 +100,14 @@ def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[lis
                 t["entry_trade_date"] = src["entry_trade_date"]
         path = [t for t in full if t.get("entry_time") and t.get("exit_time") and t.get("pnl") is not None]
         days = len({t.get("trade_date") for t in path})
-        src = {"source": f"stored futures backtest {result_id}", "trades": len(path), "level_of_detail": DETAIL_OF_FUTURES,
+        src = {"source": f"stored futures backtest {result_id}", "trades": len(path), **_data_end(rec), "level_of_detail": DETAIL_OF_FUTURES,
                **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
         if days < 250:  # the stored futures sample is about three months: every account figure on it rests on few days
             src["sample"] = (f"A short sample: these trades fall on {days} trade dates. Every figure below rests on that one short period; "
                              "report it as a short sample.")
         return path, src
     path = trades_from_stored(stored)
-    return path, {"source": f"stored backtest {result_id}", "trades": len(path), "level_of_detail": DETAIL_OF_STORED,
+    return path, {"source": f"stored backtest {result_id}", "trades": len(path), **_data_end(rec), "level_of_detail": DETAIL_OF_STORED,
                   **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
 
 
@@ -143,7 +154,7 @@ def _exact(size: float) -> str:
 def account_simulate(tk, rules: Any, trades: Any = None, result_id: Any = None, start_day: Any = None, size: Any = 1.0) -> dict:
     path, src = _path_of(tk, trades, result_id)
     k = _num(size, "size")
-    out = {"input": src, **_guard(simulate, rules, path, start_day=start_day, size=k)}
+    out = {"input": src, **_guard(simulate, rules, path, start_day=start_day, size=k, data_end=src.get("data_end"))}
     page = account_page(result_id, rules, k)
     return {**out, "page": page} if page else out
 
@@ -161,7 +172,8 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
     if sizes and any(x <= 0 for x in sizes):
         raise _err("invalid_arguments", "`sizes` are multiples above zero.")
     k = _num(size, "size")
-    out = _guard(pass_rate, rules, path, size=k, commissions=commissions, sizes=sizes, control=control,
+    out = _guard(pass_rate, rules, path, size=k, commissions=commissions, sizes=sizes, control=control, data_end=src.get("data_end"),
+                 control_data_end=src.get("control", {}).get("data_end"),
                  block_days=None if block_days is None else _num(block_days, "block_days", int), seed=_num(seed, "seed", int), per_start=True)
     # pass_rate gives its own `headline` (every start less the named still-running ones) and the `answer` sentence; the tool puts
     # both first, with the rule for the model. The fallback below covers a pass_rate that gives no headline.
@@ -181,7 +193,7 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
 
 
 SUBSET_RULE = ("Lead with `say_first`: its rate is over every start less only the starts still running when the data ended, which it names. Never "
-               "quote a rate computed on part of the starts (such as the starts both readings agree on, `decided_subset`) as the pass rate; if you "
+               "quote a rate computed on part of the starts (such as the starts with nothing in doubt, `decided_subset`) as the pass rate; if you "
                "mention one, say which starts it leaves out.")
 SURVIVAL_RULE = ("Lead with `say_first`: the rules have no profit target, so no start can pass and no pass rate is given. Say how many starts "
                  "failed and how many survived to the end of the data; never call surviving to the end of the data a pass.")
@@ -202,7 +214,7 @@ def _headline(out: dict) -> dict | None:
     bounds = [min(rates), max(rates)] if rates else None
     low, high = round(100.0 * p / n, 2), round(100.0 * (p + u) / n, 2)
     still = f"{u} start{'s' if u != 1 else ''} still running when the data ended ({', '.join(_open_starts(out))})" if u else ""
-    say = (f"Under the {which.split(' (')[0]} reading, of the {n} starts (one on every trading day) {p} passed, {f} failed and {u} were still running when the "
+    say = (f"Under the {which.split(' (')[0]} reading, of the {n} starts (one on every day a trade was entered) {p} passed, {f} failed and {u} were still running when the "
            + ("data ended: " + (f"{rate:g}% of the {p + f} starts that finished passed" if rate is not None else "no start finished"))
            + (f" ({low:g}% if every running start had failed, {high:g}% if every one had passed)" if u else "")
            + (f"; between the stricter and the kinder reading the rate lies from {bounds[0]:g}% to {bounds[1]:g}%" if bounds and bounds[0] != bounds[1] else "")
@@ -220,15 +232,15 @@ def _open_starts(out: dict) -> list[str]:
 
 
 def _mark_subset(out: dict) -> None:
-    """pass_rate's `decided`: the rate over only the starts both readings agree on. It is renamed and labelled so that a model can
-    not take it for the pass rate (users r1 #41, verifier: it lay above its own bounds)."""
+    """pass_rate's `decided`: only the starts with nothing in doubt. It is renamed and labelled so that a model can
+    not take it for the pass rate (users r1 #41, verifier: a rate over them lay above its own bounds)."""
     d = out.pop("decided", None)
     if not isinstance(d, dict):
         return
     d = dict(d)
     sub = d.pop("pass_rate_percent", None)
     left = out.get("starts", 0) - out.get("decided_starts", 0) if isinstance(out.get("starts"), int) and isinstance(out.get("decided_starts"), int) else None
-    out["decided_subset"] = {"what_this_is": ("NOT the pass rate: only the starts on which the stricter and the kinder reading end the same way"
+    out["decided_subset"] = {"what_this_is": ("NOT the pass rate: only the starts that the stricter and the kinder reading end the same way, with nothing in doubt"
                                               + (f"; it leaves out {left} starts, which can be mostly failures" if left else "")
                                               + ", so its rate can lie outside the bounds. Use `headline`."),
                              **d, **({"subset_pass_rate_percent": sub} if sub is not None else {})}
@@ -282,11 +294,12 @@ ACCOUNT_TOOLS: list[dict] = [
     {"name": "account_simulate",
      "description": "Follow one account with rules (balance, profit target, static / end-of-day trailing / intraday trailing drawdown, daily loss limit, position limit, consistency, "
                     "trading days, fees, payouts) over a trade path, in the order things happen. Where the order of the best and worst unrealised values is unknown it gives a "
-                    "conservative and an optimistic reading and calls the outcome decided only when both agree. Returns the outcome, the rule and day it ended, a day-by-day record and the events.",
-     "parameters": {"type": "object", "properties": {"rules": _RULES, "trades": _TRADES, "result_id": _RESULT, "start_day": {"type": "string", "description": "YYYY-MM-DD; the first trading day on or after it."},
+                    "conservative and an optimistic reading; the outcome is decided only when both agree and nothing that could change it is unrecorded (`why_not_decided`). "
+                    "Returns the outcome, the rule and day it ended, a day-by-day record and the events.",
+     "parameters": {"type": "object", "properties": {"rules": _RULES, "trades": _TRADES, "result_id": _RESULT, "start_day": {"type": "string", "description": "YYYY-MM-DD; the first day a trade was entered on or after it."},
                                                      "size": {"type": "number", "description": "Multiplies every trade (default 1)."}}, "required": ["rules"]}},
     {"name": "account_pass_rate",
-     "description": "The historical pass rate: an account started on every trading day of the path and followed over the later trades: passed, failed (rule, day) or "
+     "description": "The historical pass rate: an account started on every day a trade was entered and followed over the later trades: passed, failed (rule, day) or "
                     "censored when the data ended (reported apart). Block-bootstrap interval over start days (overlapping starts share trades). Also days to pass, "
                     "failures by rule, daily-limit stops, and optionally the rate at other commissions or sizes and on a random-entry control.",
      "parameters": {"type": "object", "properties": {"rules": _RULES, "trades": _TRADES, "result_id": _RESULT, "size": {"type": "number"},

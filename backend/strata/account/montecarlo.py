@@ -31,8 +31,9 @@ from typing import Any
 
 import numpy as np
 
+from strata.account.passrate import undecided_words
 from strata.account.rules import parse_rules, reading
-from strata.account.simulate import Path, Trade, _R, compile_path, judge, weekdays
+from strata.account.simulate import WHY, Path, Trade, _R, compile_path, ending, judge, weekdays
 
 METHODS = ("block_days", "iid_trades", "parametric")
 MAX_ACCOUNTS = 20000
@@ -135,7 +136,7 @@ def _tally(results: list[dict | None], n: int) -> dict | None:
     return {"accounts": n, "pass_percent": round(100.0 * p / n, 3), "pass_se": se(p), "fail_percent": round(100.0 * f / n, 3), "fail_se": se(f),
             "censored_percent": round(100.0 * u / n, 3),
             "pass_percent_of_resolved": round(100.0 * p / (p + f), 3) if p + f else None,
-            "risk_of_ruin_percent": round(100.0 * rules.get("drawdown", 0) / n, 3),
+            "risk_of_ruin_percent": round(100.0 * (rules.get("drawdown", 0) + rules.get("no_money", 0)) / n, 3),
             "failed_by_rule": rules,
             "trading_days_to_pass": _quant([r["trading_days"] for r in results if r["status"] == "passed"]),
             "trading_days_to_fail": _quant([r["trading_days"] for r in results if r["status"] == "failed"]),
@@ -179,7 +180,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
                 size: float = 1.0, trades_per_day: int | None = None, win_rate: float | None = None, avg_win: float | None = None,
                 avg_loss: float | None = None, payoff_sd: float = 0.0, seed: int = 7, allow_iid_with_dependence: bool = False) -> dict:
     """`n_sims` simulated accounts under `rules` by one `method` (see the module's text). Returns the share that passed, failed
-    (by rule; `risk_of_ruin_percent` is the share ended by the drawdown) and were censored at `horizon_days`, the trading days
+    (by rule; `risk_of_ruin_percent` is the share ended by the drawdown or with no money left) and were censored at `horizon_days`, the trading days
     to pass and to fail, each with its Monte Carlo standard error, the assumptions, and for the resampling methods the
     measured dependence of the history. With trades whose unrealised path is known only as mae/mfe, both readings are given."""
     if method not in METHODS:
@@ -200,7 +201,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
     out: dict[str, Any] = {"reading": reading(r), "method": method, "seed": seed, "simulated_accounts": n_sims, "horizon_trading_days": horizon_days,
                            "what_this_is": "A Monte Carlo simulation: simulated trade sequences, not the historical order of trades. It describes the spread of "
                                            "outcomes under its stated assumptions; it is not a forecast and promises no payout."}
-    overlap = 0
+    overlap = False  # whether a simulated day can hold trades that were open at the same time
     calendar_rule = r.max_calendar_days is not None
     every_day = False  # the simulated calendar: consecutive weekdays, or every calendar day when the history trades on weekend dates
     if method == "parametric":
@@ -243,7 +244,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
             out["history"]["sessions_without_trades"] = len(hist_days) - len(path.days)
         if method == "block_days":
             b = max(1, min(block_days, len(hist_days)))
-            overlap = 1
+            overlap = path.overlapping > 0
             out["assumptions"] = [f"whole historical trading days are drawn in blocks of {b} consecutive days, with replacement (a block may wrap from the last day to the first)",
                                   "dependence inside a day and between days less than a block apart is kept; dependence longer than a block is not",
                                   (f"max_calendar_days is in the rules, so every {'calendar day' if every_day else 'weekday'} from the first day of the history to the last "
@@ -288,7 +289,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
     out["assumptions"].append(f"each simulated account is followed for at most {horizon_days} "
                               + (("calendar days" if every_day else "weekdays, traded or not") if calendar_rule and method != "parametric" else "trading days")
                               + "; one still running then is reported as still open (counted apart, never as a pass or a failure)")
-    cons, opts, mixed = [], [], 0
+    cons, opts, differ, why_not = [], [], 0, dict.fromkeys(WHY, 0)
     calendar = weekdays(horizon_days)
     if every_day:  # the history trades on weekend dates: simulated days are consecutive calendar days
         calendar = [calendar[0] + timedelta(days=i) for i in range(horizon_days)]
@@ -299,10 +300,15 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
         con, opt, why = judge(days, 0, R, overlap=overlap)
         cons.append(None if con is None else {k: con[k] for k in ("status", "rule", "trading_days", "daily_limit_stops")})
         opts.append({k: opt[k] for k in ("status", "rule", "trading_days", "daily_limit_stops")})
-        mixed += bool(why)
+        differ += con is not None and ending(con) != ending(opt)
+        for code, _ in why:
+            why_not[code] += 1
     out["conservative"] = _tally(cons, n_sims)
     out["optimistic"] = _tally(opts, n_sims)
-    out["accounts_where_the_two_readings_differ"] = mixed
+    out["accounts_where_the_two_readings_differ"] = differ
+    out["accounts_not_decided_by"] = {c: k for c, k in why_not.items() if k}
+    if out["accounts_not_decided_by"]:
+        out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account")
     out["status"] = "ok"
     out["standard_errors"] = "pass_se and fail_se are the Monte Carlo standard errors in percent points (from the number of simulated accounts only; they do not cover the uncertainty of the history itself)."
     return out

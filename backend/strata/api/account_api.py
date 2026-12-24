@@ -282,12 +282,12 @@ class PassRateBody(BaseModel):
         ])
 
 
-def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
+def _example_paths(rules: dict, trades: list[dict], size: float, data_end: str | None, starts: list[dict], all_failed_on: str | None = None) -> list[dict]:
     """Three accounts followed day by day, picked from the pass rate's own per-start outcomes (`starts`): a typical pass (the
     pass whose trading days are nearest the median), a typical failure (likewise) and the quickest failure. When every failure fell
     on one day (`all_failed_on`), the shortest-lived failure is only the latest start, not a quicker one (users r2 A4): it is named so."""
     from strata.account import tools as AT
-    trades, _src = AT._path_of(tk, None, result_id)
+    from strata.account.simulate import simulate
     if not starts:
         return []
 
@@ -308,7 +308,7 @@ def _example_paths(tk, rules: dict, result_id: str, size: float, starts: list[di
                      (quickest, min(pool("failed"), key=lambda s: (s["trading_days"], s["start"]), default=None))):
         if s is None or any(p["start_day"] == s["start"] for p in picks):
             continue
-        sim = AT.account_simulate(tk, rules=rules, trades=trades, start_day=s["start"], size=size)
+        sim = AT._guard(simulate, rules, trades, start_day=s["start"], size=size, data_end=data_end)
         picks.append({"label": label, "start_day": s["start"], "trading_days": s["trading_days"], "status": sim.get("status"), "rule": sim.get("rule"),
                       "decided": sim.get("decided"), "daily": sim.get("daily", []), "daily_is_of": sim.get("daily_is_of"),
                       "why_not_decided": sim.get("why_not_decided")})
@@ -325,10 +325,11 @@ def pass_rate(body: PassRateBody) -> dict:
     # the same function the assistant's tool calls, asked also for every start's outcome, so the headline, the strip, the table by
     # year and the failure reasons are all read from ONE computation (users r1 #1: they once came from two and disagreed)
     size = float(body.size)
-    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True)}
+    data_end = src.get("data_end")
+    out = {"input": src, **_call(AT._guard, compute, body.rules, trades, size=size, commissions=body.commissions, sizes=body.sizes, per_start=True, data_end=data_end)}
     if out.get("status") == "no_trades":
         return out
-    picks = _call(_example_paths, tk, body.rules, body.result_id, size, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
+    picks = _call(_example_paths, body.rules, trades, size, data_end, out["starts_by_day"], (out.get("failing_day_result") or {}).get("all_on_one_day"))
     out["example_accounts"] = picks
     rec = tk.results.load(body.result_id)
     out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),

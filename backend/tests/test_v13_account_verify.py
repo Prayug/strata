@@ -26,7 +26,17 @@ def ts(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
 
 
-def ref(rules: dict, trades: list[dict], mode: str, start: int = 0, commission: float = 0.0) -> dict:
+def entered_on(t: dict) -> str:
+    """The trading day a trade was entered: as the path says, else its trade date, or the date of its entry when it was held over 24 hours."""
+    if t.get("entry_trade_date"):
+        return t["entry_trade_date"]
+    return min(t["entry_time"][:10], t["trade_date"]) if ts(t["exit_time"]) - ts(t["entry_time"]) > 86400 else t["trade_date"]
+
+
+def ref(rules: dict, trades: list[dict], mode: str, start: int = 0, commission: float = 0.0, data_end: str | None = None) -> dict:
+    """V14: written as a diary. The account is opened on the `start`-th day on which a trade was entered. Then, day by day, what
+    happened is taken in clock time: an entry (is the trade allowed?) or a close (what did its life do to the account?); after the last of the day,
+    what the rules do at the end of a day. The product instead walks the closes and looks back at the entries: the two share no code."""
     S = rules["starting_balance"]
     tgt = rules.get("profit_target")
     dd = rules.get("drawdown")
@@ -41,54 +51,60 @@ def ref(rules: dict, trades: list[dict], mode: str, start: int = 0, commission: 
     max_cal = rules.get("max_calendar_days")
     po = rules.get("payout")
 
-    # group by trade date, entry order
-    ordered = sorted(trades, key=lambda t: (t["trade_date"], ts(t["entry_time"]), ts(t["exit_time"])))
-    days: dict[str, list] = {}
-    for t in ordered:
-        days.setdefault(t["trade_date"], []).append(t)
-    day_list = sorted(days)[start:]
-    if not day_list:
+    entry_days = sorted({entered_on(t) for t in trades})
+    if start >= len(entry_days):
         return {"status": "none"}
-    d0 = date.fromisoformat(day_list[0])
+    first = entry_days[start]
+    mine = [t for t in trades if entered_on(t) >= first]
+    d0 = date.fromisoformat(first)
+    final = None if max_cal is None else date.fromordinal(d0.toordinal() + max_cal - 1).isoformat()  # ISO dates compare as text
 
     bal = S
     hwm = S  # the reference of a trailing threshold
-    thr = S - amt if kind else -math.inf
     ndays = 0
     best = 0.0
-    open_pos: list = []  # (exit_ts, contracts)
+    on: list = []  # the trades that are open
     since = 0
     paid = 0.0
+    taken = 0
+
+    def thr():
+        return -math.inf if kind is None else min((S if kind == "static" else hwm) - amt, cap)
 
     def res(status, rule, day):
-        return {"status": status, "rule": rule, "day": day, "trading_days": ndays, "balance": round(bal, 2), "paid": round(paid, 2)}
+        return {"status": status, "rule": rule, "day": day, "trading_days": ndays, "balance": round(bal, 2), "paid": round(paid, 2), "taken": taken}
 
-    last_day = day_list[0]
-    for dstr in day_list:
-        dd_ = date.fromisoformat(dstr)
-        if max_cal is not None and (dd_ - d0).days + 1 > max_cal:
-            return res("failed", "max_calendar_days", date.fromordinal(d0.toordinal() + max_cal - 1).isoformat())
-        last_day = dstr
+    def ruin():  # which rule a balance at the bottom breaks: the drawdown, or no rule at all because the money is gone
+        return "drawdown" if thr() >= 0 else "no_money"
+
+    for dstr in sorted({entered_on(t) for t in mine} | {t["trade_date"] for t in mine}):
+        if final is not None and dstr > final:
+            return res("failed", "max_calendar_days", final)
+        diary = [(ts(t["entry_time"]), 1, ts(t["exit_time"]), n, t) for n, t in enumerate(mine) if entered_on(t) == dstr]
+        diary += [(ts(t["exit_time"]), 0, ts(t["entry_time"]), n, t) for n, t in enumerate(mine) if t["trade_date"] == dstr]
         day_open = bal
         lim = day_open - dl["amount"] if dl else -math.inf
         stopped = False
         traded = False
-        realised_today = 0.0
-        for t in days[dstr]:
-            if stopped:
-                continue
+        for _, is_entry, _, _, t in sorted(diary, key=lambda e: e[:4]):
             c = t.get("contracts", 1)
-            fee = commission * c
-            en, ex = ts(t["entry_time"]), ts(t["exit_time"])
-            if pl:
-                open_pos = [p for p in open_pos if p[0] > en]
-                if c + sum(p[1] for p in open_pos) > pl["contracts"] + E:
+            if is_entry:
+                if stopped:
+                    continue
+                if pl and c + sum(o.get("contracts", 1) for o in on) > pl["contracts"] + E:
                     if pl.get("over_limit", "reject_trade") == "fail":
                         return res("failed", "position_limit", dstr)
                     continue
+                on.append(t)
+                continue
+            if not any(o is t for o in on):
+                continue
+            on = [o for o in on if o is not t]
+            taken += 1
             if not traded:
                 traded = True
                 ndays += 1
+            fee = commission * c
             pnl = t["pnl"] - fee
             if t.get("marks"):
                 bars = [(m["low"] - fee, m["high"] - fee, m["close"] - fee) for m in sorted(t["marks"], key=lambda m: ts(m["time"]))]
@@ -96,71 +112,76 @@ def ref(rules: dict, trades: list[dict], mode: str, start: int = 0, commission: 
                 bars = [(min(t["mae"] - fee, pnl, 0.0), max(t["mfe"] - fee, pnl, 0.0), pnl)]
             else:
                 bars = [(min(0.0, pnl), max(0.0, pnl), pnl)]
-            entry_bal = bal
-            outcome = None  # None = ran to exit; ("stop", fill) ; ("fail", rule)
-            for lo, hi, cl in bars:
-                pts = [hi, lo, cl] if mode == "con" else [lo, hi, cl]
-                for v in pts:
-                    eq = entry_bal + v
-                    hit_dd = eq <= thr + E
-                    hit_dl = eq <= lim + E
-                    if hit_dd or hit_dl:
-                        first_is_dd = hit_dd and thr >= lim  # the higher level is met first on the way down
-                        if first_is_dd:
-                            outcome = ("fail", "drawdown")
-                        elif dl["on_breach"] == "fail":
-                            outcome = ("fail", "daily_loss_limit")
-                        else:
-                            fill = lo if mode == "con" else lim - entry_bal
-                            outcome = ("stop", fill)
-                        break
-                    if kind == "trailing_intraday" and eq > hwm:
-                        hwm = eq
-                        thr = min(hwm - amt, cap)
-                if outcome:
-                    break
-            if outcome and outcome[0] == "fail":
-                return res("failed", outcome[1], dstr)
-            if outcome:
-                bal = entry_bal + outcome[1]
-                stopped = True
-                if bal <= thr + E:
-                    return res("failed", "drawdown", dstr)
+            if stopped:  # open when the day was stopped: closed then, for the worst it ever stood at in one reading, the best in the other
+                worst_ever = min([0.0, pnl] + [b[0] for b in bars])
+                best_ever = max([0.0, pnl] + [b[1] for b in bars])
+                bal += worst_ever if mode == "con" else best_ever
+                if bal <= max(thr(), 0.0) + E:
+                    return res("failed", ruin(), dstr)
             else:
-                bal = entry_bal + pnl
-                hit_dd, hit_dl = bal <= thr + E, bal <= lim + E
-                if hit_dd and (thr >= lim or dl["on_breach"] == "stop_for_day"):
-                    # at or under the drawdown threshold on the closed balance: the account is over whichever level came first,
-                    # unless a daily limit set to fail is the higher level
-                    return res("failed", "drawdown", dstr)
-                if hit_dl:
-                    if dl["on_breach"] == "fail":
-                        return res("failed", "daily_loss_limit", dstr)
+                entry_bal = bal
+                outcome = None  # None = ran to exit; ("stop", fill) ; ("fail", rule)
+                for lo, hi, cl in bars:
+                    for v in ([hi, lo, cl] if mode == "con" else [lo, hi, cl]):
+                        eq = entry_bal + v
+                        bottom = max(thr(), 0.0)
+                        hit_dd = eq <= bottom + E
+                        hit_dl = eq <= lim + E
+                        if hit_dd or hit_dl:
+                            if hit_dd and bottom >= lim:  # the higher level is met first on the way down
+                                outcome = ("fail", ruin())
+                            elif dl["on_breach"] == "fail":
+                                outcome = ("fail", "daily_loss_limit")
+                            else:
+                                outcome = ("stop", lo if mode == "con" else lim - entry_bal)
+                            break
+                        if kind == "trailing_intraday" and eq > hwm:
+                            hwm = eq
+                    if outcome:
+                        break
+                if outcome and outcome[0] == "fail":
+                    return res("failed", outcome[1], dstr)
+                if outcome:
+                    bal = entry_bal + outcome[1]
                     stopped = True
+                    if bal <= max(thr(), 0.0) + E:
+                        return res("failed", ruin(), dstr)
+                else:
+                    bal = entry_bal + pnl
+                    bottom = max(thr(), 0.0)
+                    hit_dd, hit_dl = bal <= bottom + E, bal <= lim + E
+                    if hit_dd and (bottom >= lim or dl["on_breach"] == "stop_for_day"):
+                        # at or under the drawdown threshold (or $0) on the closed balance: the account is over whichever level came first,
+                        # unless a daily limit set to fail is the higher level
+                        return res("failed", ruin(), dstr)
+                    if hit_dl:
+                        if dl["on_breach"] == "fail":
+                            return res("failed", "daily_loss_limit", dstr)
+                        stopped = True
             if kind == "trailing_intraday" and bal > hwm:
                 hwm = bal
-                thr = min(hwm - amt, cap)
-            realised_today = bal - day_open
-            open_pos.append((ex, c))
             if tgt is not None and bal - S >= tgt - E and ndays >= min_days:
-                if cons is None or max(best, realised_today) <= cons["max_day_percent"] / 100 * (bal - S) + E:
+                if cons is None or max(best, bal - day_open) <= cons["max_day_percent"] / 100 * (bal - S) + E:
                     return res("passed", None, dstr)
-        if traded:
-            best = max(best, bal - day_open)
-            since += 1
+        if not traded:
+            continue
+        best = max(best, bal - day_open)
+        since += 1
         if kind == "trailing_end_of_day" and bal > hwm:
             hwm = bal
-            thr = min(hwm - amt, cap)
-        if po and traded and since >= po.get("min_trading_days_between", 0) and bal - S - po.get("buffer", 0) >= max(po.get("threshold", 0), E):
+        if po and since >= po.get("min_trading_days_between", 0) and bal - S - po.get("buffer", 0) >= max(po.get("threshold", 0), E):
             w = bal - S - po.get("buffer", 0)
             bal -= w
             paid += w * po["profit_split_percent"] / 100
             since = 0
-            if kind and bal <= thr + E:
+            if kind and bal <= thr() + E:
                 return res("failed", "drawdown", dstr)
         if max_days is not None and ndays >= max_days:
             return res("failed", "max_trading_days", dstr)
-    return res("unresolved", None, last_day)
+    ended = max(t["trade_date"] for t in mine)
+    if final is not None and final <= max(ended, data_end or ended):  # its last day is in the data, whether or not anything was traded then
+        return res("failed", "max_calendar_days", final)
+    return res("unresolved", None, ended)
 
 
 # ----------------------------------------------------------------------------- random synthetic rules and paths
@@ -227,28 +248,51 @@ def rnd_path(rng: random.Random, levels=("marks", "mae_mfe", "exit_only")) -> li
 
 
 
-def _theirs(rules: dict, trades: list[dict], worst: bool, start: int) -> dict:
+def rnd_held(rng: random.Random) -> list[dict]:
+    """Trades of any length at any hour: many are open at the same time, and some are held for days (V14)."""
+    out, d = [], datetime(2025, 1, 6)
+    for _ in range(rng.randint(1, 25)):
+        d += timedelta(minutes=rng.choice([5, 40, 90, 300, 1500, 4000]))
+        close = d + timedelta(minutes=rng.choice([10, 30, 60, 240, 1440, 5000]))
+        pnl = float(rng.choice([-900, -400, -200, -100, 100, 200, 300, 600]))
+        t = {"entry_time": d.isoformat() + "Z", "exit_time": close.isoformat() + "Z", "trade_date": close.date().isoformat(), "contracts": rng.choice([1, 1, 2]), "pnl": pnl, "costs": 0.0}
+        if rng.random() < 0.8 or d.date() != close.date() and close - d <= timedelta(days=1):  # one held over a night says so, unless its length does
+            t["entry_trade_date"] = d.date().isoformat()
+        if rng.random() < 0.8:
+            t["mae"], t["mfe"] = min(0.0, pnl) - rng.choice([0, 50, 200, 500]), max(0.0, pnl) + rng.choice([0, 50, 200, 500])
+        out.append(t)
+    rng.shuffle(out)  # a path may be given in any order
+    return out
+
+
+def _theirs(rules: dict, trades: list[dict], worst: bool, start: int, data_end: str | None = None) -> dict:
     r = parse_rules(rules)
-    o = _run(compile_path(trades, 1.0, r.fees.commission_per_contract).days, start, _R(r), worst=worst)
-    return {"status": o["status"], "rule": o["rule"], "day": o["day"], "trading_days": o["trading_days"], "balance": o["balance"], "paid": o.get("paid_to_trader", 0.0)}
+    o = _run(compile_path(trades, 1.0, r.fees.commission_per_contract, data_end), start, _R(r), worst=worst)
+    return {"status": o["status"], "rule": o["rule"], "day": o["day"], "trading_days": o["trading_days"], "balance": o["balance"], "paid": o.get("paid_to_trader", 0.0),
+            "taken": o["trades_taken"]}
 
 
-@pytest.mark.parametrize("seed,with_payout", [(1, False), (2, False), (3, True)])
-def test_simulator_agrees_with_an_independent_reference_in_both_readings(seed, with_payout):
+@pytest.mark.parametrize("seed,with_payout,make", [(1, False, rnd_path), (2, False, rnd_path), (3, True, rnd_path), (4, False, rnd_held), (5, True, rnd_held)])
+def test_simulator_agrees_with_an_independent_reference_in_both_readings(seed, with_payout, make):
     rng = random.Random(seed)
-    compared = 0
+    compared, ends = 0, set()
     for _ in range(400):
-        rules, path = rnd_rules(rng, with_payout), rnd_path(rng)
-        n = len({t["trade_date"] for t in path})
+        rules, path = rnd_rules(rng, with_payout), make(rng)
+        if rng.random() < 0.15:  # a small account, which can lose all it has
+            rules["starting_balance"] = rng.choice([400, 900, 1500])
+        n = len({entered_on(t) for t in path})
         if not n:
             continue
+        data_end = rng.choice([None, "2025-03-10"])
         for start in {0, rng.randrange(n)}:
             for mode in ("con", "opt"):
-                a, b = _theirs(rules, path, mode == "con", start), ref(rules, path, mode, start)
-                keys = ["status", "rule", "day", "trading_days"] + (["balance"] if a["status"] != "failed" else []) + (["paid"] if with_payout else [])
+                a, b = _theirs(rules, path, mode == "con", start, data_end), ref(rules, path, mode, start, data_end=data_end)
+                keys = ["status", "rule", "day", "trading_days"] + (["balance", "taken"] if a["status"] != "failed" else []) + (["paid"] if with_payout else [])
                 assert all(a[k] == b[k] for k in keys), (mode, start, rules, a, b)
                 compared += 1
+                ends.add(a["rule"] or a["status"])
     assert compared > 1000
+    assert {"no_money", "drawdown", "daily_loss_limit", "position_limit", "max_calendar_days", "max_trading_days", "unresolved"} <= ends
 
 
 # ----------------------------------------------------------------------------- event-order cases

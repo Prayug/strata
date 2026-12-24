@@ -8,7 +8,8 @@ not check them against anything).
 Vocabulary
   balance    the closed balance: the starting balance plus the result of every closed trade (fees are paid outside it)
   equity     the balance plus the unrealised profit or loss of the open trade
-  threshold  the level the drawdown rule sets: equity at or below it ends the account
+  threshold  the level the drawdown rule sets: equity at or below it ends the account (and so does equity at or below $0, whatever
+             the rules say: there is no money left to trade with)
   trading day  a day on which the account took at least one trade (the trade's `trade_date`)
 """
 from __future__ import annotations
@@ -168,7 +169,7 @@ def plain_message(err: dict) -> str:
 
 
 def _money(x: float) -> str:
-    return f"${x:,.2f}".removesuffix(".00")
+    return f"{'-' if x < 0 else ''}${abs(x):,.2f}".removesuffix(".00")
 
 
 def reading(r: Rules) -> str:
@@ -191,8 +192,11 @@ def reading(r: Rules) -> str:
                "trailing_end_of_day": f"a threshold {_money(d.amount)} below the highest closing balance of any finished day (it moves only when a day ends){lock}",
                "trailing_intraday": f"a threshold {_money(d.amount)} below the highest equity ever reached, unrealised profit included (it moves the moment a new high is made){lock}"}[d.kind]
         s.append(f"Drawdown: {how}. The account ends the moment its equity (closed balance plus unrealised) touches the threshold.")
+        if d.amount > r.starting_balance:
+            s.append("The drawdown is larger than the starting balance, so " + ("the threshold is never reached: the account" if d.kind == "static" else
+                                                                               "until the threshold has risen above $0 the account") + " ends when no money is left, at $0.")
     else:
-        s.append("It has no drawdown rule.")
+        s.append("It has no drawdown rule: it ends when no money is left, at $0.")
     if r.daily_loss_limit is not None:
         what = "the open trade is closed and no more trades are taken that day" if r.daily_loss_limit.on_breach == "stop_for_day" else "the account ends"
         s.append(f"Daily loss limit: when a day's closed result plus the unrealised result of the open trade is down {_money(r.daily_loss_limit.amount)}, {what}.")

@@ -1,6 +1,6 @@
 """The historical pass rate: an account started on every historical start day of a trade path, each followed to its end.
 
-Every trading day of the path is a start. From it the account is followed (both readings, see strata.account.simulate) to
+Every day on which a trade was entered is a start. From it the account is followed (both readings, see strata.account.simulate) to
 one of: passed (with the trading days it took), failed (the rule and the day), or unresolved: the data ended first. An
 unresolved start is censored: it is reported apart and counted neither as a pass nor as a failure. Leaving it out is not
 neutral either (the starts near the end of the data can only resolve if they resolve quickly), which is why its count is
@@ -8,8 +8,9 @@ always given, its start days are named, and the rate if every one of them had fa
 
 THE DENOMINATOR, defined once (`pass_rate`): every start of the path, less only the starts still running when the data ended,
 which are named and counted. No other start is ever left out. The headline is the stricter (conservative) reading's rate and
-its bounds are the two readings' rates, so it lies inside its own bounds by construction. A rate over the "decided" starts
-alone (both readings agreeing) is NOT given: the starts where the readings differ in anything (the day of the failure, a
+its bounds are the two readings' rates, so it lies inside its own bounds by construction. (Bounds of the two readings, not always of the
+truth: `not_decided_by` counts the starts that can have ended worse than both.) A rate over the "decided" starts
+alone (both readings agreeing, and nothing unrecorded that could change it) is NOT given: the starts where the readings differ in anything (the day of the failure, a
 daily-limit stop) are mostly failures under both, and leaving them out once put that rate above both readings (users r1,
 21.62% against 20.28% to 20.42%). `decided` carries counts only.
 
@@ -34,7 +35,7 @@ from typing import Any
 import numpy as np
 
 from strata.account.rules import parse_rules, reading
-from strata.account.simulate import Path, _R, compile_path, judge
+from strata.account.simulate import WHY, Path, _R, compile_path, ending, judge
 
 # plain words first (users r1 #14: the page read as written for a statistician); the method's names follow for whoever checks it
 INDEPENDENCE_NOTE = ("Starts on neighbouring days share most of their trades, so they are not independent tries: counting them as separate tries would make the "
@@ -45,11 +46,12 @@ INDEPENDENCE_NOTE = ("Starts on neighbouring days share most of their trades, so
 
 
 def _starts(path: Path, R: _R) -> list[dict]:
-    """One row per start day: the decided outcome when both readings agree, and each reading's own outcome."""
+    """One row per start day: whether it is settled, why not (codes of simulate.WHY), whether the two readings end it differently, and
+    each reading's own outcome."""
     rows = []
-    for i in range(len(path.days)):
-        con, opt, why = judge(path.days, i, R)
-        rows.append({"start": path.days[i][0].isoformat(), "decided": not why,
+    for n, (opened, _, _) in enumerate(path.starts):
+        con, opt, why = judge(path, n, R)
+        rows.append({"start": opened.isoformat(), "decided": not why, "why": [c for c, _ in why], "differs": con is not None and ending(con) != ending(opt),
                      "con": None if con is None else (con["status"], con["rule"], con["day"], con["trading_days"], con["daily_limit_stops"], con["failing_day_result"]),
                      "opt": (opt["status"], opt["rule"], opt["day"], opt["trading_days"], opt["daily_limit_stops"], opt["failing_day_result"])})
     return rows
@@ -67,16 +69,40 @@ def _rate(outcomes: list) -> dict:
 
 
 def _decided_counts(rows: list[dict]) -> dict:
-    """Counts only (no rate: see the module's note on the denominator): the starts on which both readings end the same way on the
-    same day, and of the others, how many still have the same ending (passed, failed or still running) under both."""
+    """Counts only (no rate: see the module's note on the denominator): the starts the record settles, and of the others, how many still
+    have the same ending (passed, failed or still running) under both readings."""
     dec = [r["opt"] for r in rows if r["decided"]]
     other = [r for r in rows if not r["decided"]]
     return {"passed": sum(o[0] == "passed" for o in dec), "failed": sum(o[0] == "failed" for o in dec),
             "unresolved_censored": sum(o[0] == "unresolved" for o in dec), "not_decided": len(other),
             "not_decided_with_the_same_ending_under_both": sum(r["con"] is not None and r["con"][0] == r["opt"][0] for r in other),
-            "is": ("counts only: the starts both readings end the same way on the same day. No rate is given over them alone, because leaving out the "
-                   "not-decided starts would drop starts that end the same way under both readings and can put such a rate outside the two readings' "
-                   "rates. The rate is `pass_rate`'s.")}
+            "is": ("counts only: the starts that both readings end the same way on the same day and where nothing that could change this is missing from the "
+                   "record (`not_decided` says what is, for the others). No rate is given over them alone, because leaving out the not-decided starts would drop "
+                   "starts that end the same way under both readings and can put such a rate outside the two readings' rates. The rate is `pass_rate`'s.")}
+
+
+def undecided_words(by: dict[str, int], what: str = "start") -> str:
+    """Why accounts are not settled, one sentence per reason, from the counts of each reason. Only the order of a trade's extremes and the price of
+    a forced close leave the truth between the two readings; trades open together or held past a day can end worse than both."""
+    def some(code: str) -> str:
+        return f"{by[code]} {what}{'' if by[code] == 1 else 's'}"
+    said = []
+    for code, on in (("order", "which came first inside a trade, its best or its worst moment, and that order is not recorded"),
+                     ("forced_close", "the price at which the daily loss limit closed a trade, and that price is not recorded")):
+        if by.get(code):
+            said.append(f"{some(code)} {'ends' if by[code] == 1 else 'end'} differently depending on {on}.")
+    if said and not by.get("together") and not by.get("held"):
+        said.append("The truth lies between the stricter and the kinder reading.")
+    if by.get("together"):
+        said.append(f"{some('together')} had trades open at the same time. Their open losses were never added together, so neither reading tests their combined loss: "
+                    "the true result can be worse than both.")
+    if by.get("held"):
+        said.append(f"{some('held')} held a trade past the end of a day. How far it was down at that moment is not recorded, so neither reading tests it fully: "
+                    "the true result can be worse than both.")
+    if by.get("no_path"):
+        said.append(f"{some('no_path')} took a trade with no record of its ups and downs while it was open. Only the kinder reading can be given: it counts such a "
+                    "trade as if it never went beyond its own result.")
+    return " ".join(said)
 
 
 def _headline(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> dict:
@@ -179,12 +205,12 @@ def _survival(rows: list[dict], con_ok: bool, con: dict | None, opt: dict) -> di
     for r in rows:
         if r[key][0] == "failed":
             by_rule[r[key][1]] = by_rule.get(r[key][1], 0) + 1
-    rule_words = {"drawdown": "the drawdown limit", "daily_loss_limit": "the daily loss limit", "position_limit": "the position limit",
-                  "max_trading_days": "the maximum trading days", "max_calendar_days": "the maximum calendar days"}
+    rule_words = {"drawdown": "by the drawdown limit", "no_money": "with no money left", "daily_loss_limit": "by the daily loss limit",
+                  "position_limit": "by the position limit", "max_trading_days": "by the maximum trading days", "max_calendar_days": "by the maximum calendar days"}
     which = "Under the stricter (conservative) reading" if con_ok else "Under the optimistic reading (the stricter one cannot be given)"
-    words = (f"{which}, the account started on each of the {len(rows)} trading days survived to the end of the data {u} times and failed {f} times")
+    words = f"{which}, the account, started on each of the {len(rows)} days a trade was entered, survived to the end of the data {u} times and failed {f} times"
     if f:
-        words += " (" + "; ".join(f"{v} by {rule_words.get(k, k.replace('_', ' '))}" for k, v in sorted(by_rule.items(), key=lambda kv: -kv[1]))
+        words += " (" + "; ".join(f"{v} {rule_words.get(k, 'by ' + k.replace('_', ' '))}" for k, v in sorted(by_rule.items(), key=lambda kv: -kv[1]))
         words += (f"; {'all ' + str(f) if f > 1 else 'it'} failed on {_day(ended[0])})" if len(ended) == 1 else ")")
     words += (". The rules have no profit target, so no start can pass and no pass rate is given. Surviving to the end of the data is not "
               "passing: the late starts had only a few days left in which to fail.")
@@ -236,6 +262,8 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
     con_ok = all(r["con"] is not None for r in rows)
     out: dict[str, Any] = {"starts": len(rows), "decided_starts": sum(r["decided"] for r in rows)}
     out["decided"] = _decided_counts(rows)
+    out["not_decided_by"] = {c: n for c in WHY if (n := sum(c in r["why"] for r in rows))}  # a start can have more than one reason
+    out["ends_differently"] = sum(r["differs"] for r in rows)
     out["conservative"] = _rate([r["con"] for r in rows]) if con_ok else None
     out["optimistic"] = _rate([r["opt"] for r in rows])
     out["pass_rate"] = (_survival(rows, con_ok, out["conservative"], out["optimistic"]) if survival
@@ -294,20 +322,22 @@ def _summary(rows: list[dict], block: int | None, n_boot: int, seed: int, surviv
 
 
 def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[float] | None = None, sizes: list[float] | None = None,
-              control: Any = None, block_days: int | None = None, n_boot: int = 2000, seed: int = 7, per_start: bool = False) -> dict:
+              control: Any = None, block_days: int | None = None, n_boot: int = 2000, seed: int = 7, per_start: bool = False,
+              data_end: Any = None, control_data_end: Any = None) -> dict:
     """The historical pass rate of `rules` over the trade path `trades`, with its block-bootstrap interval, the days to pass,
     the failures by rule, how often the daily loss limit stopped trading, and optionally: the same at other commissions per
     contract (`commissions`, each REPLACING the rules' commission), at other sizes (`sizes`, multiplying every trade), and on a
-    random-entry control path (`control`, a second trade path under the same rules). `per_start` adds `starts_by_day`: every start's
+    random-entry control path (`control`, a second trade path under the same rules). `data_end` (and `control_data_end`): the last day
+    the data behind the trades cover, which can be after the last trade (a calendar limit runs out all the same). `per_start` adds `starts_by_day`: every start's
     outcome, from the same computation as the counts (the page's strip and table read it; the assistant's tool leaves it out)."""
     r = parse_rules(rules)
     R = _R(r)
-    path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract)
+    path = trades if isinstance(trades, Path) else compile_path(trades, size, r.fees.commission_per_contract, data_end)
     if not path.days:
         return {"status": "no_trades", "reading": reading(r), "note": "The path has no trades: nothing was simulated."}
     rows = _starts(path, R)
     survival = r.profit_target is None  # users r2 A4: no target, no pass: the answer is survival, and the page follows `answer_kind`
-    out = {"reading": reading(r), "answer_kind": "survival" if survival else "pass_rate", "what_this_is": "Historical: an account started on every trading day of the path and followed over the trades that really came after it. "
+    out = {"reading": reading(r), "answer_kind": "survival" if survival else "pass_rate", "what_this_is": "Historical: an account started on every day a trade was entered and followed over the trades that really came after it. "
            "Not a Monte Carlo simulation and not a forecast.",
            "path": {"first_day": path.days[0][0].isoformat(), "last_day": path.days[-1][0].isoformat(), "trading_days": len(path.days), "trades": path.trades,
                     "level_of_detail": path.level(), "trades_by_level": {k: v for k, v in path.levels.items() if v}, "trades_open_together": path.overlapping,
@@ -320,7 +350,8 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     # second computation of them once disagreed with the headline: users r1 #1)
     con_ok = all(x["con"] is not None for x in rows)
     if per_start:
-        out["starts_by_day"] = [{"start": x["start"], "decided": x["decided"], "status": (x["con"] if con_ok else x["opt"])[0],
+        out["starts_by_day"] = [{"start": x["start"], "decided": x["decided"], "why": x["why"], "ends_differently": x["differs"],
+                                 "status": (x["con"] if con_ok else x["opt"])[0],
                                  "rule": (x["con"] if con_ok else x["opt"])[1], "trading_days": (x["con"] if con_ok else x["opt"])[3],
                                  "optimistic_status": x["opt"][0]} for x in rows]
     # the figures the account page leads with, in one sentence, so the assistant quotes the same numbers the page shows (users r1 #9:
@@ -342,12 +373,17 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
         _survival_words(out, h)
     else:
         _pass_rate_words(out, h)
+    if out["not_decided_by"]:
+        out["not_decided"] = undecided_words(out["not_decided_by"])
+        worse = {c: n for c, n in out["not_decided_by"].items() if c in ("together", "held")}  # the truth can be worse than both readings: said with the figures
+        if worse:
+            out["answer"] += " " + undecided_words(worse)
     sens = {}
     if commissions:
         rows_c = []
         for c in commissions:
             rr = r.model_copy(update={"fees": r.fees.model_copy(update={"commission_per_contract": float(c)})})
-            p = compile_path(trades, size, float(c)) if not isinstance(trades, Path) else None
+            p = compile_path(trades, size, float(c), data_end) if not isinstance(trades, Path) else None
             if p is None:
                 break
             s = _summary(_starts(p, _R(rr)), block_days, max(200, n_boot // 4), seed, survival)
@@ -356,7 +392,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     if sizes:
         rows_s = []
         for k in sizes:
-            p = compile_path(trades, size * float(k), r.fees.commission_per_contract) if not isinstance(trades, Path) else None
+            p = compile_path(trades, size * float(k), r.fees.commission_per_contract, data_end) if not isinstance(trades, Path) else None
             if p is None:
                 break
             s = _summary(_starts(p, R), block_days, max(200, n_boot // 4), seed, survival)
@@ -367,7 +403,7 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     if sens:
         out["sensitivity"] = sens
     if control is not None:
-        cp = control if isinstance(control, Path) else compile_path(control, size, r.fees.commission_per_contract)
+        cp = control if isinstance(control, Path) else compile_path(control, size, r.fees.commission_per_contract, control_data_end)
         if cp.days:
             cs = _summary(_starts(cp, R), block_days, n_boot, seed, survival)
             out["control"] = {"path": {"first_day": cp.days[0][0].isoformat(), "last_day": cp.days[-1][0].isoformat(), "trades": cp.trades},
@@ -388,9 +424,6 @@ def _survival_words(out: dict, h: dict) -> None:
     u = h["still_running"]
     out["censoring"] = (f"{u} starts were still running when the data ended: they survived to the end of the data, which is not a pass (the rules have no "
                         "profit target). They are mostly the late starts, which had only a few days in which to fail.")
-    if out["decided_starts"] < out["starts"]:
-        out["not_decided"] = (f"{out['starts'] - out['decided_starts']} starts end differently under the two orders of the unknown values inside a bar or a trade "
-                              "(or have trades without a path, or trades open together): the stricter and the kinder reading's counts bound the answer.")
 
 
 def _pass_rate_words(out: dict, h: dict) -> None:
@@ -409,12 +442,9 @@ def _pass_rate_words(out: dict, h: dict) -> None:
         bounds = "; the kinder reading gives the same rate"
     rng = h["if_still_running_all_failed_or_all_passed_percent"]
     cens = (f". Counting the {h['still_running']} still running as all failed or all passed: {rng[0]:g}% to {rng[1]:g}%" if h["still_running"] and rng else "")
-    out["answer"] = (f"Under {which}, the account started on each of the {h['starts']} trading days passed {h['passed']} times, failed {h['failed']} times "
+    out["answer"] = (f"Under {which}, the account, started on each of the {h['starts']} days a trade was entered, passed {h['passed']} times, failed {h['failed']} times "
                      f"and was still running when the data ended {h['still_running']} times{named}: {rate}{bounds}{cens}. These are the figures the account page "
-                     "leads with; `decided` counts only the starts both readings agree on and gives no rate of its own.")
+                     "leads with; `decided` counts only the starts with nothing in doubt and gives no rate of its own.")
     out["censoring"] = (f"{(out['conservative'] or out['optimistic'])['unresolved_censored']} starts were still running when the data ended (censored): they are reported apart and not "
                         "counted as passes or failures. They are mostly the late starts, so the rate is of starts that resolved within the data; "
                         "`pass_rate_range_over_censored_percent` gives the rate if every censored start had failed and if every one had passed.")
-    if out["decided_starts"] < out["starts"]:
-        out["not_decided"] = (f"{out['starts'] - out['decided_starts']} starts end differently under the two orders of the unknown values inside a bar or a trade "
-                              "(or have trades without a path, or trades open together): the conservative and optimistic rates bound the answer.")
