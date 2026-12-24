@@ -69,6 +69,14 @@ def test_taking_the_best_trade_away_never_looks_like_an_improvement():
         assert best > 0 and f["what_if"]["trades"][0]["net"] == pytest.approx(f["net"] - best)
 
 
+def test_the_best_trades_are_not_taken_away_where_they_lost_money_together():
+    """+5, -10, -40, -50 and -60 come to -155. Without the best three, which lost 45 together, -110 would be left: a better total than the whole."""
+    ids = lambda *pnl: {t["id"]: t["net"] for t in WF.rows(run_("a", dict(zip(DAYS, pnl))))["trades"]}  # noqa: E731
+    assert ids(5.0, -10.0, -40.0, -50.0, -60.0) == {"best1": pytest.approx(-160.0)}
+    assert ids(50.0, 20.0, -10.0, -40.0, -60.0) == {"best1": pytest.approx(-90.0), "best3": pytest.approx(-100.0)}   # -40 in all: the three made 60
+    assert ids(-5.0, -10.0, -40.0, -50.0, -60.0) == {}
+
+
 def test_where_other_costs_cannot_be_worked_out_the_rows_stay_with_the_figures_shown():
     held = run_("b", AS_RUN, sold=SOLD, size={"type": "risk_percent", "value": 1})
     v = S.page([run_("a", AS_RUN, sold=SOLD), held], {"slippage_percent": 10.0}, calendar=CALENDAR)

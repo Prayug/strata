@@ -58,7 +58,7 @@ def rows(rec: dict, costs: dict | None = None, days: set[str] | None = None) -> 
     pnls = sorted(((float(r["pnl"]), str(r.get("date") or "")) for r in shown), reverse=True)
     net, fewer = sum(p for p, _ in pnls), []
     for n, label in ((1, "Without the best trade"), (3, "Without the best three")):
-        if len(pnls) > n:
+        if len(pnls) > n and sum(p for p, _ in pnls[:n]) > 0:  # without trades that lost money together, the rest would look better than the whole
             fewer.append({"id": f"best{n}", "label": label, "net": net - sum(p for p, _ in pnls[:n]), "dates": [d for _, d in pnls[:n]]})
     c = CP.costs_setting(rec)
     more = c["slippage_dollars"] or 0
