@@ -12,6 +12,13 @@ What is known when:
   vix_prev          the VIX close of the PREVIOUS session of this calendar. Today's VIX close is not loaded into the lab at all
   daily             the daily record's bars, for reference; a session's own daily bar is known only after its close
 
+What the tape does not say (`tape`, `missing_before`): a session can start late, stop early or have holes, and a session can be missing from the store
+altogether. A minute counts as a bar only when its four prices are positive numbers. Up to HOLE_TOLERANCE missing minutes are harmless and are counted;
+more than that is a halt or a hole, and what depended on it is said to be unknown instead of being read off a neighbouring price.
+
+What was known at a moment (`Replay`): a private copy of a history in which everything after a minute of a session is taken away or replaced, and every
+derived figure (first and last bar, daily record, later previous closes, dividends, splits, VIX) is rebuilt from what is left. The look-ahead audit runs on it.
+
 The arrays are cached on disk under <data folder>/cache/lab/<fingerprint>/ and memory-mapped read-only. The fingerprint is
 built from the size and modification time of every store file the loader reads and from each dataset's HEAD manifest, so a
 data revision gives a new fingerprint and the old cache is not used again. Reading never writes to the market store.
@@ -19,7 +26,9 @@ data revision gives a new fingerprint and the old cache is not used again. Readi
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
+import math
 import os
 import shutil
 from dataclasses import dataclass, field
@@ -37,6 +46,7 @@ OPEN_MINUTE = 9 * 60 + 30
 FIELDS = ("open", "high", "low", "close", "volume")
 SYMBOLS = ("SPY", "QQQ", "IWM")
 CACHE_VERSION = 3  # raise when the arrays or their meaning change: it is part of the fingerprint
+HOLE_TOLERANCE = 5  # minutes: a fill, a clock exit or the last bar before the close may be this late (or early) and still count; longer is a halt or a hole
 
 
 @dataclass
@@ -91,6 +101,150 @@ class LabData:
         n = int(np.searchsorted(self.dates, np.datetime64(str(last), "D"), side="right"))
         return LabData(self.dates[:n], self.n_minutes[:n], self.vix_prev[:n], {k: v.upto(n) for k, v in self.symbols.items()}, self.fingerprint,
                        {**self.source, "truncated_after": str(last)})
+
+
+# ----------------------------------------------------------------------------- what the tape does and does not say
+def missing_before(data: LabData) -> np.ndarray:
+    """[S] how many exchange sessions lie between the row before and this one that the history does not hold. 0 on a complete calendar. A close, a range or
+    a VIX value of "yesterday" read across such a gap is several sessions old, so the features treat it as unknown."""
+    key = ("missing_before",)
+    if key not in data.features:
+        out = np.zeros(len(data), np.int64)
+        d = data.dates.astype("datetime64[D]")
+        for i in np.flatnonzero(np.diff(d).astype(np.int64) > 1) + 1:
+            a, b = date.fromisoformat(str(d[i - 1])), date.fromisoformat(str(d[i]))
+            out[i] = sum(1 for x in (date.fromordinal(o) for o in range(a.toordinal() + 1, b.toordinal())) if cal.is_trading_day(x))
+        data.features[key] = out
+    return data.features[key]
+
+
+def tape(data: LabData, sym: str) -> dict:
+    """How complete each session of a symbol is, from its bars: `valid` [S, 390] (the four prices are positive numbers), `first` and `last` valid minute (-1:
+    none), `missing` scheduled minutes without a valid bar, `longest_hole` between the first and the last, and three yes/no answers per session:
+    `open_ok` (the first bar is at most HOLE_TOLERANCE minutes after 09:30), `close_ok` (the last one reaches the scheduled close, 13:00 on a shortened
+    session, within HOLE_TOLERANCE) and `prev_ok` (the row before is the previous exchange session and its tape reached its close). These describe the
+    stored tape after the fact. `open_ok` is known a few minutes into the session, `prev_ok` before it; `close_ok` only after its close."""
+    key = ("tape", sym)
+    if key not in data.features:
+        b, nm, S = data.symbols[sym], data.n_minutes.astype(np.int64), len(data)
+        with np.errstate(invalid="ignore"):
+            V = np.arange(MINUTES)[None, :] < nm[:, None]
+            for i in range(4):
+                V = V & (b.bars[i] > 0) & (b.bars[i] < np.inf)
+        some = V.any(axis=1) if S else np.zeros(0, bool)
+        first = np.where(some, np.argmax(V, axis=1), -1).astype(np.int64)
+        last = np.where(some, MINUTES - 1 - np.argmax(V[:, ::-1], axis=1), -1).astype(np.int64)
+        missing = nm - V.sum(axis=1)
+        longest = np.zeros(S, np.int64)
+        for s in np.flatnonzero(some & (V.sum(axis=1) < last - first + 1)):
+            at = np.flatnonzero(V[s])
+            longest[s] = int(np.diff(at).max()) - 1
+        open_ok, close_ok = some & (first <= HOLE_TOLERANCE), some & (nm - 1 - last <= HOLE_TOLERANCE)
+        prev_ok = np.ones(S, bool)
+        prev_ok[1:] = close_ok[:-1] & (missing_before(data)[1:] == 0)
+        data.features[key] = {"valid": V, "first": first, "last": last, "missing": missing, "longest_hole": longest, "open_ok": open_ok, "close_ok": close_ok, "prev_ok": prev_ok}
+    return data.features[key]
+
+
+def content_key(data: LabData) -> str:
+    """A hash of everything a signal can read except the bars themselves, which the fingerprint stands for (a synthetic fingerprint covers the bars only)."""
+    key = ("content_key",)
+    if key not in data.features:
+        h = hashlib.sha256(f"{data.fingerprint}|{len(data)}".encode())
+        for a in (data.dates.astype("datetime64[D]").astype(np.int64), data.n_minutes, data.vix_prev):
+            h.update(np.ascontiguousarray(a).tobytes())
+        for k in sorted(data.symbols):
+            b = data.symbols[k]
+            h.update(k.encode())
+            for a in (b.last_bar, b.first_bar, b.dividend, b.split, b.prev_close_adj, b.daily):
+                h.update(np.ascontiguousarray(a).tobytes())
+        data.features[key] = h.hexdigest()[:16]
+    return data.features[key]
+
+
+_replays = itertools.count(1)
+
+
+class Replay:
+    """A private, writable copy of a history, to ask what a decision would have been had the future been different or not there yet.
+
+    `asof(cuts, ahead, end)` returns a LabData in which, for each (session, minute, how), every symbol's bars from that minute on are gone (how 0: the tape
+    stops there) or replaced by a strong move up (+1) or down (-1) with other volumes, the `ahead` sessions after it are replaced too, and every derived
+    figure that depends on what was changed is computed again: first and last bar, the daily record of the session (gone when the tape stops), the previous
+    close of the sessions after it, their dividends, splits and VIX. `end` cuts the history after that row: later sessions do not exist. Each result has a
+    fingerprint of its own (a signal that keeps results by fingerprint must not be handed its old ones) and an empty feature cache. The arrays are shared
+    with this object: use one result at a time and call `restore()` before the next."""
+
+    def __init__(self, data: LabData, seed: int = 11):
+        self.src, self.rng = data, np.random.default_rng(seed)
+        self.nm = data.n_minutes.astype(np.int64)
+        self.vix = np.array(data.vix_prev, float)
+        self.b = {k: {"bars": np.array(v.bars, dtype=np.float64, order="C"), "last": np.array(v.last_bar), "first": np.array(v.first_bar), "div": np.array(v.dividend, float),
+                      "split": np.array(v.split, float), "prev": np.array(v.prev_close_adj, float), "daily": np.array(v.daily, float)} for k, v in data.symbols.items()}
+        self.touched: set[int] = set()
+
+    def _change(self, k: str, s: int, c: int, how: int) -> None:
+        """Bars c.. of session s of symbol k, and that session's own aggregates."""
+        q, nm = self.b[k], int(self.nm[s])
+        B = q["bars"]
+        if how == 0 or c >= nm:
+            B[:, s, c:] = np.nan
+        else:
+            n, rng = nm - c, self.rng
+            known = B[3, s, :c][np.isfinite(B[3, s, :c])]
+            ref = float(known[-1]) if known.size else float(q["prev"][s]) if np.isfinite(q["prev"][s]) and q["prev"][s] > 0 else 100.0
+            jump = how * rng.uniform(0.002, 0.01)
+            path = ref * np.exp(jump + how * rng.uniform(0.03, 0.12) * np.arange(1, n + 1) / n + np.cumsum(rng.normal(0, 0.0008, n)))
+            o = np.concatenate([[ref * math.exp(jump)], path[:-1]])
+            vols = B[4, s, :c][np.isfinite(B[4, s, :c])]
+            v = max(1.0, float(np.median(vols)) if vols.size else 1000.0) * 10 ** rng.uniform(-2, 2) * rng.uniform(0.5, 1.5, n)
+            B[:, s, c:nm] = np.stack([o, np.maximum(o, path) * (1 + rng.uniform(0, 0.001, n)), np.minimum(o, path) * (1 - rng.uniform(0, 0.001, n)), path, np.round(v) + 1])
+        have = np.flatnonzero(np.isfinite(B[3, s]))
+        q["first"][s], q["last"][s] = (have[0], have[-1]) if have.size else (-1, -1)
+        if how == 0 or not have.size:
+            q["daily"][:, s] = np.nan
+        else:
+            q["daily"][:, s] = [B[0, s, have[0]] * (1 + how * 0.004), np.nanmax(B[1, s]) * 1.0005, np.nanmin(B[2, s]) * 0.9995, B[3, s, have[-1]] * (1 + how * 0.001), np.nansum(B[4, s]) * 1.01 + 1]
+
+    def asof(self, cuts, ahead: int = 0, end: int | None = None) -> LabData:
+        S = len(self.src)
+        for s, c, how in cuts:
+            for k in self.b:
+                self._change(k, s, c, how if k == next(iter(self.b)) or how == 0 else int(self.rng.choice([-1, 1])))
+            self.touched.add(s)
+            for j in range(s + 1, min(S, s + 1 + ahead)):
+                for k, q in self.b.items():
+                    q["div"][j] = 0.0 if how == 0 else float(self.rng.choice([0.0, 0.9]))
+                    q["split"][j] = 1.0 if how == 0 else float(self.rng.choice([1.0, 2.0]))
+                    self._change(k, j, 0, 0 if how == 0 else int(self.rng.choice([-1, 1])))
+                self.touched.add(j)
+            for j in range(s + 1, min(S, s + 2 + ahead)):  # what is read off the changed sessions one day later
+                self.vix[j] = np.nan if how == 0 else abs(self.vix[j] if np.isfinite(self.vix[j]) else 20.0) * math.exp(self.rng.normal(0, 0.5))
+                for k, q in self.b.items():
+                    was = q["bars"][3, j - 1, q["last"][j - 1]] if q["last"][j - 1] >= 0 else np.nan
+                    q["prev"][j] = (was if self.src.symbols[k].adjustment == "split" else was / q["split"][j]) - q["div"][j]
+                self.touched.add(j)
+        n = S if end is None else end + 1
+
+        def ro(a):
+            v = a.view()
+            v.flags.writeable = False
+            return v
+        syms = {k: SymbolBars(k, ro(q["bars"][:, :n]), ro(q["last"][:n]), ro(q["first"][:n]), ro(q["div"][:n]), ro(q["split"][:n]), ro(q["prev"][:n]), ro(q["daily"][:, :n]),
+                              self.src.symbols[k].adjustment) for k, q in self.b.items()}
+        return LabData(self.src.dates[:n], self.src.n_minutes[:n], ro(self.vix[:n]), syms, f"{self.src.fingerprint}:asof{next(_replays)}", dict(self.src.source))
+
+    def restore(self) -> None:
+        rows = np.array(sorted(self.touched), np.int64)
+        if rows.size:
+            self.vix[rows] = self.src.vix_prev[rows]
+            for k, q in self.b.items():
+                v = self.src.symbols[k]
+                q["bars"][:, rows] = v.bars[:, rows]
+                q["daily"][:, rows] = v.daily[:, rows]
+                for name, a in (("last", v.last_bar), ("first", v.first_bar), ("div", v.dividend), ("split", v.split), ("prev", v.prev_close_adj)):
+                    q[name][rows] = a[rows]
+        self.touched.clear()
 
 
 # ----------------------------------------------------------------------------- fingerprint
