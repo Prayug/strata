@@ -6,6 +6,7 @@ function under test. The downloads go through the application's own code; only t
 from __future__ import annotations
 
 import itertools
+import json
 import math
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -18,9 +19,9 @@ from strata.data import fill as FILL, planner as P
 from strata.data.providers import sources as SRC
 from strata.data.store import TRADE_SCHEMA, MarketStore, SymbolMeta
 from strata.engine.engine import run_backtest
-from strata.plan import audit as AUDIT, backtest as B, insight as INSIGHT
+from strata.plan import affected as AF, audit as AUDIT, backtest as B, insight as INSIGHT
 from strata.plan.validate import PlanError
-from tests import fix_a_fixture as fx
+from tests import fix_a_fixture as fx, test_v14_options_words as W
 from tests.helpers import et_epoch, write_minutes
 
 D = date(2024, 11, 26)  # a Tuesday
@@ -889,3 +890,193 @@ def test_the_independent_check_still_finds_a_later_option_sold_at_the_wrong_minu
     out = AUDIT.audit(p, [t], [{"position": p.alternatives()[0].label, "date": D.isoformat(), "minute": 600}], store=MarketStore(tmp_path / "market"), prices="intraday")
     c = next(c for c in out["checks"] if c["name"] == "exits")
     assert not c["ok"] and (says is None or says in c["examples"][0])
+
+
+# ============================================================================ a result stored before: what is said of it (plan/affected.py)
+@pytest.fixture
+def next_engine(monkeypatch):
+    """The corrections above are in the engine from 7.3.0 on: a stored result is judged here as it will be then."""
+    monkeypatch.setattr(AF, "current", lambda: "7.3.0")
+    AF.clear()
+    yield
+    AF.clear()
+
+
+def told(r: dict, st=None, symbol: str = "SPY", **change) -> list[str]:
+    """What is said, besides its version, of a result that engine 7.2.4 had stored."""
+    rec = json.loads(json.dumps({**{k: v for k, v in r.items() if k != "_raw"}, "symbol": symbol, "engine_version": "7.2.4", **change}, default=str))
+    version, *more = AF.engine_reasons(rec, st)
+    assert version == "It was calculated by engine 7.2.4; the current engine is 7.3.0."
+    return more
+
+
+@pytest.mark.parametrize("at,who", [("13:15", "1 of its 2 entries was"), ("14:00", "2 of its 2 entries were"), ("09:45", None)], ids=["between the entries", "after both", "before both"])
+def test_a_stored_result_is_told_which_entries_used_an_option_asked_for_later(tmp_path, next_engine, at, who):
+    """The 549 call bought at 10:00 and at 13:30, on a store that says nothing of the moments. Another store says when it was first asked for."""
+    spot = lambda d, i: 548.69  # noqa: E731
+    prints = [(D, end, k, "C", D, 2.0) for k in rng(545, 552) for end in ("10:00", "11:00", "13:30", "14:30")]
+    p = fx.plan(period=one_day(), legs=[leg({"type": "atm"}, "call")], entry={"at": ["10:00", "13:30"], "max_open": 1}, exits={"after_minutes": 60})
+    st = fx.build(tmp_path / "made", [D], spot, prints)
+    r = fx.run(st, p)
+    assert [t["legs"][0]["strike"] for t in r["_trades"]] == [549.0, 549.0] and told(r, st) == []
+    st = fx.build(tmp_path / "dated", [D], spot, [x for x in prints if x[2] != 549.0])
+    asked_later(st, [549], et_epoch(D, at))
+    AF.clear()
+    said_ = told(r, st)
+    assert len(said_) == (who is not None)
+    if who:
+        assert said_[0].startswith(f"{who} on an option that was first downloaded for a later moment of the same day (") and "2024-11-26 at 10:00" in said_[0]
+        assert "every figure can change" in said_[0]
+
+
+@pytest.mark.parametrize("name", NOTED)
+def test_a_stored_result_is_told_how_many_entries_used_an_option_whose_moment_is_not_known(tmp_path, next_engine, name):
+    """Running it again changes no figure: such an option stays in the choice. But its result said nothing of it."""
+    strikes, k, days, doubted = NOTED[name]
+    exp = date(2024, 12, 9) if days else D
+    st = fx.build(tmp_path, [D], market(543.0), held(strikes, exp))
+    r = fx.run(st, fx.plan(period=one_day(), legs=[leg({"type": "fixed", "strike": k}, days=days)], entry={"at": ["10:00"]}, exits={"time": "15:00"}))
+    said_ = told(r, st, coverage={})
+    assert len(said_) == doubted
+    assert not doubted or said_[0].startswith("Its only entry was on an option outside what is usually downloaded for a session") and "no figure changes" in said_[0].lower()
+    assert told(r, st) == []  # the result as it is made now says it itself
+
+
+def test_a_stored_result_with_a_leg_set_by_delta_or_price_may_differ_now(tmp_path, next_engine):
+    may = "May be affected: a leg set by its delta or its price took the nearest strike that had a recent price"
+    for i, strike in enumerate((DELTA(.05), PRICE(.05))):
+        r = by_value(tmp_path / str(i), strike, FULL)
+        (said_,) = told(r, MarketStore(tmp_path / str(i) / "market"))
+        assert said_.startswith(may) and "every figure can change" in said_
+        assert told(r, MarketStore(tmp_path / str(i) / "market"), prices={"used": "end_of_day"}) == []  # there every strike has a quote
+        assert told({**r, "_trades": []}, MarketStore(tmp_path / str(i) / "market")) == []
+    r = by_value(tmp_path / "atm", ATM, FULL)
+    assert r["_trades"] and told(r, MarketStore(tmp_path / "atm" / "market")) == []
+
+
+@pytest.mark.parametrize("name", IMPOSSIBLE)
+def test_a_stored_trade_at_a_price_no_order_could_have_had_is_named(tmp_path, monkeypatch, next_engine, name):
+    monkeypatch.setattr("strata.engine.engine.outside_its_value", lambda *a, **k: "")  # as the engine before, which did not look
+    r = at_prices(tmp_path, IMPOSSIBLE[name], days=(D, NEXT), later={NEXT: [x[3] for x in POSSIBLE["a credit just under the width"]]} if name == "a credit above the width" else None)
+    (said_,) = told(r, MarketStore(tmp_path / "market"))
+    who = "1 of its 2 entries was" if name == "a credit above the width" else "2 of its 2 entries were"  # 5.40 less 0.50 on the second day: it could lose 0.10
+    assert said_.startswith(f"{who} made at prices no order could have had (") and "2024-11-26 at 10:00" in said_ and "every figure can change" in said_
+
+
+@pytest.mark.parametrize("name", POSSIBLE)
+def test_a_stored_trade_at_a_price_that_could_be_had_is_left_alone(tmp_path, next_engine, name):
+    r = at_prices(tmp_path, POSSIBLE[name], size={"type": "contracts", "value": 3})
+    assert len(r["_trades"]) == 1 and told(r, MarketStore(tmp_path / "market")) == []
+
+
+@pytest.mark.parametrize("credit,size,named", [(4.99, {"type": "risk_dollars", "value": 1000}, True), (4.98, {"type": "risk_dollars", "value": 1000}, False),
+                                               (4.99, {"type": "contracts", "value": 1000}, False), (-0.01, {"type": "premium_dollars", "value": 1000}, True)],
+                         ids=["a cent at risk", "two cents at risk", "a fixed size", "a cent paid"])
+def test_a_stored_trade_sized_from_almost_nothing_is_named(tmp_path, monkeypatch, next_engine, credit, size, named):
+    """1,000 units, because one had $1 at risk (or cost $1): less than a cent on each of the 200 shares its two contracts cover."""
+    monkeypatch.setattr("strata.engine.rules.RuleStrategy._too_thin", staticmethod(lambda *a: ""))
+    legs = [("sell", 545, "P", round(credit + .5, 2)), ("buy", 540, "P", 0.50)] if credit > 0 else [("buy", 545, "P", 0.51), ("sell", 540, "P", 0.50)]
+    r = at_prices(tmp_path, legs, size=size)
+    assert r["_trades"][0]["units"] == (500 if credit == 4.98 else 1000)
+    said_ = told(r, MarketStore(tmp_path / "market"))
+    assert len(said_) == named and (not named or said_[0].startswith("Its only entry was sized from almost nothing at risk (on 2024-11-26 at 10:00)"))
+
+
+@pytest.mark.parametrize("name", THIN)
+def test_a_stored_trade_that_took_the_neighbour_of_a_listed_strike_is_named(tmp_path, monkeypatch, next_engine, name):
+    """Told from the record alone: the strike the plan asked for, or the price it named, and the strike that was traded."""
+    spot, stored, strike, second, _why = THIN[name]
+    with monkeypatch.context() as before:
+        before.setattr(SRC, "STRIKE_STEP", {})
+        r = on_ladder(tmp_path, spot, stored, strike, second=second)
+    got = taken(r)[-1]
+    (said_,) = told(r, MarketStore(tmp_path / "market"))
+    assert said_.startswith("Its only entry was on a strike although a nearer one was listed") and "SPY lists every whole dollar" in said_ and f"traded {got:g}" in said_
+    assert "every figure can change" in said_ and said_ in told(r)
+
+
+@pytest.mark.parametrize("name", WHOLE)
+def test_a_stored_trade_at_the_strike_asked_for_is_left_alone(tmp_path, next_engine, name):
+    symbol, days, spot, stored, strike, second, _want = WHOLE[name]
+    r = on_ladder(tmp_path, spot, stored, strike, symbol, days, second=second)
+    assert len(r["_trades"]) == 1 and told(r, MarketStore(tmp_path / "market"), symbol) == []
+
+
+NEAR = {  # the symbol, the price, the puts stored, what the engine before did, whether the engine now may do something else
+    "refused beside half dollars": ("IWM", 204.43, IWM_DAY, GAP, True),  # 204 is taken now: the stored strikes show that 204.50 is not listed
+    "taken beside a half dollar": ("IWM", 204.43, rng(200, 208) + [202.5], 204, True),  # the half dollars may be listed there
+    "taken, a quarter away": ("IWM", 204.20, rng(200, 208) + [202.5], 204, False),  # nothing can be nearer
+    "taken among whole dollars": ("IWM", 204.43, rng(200, 208), 204, False),
+    "refused among whole dollars": ("SPY", 548.69, rng(540, 546) + rng(552, 556), GAP, False),  # it is refused now too
+    "refused, a symbol of which nothing is known": ("XYZ", 548.69, rng(540, 546) + rng(552, 556), GAP, False),
+}
+
+
+@pytest.mark.parametrize("name", NEAR)
+def test_a_stored_result_beside_half_dollar_strikes_may_differ_now(tmp_path, monkeypatch, next_engine, name):
+    symbol, price, puts, was, may = NEAR[name]
+    with monkeypatch.context() as before:
+        before.setattr(SRC, "STRIKE_STEP", {})
+        r = on_ladder(tmp_path, price, puts, symbol=symbol)
+    assert taken(r) == [was]
+    said_ = told(r, MarketStore(tmp_path / "market"), symbol)
+    assert len(said_) == may and (not may or said_[0].startswith("May be affected: near the price of SPY, QQQ and IWM every whole dollar now counts as listed"))
+
+
+@pytest.mark.parametrize("name", SILENT_DAY)
+def test_a_calendar_withheld_for_its_silent_day_is_told_that_it_can_be_confirmed(tmp_path, next_engine, name):
+    strikes, far, _made, _sold = SILENT_DAY[name]
+    r = calendar_trade(tmp_path, far, {"time": "15:30", "on_expiration_day": True}, strikes)
+    st, failed = MarketStore(tmp_path / "market"), {"agree": False, "checks": [{"name": "entries", "ok": True}, {"name": "exits", "ok": False, "examples": ["trade 1 (time_exit, settlement): closed late"]}]}
+    (said_,) = told(r, st, status="withheld", check=failed)
+    assert said_.startswith("It was withheld because") and "can confirm it" in said_
+    assert told(r, st) == []  # a confirmed one has nothing to gain
+    assert told(r, st, status="withheld", check={"agree": False, "checks": [{"name": "exits", "ok": True}, {"name": "profit", "ok": False}]}) == []
+    same_day = [{**t, "exit_time": "2024-11-27T16:00:00-05:00"} for t in r["_trades"]]
+    assert told({**r, "_trades": same_day}, st, status="withheld", check=failed) == []
+
+
+@pytest.mark.parametrize("why,strike,may", [
+    ("no strike near enough", {"type": "atm", "points": 5}, True), ("no strike near enough", {"type": "atm"}, True),  # "no calls for that day are stored" was put so too
+    ("no contract with that expiration", {"type": "from_leg", "leg": "p", "strikes": 1}, True), ("no contract with that expiration", {"type": "atm"}, False),
+    (SILENT, {"type": "atm", "points": 5}, False)])
+def test_a_stored_result_whose_skipped_entries_may_be_named_wrongly_is_told_so(next_engine, why, strike, may):
+    legs = [leg({"type": "atm"})] + ([leg(strike, id_="q", days=1)] if strike["type"] == "from_leg" else [])
+    legs[-1] = {**legs[-1], "strike": strike}
+    r = {"kind": "backtest", "status": "empty", "plan": {"kind": "backtest", "legs": legs}, "prices": {"used": "intraday"}, "_trades": [], "entries": {"skipped": [{"reason": why, "count": 3}]}}
+    said_ = told(r)
+    assert len(said_) == may
+    assert not may or said_[0].startswith("May be affected: ") and "3 of its skipped entries" in said_[0] and "No figure changes" in said_[0]
+
+
+def test_a_stored_result_with_an_open_position_is_told_that_its_headline_does_not_say_it(tmp_path, next_engine):
+    r = W.silent_after(tmp_path, W.every(W.MON, 100.0, "C", W.EXPIRY, 3.00, "09:35", "15:55"), W.MON, W.MON)
+    st = MarketStore(tmp_path / "market")
+    (said_,) = told(r, st, headline="SPY, 2024-11-18 to 2024-11-18: no trade: its only entry moment was skipped.")
+    assert said_.startswith("1 position was opened and has no exit price") and "No figure changes" in said_
+    assert told(r, st) == []  # the headline as it is made now says it
+
+
+@pytest.mark.parametrize("name", [None, "nothing", "quarters, the last in December"])
+def test_a_stored_result_that_counts_no_dividend_is_told_when_the_store_cannot_know(tmp_path, next_engine, name):
+    """Shares held overnight on 25 and 27 March 2024. The result said that no dividend was left out, whatever the store held."""
+    st = W.T.make_store(tmp_path / "m")
+    actions = W.STORED[name][0] if name else W.paid(*W.QUARTERS, "2024-03-15")
+    if actions is not None:
+        st.write_corporate_actions("SPY", actions)
+    r = W.covered_call(st)
+    none = {"counted_in_figures": False, "trades": 0, "ex_dates": 0, "dollars": 0.0, "examples": []}
+    for stated in (none, None):
+        said_ = [s for s in told(r, st, dividends_left_out=stated) if "ividend" in s]
+        assert len(said_) == (name is not None) and (not name or said_[0].startswith("It held shares overnight") and "No figure changes" in said_[0])
+    assert not [s for s in told(r, st) if "ividend" in s]  # the result as it is made now says it itself
+
+
+def test_a_correction_of_words_alone_is_never_said_to_change_a_figure():
+    """Where the list of corrections says what each one changes, these say so (`changes`, 7.3.0)."""
+    by = {f.key: f for f in AF.FIXES if f.key.startswith("options-")}
+    assert {f.fixed_in for f in by.values()} == {"7.3.0"} and {f.kinds for f in by.values()} == {("backtest",)}
+    words = {"options-A1-not-dated", "options-A6", "options-A7", "options-A11"}
+    assert {k for k, f in by.items() if "no figure changes" in f.sentence.lower()} == words
+    assert {getattr(by[k], "changes", "report") for k in words} == {"report"} and getattr(by["options-A8"], "changes", "recheck") == "recheck"
+    assert {getattr(f, "changes", "figures") for k, f in by.items() if k not in words | {"options-A8"}} == {"figures"}
