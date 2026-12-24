@@ -1,0 +1,136 @@
+"""Two settings of one account on the same historical starts: which starts changed their result, and the first rule that made the difference.
+
+Both settings (a rule set and a size) are followed by the same simulation (strata.account.simulate) over the same trades, so they have the
+same starts. A start is compared when it has a result both ways. With a profit target an account still running when the data ended has
+none: it is left out, and counted. Without a target it survived to the end of the data, and that is its result. Both settings are read the
+same way: under the stricter reading when both have one on every start, else under the kinder.
+
+THE FIRST RULE. The rules act on an account while it is followed: the daily loss limit stops a day, the position limit refuses a trade, the minimum
+days or the consistency rule hold back the profit target, and one of them ends the account. The first rule to make a difference is the first of
+these acts that only one of the two accounts had. It can come before the rule that ended the account: a drawdown may be reached only because the
+daily limit had closed a trade that recovered. It is what the record shows came first, not a proof that the result would have been the same without it.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from strata.account.passrate import _starts, share
+from strata.account.rules import Rules, RulesError, parse_rules, reading
+from strata.account.simulate import Path, _R, _run, compile_path
+
+RULE = {"drawdown": "the drawdown limit", "no_money": "the money running out", "daily_loss_limit": "the daily loss limit", "position_limit": "the position limit",
+        "max_trading_days": "the maximum trading days", "max_calendar_days": "the maximum calendar days", "min_trading_days": "the minimum trading days",
+        "consistency": "the consistency rule", "profit_target": "the profit target"}
+
+
+def _second(rules: Rules, size: float, other: Any) -> tuple[Rules, float]:
+    """The second setting: what `other` does not name stays as in the first."""
+    if not isinstance(other, dict) or not other or set(other) - {"rules", "size"}:
+        raise ValueError("`compare_with` is an object with another `rules`, another `size`, or both")
+    k = other.get("size", size)
+    if isinstance(k, bool) or not isinstance(k, (int, float)):
+        raise ValueError("`compare_with.size` is a number")
+    if other.get("rules") is None:
+        return rules, float(k)
+    try:
+        return parse_rules(other["rules"]), float(k)
+    except RulesError as e:
+        raise RulesError([{**p, "path": f"compare_with.{p['path']}"} for p in e.problems]) from None
+
+
+def _result(o: tuple, survival: bool) -> dict:
+    """What one start came to: passed or failed, by which rule and on which day; still running at the end of the data, or, with no target, survived."""
+    if o[0] == "unresolved":
+        return {"result": "survived" if survival else "still_running", "rule": None, "day": None}
+    return {"result": o[0], "rule": o[1], "day": o[2]}
+
+
+def _ends(o: dict) -> tuple:
+    return o["status"], o["rule"], o["day"]
+
+
+def _acts(path: Path, n: int, R: _R, worst: bool, end: tuple) -> list[tuple]:
+    """Everything the rules did to the account opened on start `n`, in order, as (day, rule, what it did)."""
+    acts: list = []
+    if _ends(_run(path, n, R, worst=worst, acts=acts)) != end:  # trades with no record of their ups and downs: `judge` gives one run as both readings
+        acts = []
+        _run(path, n, R, worst=not worst, acts=acts)
+    return sorted(dict.fromkeys(acts), key=lambda a: a[0])
+
+
+def _first_rule(was: dict, now: dict, acts: list[tuple], acts2: list[tuple]) -> dict:
+    """The first act that only one of the two accounts had. On one day, what happened to the account that failed is named first."""
+    if "failed" not in (was["result"], now["result"]):  # passed against survived: only one of the two rule sets has a target to stop at
+        return {"rule": "profit_target", "did": "ended_the_account", "day": was["day"] or now["day"], "in": "before" if was["day"] else "after"}
+    sides = [("after", acts2, acts), ("before", acts, acts2)]
+    if now["result"] != "failed":
+        sides.reverse()
+    day, _, side, rule, did = min(((a[0], n, side, a[1], a[2]) for n, (side, own, others) in enumerate(sides) for a in own if a not in others), key=lambda x: x[:2])
+    return {"rule": rule, "did": did, "day": day.isoformat(), "in": side}
+
+
+def compare(rules: Rules, trades: Any, size: float, path: Path, rows: list[dict], other: Any, data_end: Any = None) -> dict:
+    """`rows` are the first setting's starts (passrate._starts) over `path`; `other` is the second setting, {"rules", "size"}."""
+    rules2, size2 = _second(rules, size, other)
+    if not isinstance(trades, Path):
+        path2 = compile_path(trades, size2, rules2.fees.commission_per_contract, data_end)
+    elif (size2, rules2.fees.commission_per_contract) == (size, rules.fees.commission_per_contract):
+        path2 = path
+    else:
+        raise ValueError("another size or commission needs the trades themselves, not a path already read")
+    R, R2 = _R(rules), _R(rules2)
+    rows2 = _starts(path2, R2)
+    strict = all(x["con"] is not None for x in rows + rows2)
+    key = "con" if strict else "opt"
+    survival, survival2 = rules.profit_target is None, rules2.profit_target is None
+    pairs = [(_result(a[key], survival), _result(b[key], survival2)) for a, b in zip(rows, rows2, strict=True)]
+    switched = []
+    for n, (was, now) in enumerate(pairs):
+        if was["result"] == now["result"] or "still_running" in (was["result"], now["result"]):
+            continue
+        acts = _acts(path, n, R, strict and R.path_rules, rows[n][key][:3])
+        acts2 = _acts(path2, n, R2, strict and R2.path_rules, rows2[n][key][:3])
+        switched.append({"start": rows[n]["start"], "before": was, "after": now, "first_rule": _first_rule(was, now, acts, acts2),
+                         "certain": rows[n]["decided"] and rows2[n]["decided"]})
+    kinds = Counter((was["result"], now["result"]) for was, now in pairs)
+    left = sum(n for kind, n in kinds.items() if "still_running" in kind)
+    out = {"with": {"size": size2, "reading": reading(rules2)}, "reading": "conservative" if strict else "optimistic", "starts": len(pairs), "compared": len(pairs) - left, "left_out": left,
+           "counts": {f"{a}_to_{b}": n for (a, b), n in kinds.items()}, "first_rules": dict(Counter(x["first_rule"]["rule"] for x in switched).most_common()),
+           "not_certain": sum(not x["certain"] for x in switched)}
+    out["answer"] = " ".join([_both_ways([b["result"] for _, b in pairs], [a["result"] for a, _ in pairs], survival2, survival), *_changes(out, kinds)])
+    out["first_rule_is"] = ("`first_rule` is the first thing a rule did to only one of the two accounts (`in`: before or after the change), on the way or at the end; the rule that ended an "
+                            "account is in `before` and `after`. It is what came first, not a proof that the result would have been the same without it.")
+    out["switched"] = switched
+    return out
+
+
+def _both_ways(now: list[str], was: list[str], survival2: bool, survival: bool) -> str:
+    """The figures with the change and without it, each a share of its own starts, as the answer about one setting gives them."""
+    def words(results: list[str], fails_only: bool, short: bool) -> str:
+        c = Counter(results)
+        done = c["passed"] + c["failed"]
+        if fails_only:
+            return str(c["failed"]) if short else f"{c['failed']} of the {len(results)} starts failed"
+        return "no start finished" if not done else f"{c['passed']} of the {done}{'' if short else ' starts that finished passed'}, {share(c['passed'], done)}"
+    new = words(now, survival2, False)
+    return f"With the change, {new}; without it, {words(was, survival, survival == survival2 and not new.startswith('no start'))}."
+
+
+def _changes(c: dict, kinds: Counter) -> list[str]:
+    """How many starts changed and which way, the first rule in each, what is left out and what is not certain."""
+    went = [(n, f"from {a} to {b}") for (a, b), n in kinds.most_common() if a != b and "still_running" not in (a, b)]
+    n, of, said = sum(k for k, _ in went), f"Of the {c['compared']} starts" + (" with a result both ways" if c["left_out"] else ""), []
+    if not c["compared"]:
+        said.append("No start has a result both ways.")
+    elif not n:
+        said.append(f"{of}, none changed its result.")
+    else:
+        said.append(f"{of}, {n} changed" + (f": {', '.join(f'{k} {way}' for k, way in went[:-1])} and {went[-1][0]} {went[-1][1]}." if len(went) > 1 else f", {'all ' if n > 1 else ''}{went[0][1]}."))
+        first = [f"{RULE[r]} in {k}" for r, k in c["first_rules"].items()]
+        said.append("The first rule to make a difference was " + (f"{', '.join(first[:-1])} and {first[-1]}." if len(first) > 1 else f"{RULE[next(iter(c['first_rules']))]}{f' in all {n}' if n > 1 else ''}."))
+    if c["left_out"]:
+        said.append(f"{'The other' if c['compared'] else 'All'} {c['left_out']} {'was' if c['left_out'] == 1 else 'were'} still running when the data ended, with the change or without it, so there is nothing to compare.")
+    if c["not_certain"]:
+        said.append(f"{c['not_certain']} of the changes {'is' if c['not_certain'] == 1 else 'are'} not certain: what happened inside the trades is only partly known.")
+    return said

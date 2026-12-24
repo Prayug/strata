@@ -72,7 +72,8 @@ def test_the_pass_rate_answer_leads_with_the_rate_over_every_start_and_never_off
     assert h["pass_rate_percent"] == round(100.0 * con["passed"] / (con["passed"] + con["failed"]), 2)
     lo, hi = sorted([con["pass_rate_percent"], opt["pass_rate_percent"]])
     assert lo <= h["pass_rate_percent"] <= hi
-    assert h["say_first"].startswith("Under the stricter") and f"{h['pass_rate_percent']:g}%" in h["say_first"]
+    # V14 (A17): the sentence gives the share of the counts with one decimal, as the page does; the field keeps its two
+    assert h["say_first"].startswith("Under the stricter") and f"{100.0 * con['passed'] / (con['passed'] + con['failed']):.1f}%" in h["say_first"]
     assert "decided_subset" in h["rule"] and "Never" in h["rule"]
     # the subset is renamed, labelled and carries no rate that could be quoted as the pass rate
     assert "decided" not in pr and "pass_rate" not in pr and "NOT the pass rate" in pr["decided_subset"]["what_this_is"]
