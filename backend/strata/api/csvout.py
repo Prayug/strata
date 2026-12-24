@@ -126,27 +126,6 @@ def _unit(kind: str | None, label: str | None, symbol: str) -> str:
     return {"percent": "%", "price": _level(symbol), "points": "points", "time": NEW_YORK, "volume": "shares", "vix": "points", "count": "sessions"}.get(kind, label or "")
 
 
-def _listed(raw: dict) -> dict[str, Any]:
-    """{day: what is said of it}, in order, of a measure that is a list of days itself: the days a study was asked to list, all that it stored (its
-    page shows the first of them), or for each day of a race what came first. {} for every other measure."""
-    if raw.get("type") == "rows":
-        return {str(r["date"]): r["values"] for r in raw.get("rows") or []}
-    return dict(sorted((str(d), k) for k, days in raw["dates"].items() for d in days)) if raw.get("type") == "race" and raw.get("dates") else {}
-
-
-def _list_columns(rec: dict, measure: int, raw: dict, symbol: str) -> tuple[dict[str, str], Any]:
-    """The columns of such a list with their units, and what writes one day's entry under them."""
-    from strata.plan import insight as I
-    from strata.plan import render, schema
-    from strata.plan import result as RS
-    m = I._plan(rec).measures()[measure]
-    if raw["type"] == "race":
-        words = {"a_first": render.reaches(m.a), "b_first": render.reaches(m.b), "same_minute": "both in the same minute", "neither": "neither"}
-        return {"what came first": ""}, lambda k: {"what came first": words[k]}
-    names = [c.label if c.label not in ("session", "group", "prices", "result id") else f"{c.label}, column {i}" for i, c in enumerate(m.columns, 1)]
-    return ({n: _unit(*RS.measure_unit(schema.Statistics(value=c.value), rec.get("plan")), symbol) for n, c in zip(names, m.columns)}, lambda values: dict(zip(names, values)))
-
-
 def _beside(rid: str, src: dict, plan: Any, own: dict[str, Any], unit: str) -> tuple[dict[str, str], dict[str, dict]]:
     """What a study's page has beside each day's answer: the answer of every group that asks something else of the same day ("Always guess up" beside
     "Follow the candle"), and how far the price went between the moments the study is about. ({column: unit}, {day: its cells}); a move that is the
@@ -176,6 +155,27 @@ def _beside(rid: str, src: dict, plan: Any, own: dict[str, Any], unit: str) -> t
         if name not in columns and not all(isinstance(x, (int, float)) and of.get(d) is not None and abs(x - of[d]) < 1e-3 for d, x in own.items()):
             add(name, "%", of)
     return columns, cells
+
+
+def _listed(raw: dict) -> dict[str, Any]:
+    """{day: what is said of it}, in order, of a measure that is a list of days itself: the days a study was asked to list, all that it stored (its
+    page shows the first of them), or for each day of a race what came first. {} for every other measure."""
+    if raw.get("type") == "rows":
+        return {str(r["date"]): r["values"] for r in raw.get("rows") or []}
+    return dict(sorted((str(d), k) for k, days in raw["dates"].items() for d in days)) if raw.get("type") == "race" and raw.get("dates") else {}
+
+
+def _list_columns(rec: dict, measure: int, raw: dict, symbol: str) -> tuple[dict[str, str], Any]:
+    """The columns of such a list with their units, and what writes one day's entry under them."""
+    from strata.plan import insight as I
+    from strata.plan import render, schema
+    from strata.plan import result as RS
+    m = I._plan(rec).measures()[measure]
+    if raw["type"] == "race":
+        words = {"a_first": render.reaches(m.a), "b_first": render.reaches(m.b), "same_minute": "both in the same minute", "neither": "neither"}
+        return {"what came first": ""}, lambda k: {"what came first": words[k]}
+    names = [c.label if c.label not in ("session", "group", "prices", "result id") else f"{c.label}, column {i}" for i, c in enumerate(m.columns, 1)]
+    return ({n: _unit(*RS.measure_unit(schema.Statistics(value=c.value), rec.get("plan")), symbol) for n, c in zip(names, m.columns)}, lambda values: dict(zip(names, values)))
 
 
 def sessions(rid: str, measure: int = 0, outcome: str = "all", group: str | None = None) -> Response:
