@@ -480,6 +480,7 @@ def _is_library(p: Path) -> bool:
 def folder(path: str) -> dict:
     """What a folder chosen for the data holds: "library" (used as it is), "empty" (asked about first) or "other" (refused, and why).
     Nothing is written."""
+    from strata.core import disk
     p = Path(path).expanduser().resolve()
 
     def is_(kind: str, sentence: str, at: Path = p) -> dict:
@@ -492,13 +493,13 @@ def folder(path: str) -> dict:
         return is_("other", f"{_tilde(p)} is a backup of a library. Opening it would change it, so it is not used. Restore it into an empty folder first.")
     for at in (p, p / "data"):  # the folder itself, or the Strata folder it is in
         if _is_library(at):
-            if not os.access(at, os.W_OK):
-                return is_("other", f"{_tilde(at)} holds a Strata library, but this user cannot write to it, so it cannot be used.")
+            if why := disk.refuses(at):
+                return is_("other", f"{_tilde(at)} holds a Strata library, but {disk.state(why)}, so it cannot be used.")
             return is_("library", f"{_tilde(at)} holds a Strata library.", at)
     if names:
         return is_("other", f"{_tilde(p)} holds other files and no Strata library. Choose the folder your library is in, or an empty folder.")
-    if not os.access(p, os.W_OK):
-        return is_("other", f"{_tilde(p)} is empty, but this user cannot write to it, so no library can be made there.")
+    if why := disk.refuses(p):
+        return is_("other", f"{_tilde(p)} is empty, but {disk.state(why)}, so no library can be made there.")
     return is_("empty", f"{_tilde(p)} is empty. Strata starts there with an empty library: no research, no results and no market data. "
                         "The library used until now stays where it is, unchanged.")
 

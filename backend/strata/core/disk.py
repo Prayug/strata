@@ -75,6 +75,8 @@ def reason(e: BaseException | None) -> str:
                 return "full"
             if code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_READONLY):
                 got = refuses(_library(), sure=True)
+        elif isinstance(e, PermissionError):
+            got = refuses(_library())  # a library that may not be written to at all; one file that is locked is something else
         elif isinstance(e, OSError):
             m = _IN_TEXT.search(str(e)) if e.errno is None else None
             got = _SAYS.get(e.errno if e.errno is not None else int(m[1]) if m else -1, "")
@@ -89,17 +91,21 @@ def said(e: BaseException) -> str:
     why = reason(e)
     if not why:
         return ""
-    name = getattr(e, "filename", None)
+    name = getattr(e, "filename2", None) or getattr(e, "filename", None)  # (a copy names both files, and the second is the one that is written)
     at = Path(os.fsdecode(name)).parent if isinstance(name, (str, bytes, os.PathLike)) else None
     ours = at is None or at == _library() or _library() in at.parents
-    state = STATE[why].format(disk="the disk your Strata library is on" if ours else f"the disk that holds {_tilde(at)}")
-    return f"{state[0].upper()}{state[1:]}, so this could not be done. {WAY[why]}, then try again. What was saved before is not lost."
+    what = STATE[why].format(disk="the disk your Strata library is on" if ours else f"the disk that holds {_tilde(at)}")
+    return f"{what[0].upper()}{what[1:]}, so this could not be done. {WAY[why]}, then try again. What was saved before is not lost."
+
+
+def state(why: str) -> str:
+    """The reason as a part of a sentence about a folder: "the disk it is on is full"."""
+    return STATE[why].format(disk="the disk it is on").replace("in Strata's data folder", "in it")
 
 
 def not_opened(folder: Path | str, why: str, back: bool = False) -> str:
     """The sentences when a library is not opened for that reason: at a start, or by a server whose folder is `back` and which goes on by itself."""
-    state = STATE[why].format(disk="the disk it is on").replace("in Strata's data folder", "in it")
     if back:
-        return (f"Strata's data folder {_tilde(folder)} is there again, but it cannot be opened, because {state}. {WAY[why]}, or choose another data folder in the Strata menu. "
+        return (f"Strata's data folder {_tilde(folder)} is there again, but it cannot be opened, because {state(why)}. {WAY[why]}, or choose another data folder in the Strata menu. "
                 "Strata continues by itself as soon as it can write there.")
-    return f"Strata's data folder {_tilde(folder)} was not opened, because {state}. {WAY[why]}, then choose Try Again. Or choose another data folder. Nothing was changed."
+    return f"Strata's data folder {_tilde(folder)} was not opened, because {state(why)}. {WAY[why]}, then choose Try Again. Or choose another data folder. Nothing was changed."

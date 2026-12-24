@@ -168,6 +168,28 @@ def test_every_way_a_full_disk_is_reported_is_recognised(tmp_path, monkeypatch, 
     assert disk.reason(cannot_open) == "full", "SQLite's sentence says nothing, so the disk is tried"
 
 
+def test_the_disk_that_is_named_is_the_one_that_is_written(tmp_path, settings_back):  # noqa: F811
+    lib = tmp_path / "library"
+    lib.mkdir()
+    settings_back(data_dir=lib)
+    ours, theirs = str(lib / "results" / "a.json"), "/Volumes/Backups/copy/a.json"
+    says = {name: disk.said(OSError(errno.ENOSPC, "No space left on device", *files)) for name, files in
+            {"a file of the library": (ours,), "a copy of it elsewhere": (ours, None, theirs), "a copy that is put back": (theirs, None, ours), "no name": ()}.items()}
+    assert [k for k, v in says.items() if v.startswith("The disk your Strata library is on is full, so this could not be done.")] == ["a file of the library", "a copy that is put back", "no name"]
+    assert says["a copy of it elsewhere"].startswith("The disk that holds /Volumes/Backups/copy is full, so this could not be done. Make some room on it, then try again.")
+    denied = PermissionError(errno.EACCES, "Permission denied", ours)
+    assert disk.said(denied) == "", "one file that is locked"
+    lib.chmod(0o555)
+    try:
+        assert disk.said(denied).startswith("This user may not write in Strata's data folder, so this could not be done. In Finder, choose Get Info for the folder")
+        _library(tmp_path / "other")
+        (tmp_path / "other").chmod(0o555)
+        assert desktop.folder(str(tmp_path / "other"))["sentence"].endswith("holds a Strata library, but this user may not write in it, so it cannot be used.")
+    finally:
+        lib.chmod(0o755)
+        (tmp_path / "other").chmod(0o755)
+
+
 def test_the_disk_is_tried_with_a_small_file_that_does_not_stay(tmp_path, monkeypatch):
     assert disk.refuses(tmp_path, sure=True) == "" and list(tmp_path.iterdir()) == []
     monkeypatch.setattr(disk, "_try", lambda folder: (_ for _ in ()).throw(AssertionError("tried without a reason")))
