@@ -1,16 +1,20 @@
 /* "Change and run again": the plan's own numbers, each with its present value. Only what is changed is sent changed; the list of
    changes is worked out from the two plans, so it is also the proof that everything else stayed as it was. What the plan now
    says is checked while it is edited; Run saves a new result beside this one and opens it. */
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
 import type { ResultView } from "@/pages/v12/api";
 import { date } from "@/pages/v12/format";
 import { useOverview } from "@/app/futures/api";
 import { noNumber, typedNumber } from "@/lib/typed";
 import { FieldBox, pacific } from "../Fields";
+import type { Starters } from "../Home";
 import { symbolsOf } from "../futures/forms";
 import { changesBetween, groupsWithOwnPeriod, isFutures, periodOf, planFields, refusals, sayValue, symbolsFor, typedQuestion, valueOf, withField, withPeriod, withSymbol, type PlanField } from "../plan/edit";
 import { checkPlan, type CheckAnswer, type Plan } from "../plan/send";
 import { useRun } from "../run";
+import { daysRun, heldOf, openDays } from "./days";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const canon = (x: unknown) => JSON.stringify(x);
@@ -31,12 +35,6 @@ function otherClock(f: PlanField, shown: string): string | null {
   return f.zone === "America/Los_Angeles" && m ? `Pacific, ${String((+m[1] + 3) % 24).padStart(2, "0")}:${m[2]} New York` : f.zone.split("/").pop()!.replace(/_/g, " ");
 }
 
-/** The first and the last day the result was calculated over, "" where it does not say. */
-export function daysRun(v: Pick<ResultView, "backtest" | "study">): { start: string; end: string } {
-  const b = v.backtest?.period?.tested, s = v.study?.sessions;
-  return { start: String(b?.start ?? s?.first ?? ""), end: String(b?.end ?? s?.last ?? "") };
-}
-
 export function Change({ v }: { v: ResultView & { asset_class?: string | null } }) {
   const stored = v.plan && typeof v.plan === "object" && Object.keys(v.plan).length ? (v.plan as Plan) : null;
   const [plan, setPlan] = useState<Plan>(stored ?? {});
@@ -45,6 +43,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   const [bad, setBad] = useState<string | null>(null);
   const [check, setCheck] = useState<{ of: string; answer: CheckAnswer } | null>(null);
   const run = useRun(), overview = useOverview(isFutures(v)).data;
+  const held = useQuery({ queryKey: ["starters"], queryFn: () => api.get<Starters>("/api/plan/starters"), staleTime: 60_000, enabled: !isFutures(v) }).data?.stored;
   const fields = useMemo(() => planFields(stored), [stored]);
   const changes = useMemo(() => (stored ? changesBetween(stored, plan) : []), [stored, plan]);
   const now = canon(plan), running = run.running !== null;
@@ -66,7 +65,8 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
   };
   const unread = fields.filter((f) => typed[f.key] !== undefined && read(f, typed[f.key]) === undefined);
   const symbols = symbolsFor(isFutures(v), String(plan.symbol ?? stored.symbol ?? ""), overview && symbolsOf(overview).map((s) => s.root));
-  const period = periodOf(plan), own = groupsWithOwnPeriod(plan), ran = daysRun(v);
+  const period = periodOf(plan), own = groupsWithOwnPeriod(plan);
+  const open = openDays(daysRun(v), isFutures(v) ? heldOf((v as { series?: any }).series, overview?.series) : held?.[String(stored.symbol ?? "")]);
   const start = () => void run.start("change", () => ({ plans: [plan], question: typedQuestion(v.question) || "", from: v.id, changes }));
   const said = answer?.valid === false ? refusals(fields, answer.problems.length ? answer.problems : [{ path: "", message: answer.message }]) : null;
   const blocked = !!bad || unread.length > 0 || answer?.valid === false;
@@ -88,7 +88,7 @@ export function Change({ v }: { v: ResultView & { asset_class?: string | null } 
           changed={plan.symbol !== stored.symbol} note={plan.symbol !== stored.symbol ? `was ${stored.symbol}` : null} />
         {own === 0 && (["start", "end"] as const).map((k) => {
           const was = periodOf(stored)[k], changed = period[k] !== was, words = k === "start" ? "the first stored day" : "the last stored day";
-          const edge = plan.symbol === stored.symbol ? ran[k] : "";      // a plan without dates runs over all that is stored: those days are shown
+          const edge = plan.symbol === stored.symbol ? open[k] : "";      // a plan without dates runs over all that is stored: those days are shown
           return <FieldBox key={k} label={k === "start" ? "From" : "To"} type="date" value={period[k] || edge} placeholder={words.replace("the ", "")} onChange={(d) => edit(withPeriod(plan, { ...period, [k]: d === edge && d !== was ? "" : d }))} disabled={off} testid={k === "start" ? "run-again-from" : "run-again-to"}
             problem={said?.about.has(`period.${k}`)} changed={changed} note={changed ? `was ${was ? date(was) : words}` : period[k] ? null : words} />;
         })}
