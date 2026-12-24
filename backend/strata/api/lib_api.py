@@ -47,7 +47,8 @@ def _file(fn):
 
 
 def _future(rid: str) -> Optional[dict]:
-    """The stored record of a futures result, or None for any other id (V13). Reads the listing entry first: one small file."""
+    """The stored record of a futures result, or None for any other id (V13). Reads the listing entry first, one small file; a record whose
+    entry was never written says itself what it is (V14: its trades were served as an option strategy's)."""
     from strata.plan.toolkit import RESULT_ID
     if not isinstance(rid, str) or not RESULT_ID.match(rid):
         return None
@@ -55,9 +56,13 @@ def _future(rid: str) -> Optional[dict]:
     try:
         if json.loads((folder / f"{rid}.head.json").read_text()).get("asset_class") != "future":
             return None
-        return json.loads((folder / f"{rid}.json").read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        rec = json.loads((folder / f"{rid}.json").read_text())
     except (OSError, ValueError):
         return None
+    return rec if isinstance(rec, dict) and rec.get("asset_class") == "future" else None
 
 
 def _futures_view(rid: str, rec: dict, fn):
@@ -91,6 +96,8 @@ def _cost(v: Optional[float], name: str) -> Optional[float]:
 
 @router.get("/api/lib/entries")
 def lib_entries(q: Optional[str] = None, kind: Optional[str] = None, limit: int = 200, offset: int = 0):
+    from strata.plan.toolkit import ResultStore
+    ResultStore(L.results_dir()).complete()  # a result whose program ended before its listing entry was written is listed from here on (V14)
     return _answer(lambda: L.entries(q, kind, limit, offset))
 
 

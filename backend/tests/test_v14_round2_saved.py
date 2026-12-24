@@ -48,10 +48,10 @@ def put_bars(store: MarketStore, series: str, res: str, df: pl.DataFrame, provid
 @pytest.fixture
 def futures(tmp_path) -> T.Toolkit:
     """Five trade dates of five-minute NQ bars, 30 November to 4 December 2026."""
-    m = MarketStore(tmp_path / "market")
+    root = tmp_path / "futures"
+    m = MarketStore(root / "market")
     put_bars(m, "NQZ2026", "5m", _bars(6))
-    return T.Toolkit(store=m, results=tmp_path / "plan_results", runner=Inline(m.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results",
-                     origin={"via": "website", "conversation": None})
+    return T.Toolkit(store=m, results=root / "plan_results", runner=Inline(m.root), db_path=root / "app.db", runs_dir=root / "results", origin={"via": "website", "conversation": None})
 
 
 def ask(tk, plan: dict) -> tuple[dict, dict]:
@@ -100,8 +100,8 @@ def test_a_contract_that_is_worth_another_amount_a_point_gives_a_new_result(futu
     assert again["result_id"] != first["result_id"] and "reused" not in again
 
 
-def test_the_futures_tools_of_their_own_name_a_result_by_all_it_read_too(futures, tmp_path):
-    results = tmp_path / "own"
+def test_the_futures_tools_of_their_own_name_a_result_by_all_it_read_too(futures):
+    results = futures.results.root
     one = FT.run(OPEN_BAR, futures.store, results=results)["record"]
     assert FT.run(OPEN_BAR, futures.store, results=results)["record"]["result_id"] == one["result_id"]
     put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))
@@ -445,3 +445,110 @@ def test_the_rows_of_an_option_study_can_be_sorted_by_any_of_their_columns(kit):
     got = kit.call("get_rows", {"result_id": rid, "sort": "value_desc", "limit": 5, "by": high.upper()})
     assert [r["values"][names.index(high)] for r in got["rows"]] == pytest.approx(sorted((v[1] for v in stored.values()), reverse=True)[:5]) and got["sorted_by"] == high
     assert high.lower() in kit.call("get_rows", {"result_id": rid, "sort": "value", "by": "volume"})["error"]["message"]
+
+
+# ----------------------------------------------------------------------------- a finished result is not lost
+def unlisted(tk, rid: str) -> dict:
+    """What is left when the program ended between the two files of a result: the record without its listing entry (which is returned)."""
+    p = tk.results.root / f"{rid}.head.json"
+    was = json.loads(p.read_text())
+    p.unlink()
+    return was
+
+
+def test_a_result_whose_listing_entry_was_never_written_is_listed(kit, futures, monkeypatch):
+    from strata.api import lib_api
+    for tk, plan in ((kit, PLAN), (futures, BT), (futures, ST)):
+        monkeypatch.setattr(L, "results_dir", lambda: tk.results.root)
+        run = "run_backtest" if plan["kind"] == "futures_backtest" else "run_study"
+        rid = tk.call(run, {"plan": plan, "question": "is it kept?"})["result_id"]
+        record, entry = tk.results.root / f"{rid}.json", tk.results.root / f"{rid}.head.json"
+        whole, was = record.read_bytes(), unlisted(tk, rid)
+        assert f"result:{rid}" in [x["ref"] for x in tk.call("list_research", {"kind": "result"})["items"]] and json.loads(entry.read_text()) == was
+        unlisted(tk, rid)
+        assert rid in json.dumps(json.loads(lib_api.lib_entries().body)["entries"]) and json.loads(entry.read_text()) == was, "the page's own list"
+        unlisted(tk, rid)
+        assert "reused" in tk.call(run, {"plan": plan}) and json.loads(entry.read_text()) == was, "handed back, and listed from then on"
+        assert record.read_bytes() == whole
+
+
+def test_a_record_that_cannot_be_read_gets_no_listing_entry_and_stops_no_list(kit):
+    rid = kit.call("run_study", {"plan": PLAN})["result_id"]
+    (kit.results.root / "0123456789ab.json").write_text('{"result_id": "0123456789ab", "kind": ')
+    assert [h["result_id"] for h in kit.results.heads()] == [rid] and not (kit.results.root / "0123456789ab.head.json").exists()
+
+
+def test_a_damaged_record_is_said_to_be_damaged_and_its_plan_is_calculated_again(kit):
+    rid = kit.call("run_study", {"plan": PLAN})["result_id"]
+    p = kit.results.root / f"{rid}.json"
+    p.write_bytes(half := p.read_bytes()[:900])
+    for tool, args in (("get_result", {"result_id": rid}), ("get_rows", {"result_id": rid}), ("chart_data", {"result_id": rid}), ("get_research", {"ref": f"result:{rid}"})):
+        said = kit.call(tool, args)["error"]
+        assert said["kind"] == "unreadable" and f"The stored result {rid} cannot be read" in said["message"] and "inside Strata" not in said["message"], tool
+    again = kit.call("run_study", {"plan": PLAN})
+    assert again["status"] == "confirmed" and again["result_id"] != rid and p.read_bytes() == half
+
+
+def test_a_futures_result_without_its_listing_entry_is_still_a_futures_result(futures, monkeypatch):
+    from fastapi import HTTPException
+
+    from strata.api import lib_api
+    monkeypatch.setattr(L, "results_dir", lambda: futures.results.root)
+    rid = ask(futures, BT)[0]["result_id"]
+    unlisted(futures, rid)
+    assert lib_api._future(rid)["asset_class"] == "future"
+    with pytest.raises(HTTPException) as e:
+        lib_api.lib_trades(rid)
+    assert "This is a futures result" in str(e.value.detail)
+    assert b"entry price ($ per share)" not in lib_api.lib_trades_table(rid).body
+
+
+def test_a_disk_that_is_full_for_the_listing_entry_does_not_lose_the_result(kit, monkeypatch):
+    import errno
+    write = T.ResultStore._write
+
+    def full(self, rid, part, obj):
+        if part == ".head":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write(self, rid, part, obj)
+    monkeypatch.setattr(T.ResultStore, "_write", full)
+    got = kit.call("run_study", {"plan": PLAN})
+    assert got["status"] == "confirmed" and not list(kit.results.root.glob("*.head.json"))
+    monkeypatch.setattr(T.ResultStore, "_write", write)
+    assert [h["result_id"] for h in kit.results.heads()] == [got["result_id"]]
+
+
+def test_a_result_that_cannot_be_saved_says_so_and_why(kit, futures, monkeypatch):
+    import errno
+    import os
+    link = os.link
+
+    def full(*a, **k):
+        raise OSError(errno.ENOSPC, "No space left on device")
+    for tk, tool, plan in ((kit, "run_study", PLAN), (futures, "run_backtest", BT)):
+        monkeypatch.setattr(os, "link", full)
+        said = tk.call(tool, {"plan": plan})["error"]
+        assert said["message"] == ("The calculation finished, but its result could not be saved: there is no space left on the disk. Make room on it and run this again. "
+                                   "The results saved before are untouched.") and said["kind"] == "not_saved"
+        monkeypatch.setattr(os, "link", link)
+        assert not list(tk.results.root.glob("*.json")) and tk.call(tool, {"plan": plan})["status"] == "confirmed"
+    folder, calls = futures.results.root, []
+    held = ask(futures, BT)[0]["result_id"]
+    run = kit.runner.run
+    monkeypatch.setattr(kit.runner, "run", lambda *a: calls.append(a[0]) or run(*a))
+    other = {**PLAN, "period": {"start": "2024-03-01"}}
+    for f in (kit.results.root, folder):
+        f.chmod(0o555)
+    try:
+        if os.access(folder, os.W_OK):
+            pytest.skip("this user can write into a read-only folder")
+        why = "its result could not be saved: the folder Strata keeps its results in cannot be written. Make it writable and run this again. The results saved before are untouched."
+        assert kit.call("run_study", {"plan": other})["error"]["message"] == f"Nothing was calculated, because {why}" and not calls
+        assert kit.call("run_study", {"plan": PLAN})["status"] == "confirmed", "what is stored is still handed back"
+        many = kit.call("run_backtests", {"plans": [{**BT, "direction": "long"}, {**BT, "direction": "short"}]})
+        assert all("could not be saved" in str(x.get("error")) or "error" in x for x in many.get("results", [many]))
+        assert futures.call("get_result", {"result_id": held})["status"] == "confirmed"
+        assert "could not be saved" in futures.call("run_study", {"plan": ST})["error"]["message"]
+    finally:
+        for f in (kit.results.root, folder):
+            f.chmod(0o755)

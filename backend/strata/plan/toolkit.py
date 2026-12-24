@@ -32,6 +32,7 @@ import time as _time
 from dataclasses import dataclass
 import calendar as _cal
 import contextlib
+import errno
 import copy
 import os
 from datetime import date, datetime, timedelta, timezone
@@ -251,8 +252,28 @@ class ResultStore:
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(name)
-        self._write(rid, ".head", head)
+        with contextlib.suppress(OSError):  # the result is stored: an entry that cannot be written now is written from it later (`complete`)
+            self._write(rid, ".head", head)
         return True
+
+    def complete(self, rid: str | None = None) -> None:
+        """Write the listing entry of every stored record that has none (or of this one), from the record itself. A program that ended between the
+        two files, or a disk that was full for the second, left a result that was handed back when asked for again and was never listed
+        (V14). Only entries that are missing are added; a record that cannot be read is left as it is."""
+        try:
+            names = {e.name for e in os.scandir(self.root)}
+        except OSError:
+            return
+        for name in sorted(names) if rid is None else [f"{rid}.json"]:
+            one = name.removesuffix(".json")
+            if name not in names or not RESULT_ID.match(one) or f"{one}.head.json" in names:
+                continue
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                at = (str(self.root / name), (self.root / name).stat().st_mtime_ns)
+                if at not in _UNREADABLE:
+                    _UNREADABLE.add(at)  # one that cannot be read is looked at once, not at every list
+                    self._write(one, ".head", _listing(json.loads((self.root / name).read_text())))
+                    _UNREADABLE.discard(at)
 
     def note_asked_again(self, rid: str, entry: dict) -> None:
         """Record that a stored result was asked for again (a reference beside it, one JSON line per repeat; the record and its
@@ -300,7 +321,12 @@ class ResultStore:
         p = self._path(rid)
         if not p.is_file():
             raise ToolError("not_found", f"There is no stored result {rid!r}. `list_research` lists the stored results.")
-        return RS.read_units(json.loads(p.read_text()))  # users r2 A1 (C-1): a scaled percent change is said in its unit when read
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):  # half of a file, or a disk that does not give it (V14: said as a failure of Strata to try again)
+            raise ToolError("unreadable", f"The stored result {rid} cannot be read: its file is damaged or the disk does not give it. Calling again does not help; "
+                                          "its plan can be run again, which is stored as a new result.") from None
+        return RS.read_units(rec)  # users r2 A1 (C-1): a scaled percent change is said in its unit when read
 
     def heads(self, limit: int | None = 50) -> list[dict]:
         """Listing entries, newest first by the time each result was made (`created`; a stored record's file time is not its
@@ -308,6 +334,7 @@ class ResultStore:
         file and kept, keyed by its size and modification time."""
         if not self.root.is_dir():
             return []
+        self.complete()
         out = []
         for f in self.root.glob("*.head.json"):
             h = self._head(f)
@@ -337,6 +364,24 @@ class ResultStore:
 
 
 _HEADS: dict = {}  # head file -> ((size, mtime_ns), parsed head): heads are small and never change once written
+_UNREADABLE: set = set()  # (record file, mtime_ns) of the records no listing entry could be made from
+
+
+def _listing(rec: dict) -> dict:
+    """The listing entry of a stored record: the few parts of it that a list shows."""
+    return {"result_id": rec.get("result_id"), "kind": rec.get("kind"), **{k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")},
+            **{k: rec[k] for k in ("asset_class", "engine_version", "origin") if rec.get(k) is not None}}  # V13: a futures result is listed as one
+
+
+NOT_SAVED_WHY = {**dict.fromkeys((errno.ENOSPC, errno.EDQUOT), ("there is no space left on the disk", "Make room on it")),
+                 **dict.fromkeys((errno.EACCES, errno.EPERM, errno.EROFS), ("the folder Strata keeps its results in cannot be written", "Make it writable"))}
+
+
+def _not_saved(code: int | None, done: str = "The calculation finished, but") -> ToolError:
+    """A result that cannot be written, said with its cause (V14: the page told its reader to "call it again")."""
+    why, then = NOT_SAVED_WHY.get(code, ("the disk Strata keeps its results on reported an error", "Check that it is connected"))
+    return ToolError("not_saved", f"{done} its result could not be saved: {why}. {then} and run this again. The results saved before are untouched.",
+                     hint="Tell the user this. Calling again gives the same answer until it is put right.")
 
 CALCULATED = ("status", "headline", "figures", "unconfirmed", "intervals", "period", "entries", "sessions", "selected", "not_evaluable", "conditions", "measure", "more", "groups",
               "trade_dates", "left_out", "difference", "baseline", "bounds", "ambiguous", "sizing", "equity", "_rows", "_trades", "_trades_optimistic", "_optimistic_ids", "_unresolved")
@@ -735,10 +780,6 @@ class Toolkit:
         from strata.config import ENGINE_VERSION
         origin = self._origin(uses, batch, again, changes)
         rec["engine_version"] = ENGINE_VERSION
-        head = {k: rec.get(k) for k in ("created", "question", "symbol", "status", "reading", "headline")}
-        if rec.get("asset_class"):
-            head["asset_class"] = rec["asset_class"]  # V13: a futures result is listed as one
-        head["engine_version"] = ENGINE_VERSION
         rid, n = rec["result_id"], 1
         while True:
             if origin is not None:
@@ -747,10 +788,13 @@ class Toolkit:
                 else:
                     origin.pop("run_again_from", None)
                     origin.pop("changes", None)
-                rec["origin"] = head["origin"] = origin
+                rec["origin"] = origin
             rec["result_id"] = rid
-            head_now = {"result_id": rid, "kind": rec.get("kind"), **head}
-            if self.results.create(rid, rec, head_now):
+            try:
+                made = self.results.create(rid, rec, _listing(rec))
+            except OSError as e:
+                raise _not_saved(e.errno) from e
+            if made:
                 return rec
             if (again is None if reuse is None else reuse) and not _reuse_off():
                 old = self._reusable(rid)
@@ -832,6 +876,7 @@ class Toolkit:
                 entry["origin"]["by"] = self._by.who  # asked again by a person's button on a page, as `_origin` says of a stored one
         with contextlib.suppress(OSError):
             self.results.note_asked_again(rec["result_id"], entry)
+        self.results.complete(rec["result_id"])
         return {**rec, "_reused": True}
 
     # ------------------------------------------------------------------ what is stored
@@ -1279,7 +1324,7 @@ class Toolkit:
         return [said for level, said in AF.parent_reasons(self.results.root, uses, self.store) if level in ("affected", "data")]
 
     def _room_for_a_result(self) -> None:
-        """Refuse, before anything is calculated, when the folder of results already holds its limit. Nothing is deleted.
+        """Refuse, before anything is calculated, when the folder of results already holds its limit or cannot be written. Nothing is deleted.
 
         The bound is checked when a run starts, and only then: a run already in progress (or waiting for a worker) still
         stores its result, so the folder can end up above the limit by the results of the runs that were under way.
@@ -1287,6 +1332,8 @@ class Toolkit:
         V11, after the evaluation: the folder is compared with a whole number of bytes, the one the message states (the limit
         in MB times 1,048,576, rounded up), and the message names the folder without its path on this machine, which an AI
         client would read."""
+        if self.results.root.is_dir() and not os.access(self.results.root, os.W_OK):
+            raise _not_saved(errno.EACCES, "Nothing was calculated, because")
         limit = _limit_bytes(self.limits.results_mb)
         held = self.results.size()
         if limit is not None and held >= limit:
