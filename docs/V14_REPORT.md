@@ -57,6 +57,10 @@ results can hold it.
 | An open spread was valued from trades of different minutes; one crossed quote of an end-of-day record withheld the whole test; modeled prices were called recorded ones | V13 |
 | Import: times written as Unix seconds or with a zone were put on the form's clock; two-digit years became the year 26; day and month were exchanged; another instrument's prices were stored under the chosen name | V13 |
 | The 95% range of an outcome that spans several days was too narrow | V13 |
+| Files of 2-, 3-, 10-, 20- or 120-minute bars were stored as one-minute bars; now they are refused | V13 |
+| Forward tests of the older tools sold delivered shares a day too early: −$1,063 where the backtest of the same days says −$503 | V13 |
+| Account rules: under an intraday trailing drawdown a futures account was called failed where nobody can know it (did the best price of the stop's own minute come before the stop?). Of 67 starts of one example, 29 are now "cannot be told" | V13 |
+| Market behaviour called an overnight gap "fully retraced" once the price had moved the gap's least size: 64% where 45% came back to the previous close | V13 |
 | Account rules: an answer could stand beside settings it was not calculated for; a rule set could be saved over another without a word | V13 |
 | A sentence of the assistant that turned an answer round ("more than 50%" for 48.6%, a loss as a gain) was marked as found in the results | V13 |
 | A result titled "no commission" after it was run at $1 a contract | V13 |
@@ -75,7 +79,8 @@ You do not have to work it out. Open **Library**, then **Check the numbers**, an
 prices can have altered, leaves the old records as they are, and shows the difference in days and dollars. Until then every older result says on its
 own page why it may have changed, or that no known mistake reaches it.
 
-Bring in again: futures files whose times were Unix numbers, carried a zone, had two-digit years, or were written day first. The stored bars cannot show it.
+Bring in again: futures files whose times were Unix numbers, carried a zone, had two-digit years, or were written day first; and any price file whose bars were
+2, 3, 10, 20 or 120 minutes long. The stored bars cannot show it.
 Look once at the commission and payout of each saved account rule set: V13 took a decimal comma ("0,70") for $70.
 
 ## How the figures were checked
@@ -114,7 +119,7 @@ costs and a flat time, all editable before the start. The page says how many uns
 
 ## The independent reviews
 
-Three rounds. Each reader got the finished code, the instruction to prove an answer wrong, and no account of what had been built or tested. The readers
+Five rounds. Each reader got the finished code, the instruction to prove an answer wrong, and no account of what had been built or tested. The readers
 were helper sessions of the same model, not people, and none of them had written what it read.
 
 | Round | What was read | Findings | Already in V13 | Brought in by V14 |
@@ -122,9 +127,11 @@ were helper sessions of the same model, not people, and none of them had written
 | 1 | Everything, once the core was built | 98 | 40 | 57 (1 not placed) |
 | 2 | The repaired version: futures and practice, saved results, options and comparison, the whole walk through the app | 67 | about 30 | about 35 |
 | 3 | The newest 1,300 lines | 15 | 1 or 2 | the rest |
+| 4 | The finished version: its figures, and the whole walk once more | 24 | about 11 | about 13 |
+| 5 | The repairs of round 4 | ‹r5› |
 
-Every finding was reproduced before it was repaired, and has a test. Those left open are in the next section. Each round still found something that could have
-misled you, so expect that a fourth would too; the rounds got smaller and the consequences milder.
+Every finding was reproduced before it was repaired, and the consequential ones have a test. Those left open are in the section after the next. Each round still found
+something that could have misled you, so expect that a sixth would too; the consequences got milder.
 
 ## What became of V13's open points
 
@@ -166,6 +173,7 @@ misled you, so expect that a fourth would too; the rounds got smaller and the co
 - Finer futures bars settle the order inside a bar in backtests, not yet in the target-or-stop study.
 - Dividends are not paid to share positions; what was left out is said. A position held across a split is withheld, and so is a question that looks across one whose
   stored prices were never adjusted, such as prices brought in from a file.
+- Where a trading day is missing from the stored prices, the day before it is still measured to the next stored day. The result now names the missing days.
 - One off-market IWM price (2 April 2018) is still in the stored data.
 - The check of the assistant's sentences leaves about one right sentence in eight as "not checked". It informs you; it never changes an answer.
 - The draft of an unsent question belongs to the window's address: if Strata has to start on another port, the draft stays behind.

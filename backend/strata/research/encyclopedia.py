@@ -182,8 +182,9 @@ def volatility_regimes(ft, pm, p):
          f"Direction is another matter: the session closed above its open on {_pct(rows[5]['frequency'])} and {_pct(rows[9]['frequency'])} of those sessions respectively.",
          "Volatility strongly predicts the size of moves and hardly their direction - which is why a condition that selects volatile days makes almost any price target look more reachable."]
     if not sum(r["n"] for r in rows[:5]):
-        s = [f"No volatility index (VIX) is stored for these days, so {ft.symbol}'s sessions cannot be told apart by it."]
-    elif min(lo["n"], hi["n"]) < 30 or (hi["frequency"] or 0) <= (lo["frequency"] or 0):
+        return rows, [f"No volatility index (VIX) is stored for these days, so {ft.symbol}'s sessions cannot be told apart by it."], [], [], \
+            f"What conditions are associated with large intraday moves in {ft.symbol}?"
+    if min(lo["n"], hi["n"]) < 30 or (hi["frequency"] or 0) <= (lo["frequency"] or 0):
         s.pop()  # what the last sentence says is not seen here
     return rows, s, [{"label": "Sessions with VIX 30+", "value": str(hi["n"])}, {"label": f"{x:g}%+ move at VIX < 15", "value": _pct(lo["frequency"])}, {"label": f"{x:g}%+ move at VIX 30+", "value": _pct(hi["frequency"])}], \
         [_bar(f"Sessions moving {x:g}%+ from the open", rows[:5]), _bar("Sessions closing above the open", rows[5:])], f"What conditions are associated with large intraday moves in {ft.symbol}?"

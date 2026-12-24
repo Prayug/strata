@@ -47,8 +47,9 @@ def test_a_gap_is_filled_when_the_price_is_back_at_the_previous_close(tmp_path):
 
 def test_without_a_volatility_index_nothing_is_said_of_it(tmp_path):
     st, _ = _store(tmp_path, [(100, 101, 99, 100)] * 60)
-    said = run_entry("volatility-regimes", {"symbol": "TST", "move": 1.0}, st)["summary"]
-    assert said == "No volatility index (VIX) is stored for these days, so TST's sessions cannot be told apart by it."
+    got = run_entry("volatility-regimes", {"symbol": "TST", "move": 1.0}, st)
+    assert got["summary"] == "No volatility index (VIX) is stored for these days, so TST's sessions cannot be told apart by it."
+    assert (got["charts"], got["stats"]) == ([], [])      # no empty picture and no row of "n/a"
 
 
 def test_best_is_towards_the_target_also_on_a_day_that_opens_beyond_it(tmp_path):

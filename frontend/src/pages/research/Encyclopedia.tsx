@@ -87,7 +87,7 @@ export default function Encyclopedia() {
                 const v = params[p.name] ?? applied[p.name] ?? p.default ?? "";
                 const set = (x: any) => setParams((s) => ({ ...s, [p.name]: x }));
                 return (
-                  <label key={p.name} className="text-xs dim">{p.label}
+                  <label key={p.name} className="flex flex-col text-xs dim">{p.label}
                     {p.kind === "symbol" ? <select className="field mt-1 !w-28" value={p.name === "symbol" ? (params.symbol || sym) : v} onChange={(e) => set(e.target.value)} aria-label={p.label}>{(list.data?.symbols || []).filter((s: string) => p.name !== "symbol" || !/VIX/.test(s)).map((s: string) => <option key={s}>{s}</option>)}</select>
                       : p.kind === "choice" ? <select className="field mt-1 !w-28" value={v} onChange={(e) => set(Number(e.target.value))} aria-label={p.label}>{p.choices.map((c: any) => <option key={c}>{c}</option>)}</select>
                       : p.kind === "date" ? <DayInput className="field mt-1 !w-40" empty={/^(end|to)$/i.test(p.name) || /^(to|until|end|last)\b/i.test(p.label) ? "last stored day" : "first stored day"} value={v || ""} onDay={(x) => set(x || null)} aria-label={p.label} />

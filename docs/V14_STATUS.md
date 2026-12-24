@@ -1,7 +1,7 @@
 # V14 status (checkpoint, kept short)
 
 **Window:** ends Thursday 2026-12-24 13:00 Pacific. Final checks start 12:00, done by 12:40. Check the clock first.
-**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 08:36.
+**Where:** branch `v14` in `~/Coding/strata`, from V13 `bd0d948`. Local commits only: no push, no PR. Last update: 09:58.
 
 **This is not the Mac V13 ran on** (that was an Apple M5; this is an M1, 8 GB). There is no `data/`, no installed Strata.app, no lab record and no
 futures sample here, and Claude Code is not signed in, so nothing can be checked against the owner's records and no real Claude question can be asked.
@@ -17,7 +17,8 @@ All checks use an invented market made by a script. The page *Check the numbers*
 | Speed (2.5 to 7 times faster on the same work) | done; 38 plan shapes give the same output with and without it (to be repeated on the final revision) |
 | Check the numbers; the lab takes questions again beside its closed record; follow an answer forward | done |
 | Three independent reviews: 98, 67 and 15 findings | all repaired and merged; what became of them is in the report |
-| Fourth reading of the merged result, by two readers on `1ec32b5` | running since 08:27; findings are to be reproduced, repaired and tested |
+| Fourth reading, by two readers on `1ec32b5`: 24 findings, 10 of them small | all repaired, `bdda392` to `c2223d4` |
+| Fifth reading: one reader on the repairs of the fourth (`c2223d4`) | running since 09:53, to end by 10:20 |
 | A made-up market to try everything on (`scripts/made_up_market.py`, `docs/MAC_APP.md`) | done |
 | Mac application: `macos/build.sh --candidate` makes a `Strata 14.app` that leaves the installed one alone | rehearsed at 05:20; to be built from the final revision into `release/`, beside a folder `Made-up market` |
 | `docs/V14_REPORT.md` | written; four places marked ‹…› wait for the final measurements |
@@ -26,7 +27,7 @@ All checks use an invented market made by a script. The page *Check the numbers*
 backend suite, one failure, a real one (the saved state of an open position), repaired in `1ec32b5`. V14 `1ec32b5` (08:27): the whole browser suite, 223 of 224;
 the last one expected words that had been improved, corrected in `67ec4b1`.
 
-**Next:** the fourth reading's findings; from about 10:15 whole suites, the lifecycle tests of the Mac application and the speed measurements on a quiet
+**Next:** the fifth reading's findings; from about 10:30 whole suites, the lifecycle tests of the Mac application and the speed measurements on a quiet
 Mac, all from a frozen copy of one revision; the candidate application; the report's open places; from noon the last checks and the final message.
 
 **To resume:** `git log --oneline -20`, `git worktree list`, `git branch --no-merged v14`, then the table above.
