@@ -5,7 +5,6 @@ summer, one in the weeks in which New York and London are an hour nearer to each
 """
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -64,6 +63,11 @@ def moments(s: dict, d: date) -> tuple[datetime, datetime]:
     return sessions.resolve(T.Moment(clock=s["at"], zone=zone), d), sessions.resolve(T.Moment(clock=s["flat_at"], zone=zone), d)
 
 
+def number(v: Any) -> bool:
+    """An ordinary number: no text, no yes or no, not infinite, and not one of hundreds of digits."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e12
+
+
 def clock(t: datetime, zone: str) -> str:
     return t.astimezone(ZoneInfo(zone)).strftime("%H:%M")
 
@@ -83,7 +87,7 @@ def read(raw: Any, find: Callable) -> tuple[dict, list[dict], Any, int | None]:
         v = given.get(field)
         if v is None:
             return default
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v != int(v) or not lo <= v <= hi:
+        if not number(v) or v != int(v) or not lo <= v <= hi:
             bad[field] = words
             return v if isinstance(v, (int, float, str)) else None
         return int(v)
@@ -127,8 +131,9 @@ def read(raw: Any, find: Callable) -> tuple[dict, list[dict], Any, int | None]:
     fee = given.get("commission_per_side")
     if fee is None:
         fee = prices.commission if prices else None
-    elif isinstance(fee, bool) or not isinstance(fee, (int, float)) or not 0 <= fee <= MOST_COMMISSION:
-        bad["commission_per_side"] = "Costs cannot be below zero." if isinstance(fee, (int, float)) and fee < 0 else f"Write dollars for one contract and one side, from 0 to {MOST_COMMISSION}."
+    elif not number(fee) or not 0 <= fee <= MOST_COMMISSION:
+        bad["commission_per_side"] = "Costs cannot be below zero." if isinstance(fee, (int, float)) and fee < 0 else \
+            f"Write dollars for one contract and one side, from 0 to {MOST_COMMISSION}."
         fee = fee if isinstance(fee, (int, float, str)) else None
     s["commission_per_side"] = fee
     ticks = given.get("slippage_ticks")
@@ -152,7 +157,7 @@ def _time(v: Any, default: str, field: str, bad: dict) -> Any:
 def _points(v: Any, default: float, what: str, prices, bad: dict) -> Any:
     field = f"{what}_points"
     v = default if v is None else v
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    if not number(v):
         bad[field] = f"Write the {what} in points, for example {default}."
         return v if isinstance(v, str) else None
     if v <= 0:

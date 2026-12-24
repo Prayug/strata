@@ -21,7 +21,7 @@ import polars as pl
 from strata.data.store import MarketStore
 from strata.futures import sessions, specs
 from strata.futures import types as T
-from strata.futures.store import PROVIDER_ORDER, FuturesStore
+from strata.futures.store import FuturesStore
 from strata.futures.tools import mark
 from strata.practice.settings import SESSIONS, SIZES, NoPrices, moments
 from strata.practice.words import many
@@ -29,6 +29,10 @@ from strata.practice.words import many
 MINUTE = 60_000_000  # microseconds
 EDGE = 5             # a day that goes on to its flat time has a bar in the last five minutes before it
 FROM = {"import": "imported by you", "cnbc": "from CNBC", "yahoo": "from Yahoo"}
+MOVED = {  # a ready-made history whose older prices are not the ones that traded: said wherever its prices are named
+    "difference": " Its older prices were moved up or down to join the contracts, so they are not the prices of the day.",
+    "ratio": " Its older prices were multiplied to join the contracts, so they are not the prices of the day, and results in dollars are only about right.",
+}
 WHY = {  # why a stored date is left out: the code, and the words the page prints
     "half_day_or_early_end": "The day ended before your flat time, or its stored prices do.",
     "missing_bars_before": "Minutes are missing in the warm-up.",
@@ -36,6 +40,7 @@ WHY = {  # why a stored date is left out: the code, and the words the page print
     "no_bar_at_the_time": "No price is stored at the decision time.",
     "clocks_apart": "The clocks of the two cities differ by another hour in these weeks, so the flat time falls outside the trading day.",
     "two_contracts": "The stored prices change from one contract to the next in the middle of the day.",
+    "not_over": "The trading day is not over yet.",
     "not_calculated": "The two calculations of this day did not agree, so it has no result.",
 }
 
@@ -149,33 +154,34 @@ def _find(fs: FuturesStore, now: tuple, symbol: str, bar_minutes: int) -> Prices
             return "bar_minutes", f"No {bar_minutes}-minute prices of {symbol} are stored. Choose another bar size."
         return "symbol", f"No one-minute or five-minute prices of {symbol} are stored on this Mac. They can be loaded or imported on the Futures page."
 
-    def parts(ch: dict) -> list[dict]:
-        root = ch.get("priced_from") or symbol
-        if ch["kind"] == "built_continuous":
-            return [r for r in fit if r["kind"] == "contract" and r["root"] == root and (r["provider"], r["res"]) == (ch["provider"], ch["res"])]
-        return [r for r in fit if (r["provider"], r["series_id"], r["res"]) == (ch["provider"], ch["id"], ch["res"])]
-    ch = fs.choose(symbol, T.Series(), bar_minutes)
-    if any(r["synthetic"] for r in parts(ch)):
-        real = []
-        for provider in sorted({r["provider"] for r in fit if not r["synthetic"]}, key=lambda p: (PROVIDER_ORDER.index(p) if p in PROVIDER_ORDER else 99, p)):
-            other = fs.choose(symbol, T.Series(provider=provider), bar_minutes)
-            if not any(r["synthetic"] for r in parts(other)):
-                real.append(other)
-        if not real:
-            return "symbol", f"The stored prices of {symbol} are made-up prices, so there is nothing real to practise on."
-        ch = max(real, key=lambda c: sum(r["trade_dates"] for r in parts(c)))
-    built = ch["kind"] == "built_continuous"
-    series = {"provider": ch["provider"], **({"roll": T.RollRule().model_dump()} if built else {"id": ch["id"]})}
-    unit = T.BAR_SIZES[ch["res"]] // 60
-    what = {"contract": "of one contract", "built_continuous": f"of {many(len(parts(ch)), 'contract')}, one after the other"}.get(
-        ch["kind"], "of a ready-made continuous history, which does not say which contract a day belongs to")
-    words = f"{'One-minute' if unit == 1 else f'{unit}-minute'} prices {what}, {FROM.get(ch['provider'], 'as stored')}."
-    if ch.get("priced_from"):
-        words += f" {symbol} is read from {ch['priced_from']}'s prices: they move together, and {symbol} is a smaller size of the same thing."
-    p = Prices(symbol=symbol, price=spec.mini or symbol, name=spec.name, tick=spec.tick_size, point_value=spec.multiplier, commission=spec.commission_per_side,
-               series=json.dumps(series, sort_keys=True), kind=ch["kind"], unit=unit, bar_minutes=bar_minutes, words=words, first=date.min, last=date.min)
-    kept = _stamps(fs, now, p).days
-    return replace(p, first=kept[0], last=kept[-1])
+    def of(series: T.Series) -> tuple[Prices, Stamps] | None:
+        """What the engine reads for this, said in words. None when it reads nothing: a contract that is stored only from before it is the one mostly traded."""
+        ch = fs.choose(symbol, series, bar_minutes)
+        unit, built = T.BAR_SIZES[ch["res"]] // 60, ch["kind"] == "built_continuous"
+        chosen = {"provider": ch["provider"], **({"roll": T.RollRule().model_dump()} if built else {"id": ch["id"]})}
+        p = Prices(symbol=symbol, price=spec.mini or symbol, name=spec.name, tick=spec.tick_size, point_value=spec.multiplier, commission=spec.commission_per_side,
+                   series=json.dumps(chosen, sort_keys=True), kind=ch["kind"], unit=unit, bar_minutes=bar_minutes, words="", first=date.min, last=date.min)
+        try:
+            read = _stamps(fs, now, p)
+        except LookupError as e:
+            if type(e) is not LookupError:  # a KeyError or an IndexError is a fault
+                raise
+            return None
+        what = {"contract": "of one contract", "built_continuous": f"of {many(len(np.unique(read.contract)), 'contract')}, one after the other"}.get(
+            ch["kind"], "of a ready-made continuous history, which does not say which contract a day belongs to")
+        words = f"{'One-minute' if unit == 1 else f'{unit}-minute'} prices {what}, {FROM.get(ch['provider'], 'as stored')}.{MOVED.get(read.adjustment, '')}"
+        if ch.get("priced_from"):
+            words += f" {symbol} is read from {ch['priced_from']}'s prices: they move together, and {symbol} is a smaller size of the same thing."
+        return replace(p, words=words, first=read.days[0], last=read.days[-1]), read
+    usual = of(T.Series())
+    if usual and not usual[1].synthetic:
+        return usual[0]
+    named = [T.Series(provider=r["provider"], id=r["series_id"]) for r in fit if not r["synthetic"]]
+    real = [x for x in map(of, [*(T.Series(provider=o) for o in dict.fromkeys(n.provider for n in named)), *named]) if x and not x[1].synthetic]
+    if real:
+        return max(real, key=lambda x: len(x[1].days))[0]
+    return "symbol", f"The stored prices of {symbol} are made-up prices, so there is nothing real to practise on." if usual else \
+        f"The stored prices of {symbol} are from before their contract was the one mostly traded, so there is nothing to practise on yet."
 
 
 # ----------------------------------------------------------------------------- which dates
@@ -186,14 +192,16 @@ class Stamps:
     contract: np.ndarray  # a number that changes where the prices change from one contract to the next
     days: list[date]
     first: np.ndarray     # the rows of a date: first[k] up to first[k + 1]
+    synthetic: bool
+    adjustment: str       # what was done to the stored prices to join contracts, as it was declared
 
 
 def _stamps(fs: FuturesStore, now: tuple, p: Prices) -> Stamps:
     def make() -> Stamps:
-        frame, _, _ = fs.load_plan(p.symbol, T.Series(**json.loads(p.series)), p.unit, T.Period())
+        frame, info, _ = fs.load_plan(p.symbol, T.Series(**json.loads(p.series)), p.unit, T.Period())
         by = frame.group_by("trade_date", maintain_order=True).len()
         return Stamps(frame["ts"].dt.epoch("us").to_numpy().copy(), frame["segment"].to_numpy().astype(np.int32), by["trade_date"].to_list(),
-                      np.concatenate([[0], np.cumsum(by["len"].to_numpy())]).astype(np.int64))
+                      np.concatenate([[0], np.cumsum(by["len"].to_numpy())]).astype(np.int64), info.synthetic, info.adjustment)
     return _STAMPS.get((now, p.price, p.series, p.unit), make)
 
 

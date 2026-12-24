@@ -12,7 +12,6 @@ from datetime import date, datetime
 
 from strata.futures import engine
 from strata.futures import plan as FP
-from strata.futures import types as T
 from strata.practice import bars
 from strata.practice.settings import SESSIONS, clock, moments
 
