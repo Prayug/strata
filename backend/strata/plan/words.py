@@ -596,12 +596,14 @@ def _what(p: dict) -> list[str]:
         if same and opposite:  # one trade whose direction the candle picks
             return [f"{_opened(legs[0], 0)} {candles[0]}, {legs[1][0].get('right')} after a {'red' if ' red ' in candles[1] else 'green'} one"]
         said = [_where(w)[0] for w in whens]
+        unread = any(w and x == _count(w) for w, x in zip(whens, said))
         once = _expiry(legs[0]) == _expiry(legs[1])  # one expiry is said once
         forms.append(" or ".join(_joined(_opened(l, s, not (i and once)), w) for i, (l, s, w) in enumerate(zip(legs, shares, said))))
         if all(len(l) == 1 for l in legs) and not any(shares):
             forms.append(" or ".join(_joined(f"{'sold ' if l[0].get('side') == 'sell' else ''}{l[0].get('right')}s", w) for l, w in zip(legs, said)))
         named = [_label(x.get("label")) for x in positions]
-        forms += [" or ".join(named)] if all(named) else []
+        if all(named):  # a label can be left behind when its position is changed: it comes first only when the condition itself cannot be said
+            forms.insert(0 if unread else len(forms), f"{named[0]} or " + re.sub(r"^[A-Z](?=[a-z])", lambda m: m[0].lower(), named[1]))
     own = ", each on its own condition" if any(whens) else ""
     names = ", ".join(dict.fromkeys(structure(l, s) for l, s in zip(legs, shares)))
     return forms + [f"{len(positions)} positions ({names}){own}", f"{len(positions)} positions{own}"]

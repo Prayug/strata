@@ -942,6 +942,20 @@ def test_the_label_of_a_group_names_it_only_when_the_plan_cannot():
     assert named(ask(groups=g)) == "SPY: How often it closes above its open, Tuesdays against days with a gap up"
 
 
+def test_the_label_of_a_position_names_it_only_when_its_condition_cannot_be_read():
+    """"Call on some days or put on some days" would tell nobody which is which."""
+    from strata.plan import words
+    pos = [{"label": label, "legs": [option(ATM, right=right)], "when": [is_(at("10:00"), op, "open")]}
+           for label, right, op in (("Call after a strong open", "call", "<"), ("Put after a weak open", "put", ">"))]
+    p = stored_plan({**{k: v for k, v in trade().items() if k != "legs"}, "positions": pos})
+    assert words.title(p) == "SPY: Same-day ATM call after a red 30-minute candle, put after a green one, 10:00 to 15:55"  # the labels were left behind
+    for x in p["positions"]:
+        x["when"] = [{"type": "a kind of an older version"}]
+    assert words.title(p) == "SPY: Call after a strong open or put after a weak open, 10:00 to 15:55"
+    p["positions"][1]["label"] = "Position B"  # says nothing
+    assert words.title(p) == "SPY: Same-day ATM call on some days or ATM put on some days, 10:00 to 15:55"
+
+
 # ---- the question is kept as it was typed, and what a page changed is kept beside it
 ASKED = "Buy a call at ten, no commission and no slippage"
 
