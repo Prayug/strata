@@ -39,4 +39,6 @@ test("under the chart: the clock, and a date where another day begins", () => {
   assert.equal(axisLabel(at(9, 30), at(9, 30), true, false), "");
   assert.equal(axisLabel(at(10, 5), at(9, 30), false, false), "10:05");
   assert.equal(axisLabel(at(9, 30, 10), at(9, 30), true, false), "10 Oct");
+  assert.equal(axisLabel(at(15, 50), at(9, 30), false, false, at(15, 50)), "", "it would be cut by the right edge");
+  assert.equal(axisLabel(at(15, 45), at(9, 30), false, false, at(15, 50)), "15:45");
 });

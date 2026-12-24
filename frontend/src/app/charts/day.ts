@@ -69,9 +69,10 @@ export function placeLabels(labels: Label[], width: number, charWidth = 6.4): Pl
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A label under the chart: the clock time, or the date where a later day begins. The first bar has none: its label would be cut
-    by the edge, and the day is said above the chart. `t` and `first` are the chart's own times (New York's clock read as UTC). */
-export function axisLabel(t: number, first: number, newDay: boolean, quietDay: boolean): string {
-  if (t === first) return "";
+    by the edge, and the day is said above the chart; the same goes for one too near the other edge (`cutFrom`, where the whole day is shown).
+    `t`, `first` and `cutFrom` are the chart's own times (New York's clock read as UTC). */
+export function axisLabel(t: number, first: number, newDay: boolean, quietDay: boolean, cutFrom = Infinity): string {
+  if (t === first || t >= cutFrom) return "";
   const d = new Date(t * 1000), clock = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
   return newDay && !quietDay ? `${d.getUTCDate()} ${MON[d.getUTCMonth()]}` : clock;
 }

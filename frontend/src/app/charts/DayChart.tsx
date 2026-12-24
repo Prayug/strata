@@ -72,12 +72,25 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
       });
     }));
   }, []);
+  /** The chart keeps the labels it wrote, so they are given anew for each kind of view: with the whole day on screen the last one has none where its
+      words would be cut by the edge (half a clock time is about 18 points wide). */
+  const labelled = useRef<string>("");
+  const label = useCallback((all: boolean) => {
+    const c = chart.current, { times } = now.current.data, n = times.length;
+    if (!c || !n) return;
+    const first = Number(etChartTime(times[0])), wide = c.timeScale().width(), room = Math.ceil((18 * n) / Math.max(1, wide) + 0.5);
+    const cutFrom = all && wide > 0 && room < n ? Number(etChartTime(times[n - room])) : Infinity, sig = `${first}|${cutFrom}`;
+    if (labelled.current === sig) return;
+    labelled.current = sig;
+    c.applyOptions({ timeScale: { tickMarkFormatter: (t: Time, type: TickMarkType) => axisLabel(Number(t), first, type < TickMarkType.Time, quietDay, cutFrom) } });
+  }, [quietDay]);
   const whole = useCallback(() => {
     const n = now.current.data.times.length;
+    label(true);
     chart.current?.timeScale().setVisibleLogicalRange({ from: -0.5, to: n - 0.5 });
     setZoomed(false);
     requestAnimationFrame(place);
-  }, [place]);
+  }, [place, label]);
 
   // the chart itself lives as long as its panes do; a new day only changes the data
   useEffect(() => {
@@ -87,13 +100,13 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: T.axis, fontSize: CHART.tickSize, fontFamily: CHART.font, attributionLogo: false, panes: { separatorColor: T.grid, enableResize: false } },
       grid: { vertLines: { visible: false }, horzLines: { color: "#1e2128", style: LineStyle.Solid } },
       rightPriceScale: { borderVisible: false, minimumWidth: 58, entireTextOnly: true, scaleMargins: { top: 0.12, bottom: 0.06 } },
-      timeScale: { borderColor: T.grid, timeVisible: true, secondsVisible: false, minBarSpacing: 0.3,
-        tickMarkFormatter: (t: Time, type: TickMarkType) => axisLabel(Number(t), now.current.data.times.length ? Number(etChartTime(now.current.data.times[0])) : 0, type < TickMarkType.Time, quietDay) },
+      timeScale: { borderColor: T.grid, timeVisible: true, secondsVisible: false, minBarSpacing: 0.3 },   // its labels: `label`
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: T.faint, width: 1, style: LineStyle.Solid, labelVisible: false }, horzLine: { color: T.faint, width: 1, style: LineStyle.Dotted, labelBackgroundColor: T.ink2 } },
       handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
     });
     chart.current = c;
+    labelled.current = "";
     series.current = now.current.drawn.map((_, i) => c.addSeries(CandlestickSeries, {
       upColor: T.gain, downColor: T.loss, wickUpColor: T.gain, wickDownColor: T.loss, borderVisible: false, priceLineVisible: false, lastValueVisible: false,
       priceFormat: { type: "custom", formatter: (x: number) => (now.current.drawn[i]?.fmt ?? dollars)(x), minMove: 0.0001 },
@@ -110,7 +123,7 @@ export function DayChart({ panes, marks = [], view, step: first = 5, testid, cap
     });
     const moved = () => {
       const r = c.timeScale().getVisibleLogicalRange(), n = now.current.data.times.length;
-      if (r) setZoomed(r.from > 0.5 || r.to < n - 1.5);
+      if (r) { const part = r.from > 0.5 || r.to < n - 1.5; setZoomed(part); label(!part); }
       place();
     };
     c.timeScale().subscribeVisibleLogicalRangeChange(moved);
