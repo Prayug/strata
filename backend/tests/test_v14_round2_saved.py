@@ -3,6 +3,7 @@ assistant reads of a futures study is what it asked for; a finished result is no
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
 import polars as pl
@@ -13,6 +14,7 @@ from strata.futures import specs
 from strata.futures import tools as FT
 from strata.futures.store import FuturesStore
 from strata.plan import affected as AF
+from strata.plan import followup as FU
 from strata.plan import library as L
 from strata.plan import toolkit as T
 from strata.plan.worker import Inline
@@ -93,7 +95,6 @@ def test_a_contract_that_is_worth_another_amount_a_point_gives_a_new_result(futu
     """A micro without bars of its own reads its mini's: the bars, and all that is set for the mini, stay the same."""
     plan = {**OPEN_BAR, "symbol": "MNQ"}
     first, was = ask(futures, plan)
-    from dataclasses import replace
     specs.save_user_spec(futures.store, replace(specs.get("MNQ", futures.store), multiplier=5.0))
     again, now = ask(futures, plan)
     assert (was["figures"]["net_pnl"], now["figures"]["net_pnl"]) == (5 * -1 * 2, 5 * -1 * 5)
@@ -552,3 +553,88 @@ def test_a_result_that_cannot_be_saved_says_so_and_why(kit, futures, monkeypatch
     finally:
         for f in (kit.results.root, folder):
             f.chmod(0o755)
+
+
+# ----------------------------------------------------------------------------- what is said to differ between two results
+CONVERSATION = {"via": "website", "conversation": "a" * 12}
+MOVED = "calculated on stored data that has changed since"
+
+
+def differ(tk, one: dict, two: dict) -> dict:
+    """What the page of a conversation is told of two results made one after the other."""
+    (got,) = FU.turn_changes([one["result_id"]], [two["result_id"]], lambda rid: FU.stored(tk.results.root, rid))
+    assert (got["id"], got["from"]) == (two["result_id"], one["result_id"])
+    return {"changed": got["changes"], "also": got["also"]}
+
+
+def test_a_futures_plan_asked_again_on_other_stored_bars_is_said_to_rest_on_other_data(futures):
+    futures.origin = CONVERSATION
+    beside = {"kind": "futures_study", "symbol": "NQ", "bar_minutes": 5, "period": {"start": "2026-11-30"}, "measure": {"type": "relationship", "other": "ES", "lags": 0}}
+    nq = _bars(6)
+    put_bars(futures.store, "ESZ2026", "5m", nq)
+
+    def bars_of_its_own():
+        put_bars(futures.store, "NQZ2026", "5m", nq.with_columns(*[(pl.col(c) + 2).alias(c) for c in PRICES]))
+
+    def finer_bars():
+        put_bars(futures.store, "NQZ2026", "1m", minutes_of(nq))
+
+    def the_other_instrument_s_bars():
+        put_bars(futures.store, "ESZ2026", "5m", nq.with_columns(*[(pl.col(c) * 2).alias(c) for c in PRICES]))
+
+    def what_a_point_is_worth():
+        specs.save_user_spec(futures.store, replace(specs.get("NQ", futures.store), multiplier=5.0))
+
+    for change, plan in ((bars_of_its_own, OPEN_BAR), (finer_bars, OPEN_BAR), (the_other_instrument_s_bars, beside), (what_a_point_is_worth, OPEN_BAR)):
+        one, _ = ask(futures, plan)
+        change()
+        two, _ = ask(futures, plan)
+        assert two["result_id"] != one["result_id"], change.__name__
+        assert differ(futures, one, two) == {"changed": [], "also": [MOVED]}, change.__name__
+        told = two["changed_from_previous"]
+        assert (told["previous_result"], told["changed"], told["also_different"]) == (one["result_id"], ["nothing: the plan is the same"], [MOVED]), change.__name__
+
+
+def test_a_futures_plan_that_asks_for_other_bars_is_not_said_to_rest_on_changed_data(futures):
+    put_bars(futures.store, "NQZ2026", "1m", minutes_of(_bars(6)))
+    one, _ = ask(futures, OPEN_BAR)
+    for more, said in (({"bar_minutes": 1}, "bar size 5 \u2192 1 min"), ({"period": {"start": "2026-12-02"}}, "dates from 30 Nov 2026 on \u2192 from 2 Dec 2026 on"),
+                       ({"finer_bars": False}, "finer bars yes \u2192 no"), ({"direction": "short"}, "side long \u2192 short")):
+        two, _ = ask(futures, {**OPEN_BAR, **more})
+        assert differ(futures, one, two) == {"changed": [said], "also": []}, more
+    put_bars(futures.store, "NQZ2026", "5m", _bars(6).with_columns(*[(pl.col(c) + 2).alias(c) for c in PRICES]))
+    two, _ = ask(futures, {**OPEN_BAR, "direction": "short"})
+    assert differ(futures, one, two) == {"changed": ["side long \u2192 short"], "also": [MOVED]}, "another plan, and the bars both read were stored again in between"
+
+
+def test_dates_stored_since_are_said_of_a_futures_plan_without_dates_too(futures):
+    one, was = ask(futures, OPEN_BAR)
+    put_bars(futures.store, "NQZ2026", "5m", _bars(8))
+    two, now = ask(futures, OPEN_BAR)
+    assert (was["period"]["last"], now["period"]["last"]) == ("2026-12-04", "2026-12-07")
+    said = "tested on 30 Nov 2026 to 4 Dec 2026 \u2192 30 Nov 2026 to 7 Dec 2026, the days stored for each"
+    assert differ(futures, one, two) == {"changed": [], "also": [said, MOVED]}
+    three, _ = ask(futures, {**OPEN_BAR, "period": {"start": "2026-11-30", "end": "2026-12-04"}})
+    assert differ(futures, one, three)["changed"] == ["dates from 30 Nov 2026 on \u2192 30 Nov 2026 to 4 Dec 2026"] and not any("tested on" in x for x in differ(futures, one, three)["also"])
+
+
+def test_an_older_futures_result_that_does_not_say_what_it_read_is_judged_by_its_series(futures):
+    one, _ = ask(futures, OPEN_BAR)
+    put_bars(futures.store, "NQZ2026", "5m", _bars(6).with_columns(*[(pl.col(c) + 2).alias(c) for c in PRICES]))
+    two, _ = ask(futures, OPEN_BAR)
+    coarser, _ = ask(futures, {**OPEN_BAR, "bar_minutes": 15})
+    for x in (one, two, coarser):
+        p = futures.results.root / f"{x['result_id']}.json"
+        p.write_text(json.dumps({k: v for k, v in json.loads(p.read_text()).items() if k not in ("bars_read", "data_fingerprint", "period_data")}))
+    assert differ(futures, one, two)["also"] == [MOVED]
+    assert differ(futures, two, coarser) == {"changed": ["bar size 5 \u2192 15 min"], "also": []}
+
+
+def test_the_result_before_is_the_one_made_before_whatever_the_clock_says(kit, monkeypatch):
+    kit.origin = CONVERSATION
+    made = []
+    for day, last in ((24, 30), (23, 31), (23, 32), (22, 30), (22, 33)):
+        monkeypatch.setattr(T, "_now", lambda day=day: f"2026-12-{day}T10:00:00+00:00")
+        made.append(kit.call("run_study", {"plan": closed(0, last)}))
+    assert "reused" in made[3] and made[3]["result_id"] == made[0]["result_id"], "the first plan once more"
+    assert [x["changed_from_previous"]["previous_result"] for x in made[1:]] == [x["result_id"] for x in made[:4]]

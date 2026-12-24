@@ -867,7 +867,8 @@ class Toolkit:
         entry = {"created": _now(), "question": _text(question, self.limits.text_chars)}
         if self.origin is not None:
             with self._lock:
-                entry["origin"] = {**self.origin, "session": self.session, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
+                self._seq += 1
+                entry["origin"] = {**self.origin, "session": self.session, "seq": self._seq, "consulted": list(self._consulted), "uses": list(uses), "batch": batch}
                 if again:
                     entry["origin"]["run_again_from"] = again
                     if changes:
@@ -1276,7 +1277,7 @@ class Toolkit:
         """What this plan changed from the result before it in the same conversation (V14). The result stands also when that cannot be said."""
         try:
             from strata.plan import followup as FU
-            return FU.note(self.results, {**(self.origin or {}), "consulted": self._consulted}, rec, batch)
+            return FU.note(self.results, {**(self.origin or {}), "session": self.session, "consulted": self._consulted}, rec, batch)
         except Exception:  # noqa: BLE001
             return {}
 
@@ -1478,12 +1479,13 @@ class Toolkit:
                     if steady:
                         break
                 raw["notes"] = list(raw.get("notes") or []) + self._parent_notes(uses)
-                key = _ft().identity(raw, self.store) + by
+                read = _ft().identity(raw, self.store)
+                key = read + by
                 if not steady:
                     raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + raw["notes"]
                     marks, key = {"data_changed_during_run": True}, f"{key}|data changed during the run"
                 rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                       "code_fingerprint": code, **marks}
+                       "data_fingerprint": read, "code_fingerprint": code, **marks}
                 rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
             mine.leave(rec["result_id"])
             w.step(add=0 if batch else 1, result=rec["result_id"])

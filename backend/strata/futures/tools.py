@@ -558,9 +558,10 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     # V13 (saved-results, w2-RS F1): the id carries the engine and the code fingerprint like every other result, so a plan run by
     # other code is stored beside the old record instead of being taken for it
     code = code_fingerprint()
-    key = identity(raw, store) + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
+    read = identity(raw, store)
+    key = read + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
     rec = {"result_id": RS.plan_id(node, key), "created": datetime.now(timezone.utc).strftime(T.ISO_FORMAT),
-           "question": (question or "")[:2000], **raw, "code_fingerprint": code}
+           "question": (question or "")[:2000], **raw, "data_fingerprint": read, "code_fingerprint": code}
     if results is not None:
         rec = store_record(rec, results, node=node, key=key, store=store)
     return {"brief": brief(rec), "record": rec}
