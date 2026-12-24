@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, queryClient } from "@/lib/api";
 import { useUi } from "@/lib/store";
+import { useAnswered } from "./answered";
 import { ALL_PLACES } from "./nav";
 import { Palette } from "./Palette";
 import { usePlace } from "./place";
@@ -42,6 +43,7 @@ export function Frame() {
   const [palette, setPalette] = useState(false);
   const opener = useRef<HTMLElement | null>(null);  // gets the focus back when the palette is left with Escape
   usePlace(useCallback(() => page.current, []));
+  useAnswered();
 
   const openPalette = useCallback(() => setPalette((p) => { if (!p) opener.current = document.activeElement as HTMLElement | null; return !p; }), []);
   const closePalette = (navigated: boolean) => {

@@ -401,6 +401,36 @@ test("on the first page: what is typed while a ready question is calculated is t
 });
 
 /* ------------------------------------------------------------------------------------------------ while it is written, and when it goes wrong */
+test("a question that ends while another page is open says so, and opens from there; one that was stopped says nothing", async ({ page }) => {
+  await results(page, CALLS);
+  const s = await assistant(page, [written(1, "How often did SPY close up?")]);
+  const item = { id: `ask:${SID}`, kind: "question", title: "How often did SPY close up?", by: "claude", status: "running", started: Date.now() / 1000 - 70, ended: null, done: 0, total: 0, now: "Reading", results: [], href: `/c/${SID}`, error: null, can_stop: true };
+  let active: T[] = [item];
+  await page.route("**/api/work", (route) => route.fulfill({ json: { active, recent: [], at: Date.now() / 1000 } }));
+  await page.route("**/api/work/*/stop", (route) => { active = []; return route.fulfill({ json: { stopped: true } }); });
+  await page.goto("/settings");
+  await expect(page.getByTestId("job")).toContainText("How often did SPY close up?");
+  s.turns = [turn(1, "How often did SPY close up?", { status: "failed", error: { kind: "x", message: "It ended early.", what_to_do: "" } })];
+  active = [];
+  await expect(page.getByText("Not answered: “How often did SPY close up?”")).toBeVisible();
+  active = [item];
+  await expect(page.getByTestId("job")).toBeVisible();
+  s.turns = [turn(1, "How often did SPY close up?")];
+  active = [];
+  await expect(page.getByText("Answered: “How often did SPY close up?”", { exact: true })).toBeVisible();
+  await page.locator("[data-sonner-toast]").filter({ hasText: "Answered:" }).filter({ hasNotText: "Not answered:" }).getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(new RegExp(`/c/${SID}$`));
+  await expect(nth(page, 1)).toHaveAttribute("data-status", "done");
+  // stopped from the sidebar of another page: nothing more is said
+  await page.goto("/settings");
+  active = [item];
+  await expect(page.getByTestId("job")).toBeVisible();
+  await page.getByTestId("job-cancel").click();
+  await expect(page.getByTestId("job")).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+});
+
 test("an answer that is being written can be stopped; stopped and failed ones say why, and can be asked again without touching the next question", async ({ page }) => {
   await results(page, CALLS);
   const s = await assistant(page, [turn(1, "First"), written(2, "Second")]);
