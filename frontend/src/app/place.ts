@@ -5,10 +5,13 @@
 import { useEffect, useLayoutEffect } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
 
-const LAST = "strata.last-place", SCROLL = "strata.scroll", OPENED = "strata.opened";
+const LAST = "strata.last-place", SCROLL = "strata.scroll", LINK = "strata.scroll-link", OPENED = "strata.opened";
 const KEEP_DAYS = 30, KEEP_PLACES = 60;
 
 type Last = { path: string; at: number };
+/** the link a place was left by, which of the same ones on the page it was, and how far below the top it stood: in a long list the parts not
+    looked at yet are only guessed at in height, so Back goes to this line and not only to a number of points */
+type Left = { href: string; n: number; y: number; line: number };
 const read = <T,>(s: Storage, k: string): T | null => { try { return JSON.parse(s.getItem(k) || "null"); } catch { return null; } };
 const write = (s: Storage, k: string, v: unknown) => { try { s.setItem(k, JSON.stringify(v)); } catch { /* storage full or switched off: the place is simply not remembered */ } };
 
@@ -43,10 +46,19 @@ export function usePlace(scroller: () => HTMLElement | null) {
     // the page draws its data a moment after it opens: keep trying until it is tall enough, or until the reader scrolls
     let live = true, tries = 0, timer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => { live = false; };
+    const by = how === "POP" ? (read<Record<string, Left>>(localStorage, LINK) ?? {})[place] : undefined, same = (href: string) => [...el.querySelectorAll<HTMLElement>("a[href]")].filter((a) => a.getAttribute("href") === href);
+    let still = 0;
+    const settle = (until: number) => {
+      if (!live) return;
+      const a = same(by!.href)[by!.n], off = a ? a.getBoundingClientRect().top - el.getBoundingClientRect().top - by!.y : 0;
+      if (Math.abs(off) > 1) { el.scrollTop += off; still = 0; } else if (a) still++;
+      if (still < 6 && Date.now() < until) timer = setTimeout(() => settle(until), 30); else live = false;
+    };
     const go = () => {
       if (!live) return;
       el.scrollTop = want;
       if (want && Math.abs(el.scrollTop - want) > 2 && ++tries < 60) timer = setTimeout(go, 100);
+      else if (want && by && Math.abs(by.line - want) <= 2) settle(Date.now() + 1500);
       else live = false;
     };
     go();
@@ -60,12 +72,21 @@ export function usePlace(scroller: () => HTMLElement | null) {
       line = null;
     };
     const moved = () => { if (live) return; line = Math.round(el.scrollTop); clearTimeout(saved); saved = setTimeout(keep, 150); };
+    const left = (e: MouseEvent) => {
+      const a = (e.target as Element | null)?.closest?.<HTMLElement>("a[href]"), href = a?.getAttribute("href");
+      if (!a || !href) return;
+      const all = read<Record<string, Left>>(localStorage, LINK) ?? {};
+      delete all[place];
+      const now: Left = { href, n: same(href).indexOf(a), y: Math.round(a.getBoundingClientRect().top - el.getBoundingClientRect().top), line: Math.round(el.scrollTop) };
+      write(localStorage, LINK, Object.fromEntries(Object.entries({ ...all, [place]: now }).slice(-KEEP_PLACES)));
+    };
+    el.addEventListener("click", left, { capture: true });
     el.addEventListener("scroll", moved, { passive: true });
     window.addEventListener("pagehide", keep);
     for (const e of ["wheel", "keydown", "pointerdown"]) el.addEventListener(e, stop, { passive: true, once: true });
     return () => {
       live = false; clearTimeout(timer); clearTimeout(saved); keep();
-      el.removeEventListener("scroll", moved); window.removeEventListener("pagehide", keep);
+      el.removeEventListener("click", left, { capture: true }); el.removeEventListener("scroll", moved); window.removeEventListener("pagehide", keep);
       for (const e of ["wheel", "keydown", "pointerdown"]) el.removeEventListener(e, stop);
     };
     // changing a filter does not move the page
