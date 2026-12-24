@@ -94,8 +94,8 @@ WHAT_TO_DO_SIGN_IN = "Open a terminal, run claude, and sign in there. Strata nev
 # V12.1: where Strata can open Claude Code's own sign-in for its owner (sign_in_here), the page shows a button for it
 WHAT_TO_DO_SIGN_IN_HERE = ("Press Sign in to Claude: Claude Code's own sign-in opens in a Terminal window and continues in your "
                            "browser. Strata never sees your login.")
-WHAT_TO_DO_INSTALL = ("Install Claude Code, or give the full path of the claude program under Settings (AI interpreter, Claude Code "
-                      "program), then ask again.")
+IN_SETTINGS = "Settings (Claude Code: model, time limit, program)"  # the line of the Settings page behind which these are
+WHAT_TO_DO_INSTALL = f"Install Claude Code, or give the full path of the claude program under {IN_SETTINGS}, then ask again."
 
 
 class Busy(RuntimeError):
@@ -522,7 +522,7 @@ def _error(kind: str, detail: str = "", reset: str | None = None, minutes: float
     if kind == "timeout":
         m = f"{minutes:g}" if minutes is not None else "the allowed number of"
         return {"kind": kind, "message": f"The answer took longer than {m} minutes, so it was stopped.",
-                "what_to_do": "Ask a narrower question, or raise the time limit for one answer under Settings (AI interpreter)."}
+                "what_to_do": f"Ask a narrower question, or raise the time limit for one answer under {IN_SETTINGS}."}
     said = scrub(detail).strip()
     msg = "Claude Code stopped with a problem." + (f" It said: {said}{'' if said[-1] in '.!?' else '.'}" if said else "")
     return {"kind": "failed", "message": msg,
