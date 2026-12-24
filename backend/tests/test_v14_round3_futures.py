@@ -674,6 +674,20 @@ def test_few_days_are_said_to_be_few_beside_two_sessions(tmp_path):
     assert said["lead"] == "On these 6 days NQ moved most in the New York morning: 71 points from high to low on average, against 30 in the New York afternoon." and said["why"] == words.NOT_SAID
 
 
+def test_a_part_of_the_day_that_only_some_days_have_is_not_said_to_move_less(tmp_path):
+    # twenty days, but bars in the afternoon on ten of them only: the two can be held against each other on ten days, too few to say more than what was
+    ds = days("2026-10-05", "2026-10-30")
+    up = lambda x: (21000.0, 21000.0 + x, 21000.0, 21000.0)  # noqa: E731
+    df = drawn(ds, {str(d): {"10:00": up(60 + 20 * (k % 2)), "14:00": up(28)} for k, d in enumerate(ds)})
+    said = words.conclusion(ran(study(TWO), of_bars(tmp_path, (5, clocks(df, ("12:00", "17:00"), on=ds[:10])))))
+    assert said["lead"] == "On these 20 days NQ moved most in the New York morning: 71 points from high to low on average, against 29 in the New York afternoon."
+    assert said["why"].startswith(words.NOT_SAID)
+    # one hour of ten is missing on ten of the days
+    m = of_bars(tmp_path / "hours", (5, clocks(df, ("12:00", "13:00"), on=ds[:10])))
+    said = words.conclusion(ran(study({"type": "time_profile", "bucket_minutes": 60, "window": {"start": "05:00", "end": "15:00"}}), m))
+    assert said["lead"] == "On these 20 days NQ moved most in the hour from 10:00 New York: 71 points from high to low on average." and said["why"] == words.NOT_SAID
+
+
 def test_two_sessions_of_one_size_are_said_to_differ_at_most_five_times_in_a_hundred():
     import numpy as np
 

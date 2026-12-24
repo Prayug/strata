@@ -188,12 +188,12 @@ def _turn_words(t: dict) -> str:
             + (f", {than} a coin would." if than else "."))
 
 
-def _few_days(r: dict) -> str:
-    """"On these 13 days ", for a first sentence that names no number of days: where they are too few for a range it says what was, on how few days, and
-    not what the price does."""
+def _few_days(r: dict, unsure: bool = False) -> str:
+    """"On these 13 days ", for a first sentence that names no number of days: where they are too few for a range, or too few of them have both of what
+    is compared (`unsure`), it says what was, on how few days, and not what the price does."""
     from strata.futures.intervals import LEAST_DATES
     n = (r.get("trade_dates") or {}).get("used")
-    return "" if not isinstance(n, int) or not 0 < n < LEAST_DATES else "On this one day " if n == 1 else f"On these {n} days "
+    return "" if not isinstance(n, int) or n <= 0 or (n >= LEAST_DATES and not unsure) else "On this one day " if n == 1 else f"On these {n:,} days "
 
 
 def _ahead(r: dict, part: str, size: str, top: Any) -> dict[Any, bool | None]:
@@ -248,7 +248,7 @@ def _sessions(r: dict, f: dict, m: dict) -> dict | None:
     where = lambda kv: during(kv[0])  # noqa: E731
     ahead = _ahead(r, "window", "range_points", top)
     close = [kv for kv in rows[1:] if ahead.get(kv[0]) is False]
-    few = _few_days(r)
+    few = _few_days(r, not close and None in ahead.values())
     if close or len(rows) == 1:  # how far each one moved is what was measured; that one of them moves most is not said
         lead = f"{few or 'On an average day '}{sym} moved {of(rows[0])} points from high to low{' on average' if few else ''} {where(rows[0])}"
         lead += "".join(f"{' and' if i == len(close) - 1 else ','} {of(kv)} {where(kv)}" for i, kv in enumerate(close))
@@ -369,11 +369,11 @@ def _time_profile(r: dict, f: dict, m: dict) -> dict | None:
     top, low = max(rows, key=lambda b: b["mean_range"]), min(rows, key=lambda b: b["mean_range"])
     size = m.get("bucket_minutes") or 60
     part = "hour" if size == 60 else f"{size} minutes"
-    few, begins = _few_days(r), {b["bucket"]: b["start_new_york"] for b in rows}
+    begins, ahead = {b["bucket"]: b["start_new_york"] for b in rows}, _ahead(r, "bucket", "range", top["bucket"])
+    close, sym = [k for k in sorted(begins) if ahead.get(k) is False], r.get("symbol") or "It"
+    few = _few_days(r, not close and None in ahead.values())
     points, the = f"{top['mean_range']:,.0f} points from high to low", f"the {part} from {top['start_new_york']} New York"
     far = f"{points} on {'average' if few else 'an average day'}"
-    ahead = _ahead(r, "bucket", "range", top["bucket"])
-    close, sym = [k for k in sorted(begins) if ahead.get(k) is False], r.get("symbol") or "It"
     if close:
         n = len(close)
         others = f"{'one' if n == 1 else n} other {part if size == 60 else 'stretch'}{'' if n == 1 else 's' if size == 60 else 'es'}"
