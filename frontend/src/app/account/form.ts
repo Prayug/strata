@@ -129,3 +129,8 @@ export function droppedNames(a: unknown, b: unknown, at = ""): string[] {
   return Object.entries(a as Record<string, unknown>).flatMap(([k, v]) => droppedNames(v, (b as Record<string, unknown>)[k], at ? `${at}: ${k}` : k));
 }
 export const fieldWords = (names: string[]) => names.filter(Boolean).map((n) => n.replace(/_/g, " ")).join("; ");
+
+/** The rules last worked with, so that the next backtest, or a practice set, starts from them. */
+const LAST = "strata.account.rules";
+export const lastRules = () => { try { const r: unknown = JSON.parse(localStorage.getItem(LAST) ?? "null"); return r && typeof r === "object" ? (r as Record<string, unknown>) : null; } catch { return null; } };
+export const keepLast = (rules: unknown) => { try { localStorage.setItem(LAST, JSON.stringify(rules)); } catch { /* the first example is offered instead */ } };

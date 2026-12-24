@@ -12,6 +12,7 @@ export const PLACES: Place[] = [
   { to: "/", label: "Ask", icon: CircleHelp, key: "a", match: ["/ask", "/c/"], what: "Ask a question about stored market history, or start from a ready one" },
   { to: "/library", label: "Library", icon: FolderOpen, key: "l", match: ["/r/", "/i/", "/compare"], what: "Everything you have run: studies, backtests, comparisons and conversations" },
   { to: "/futures", label: "Futures", icon: ChartCandlestick, key: "u", what: "Price paths, sessions and simulated trades on stored futures bars" },
+  { to: "/practice", label: "Practice", icon: Crosshair, key: "h", what: "Trade a hidden past session, then see whether your calls beat a coin flip" },
   { to: "/account", label: "Account rules", icon: ShieldCheck, key: "c", what: "Would a backtest's trades have survived an account's rules?" },
   { to: "/discover", label: "Lab findings", icon: Compass, key: "v", what: "Ideas a program searched through by itself, and why nearly all of them failed" },
 ];

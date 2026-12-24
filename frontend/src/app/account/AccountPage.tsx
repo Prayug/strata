@@ -11,14 +11,10 @@ import { Problem } from "@/pages/v12/ui";
 import { useChoice } from "../choice";
 import { useDeleteRuleSet, usePassRate, useRuleSets, useSaveRuleSet, type RuleSet } from "./api";
 import { Answer } from "./Answer";
-import { askedOf, differsFrom, dropped, droppedNames, editedSource, EMPTY, fieldWords, fromRules, questionOf, readSize, SIZE_PROBLEM, toRules, type Form } from "./form";
+import { askedOf, differsFrom, dropped, droppedNames, editedSource, EMPTY, fieldWords, fromRules, keepLast, lastRules, questionOf, readSize, SIZE_PROBLEM, toRules, type Form } from "./form";
 import { RulesForm } from "./RulesForm";
 import "../result/result.css";
 import "./account.css";
-
-const LAST = "strata.account.rules";   // the rules last worked with, so the next backtest starts from them
-const lastRules = () => { try { const r: unknown = JSON.parse(localStorage.getItem(LAST) ?? "null"); return r && typeof r === "object" ? (r as Record<string, unknown>) : null; } catch { return null; } };
-const keepLast = (rules: unknown) => { try { localStorage.setItem(LAST, JSON.stringify(rules)); } catch { /* the first example is offered instead */ } };
 
 /** A backtest as the list names it: several backtests of one question share its title, and what sets each apart is in the subtitle. */
 const nameOf = (e: Entry) => [e.title, (e.subtitle ?? "").trim()].filter(Boolean).join(" · ");

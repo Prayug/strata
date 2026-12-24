@@ -30,6 +30,8 @@ const Account = page(() => import("@/app/account/AccountPage"));
 const Notebook = page(() => import("@/pages/v8/NotebookPage"));
 const Explorer = page(() => import("@/pages/Explorer"));
 const Settings = page(() => import("@/app/settings/SettingsPage"));
+const Practice = page(() => import("@/app/practice/StartPage"));
+const PracticeSet = page(() => import("@/app/practice/RoundPage"));
 const Status = page(() => import("@/pages/Status"));
 const Builder = page(() => import("@/pages/builder/Builder"));
 const Results = page(() => import("@/pages/results/Results"));
@@ -134,6 +136,9 @@ const router = createBrowserRouter([
       { path: "discover", element: S(Discover) },
       { path: "futures", element: S(Futures) },
       { path: "account", element: S(Account) },
+      { path: "practice", element: S(Practice) },
+      { path: "practice/:id", element: S(PracticeSet) },
+      { path: "practice/:id/:n", element: S(PracticeSet) },
       { path: "ask/:sid", element: S(Notebook) },
       { path: "lab", element: S(Lab) },
       { path: "lab/:sid", element: S(Lab) },
