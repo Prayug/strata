@@ -574,7 +574,7 @@ def result_page(rid: str) -> dict:
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
-    head["bars_since"] = changed.of_file(_file(rid), _fs().m, rec)
+    head.update(bars_since=changed.of_file(_file(rid), _fs().m, rec), cautions=rec.get("cautions") or [], skipped_dates=rec.get("skipped_dates") or {})
     try:
         spec = specs.get(rec.get("symbol") or "")
     except KeyError:

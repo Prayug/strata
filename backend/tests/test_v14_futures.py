@@ -1313,6 +1313,15 @@ def test_the_day_chart_shows_the_contract_the_result_was_read_from(page_of):
     assert len(web.bars(rec["result_id"], "2026-09-04", 60)["bars"]) == 23
 
 
+def test_the_page_carries_what_a_plan_does_otherwise_than_it_reads_and_the_dates_it_could_not_trade(page_of):
+    web, m, save = page_of
+    put(FuturesStore(m), "import", "NQZ2026", DAYS, stop_at={DAYS[3]: time(13)})
+    rec = save(backtest(entry={"type": "every", "minutes": 30, "window": "rth"}, exits={"stop": 20, "flat_at": "14:00"}))
+    page = web.result_page(rec["result_id"])
+    assert page["cautions"] == ["Entries from 14:00 New York time on are not made: the flat time is 14:00 New York time."] and page["cautions"][0] in page["reading"]
+    assert page["skipped_dates"]["no_bar"] == ["2026-11-05"] and page["entries"]["skipped"]["no_bar"] >= 2  # at 13:00 and 13:30 its bars had ended
+
+
 def test_a_trade_held_overnight_belongs_to_the_weekday_it_was_entered_on(page_of):
     web, m, save = page_of
     put(FuturesStore(m), "import", "NQZ2026", days("2026-11-02", "2026-11-20"))
