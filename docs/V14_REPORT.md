@@ -38,6 +38,17 @@ of these one click on the Mac that holds your data.
 - **For the next version:** the pages are organised by what they do (`frontend/src/app`), one editor changes plans, one page shows results, one place says
   what is running. [DEVELOPER.md](DEVELOPER.md) says where to change what. The [README](../README.md) begins with a one-screen guide.
 
+The way to an answer, counted in both versions on the same invented market, without an assistant:
+
+| Task | Strata 13 | Strata 14 |
+|---|---|---|
+| The opening-candle question, from the first page | typed; no figure, because the two calculations disagreed | 1 press |
+| The same on QQQ, from that answer | 4 presses | 3 |
+| The two held against each other on the days both counted | not possible | 1 more |
+| The worst trade of a saved test, with its chart | 3 presses | 2 |
+| Five variants of a rule, tested and compared | only through an assistant | 1 press |
+| A saved test against account rules | 2 presses | 2 |
+
 ## Wrong answers found and corrected
 
 Each was reproduced first, then corrected in the engine and in the separate check independently, then pinned by a test. "Also in V13" means that your earlier
