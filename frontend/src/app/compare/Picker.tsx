@@ -48,6 +48,7 @@ export function Picker({ own, here, near = [], start, most = 12, go, label, futu
           })}
         </ul>
       )}
+      {q.isLoading && list.length > 0 && <p className="note" aria-busy>Reading the rest of the library…</p>}
       <div className="chg-do"><button className="btn2 main" onClick={() => go(picked)} disabled={picked.length < (own.length === 1 ? 1 : 2)} data-testid="compare-go">{label(picked.length)}</button>
         {picked.length >= room && <span>{studies ? "Two are held against each other at a time." : "Twelve is the most that fit side by side."}</span>}</div>
     </>

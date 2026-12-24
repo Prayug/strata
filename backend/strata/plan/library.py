@@ -666,14 +666,15 @@ def _took(rec: dict) -> float:
     return round(s["total"] if "total" in s else sum(s.values()), 2)
 
 
-def _record_facts(p: Path, sig) -> dict | None:
+def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
     hit = _facts_of_file.get(str(p))
     if hit is not None and hit[:2] == sig:
         return hit[2]
-    try:
-        rec = json.loads(p.read_text())
-    except (OSError, ValueError):
-        return None
+    if rec is None:
+        try:
+            rec = json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
     if not isinstance(rec, dict) or rec.get("kind") not in ("study", "backtest"):
         return None
     # an options or shares record names each part by "path", a futures record by "part"
@@ -1218,11 +1219,19 @@ def warm() -> bool:
         _warm["runs"] += 1
     ok = False
     try:
+        root = results_dir()
         for h in heads():
             if _warm_stop.is_set():
                 break
-            stale_of(str(h["result_id"]))
-        root = results_dir()
+            p = root / f"{h['result_id']}.json"
+            sig, rec = _stat(p), None
+            try:
+                rec = json.loads(p.read_text())   # parsed once for both: with hundreds of results that is half the time
+            except (OSError, ValueError):
+                pass
+            stale_of(str(h["result_id"]), rec if isinstance(rec, dict) else None)
+            if sig is not None and isinstance(rec, dict):
+                _record_facts(p, sig, rec)
         for p in (sorted(root.glob("*.json")) if root.is_dir() else []):
             if _warm_stop.is_set():
                 break

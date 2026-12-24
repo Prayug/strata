@@ -550,6 +550,21 @@ def _listed_ladders(store, symbol: str) -> dict:
     return out
 
 
+_halves: dict = {}  # (symbol, step) -> (the ladders read, those of them that hold a strike between the whole steps)
+
+
+def _between_steps(ladders: dict, symbol: str, step: float) -> set:
+    """The ladders of `_listed_ladders` that hold a strike between the whole steps, looked for once in each reading of the index."""
+    with _ladders_lock:
+        hit = _halves.get((symbol, step))
+    if hit is not None and hit[0] is ladders:
+        return hit[1]
+    got = {key for key, ks in ladders.items() if any(abs(k / step - round(k / step)) > 1e-9 for k in ks)}
+    with _ladders_lock:
+        _halves[(symbol, step)] = (ladders, got)
+    return got
+
+
 def _leg_rules(rec: dict) -> tuple[dict, dict]:
     """The plan's strike rule of each leg id: (by position label -> {leg id: rule}, {leg id: rule} over every position)."""
     p, by_label, flat = _plan(rec), {}, {}
@@ -722,8 +737,8 @@ def _nearer_listed(rec: dict, store=None) -> bool | None | str:
     if step is None:
         return False
     ladders, found, named = _listed_ladders(store, sym) if store is not None else {}, [], []
-    halves = lambda ks: any(abs(k / step - round(k / step)) > 1e-9 for k in ks)  # noqa: E731
-    unsure = any("falls in a gap" in why for why in _skipped(rec)) and (not ladders or any(map(halves, ladders.values())))
+    halves = _between_steps(ladders, sym, step)
+    unsure = any("falls in a gap" in why for why in _skipped(rec)) and (not ladders or bool(halves))
     for t in of:
         rules, spot, day = by_label.get(t.get("strategy")) or flat, t.get("entry_spot"), str(t.get("entry_date"))[:10]
         at = {str(l.get("id")): float(l["strike"]) for l in _options(t)}
@@ -738,7 +753,7 @@ def _nearer_listed(rec: dict, store=None) -> bool | None | str:
                 found.append(t)
                 named.append(f"{day} at {str(t.get('entry_time'))[11:16]}, leg {l.get('id')}: {tg[1]}{f' {n:+d} strikes' if n else f' {points:+g} dollars' if points else ''}, "
                              f"traded {at[str(l.get('id'))]:g}")
-            elif (n or off > step / 4 + 1e-9) and any(halves(ladders.get((day, exp, r), ())) for r in "CP"):
+            elif (n or off > step / 4 + 1e-9) and any((day, exp, r) in halves for r in "CP"):
                 unsure = True
     if not found:
         return None if unsure else False
@@ -2202,6 +2217,7 @@ def clear() -> None:
         _sessions.clear()
     with _ladders_lock:
         _ladders.clear()
+        _halves.clear()
     with _bars_lock:
         _bars.clear()
         _states.clear()
