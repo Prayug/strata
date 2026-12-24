@@ -466,6 +466,20 @@ def trigger_basis_words(record: dict) -> str | None:
     return None
 
 
+def other_costs(record: dict) -> tuple[str, str] | None:
+    """What other costs would change beside what each fill paid, and why (V14, defect A13): then what the trades made before costs is not what a
+    run without costs would make. None when the same trades would be made in the same sizes."""
+    from strata.plan.compare import _skipped_for_money  # imported here: compare -> insight
+    plan = record.get("plan") or {}
+    if ((plan.get("size") or {}).get("type") or "contracts") != "contracts":
+        return "the trades would have other sizes, and the budget would pay for more or fewer of them", "the number of contracts is worked out from a budget"
+    if (plan.get("account") or {}).get("daily_loss_limit") is not None:
+        return "some trades could be different", "the daily loss limit counts money after costs"
+    if _skipped_for_money(record):
+        return "some trades could be different", "the account could not pay for every entry"
+    return None
+
+
 def before_costs(trade: dict) -> float:
     """What a trade made at the recorded prices: its net profit with its commissions and slippage added back."""
     return float(trade.get("pnl") or 0) + float(trade.get("commissions") or 0) + trade_slippage(trade)
@@ -1025,6 +1039,8 @@ def backtest(record: dict) -> dict:
         flipped = c["profitable_before_costs"] and not c["profitable_after_costs"]
         if flipped:
             text += " It made money before costs and lost money after them."
+        if differs := other_costs(record):
+            text += f" Before costs means these same trades at their recorded prices: in a run without costs {differs[0]}, because {differs[1]}."
         out.append(_finding("costs", "caution" if flipped or took > abs(c["before_costs"]) else "plain",
                             "Costs turned a profit into a loss" if flipped else "What costs took", text,
                             {**c, "costs": took}))
@@ -1038,9 +1054,10 @@ def backtest(record: dict) -> dict:
     rules = ((record.get("plan") or {}).get("exits") or {}) if isinstance((record.get("plan") or {}).get("exits"), dict) else {}
     if tb and (any(rules.get(k) is not None for k in ("profit_target", "stop_loss", "trailing_stop"))
                or any(t.get("exit_reason") in PRICE_RULE_WORDS for t in trades)):
-        out.append(_finding("trigger_basis", "plain", "How targets and stops were checked",
-                            tb + " So the same plan at other costs has the same exits; costs change only what each fill paid.",
-                            {"trigger_basis": (record.get("figures") or {}).get("trigger_basis")}))
+        same, differs = (record.get("figures") or {}).get("trigger_basis") == "recorded", other_costs(record)
+        more = ("" if not same else " So the same plan at other costs has the same exits; costs change only what each fill paid." if not differs else
+                f" So a position closes at the same moment whatever the costs. But at other costs {differs[0]}, because {differs[1]}.")
+        out.append(_finding("trigger_basis", "plain", "How targets and stops were checked", tb + more, {"trigger_basis": (record.get("figures") or {}).get("trigger_basis")}))
 
     # single trades
     if conc and n >= 2:
