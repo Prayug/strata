@@ -78,6 +78,9 @@ Take the line out and restart to go back.
 - Nothing is updated or rebuilt from inside it: a newer one is a new application.
 - An update writes down what it is about to do (`.git/strata-update.json`) and removes the note when it is done, which is how one that was cut off is
   recognised. `python -m strata.desktop update` finishes it as well.
+- Checked by `backend/tests/test_v14_candidate.py`, `test_v14_data_folder.py` and `test_v14_offline.py`, and on test copies of the application by
+  `macos/lifecycle_test.py` (the scenarios whose names start with `carried_`, `engine_of_another_copy`, `stub_data_folder`, `stub_empty_library`,
+  `stub_update_that_was_cut_off` and `stub_python_environment`).
 
 # What V13 changed
 
