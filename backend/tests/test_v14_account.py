@@ -551,3 +551,41 @@ def test_a_withheld_backtest_is_refused_on_the_page_in_words_that_name_no_tool(p
     monkeypatch.setattr(A, "_toolkit", lambda: real)
     r = page.post("/api/account/pass-rate", json={"result_id": real.keep("cccccccccccc", status="withheld"), "rules": RULES_1500})
     assert r.status_code == 422 and "withheld" in r.json()["detail"] and "get_research" not in r.json()["detail"] and "deleted" not in r.json()["detail"]
+
+
+# ----------------------------------------------------------------------------- A7: a saved rule set is never replaced or lost by one click
+def test_a_saved_rule_set_is_replaced_only_when_asked_for(page):
+    import json
+    mine = {"starting_balance": 50000, "drawdown": static(2500), "source": "the firm's page", "checked_on": "2026-12-01"}
+    first = page.put("/api/account/rule-sets/My 50K", json={"rules": mine})
+    assert first.status_code == 200
+    kept = page.file.read_bytes()
+    saved = json.loads(kept)["My 50K"]["saved"]
+    for name in ("My 50K", "my 50k", "  MY 50K "):  # the same name to a reader, whatever its capitals
+        again = page.put(f"/api/account/rule-sets/{name}", json={"rules": {"starting_balance": 25000}})
+        assert again.status_code == 409 and again.json()["detail"] == {"kind": "exists", "name": "My 50K", "saved": saved}
+        assert page.file.read_bytes() == kept
+    yes = page.put("/api/account/rule-sets/my 50k", json={"rules": {"starting_balance": 25000}, "replace": True})
+    assert yes.status_code == 200
+    # replaced, not kept beside it: one rule set, under the name as it is written now
+    assert [(s["name"], s["rules"]["starting_balance"]) for s in page.get("/api/account/rule-sets").json()["saved"]] == [("my 50k", 25000)]
+    # another name is saved beside it without a question
+    assert page.put("/api/account/rule-sets/My 25K", json={"rules": {"starting_balance": 25000}}).status_code == 200
+    assert len(json.loads(page.file.read_text())) == 2
+
+
+def test_replacing_one_of_two_names_that_differ_only_in_capitals_leaves_the_other(page):
+    # V13 could leave both in the file: saving again under one of them touches that one only
+    import json
+    page.file.parent.mkdir(parents=True)
+    page.file.write_text(json.dumps({"My 50K": {"rules": {"starting_balance": 1000}, "saved": "a"}, "my 50k": {"rules": {"starting_balance": 2000}, "saved": "b"}}))
+    assert page.put("/api/account/rule-sets/my 50k", json={"rules": {"starting_balance": 3000}}).json()["detail"]["name"] == "my 50k"
+    assert page.put("/api/account/rule-sets/my 50k", json={"rules": {"starting_balance": 3000}, "replace": True}).status_code == 200
+    assert {k: v["rules"]["starting_balance"] for k, v in json.loads(page.file.read_text()).items()} == {"My 50K": 1000, "my 50k": 3000}
+
+
+def test_a_damaged_file_of_rule_sets_is_still_refused_in_one_sentence_even_when_replacing(page):
+    page.file.parent.mkdir(parents=True)
+    page.file.write_text("{ not json")
+    r = page.put("/api/account/rule-sets/My 50K", json={"rules": {"starting_balance": 50000}, "replace": True})
+    assert r.status_code == 409 and isinstance(r.json()["detail"], str) and page.file.read_text() == "{ not json"

@@ -1,6 +1,6 @@
 // V13 /account: the account routes (backend/strata/api/account_api.py). Every figure is the server's (strata.account).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { Stale } from "@/pages/v12/api";
 
 export type Rules = Record<string, unknown>;
@@ -96,12 +96,23 @@ export function useRuleSets() {
   return useQuery({ queryKey: ["v13", "account", "rule-sets"], queryFn: () => api.get<RuleSetsResponse>("/api/account/rule-sets"), retry: false });
 }
 
+/** What saving answers: saved, or that a rule set of this name is there already, and then nothing was saved. */
+export type Saved = { name: string; taken?: undefined } | { taken: { name: string; saved: string | null } };
+
+// lib/api.ts keeps only the text of a refusal, and this one is a question to ask ({kind: "exists"}), so the route is called here
+async function saveRuleSet(p: { name: string; rules: Rules; replace: boolean }): Promise<Saved> {
+  const res = await fetch(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rules: p.rules, replace: p.replace }) })
+    .catch(() => { throw new ApiError(0, "Cannot reach Strata's engine, so nothing was saved."); });
+  const data = await res.json().catch(() => null);
+  if (res.ok) return data as Saved;
+  const why = data?.detail;
+  if (res.status === 409 && why?.kind === "exists") return { taken: { name: why.name, saved: why.saved ?? null } };
+  throw new ApiError(res.status, typeof why === "string" ? why : "Nothing was saved: the engine refused it without saying why.");
+}
+
 export function useSaveRuleSet() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (p: { name: string; rules: Rules }) => api.put<{ name: string; reading: string }>(`/api/account/rule-sets/${encodeURIComponent(p.name)}`, { rules: p.rules }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }),
-  });
+  return useMutation({ mutationFn: saveRuleSet, onSuccess: () => qc.invalidateQueries({ queryKey: ["v13", "account", "rule-sets"] }) });
 }
 
 export function useDeleteRuleSet() {

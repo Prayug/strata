@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import { Page, Prose, Section, Problem, Loading, Empty } from "@/pages/v12/ui";
-import { num, staleLine3 } from "@/pages/v12/format";
+import { num, staleLine3, when } from "@/pages/v12/format";
 import { useCard, useEntries, type Entry } from "@/pages/v12/api";
 import { usePassRate, useRuleSets, useSaveRuleSet, useDeleteRuleSet, type Rules } from "./account/api";
 import { EMPTY, RulesForm, fromRules, toRules, type Form } from "./account/RulesForm";
@@ -94,6 +94,7 @@ export default function Account() {
   const [form, setForm] = useState<Form>(EMPTY);
   const [chosen, setChosen] = useState("");
   const [saveName, setSaveName] = useState("");
+  const [deleting, setDeleting] = useState(false); // Delete was clicked, and the page asks once before it deletes
   const [size, setSize] = useState("1");
   const [ran, setRan] = useState<{ rules: Record<string, unknown>; size: number } | null>(null);
   const linked = useMemo(() => linkedQuestion(params), []); // eslint-disable-line react-hooks/exhaustive-deps -- read once, on opening
@@ -135,6 +136,8 @@ export default function Account() {
 
   const pick = (name: string) => {
     setChosen(name);
+    setDeleting(false);
+    save.reset(); // an open question about another name is not carried over to this one
     const s = all.find((x) => x.name === name);
     if (s) setForm(fromRules(s.rules));
     if (s && !s.example) setSaveName(s.name);
@@ -160,6 +163,8 @@ export default function Account() {
     });
   };
   const chosenSet = all.find((x) => x.name === chosen);
+  const saveAs = (replace: boolean) => save.mutate({ name: saveName.trim(), rules: toRules(form), replace }, { onSuccess: (r) => { if (!r.taken) setChosen(r.name); } });
+  const taken = save.data?.taken;
   // V13 final walk: after a rule was edited, the form and the answer's readback still named the example as the rules' source. Once any
   // value differs from the example the form started from, the source says so; it goes back if every value is the example's again.
   // A source the owner typed is left alone.
@@ -230,20 +235,33 @@ export default function Account() {
         <div className="acc-row">
           <div className="acc-field">
             <label htmlFor="acc-name">Save these rules as</label>
-            <input id="acc-name" className="acc-input" value={saveName} onChange={(e) => setSaveName(e.target.value)} placeholder="My evaluation account" />
+            <input id="acc-name" className="acc-input" value={saveName} onChange={(e) => { setSaveName(e.target.value); save.reset(); }} placeholder="My evaluation account" />
           </div>
-          <button className="acc-button quiet" disabled={!saveName.trim() || save.isPending} onClick={() => save.mutate({ name: saveName.trim(), rules: toRules(form) }, { onSuccess: (r) => setChosen(r.name) })}>
+          <button className="acc-button quiet" disabled={!saveName.trim() || save.isPending} onClick={() => saveAs(false)}>
             {save.isPending ? "Saving…" : "Save"}
           </button>
           {chosenSet && !chosenSet.example && (
-            <button className="acc-button quiet" disabled={del.isPending} onClick={() => del.mutate(chosenSet.name, { onSuccess: () => setChosen("") })}>Delete “{chosenSet.name}”</button>
+            <button className="acc-button quiet" disabled={del.isPending || deleting} onClick={() => setDeleting(true)}>Delete “{chosenSet.name}”</button>
           )}
         </div>
+        {taken && (
+          <Problem testid="account-replace" what={<>
+            <button className="acc-button quiet" data-testid="account-replace-yes" disabled={save.isPending} onClick={() => saveAs(true)}>Replace it</button>{" "}
+            <button className="acc-button quiet" onClick={() => save.reset()}>Keep it</button>
+          </>}>You already have a rule set called “{taken.name}”{taken.saved ? `, saved ${when(taken.saved)}` : ""}. Nothing was saved. Replace it?</Problem>
+        )}
+        {deleting && chosenSet && !chosenSet.example && (
+          <Problem testid="account-delete-ask" what={<>
+            <button className="acc-button quiet" data-testid="account-delete-yes" disabled={del.isPending}
+              onClick={() => del.mutate(chosenSet.name, { onSuccess: () => { setChosen(""); setDeleting(false); } })}>Delete it</button>{" "}
+            <button className="acc-button quiet" onClick={() => setDeleting(false)}>Keep it</button>
+          </>}>Delete “{chosenSet.name}”? It cannot be brought back.</Problem>
+        )}
         {/* a 409 is the unreadable rule sets file (review 2 S2-1): the server's sentence says what to do; there is no field to correct */}
         {save.error && <Problem error={save.error} testid="account-save-error"
-          what={save.error instanceof ApiError && save.error.status === 409 ? undefined : "Correct the fields named here and save again."} />}
+          what={save.error instanceof ApiError && save.error.status === 422 ? "Correct the fields named here and save again." : undefined} />}
         {del.error && <Problem error={del.error} testid="account-delete-error" />}
-        {save.isSuccess && !save.isPending && <p className="v12-under" role="status">Saved as “{save.data.name}”. Next time, pick it under “Start from”.</p>}
+        {save.data && !save.data.taken && <p className="v12-under" role="status">Saved as “{save.data.name}”. Next time, pick it under “Start from”.</p>}
       </Section>
 
       <Section q="Run it">

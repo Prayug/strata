@@ -157,6 +157,10 @@ class RulesBody(BaseModel):
     rules: dict[str, Any]
 
 
+class SaveBody(RulesBody):
+    replace: bool = False  # the owner said yes to replacing the rule set of this name
+
+
 @router.get("/rule-sets")
 def list_rule_sets() -> dict:
     """The user's saved rule sets (in name order) and the labelled examples. When the file cannot be read, `unreadable` says so and
@@ -170,7 +174,10 @@ def list_rule_sets() -> dict:
 
 
 @router.put("/rule-sets/{name}")
-def save_rule_set(name: str, body: RulesBody) -> dict:
+def save_rule_set(name: str, body: SaveBody) -> dict:
+    """Save a rule set under the user's name for it. A name that is taken, whatever its capitals, is refused with 409 and {kind: "exists", name, saved}
+    in `detail` until the request says `replace`: one click used to destroy a set checked against the firm's terms (V14 A7). The other 409, a file
+    that cannot be read, has a sentence there."""
     from datetime import datetime, timezone
 
     from strata.account.rules import RulesError, parse_rules, reading
@@ -189,6 +196,11 @@ def save_rule_set(name: str, body: RulesBody) -> dict:
             sets = _load()
         except Unreadable as e:
             raise HTTPException(409, e.words("Nothing was saved")) from None
+        taken = name if name in sets else next((k for k in sets if k.casefold() == name.casefold()), None)
+        if taken is not None:
+            if not body.replace:
+                raise HTTPException(409, {"kind": "exists", "name": taken, "saved": sets[taken].get("saved")})
+            del sets[taken]
         sets[name] = {"rules": clean, "saved": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         _save(sets)
     return {"name": name, "rules": clean, "reading": reading(r)}
