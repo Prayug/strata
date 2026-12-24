@@ -417,7 +417,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     want = {wd[x] for x in plan.weekdays}
     due_by_day: dict[int, list[tuple[int, int, int]]] = {}  # (fill bar, the moment it was due, the side of the move or break)
     skipped: list[dict] = []
-    edge = max(T.WINDOW_EDGE_MINUTES * 60, info.bar_seconds) * 1_000_000
+    edge = T.WINDOW_EDGE_MINUTES * 60 * 1_000_000
 
     def skip_due(us: int, d: date, reason: str, detail: str) -> None:
         skipped.append({"time": _iso_us(us), "trade_date": d.isoformat(), "reason": reason, "detail": detail})

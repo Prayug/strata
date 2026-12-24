@@ -191,7 +191,7 @@ class Ctx:
         self.bar = timedelta(seconds=data.bar_seconds)
         self.fine = finer
         self.fine_bar = timedelta(seconds=int(finer["bar_seconds"][0])) if finer is not None else self.bar
-        self.edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), self.bar)
+        self.edge = timedelta(minutes=T.WINDOW_EDGE_MINUTES)
         self.five = timedelta(minutes=T.ENTRY_GRACE_MINUTES)
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}

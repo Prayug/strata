@@ -222,6 +222,24 @@ class FuturesStore:
         dates it is read for (a file of the day session can be followed by one of the whole day)."""
         return [(T.BAR_SIZES[k.res] // 60, self._begins(k, ch["dates"][0], ch["dates"][-1]) if ch["dates"] else {}) for k in ch["parts"]]
 
+    def lacks_an_end(self, ch: dict, spans: list[tuple], minutes: int) -> bool:
+        """Whether on one of its dates the chosen series has no bar at the start, or at the end, of one of these spans (two moments each) but has the one
+        next to it. Until V14 such a day was measured one bar shorter and called whole."""
+        bar, grace = timedelta(minutes=minutes), timedelta(minutes=T.WINDOW_EDGE_MINUTES)
+        for k in ch["parts"] if ch["dates"] else []:
+            ts = pl.col("ts") if T.BAR_SIZES[k.res] == minutes * 60 else pl.col("ts").dt.truncate(f"{minutes}m")
+            df = self._read_stored(k).select(ts, sessions.trade_date_expr("ts").alias("d")).filter(pl.col("d").is_between(ch["dates"][0], ch["dates"][-1])).unique()
+            days = df["d"].unique().to_list()
+            for a, b in spans:
+                at = pl.DataFrame({"d": days, "s": [sessions.resolve(a, d) for d in days], "e": [sessions.resolve(b, d) for d in days]},
+                                  schema={"d": pl.Date, "s": pl.Datetime("us", "UTC"), "e": pl.Datetime("us", "UTC")})
+                g = df.join(at, on="d").filter((pl.col("ts") >= pl.col("s")) & (pl.col("ts") + bar <= pl.col("e"))).group_by("d").agg(
+                    (pl.col("ts").min() - pl.col("s").first()).alias("late"), (pl.col("e").first() - pl.col("ts").max() - bar).alias("early"),
+                    (pl.len() * bar >= (pl.col("e").first() - pl.col("s").first()) * T.WINDOW_MIN_COVERAGE).alias("held"))
+                if g.filter(pl.col("held") & (pl.max_horizontal("late", "early") <= bar) & (pl.max_horizontal("late", "early") > grace)).height:
+                    return True
+        return False
+
     def _begins(self, key: DatasetKey, first: date, last: date) -> dict[int, int]:
         facts = self.facts(key)
         if not facts["dates"] or (first <= facts["dates"][0] and facts["dates"][-1] <= last):

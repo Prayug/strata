@@ -226,7 +226,7 @@ def simulate(frame, info, spec, plan, convention: str = "conservative", finer=No
     # Entries due: bar index -> [(the moment the entry was due, the side of the move or break)], and the skipped no_bar.
     due: dict[int, list[tuple[datetime, int]]] = {}
     skipped: list[dict] = []
-    edge = max(timedelta(minutes=T.WINDOW_EDGE_MINUTES), bar)
+    edge = timedelta(minutes=T.WINDOW_EDGE_MINUTES)
 
     def in_window(i: int, w) -> bool:
         return rows[i]["ts"] >= w[0] and rows[i]["ts"] + bar <= w[1]

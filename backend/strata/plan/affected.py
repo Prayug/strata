@@ -516,12 +516,13 @@ def _futures_off_clock(rec: dict, store=None) -> bool | None:
     from strata.futures import feasible
     from strata.futures.store import FuturesStore
     node = (T.FuturesStudy if p.get("measure") else T.FuturesBacktest).model_validate(p)
-    if feasible.measured(node):  # a window longer than the stored day
+    spans = feasible.spans(node)
+    if spans:  # a window longer than the stored day, or a day without its first or last bar
         if store is None:
             return None
         fs = FuturesStore(store)
         ch = fs.choose(node.symbol, node.series, node.bar_minutes, node.period)
-        if feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]):
+        if feasible.beyond_bars(node, fs.begins_of(ch), ch["dates"]) or fs.lacks_an_end(ch, spans, bar):
             return None
     names, made = s.get("contracts") or [s.get("id")], [m[1] for x in s.get("limitations") or [] if (m := re.fullmatch(r"resampled from (\w+) bars", str(x)))]
     if made:
@@ -1232,7 +1233,7 @@ FIXES: tuple[Fix, ...] = (
         "A signal is now filled only when the next bar begins within five minutes of it; before, a gap in the stored bars could put the fill hours later at another price."),
     Fix("v14-futures-off-clock", "7.3.0", ("future",), _futures_off_clock,
         "Where no bar began at the time asked (hourly bars from 09:30, 10:30 …, or an hour whose own smaller bars begin later), an entry was made up to a bar late, and a window from or "
-        "to a time inside a bar, or longer than the stored day, was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
+        "to a time inside a bar, or without its first or last bar, was measured shorter than asked. Such a time is refused now, or its day is left out by name.", uses_store=True),
     Fix("v14-futures-level-break", "7.3.0", ("future",), _futures_undecided_break,
         "A bar that broke a level and also reached what decides the break is now ordered with the finer bars stored for it; before, it was left undecided, so the shares that "
         "reversed and continued can differ."),

@@ -382,10 +382,24 @@ def test_the_times_there_are_are_those_of_the_days_asked(tmp_path):
         assert set(refused(at(a), m)) == {"entry.at", "exits.flat_at"}, name
 
 
-def test_a_window_with_a_bar_missing_on_some_days_is_measured_as_before(tmp_path):
+def test_a_day_on_which_a_window_lacks_its_first_or_last_bar_is_left_out_by_name(tmp_path):
+    # ten days of 30-minute bars from 09:00 to 16:30; the first two begin at 09:30, the third ends at 16:00
+    whole = [hourly(HALF[:2], minutes=30, until="16:30"), hourly(HALF[2:3], first="09:00", minutes=30), hourly(HALF[3:], first="09:00", until="16:30", minutes=30)]
+    m = of_bars(tmp_path, (30, pl.concat(whole).sort("ts")))
+    win, day = {"start": "09:00", "end": "16:30"}, {"start": "09:30", "end": "16:00"}
+    rec = ran(study({"type": "sessions", "windows": [win]}, bar_minutes=30), m)
+    assert rec["trade_dates"]["used"] == 7 and rec["left_out"] == {"window_incomplete": 3}
+    assert ran(study({"type": "sessions", "windows": [day]}, bar_minutes=30), m)["trade_dates"]["used"] == 10
+    broke = ran(backtest(bar_minutes=30, entry={"type": "on_break", "of": {"start": "09:00", "end": "10:30"}, "watch": {"start": "10:30", "end": "16:00"}, "side": "high"}, exits={"flat_at": "16:00"}), m)
+    assert len(broke["_trades"]) == 8 and broke["entries"]["skipped"] == {"incomplete_window": 2}
+    first = ran(study({"type": "opening_range", "start": "09:30", "minutes": 60, "until": "16:30"}, bar_minutes=30), m)
+    assert first["trade_dates"]["used"] == 9 and first["left_out"] == {"window_incomplete": 1}
+
+
+def test_a_window_with_a_bar_missing_on_some_days_is_measured_on_the_others(tmp_path):
     whole = hourly(HALF, first="09:00", minutes=30)
     m = of_bars(tmp_path, (30, clocks(whole, ("09:00", "09:30"), on=HALF[:3])))
-    assert ran(study({"type": "sessions", "windows": [{"start": "09:00", "end": "16:00"}]}, bar_minutes=30), m)["trade_dates"]["used"] == len(HALF)
+    assert ran(study({"type": "sessions", "windows": [{"start": "09:00", "end": "16:00"}]}, bar_minutes=30), m)["trade_dates"]["used"] == len(HALF) - 3
     # a session of which hardly a bar is stored is left out by its name, and the others are answered
     r = ran(study({"type": "sessions", "windows": ["london", {"start": "09:00", "end": "16:00"}]}, bar_minutes=30), m)
     assert r["status"] == "confirmed" and "London could not be compared" in words.conclusion(r)["second"]
@@ -397,6 +411,22 @@ def test_a_stored_window_longer_than_the_stored_day_is_marked(tmp_path):
     assert not told(r, "v14-futures-off-clock", m)
     r["plan"]["measure"]["windows"][0]["start"]["clock"] = "09:00"  # what Strata 13 took and measured from 09:30
     assert [x[:16] for x in told(r, "v14-futures-off-clock", m)] == ["May be affected:"]
+
+
+def test_a_stored_result_with_a_day_that_lacked_the_first_or_last_bar_of_a_window_is_marked(tmp_path):
+    whole = hourly(HALF, first="09:00", minutes=30)
+    win = {"type": "sessions", "windows": [{"start": "09:00", "end": "16:00"}]}
+    first, until = {"type": "opening_range", "start": "09:00", "minutes": 60, "until": "16:00"}, {"type": "opening_range", "start": "09:00", "minutes": 60, "until": "15:30"}
+    broke = backtest(bar_minutes=30, entry={"type": "on_break", "of": {"start": "09:00", "end": "11:30"}, "watch": {"start": "11:30", "end": "16:00"}, "side": "high"}, exits={"flat_at": "16:00"})
+    for name, gone, marked in (("whole", [], []), ("one in the middle", [("12:00", "12:30")], []), ("the first of one day", [("09:00", "09:30")], [win, broke]), ("the last of one day", [("15:30", "16:00")], [win, first])):
+        df = whole
+        for cut in gone:
+            df = clocks(df, cut, on=HALF[4:5])
+        m = of_bars(tmp_path / name.replace(" ", "-"), (30, df))
+        for p in (win, first, until, broke):
+            said = told(ran(p if p is broke else study(p, bar_minutes=30), m), "v14-futures-off-clock", m)
+            assert [x[:16] for x in said] == (["May be affected:"] if p in marked else []), (name, p)
+        assert told(ran(study(win, bar_minutes=30), m), "v14-futures-off-clock", None)  # without the bars it cannot be told
 
 
 def test_a_stored_result_that_entered_such_an_hour_late_is_marked(tmp_path):

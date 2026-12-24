@@ -204,7 +204,7 @@ def early_dates(frame: pl.DataFrame) -> tuple[str | None, dict[date, str]]:
 def window_table(frame: pl.DataFrame, window: T.Window) -> pl.DataFrame:
     """For every trade date of session_table: the window's UTC bounds, its rows [i0, i1) (bars that start at or after the start
     and end at or before the end), the bars it holds and allows, and `status`: ok, window_missing (no bar, or a closed day),
-    window_incomplete (an end not reached within max(5 minutes, one bar), or under 80% of the bars), spans_roll (two segments)."""
+    window_incomplete (an end not reached within five minutes, or under 80% of the bars), spans_roll (two segments)."""
     schema = {"trade_date": pl.Date, "start": pl.Datetime("us", "UTC"), "end": pl.Datetime("us", "UTC"), "i0": pl.Int64, "i1": pl.Int64,
               "bars": pl.Int64, "expected": pl.Int64, "status": pl.String, "segment": pl.Int32}
     st = session_table(frame)
@@ -213,7 +213,7 @@ def window_table(frame: pl.DataFrame, window: T.Window) -> pl.DataFrame:
     bs = _bar_seconds(frame)
     ts = frame["ts"].dt.epoch("us").to_numpy()
     seg = frame["segment"].to_numpy() if "segment" in frame.columns else np.zeros(frame.height, dtype=np.int32)
-    edge = max(T.WINDOW_EDGE_MINUTES * 60, bs) * 1_000_000
+    edge = T.WINDOW_EDGE_MINUTES * 60 * 1_000_000
     bus = bs * 1_000_000
     rows = []
     for d, status0 in zip(st["trade_date"].to_list(), st["status"].to_list()):

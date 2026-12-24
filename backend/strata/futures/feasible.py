@@ -247,13 +247,23 @@ def between_bars(mo: T.Moment, bar: int, begins: dict[int, int] | None, dates: l
 
 
 def measured(node) -> list[tuple[str, T.Window]]:
-    """The windows that are measured or watched whole: not one in which entries are looked for one by one, each at its own bar."""
-    return [(path, w) for path, w in windows(node) if path not in ("entry.window", "measure.entries.window")]
+    """The windows that count only when whole: not one in which entries (a backtest's break too) are looked for one by one, each at its own bar."""
+    return [(path, w) for path, w in windows(node) if path not in ("entry.window", "entry.watch", "measure.entries.window")]
+
+
+def spans(node) -> list[tuple[T.Moment, T.Moment]]:
+    """The two moments of everything `measured`, and of the first minutes' range and what follows it."""
+    out, m = [sessions.window_moments(w) for _, w in measured(node)], getattr(node, "measure", None)
+    if m is not None and m.type == "opening_range":
+        at = int(m.start.clock[:2]) * 60 + int(m.start.clock[3:5]) + m.minutes
+        mid = T.Moment(clock=f"{at % 1440 // 60:02d}:{at % 60:02d}", zone=m.start.zone)
+        out += [(m.start, mid), (mid, m.until)]
+    return out
 
 
 def beyond_bars(node, stored: list[tuple[int, dict[int, int]]], dates: list[date]) -> list[Problem]:
-    """Windows that are longer than the stored day. One bar missing at an end of a window is let by; where no bar begins at its start (or ends at its end) on
-    most days and one does within the next bar, that would measure a shorter window on every day and call it the one asked. `stored`: for each stored
+    """Windows that are longer than the stored day. A day whose bars do not reach both ends of a window is left out by name; where that is so on most days and
+    a bar begins (ends) within the next bar, the plan is refused with the time there is, not answered from the few days left. `stored`: for each stored
     dataset read, the minutes of its bars and how many of them begin at each minute of the New York day."""
     out, bar = [], node.bar_minutes
     if bar <= T.ENTRY_GRACE_MINUTES or not dates:

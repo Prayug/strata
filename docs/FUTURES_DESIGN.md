@@ -203,8 +203,8 @@ Named sessions (`T.SESSION_DEFS`; a plan may replace one end, or give both momen
 
 `london` ends at 13:00 London time on purpose: it never reaches 09:30 New York, so London and New York windows never overlap (the
 London exchange's whole day is written out: start 08:00, end 16:30, zone Europe/London). A reading prints a window's clock times and zone.
-A window on a trade date is `ok` when its first bar starts within max(5 minutes, one bar) of its start, its last bar ends within
-the same of its end, and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
+A window on a trade date is `ok` when its first bar starts within 5 minutes of its start, its last bar ends within
+the same of its end (whatever the bar size; before V14 within one bar), and it holds at least 80% of the bars its length allows (`T.WINDOW_*`); else `window_incomplete`; no bar at
 all: `window_missing`; the bars span two segments: `spans_roll`; a bar lies across its start or end (hourly bars from 09:30, a window
 from 10:00): `window_between_bars` (V14). A time at which no bar can start or end is refused when the plan is checked: the clock
 decides (09:30 on 60-minute bars), or the stored bars when they start off it (`store.begins`, `feasible.between_bars`). So is a window

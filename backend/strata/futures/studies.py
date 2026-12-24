@@ -229,7 +229,7 @@ class Calc:
     def __init__(self, A: Arrays, spec, plan, finer: pl.DataFrame | None = None):
         self.A, self.spec, self.plan = A, spec, plan
         self.finer = Finer(finer) if finer is not None and finer.height else None
-        self.edge = max(T.WINDOW_EDGE_MINUTES * 60 * US, A.bar)
+        self.edge = T.WINDOW_EDGE_MINUTES * 60 * US
         self.wait = T.ENTRY_GRACE_MINUTES * 60 * US  # how long an entry waits for its bar, and how far a window may begin or end from one
         self.left: dict[str, int] = {}
         self.examples: dict[str, list[str]] = {}

@@ -236,7 +236,7 @@ def parts(node, info: T.SeriesInfo | None, spec, first: str | None = None, last:
 
 def conventions(node, info: T.SeriesInfo | None, spec) -> list[str]:
     out = ["Times: a moment is a clock time in its own zone, resolved inside each trade date (18:00 New York the evening before to 18:00); "
-           "a window is [start, end) and is used only on dates it is complete (first and last bar within max(5 minutes, one bar) of its ends, "
+           "a window is [start, end) and is used only on dates it is complete (first and last bar within five minutes of its ends, whatever the bar size, "
            "at least 80% of its bars, and no bar lying across its start or end)."]
     if node.kind == "futures_backtest":
         out += ["Entries at a moment fill at the open of the first bar starting within five minutes of it; signal entries at the next bar's open.",
