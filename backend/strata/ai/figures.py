@@ -77,6 +77,8 @@ _WON_NOUN = re.compile(r"\b(?:(?P<won>winners?|winning (?:trades?|days?)|(?:aver
 _SIDE_KEY = {**dict.fromkeys(("won", "win", "wins", "winner", "winners", "winning"), "won"), **dict.fromkeys(("lost", "loser", "losers", "losing"), "lost"), **dict.fromkeys(("higher", "up", "above", "positive"), "up"),
              **dict.fromkeys(("lower", "down", "below", "negative"), "down"), "continuation": "on", "reversal": "back", "call": "call", "calls": "call", "put": "put", "puts": "put", "long": "long", "longs": "long", "short": "short",
              "shorts": "short", "target": "target", "targets": "target", "stop": "stop", "stops": "stop", "high": "high", "low": "low", "broken": "broke", "break": "broke"}
+_THINGS = {"costs": r"(?:costs?|fees?)", "commissions": r"commissions?", "slippage": r"slippage", "drawdown": r"draw-?downs?"}  # said directly of an amount, these name it
+_THING = re.compile("|".join(rf"\b(?P<{name}>{words})\b" for name, words in _THINGS.items()) , re.I)
 _ASIDE_KEY = frozenset({"baseline", "comparison", "other", "others", "control", "benchmark", "intervals"})  # what the main figure is compared with, and how sure it is
 _COUNT_KEY = {**dict.fromkeys(("trades", "winners", "losers", "entries", "exits"), "trades"), **dict.fromkeys(("sessions", "days", "dates"), "days")}
 _WHOLES = frozenset({"n", "of", "out_of", "total", "selected", "sessions", "moments", "dates", "trades", "in_period", "broken"})  # what a share is taken of
@@ -223,6 +225,8 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                 _keep(to, "range" if _RANGE_KEY.search(key) else kind, abs(v), said | {_COUNT_KEY[w] for w in key.split("_")[-1:] if w in _COUNT_KEY and not setting} if kind == "bare" else said)
                 if setting:
                     _keep(to, kind, v, ("set",))
+                if kind in ("num", "pct") and not setting and (thing := _THING.search(key.replace("_", " "))) and not re.search(r"before|after|without", key):
+                    _keep(to, kind, abs(v), (thing.lastgroup,))
                 per = re.search(r"_per_(\d+)_", key)  # what 100 shares made
                 if kind == "num" and not setting and (per or _CASH_KEY.search(key)):
                     _keep(to, kind, -v if lost and v > 0 else v, ("cash",))
@@ -257,6 +261,8 @@ def numbers_in(obj: Any, out: Any = None, cap: int = NUMBERS_PER_TURN, rows: boo
                     _keep(to, "range" if ends else kind, f.value, said)
                     if f.unit == "usd" and not setting:
                         _keep(to, kind, to[kind][-1], ("cash",))
+                    if kind in ("num", "pct") and not setting and (thing := _named_thing(s)):
+                        _keep(to, kind, f.value, (thing,))
         elif isinstance(x, dict):
             whose = x["result_id"] if isinstance(x.get("result_id"), str) and RESULT_ID.match(x["result_id"]) else owner
             if whose and x.get("kind") == "study" and x.get("asset_class") == "future":
@@ -814,6 +820,16 @@ def _way(s: _Said, whole: bool = True) -> int:
     return 1 if _SIGNED.search(before) else 0
 
 
+_THING_BEFORE = re.compile(r"(?:" + _THING.pattern + r")(?:\s*[:=]|\s+(?:was|were|is|are|of|at|came to|comes to|took|takes|totall?ed|reached|cost|ate|add(?:ed|s)? up to))?\s+" + _HEDGE + "$", re.I)
+_THING_AFTER = re.compile(r"\s*(?:(?:of|in|for)\s+)?(?:(?:total|all|the|its|trading|max(?:imum)?)\s+)*(?:" + _THING.pattern + r")(?!\s*(?:of|:|=|was|were|came|took))", re.I)
+
+
+def _named_thing(s: _Said) -> str:
+    """What an amount is said to be: the costs, the drawdown; "" when no such word stands directly beside it."""
+    m = _THING_BEFORE.search(re.sub(r"\bcosts?\s+(?=(?:about|around|some|only|just|over|almost|nearly|a\s)|$)", " ", _NO_COSTS.sub(" ", _APART.sub(" ", s.before)), flags=re.I)) or _THING_AFTER.match(s.after)
+    return m.lastgroup if m else ""
+
+
 def _is_share(f: Figure, s: _Said, sides: frozenset) -> bool:
     """A percentage of the trades or the days, and not how far something moved."""
     return f.unit == "pct" and not f.sign and bool(sides & _OUTCOME or _SHARE.match(s.after) or _RATE.search(f"{s.titles} {s.before} {s.after}"))
@@ -1010,6 +1026,8 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
             fit = {rid: "open" for rid in fit}
         elif f.unit == "usd" and not way and fit and not any(h.has(look, -1, kinds) for h in places) and not _MONEY_IN.search(told := f"{s.titles} {s.before} {s.after}") and _OF_MONEY.sub("", told):
             fit = {rid: "open" if v == "yes" and any(abs(c - f.value) <= f.tol for h in places if h.rid == rid for c in h.marks("cash", "usd")) else v for rid, v in fit.items()}  # "it squandered $959.24"
+        if f.unit in ("usd", "pct") and (thing := _named_thing(s)):  # "costs were $9,565", which is what the puts lost
+            fit = {h.rid: "open" if fit[h.rid] == "yes" and h.marks(thing, f.unit) and not any(abs(v - f.value) <= f.tol + 1e-9 for v in h.marks(thing, f.unit)) else fit[h.rid] for h in places if h.rid in fit}
         happened = _is_share(f, s, sides) or f.whole and counts and not _PART_OF.search(s.before)  # how often it did, and not out of how many
         if limit and _is_share(f, s, sides):  # "more than 60% of the time", when 60% is what was asked, or what one part of it did
             fit = {}
@@ -1027,7 +1045,7 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
                 fit = {h.rid: "open" if fit[h.rid] == "yes" and h.is_for(a_side, look) != h.is_for(b_side, look) else fit[h.rid] for h in places if h.rid in fit}
         if happened and f.whole and (ways := sides & {"target", "stop"}):  # "the target was hit first on 17 days", when the results hold other counts for it
             fit = {h.rid: "open" if fit[h.rid] == "yes" and any(h.marks(x, "") for x in ways) and not any(h.is_for(x, look) for x in ways) else fit[h.rid] for h in places if h.rid in fit}
-        if f.unit == "pct" and f.tol >= 0.5 and not limit and sides & _OUTCOME and _of_all(s):  # "it won 60% of the time": of all trades 55.7%, only of one year's 59.6%
+        if f.unit == "pct" and not limit and sides & _OUTCOME and not (f.span[1] > f.at[1] or f.span[0] < f.at[0] and not f.bound) and _of_all(s) and not re.search(r"\bon all\b", sentence, re.I):  # "it won 60% of the time": of all trades 55.7%, only of one year's 59.6%
             lo, hi = _window(f)
             for h in places:
                 main = [xs[0] for side in sides & _OUTCOME if (xs := h.marks(side, "pct"))]
