@@ -1,7 +1,7 @@
 /* The box a question is typed in, with who answers named under it. The text is kept (also when Strata is quit) until the
    question has really been sent. */
 import { ArrowUp, Loader2 } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 import { useChooseClaudeCode } from "@/pages/v12/api";
 import { SignInClaude } from "@/pages/v12/SignIn";
@@ -47,6 +47,16 @@ export function AskBox({ draft, placeholder, onClaude, onOther, rows = 2, big = 
   useImperativeHandle(ref, () => ({
     fill: (t) => { write(t); requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(t.length, t.length); }); },
   }), [key]);
+
+  // the box grows with what is typed, up to about eight lines; more scrolls inside it
+  const long = useRef(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    if (text.length < long.current) el.style.height = "";
+    long.current = text.length;
+    if (el.scrollHeight > el.clientHeight) el.style.height = `${Math.min(el.scrollHeight, 236)}px`;
+  }, [text]);
 
   const send = async (to: "claude" | "other") => {
     if (busy.current) return;      // Enter twice asks once

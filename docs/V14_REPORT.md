@@ -20,11 +20,13 @@ of these one click on the Mac that holds your data.
 ## What changed
 
 - **One way in.** The first page is *Ask*: a box to type in, what the stored data can answer, four ready questions that need no assistant, and the last
-  investigation. Seven places in the sidebar, each named by its task; every older tool is still there under *Tools*, and every old address still opens.
+  investigation. Six places in the sidebar, each named by its task; every older tool is still there under *All tools*, and every old address still opens.
 - **One page per answer.** A conclusion in a sentence, the count behind it, the comparison on the same scale, then the days or trades with a chart that
   shows the actual entry, exit, costs and the reason in words. Trades can be left out, costs raised and results compared without leaving it.
 - **Comparison.** Names say what differs. Days all of them could trade are kept apart from each one's own history, and pairs are judged on
-  paired days with a range.
+  paired days with a range. Two questions of "how often", SPY against QQQ for example, are held against each other on the days both counted.
+- **Plain questions without an assistant.** The ready questions, and futures questions such as "always short NQ at 9:30, 40 point target, 20 point stop", are
+  read by Strata itself. What it does not fully understand it does not guess at: your words stay in the box and it says who could answer.
 - **Futures, Account rules, Lab findings, Settings, Data** follow the same rules, inputs and words. Wrong futures inputs are refused before anything runs.
 - **Practice a hidden session** (new): [below](#practice-hidden-sessions).
 - **Check the numbers** (new, `/check`): calculates your earlier answers again with this version and lists what came out differently, day by day. It also asks 17
@@ -88,7 +90,18 @@ Look once at the commission and payout of each saved account rule set: V13 took 
 
 ## Practice (hidden sessions)
 
-‹practice›
+*Practice* in the sidebar, or from *Futures*. NQ by the minute, one decision a session: long, short or skip, with a 20-point stop, a 40-point target,
+costs and a flat time, all editable before the start. The page says how many unseen dates there are. The draw and its seed are stored before the first decision.
+
+- **No peeking.** Until you commit, the page receives bars up to that minute and nothing else: no date, no later bar, no range of the day, no scale that
+  gives one away. Changing every later bar leaves the messages identical byte for byte. The decision is on disk before its outcome is opened, and there is
+  no undo. A set can be closed and resumed.
+- **Three answers after a set.** Whether your directions beat always long, always short and every possible coin flip under the same rules on the same
+  days, after costs. Whether skipping helped, apart from that. Whether it would have survived your account rules, which is answered only for dates
+  that follow each other without a gap. After five or ten decisions it says that this proves nothing yet.
+- **Checked:** 1,240 trades, every combination of flips of 12 sets and 360 account answers against separate loops, none different. A browser test plays five
+  decisions, closes Strata midway, goes on, and opens the set again from the Library.
+- **Limits:** the price level can hint at the month, and the dates are in a readable file on your Mac for whoever looks. One decision a session; no orders.
 
 ## The independent reviews
 

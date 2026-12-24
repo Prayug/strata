@@ -209,9 +209,7 @@ export function ByGroup({ m, word = "group", pooled = true }: { m: MeasureView; 
       + `${freq ? "rate" : "average"}${test ? ` (${test})` : ""}.${chanceVerdict(d.p_value)}`;
     else diff += " The record gives no chance figure for it.";
   } else {
-    diff = gs.length > 2
-      ? `No difference between two ${word}s is stored for ${gs.length} ${word}s; the record holds no chance figure comparing them on this measure.`
-      : `The record holds no comparison between the ${word}s on this measure.`;
+    diff = `How far chance alone would set ${gs.length > 2 ? `these ${gs.length} ${word}s` : `the ${word}s`} apart was not worked out for this measure.`;
   }
   return (
     <div data-testid="by-group">
