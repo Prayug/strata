@@ -190,8 +190,10 @@ def trade_slippage(trade: dict) -> float:
     """The slippage of a trade as the record's figures and headline count it (plan.backtest._leg_slippage: each fill's distance
     from the price it was taken from, the print, or the ask when buying and the bid when selling). The engine's own trade
     `slippage` measures a quote leg from the MIDDLE of the quote, half the spread included, which gave one result two cost
-    totals. A trade whose legs do not carry their fills (older records) keeps its stored figure; for trade prints the two agree."""
-    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    totals. A trade whose legs do not carry their fills (older records) keeps its stored figure; for trade prints the two agree.
+    Shares are bought and sold at the price of the minute and add nothing here (V14: they were taken for a leg without its fills, and a
+    covered call on end-of-day quotes went back to the engine's figure)."""
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict) and l.get("kind") != "stock"]
     opts = [l for l in legs if l.get("kind") == "option"]
     if not opts or any(l.get("entry_price") is None for l in opts) or len(opts) != len(legs):
         return float(trade.get("slippage") or 0)

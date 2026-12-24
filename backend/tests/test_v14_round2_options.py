@@ -11,10 +11,11 @@ import pytest
 from strata.audit import reference as R
 from strata.core import calendar as cal
 from strata.data.providers import sources as SRC
-from strata.data.store import MarketStore, minutes_to_daily
+from strata.data.store import MarketStore, SymbolMeta, minutes_to_daily
 from strata.engine import engine as E
 from strata.plan import audit as A
 from strata.plan import backtest as B
+from strata.plan import compare as CP
 from strata.plan import insight as I
 from tests import fix_a_fixture as fx
 from tests.helpers import et_epoch
@@ -529,3 +530,34 @@ def test_an_entry_at_one_o_clock_is_a_result_also_when_the_period_holds_a_half_d
     if policy == "skip_day":
         entered.remove(AROUND[1])  # it would be sold on the half day
     assert [(t["entry_date"], round(t["pnl"], 2)) for t in rec["_trades"]] == [(d.isoformat(), -100.0) for d in entered]
+
+
+# ============================================================================ what a position with shares costs, on end-of-day quotes
+def at_the_close(tmp_path: Path, days: list[date], spot, quotes: list[tuple]) -> MarketStore:
+    """End-of-day bid and ask only. `quotes`: (session, expiration, strike, "C" or "P", bid, ask); spot(d): the share's price all day."""
+    st = MarketStore(tmp_path / "market")
+    st.upsert_symbol(SymbolMeta(symbol="SPY", kind="etf", multiplier=100.0))
+    fx.write_minutes(st, "SPY", [cal.prev_trading_day(days[0])] + days, lambda d, i: spot(d))
+    for d in days:
+        end = et_epoch(d, "16:00")
+        rows = [{"ts": end, "expiration": e, "strike": float(k), "right": r, "bid": bid, "ask": ask, "bid_size": 100, "ask_size": 100, "volume": 10, "open_interest": 10, "iv": 0.2, "delta": 0.5 if r == "C" else -0.5,
+                 "gamma": 0.0, "theta": 0.0, "vega": 0.0, "underlying_price": spot(d), "quote_ts": end} for x, e, k, r, bid, ask in quotes if x == d]
+        df = pl.DataFrame(rows).with_columns([pl.from_epoch(c, time_unit="s").dt.replace_time_zone("UTC").cast(pl.Datetime("us", "UTC")) for c in ("ts", "quote_ts")])
+        st.write_option_day("SPY", d, df, provider="testeod", res="EOD")
+    return st
+
+
+def test_the_costs_of_a_covered_call_are_one_number_everywhere(tmp_path):
+    """100 shares bought at 500 and sold at 502 two sessions later: +200. The 505 call sold at the bid of 4.50 less 2%, 4.41, and bought back at the ask of 5.50 plus 2%,
+    5.61: slippage 0.09 + 0.11 a share, 20.00; commissions 2.00. Before costs 200 - 100 = +100, after them +78."""
+    days, expires = cal.trading_days(date(2024, 3, 4), date(2024, 3, 6)), date(2024, 4, 5)
+    level = dict(zip(days, (500.0, 501.0, 502.0)))
+    st = at_the_close(tmp_path, days, lambda d: level.get(d, 500.0), [(d, expires, k, r, 4.50, 5.50) for d in days for k in range(500, 511) for r in "CP"])
+    rec = fx.run(st, fx.plan(period={"start": days[0].isoformat(), "end": days[-1].isoformat()}, prices="end_of_day", shares=100, entry={"at": ["close"], "max_open": 1},
+                             legs=[leg({"type": "fixed", "strike": 505}, "call", "sell", {"date": expires.isoformat()})], exits={"time": "close", "sessions_later": 2},
+                             costs={"commission_per_contract": 1.0, "slippage_percent": 2}), real_audit=True)
+    assert rec["status"] == "confirmed", [c for c in rec["check"]["checks"] if not c["ok"]]
+    f, line, row = rec["figures"], I.costs(rec["_trades"]), CP.trade_row(rec["_trades"][0])
+    assert [round(x, 2) for x in (f["net_pnl"], f["slippage"], f["commissions"], f["total_costs"])] == [78.0, 20.0, 2.0, 22.0]
+    assert [round(line[k], 2) for k in ("before_costs", "slippage", "commissions", "net")] == [100.0, 20.0, 2.0, 78.0]
+    assert [round(row[k], 2) for k in ("before_costs", "slippage", "commissions", "pnl")] == [100.0, 20.0, 2.0, 78.0]
