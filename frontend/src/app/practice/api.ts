@@ -1,5 +1,7 @@
 /* Blind Replay's requests (backend/strata/api/practice_api.py). A round that is not decided yet is answered without its date and without
    anything that came after its moment; nothing here may ask for more, and nothing of a round is kept once its page is left. */
+import { useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -104,9 +106,21 @@ export function usePracticeActions(id: string) {
   const stop = useMutation({ mutationFn: () => api.post(`${B}/sets/${encodeURIComponent(id)}/stop`), onSuccess: told });
   return { decide, note, stop };
 }
+/** Draws the days of a new set and opens it: one press, one set. The button reads as off only once the page has drawn itself again, so the second press of a quick
+    double click is caught here, and it stays off until this page is gone. */
 export function useStart() {
-  const qc = useQueryClient();
-  return useMutation({ mutationFn: (ask: Ask) => api.post<PracticeSet>(`${B}/sets`, ask), onSuccess: () => { for (const k of ["sets", "options"]) void qc.invalidateQueries({ queryKey: [...K, k] }); } });
+  const qc = useQueryClient(), nav = useNavigate(), busy = useRef(false);
+  const m = useMutation({ mutationFn: (ask: Ask) => api.post<PracticeSet>(`${B}/sets`, ask), onSuccess: () => { for (const k of ["sets", "options"]) void qc.invalidateQueries({ queryKey: [...K, k] }); } });
+  return {
+    begin: (ask: Ask) => {
+      if (busy.current) return;
+      busy.current = true;
+      m.mutate(ask, { onSuccess: (s) => nav(`/practice/${s.id}`), onError: () => { busy.current = false; } });
+    },
+    drawing: m.isPending || m.isSuccess,
+    refused: m.isError ? (m.error as Error).message : null,
+    forget: () => { if (!busy.current) m.reset(); },
+  };
 }
 export const useAccountAnswer = (id: string, body: { rules: Record<string, any>; size: number } | null) =>
   useQuery({ queryKey: [...K, "account", id, JSON.stringify(body)], queryFn: () => api.post<AccountAnswer>(`${B}/sets/${encodeURIComponent(id)}/account`, body), enabled: !!body, staleTime: Infinity, placeholderData: (was) => was, retry: false });

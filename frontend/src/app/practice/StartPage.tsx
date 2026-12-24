@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Failed } from "@/components/common";
-import { ApiError } from "@/lib/api";
 import { int, moneySigned, plural, whenShort } from "@/pages/v12/format";
 import { FieldBox, pacific } from "../Fields";
 import { EndSet } from "./EndSet";
@@ -34,7 +33,7 @@ export default function StartPage() {
 }
 
 function Start({ o }: { o: Options }) {
-  const nav = useNavigate(), start = useStart();
+  const start = useStart();
   const [d, setD] = useState<Draft>(() => {
     const base = draftOf(o.defaults.settings, o.defaults.count, o.defaults.order);
     try { const kept = JSON.parse(localStorage.getItem(LAST) || "null"); return kept && typeof kept === "object" ? { ...base, ...kept, allow_repeats: false } : base; } catch { return base; }
@@ -44,15 +43,12 @@ function Start({ o }: { o: Options }) {
   const check = useCheck(o.available ? rested : null);
   const c = check.data, fresh = JSON.stringify(rested) === JSON.stringify(ask) && !check.isPlaceholderData;
   useEffect(() => { if (c?.ok) try { localStorage.setItem(LAST, JSON.stringify(d)); } catch { /* not remembered */ } }, [c?.ok, d]);
-  const set = (p: Partial<Draft>) => { start.reset(); setD((x) => ({ ...x, ...p })); };
+  const set = (p: Partial<Draft>) => { start.forget(); setD((x) => ({ ...x, ...p })); };
   const session = o.sessions.find((s) => s.id === d.session) ?? o.sessions[0];
   const wrong = (field: string) => (fresh ? c?.problems.find((p) => p.field === field)?.message : undefined);
   // a contract has prices of its own size and a commission of its own: what was set for the last one is not carried over
   const market = (symbol: string) => set({ symbol, bar_minutes: String(o.symbols.find((s) => s.symbol === symbol)!.bar_minutes), commission_per_side: "" });
   const usual = fresh && d.commission_per_side === "" ? c?.settings?.commission_per_side ?? null : null;
-  // one press, one set: the button stays off until this page is gone, for the next one can take a moment to come
-  const drawing = start.isPending || start.isSuccess;
-  const go = () => { if (!drawing) start.mutate(ask, { onSuccess: (s) => nav(`/practice/${s.id}`) }); };
   if (!o.available) {
     return (
       <section className="prac-none" data-testid="practice-none">
@@ -80,10 +76,10 @@ function Start({ o }: { o: Options }) {
           <FieldBox label="Market" type="choice" value={d.symbol} onChange={market} choices={o.symbols.map((s) => [s.symbol, `${s.symbol}, ${s.name}`])} testid="practice-symbol" problem={!!(wrong("symbol") ?? wrong("bar_minutes"))} note={wrong("symbol") ?? wrong("bar_minutes")} />
           <FieldBox label="Session" type="choice" value={d.session} onChange={(v) => { const s = o.sessions.find((x) => x.id === v)!; set({ session: s.id, at: s.at, warmup_minutes: String(s.warmup_minutes), flat_at: s.flat_at }); }} choices={o.sessions.map((s) => [s.id, s.name])} testid="practice-session" />
           <FieldBox label="How many days" type="choice" value={d.count} onChange={(v) => set({ count: v })} choices={[["5", "5"], ["10", "10"]]} testid="practice-count" problem={!!wrong("count")} note={wrong("count")} />
-          <button className={o.unfinished.length ? "btn2" : "btn2 main"} disabled={drawing || !fresh || !c?.ok} onClick={go} data-testid="practice-start">{drawing ? "Drawing the days…" : "Start"}</button>
+          <button className={o.unfinished.length ? "btn2" : "btn2 main"} disabled={start.drawing || !fresh || !c?.ok} onClick={() => start.begin(ask)} data-testid="practice-start">{start.drawing ? "Drawing the days…" : "Start"}</button>
         </div>
         <Left c={c} order={d.order} repeats={d.allow_repeats} failed={check.isError ? (check.error as Error).message : null} />
-        {start.isError && <p className="note warn" role="alert" data-testid="practice-refused">{(start.error as ApiError).message}</p>}
+        {start.refused && <p className="note warn" role="alert" data-testid="practice-refused">{start.refused}</p>}
         <details className="more" open={!!c && fresh && c.problems.some((p) => !["count", "symbol", "bar_minutes", "session"].includes(p.field))} data-testid="practice-rules">
           <summary>Stop, target, clock and costs</summary>
           <div className="flds">

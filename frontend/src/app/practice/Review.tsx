@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Failed } from "@/components/common";
-import { ApiError } from "@/lib/api";
 import { date as longDate, int, moneySigned } from "@/pages/v12/format";
 import { useRuleSets } from "../account/api";
 import { EMPTY, fromRules, keepLast, lastRules, readSize, toRules, type Form } from "../account/form";
@@ -87,13 +86,13 @@ function Body({ set, r }: { set: PracticeSet; r: Review }) {
 
 /** One press for the next set: the same rules, new hidden days. */
 function Again({ set }: { set: PracticeSet }) {
-  const nav = useNavigate(), start = useStart();
+  const start = useStart();
   return (
     <p className="prac-again">
-      <button className="btn2 main" disabled={start.isPending || start.isSuccess} data-testid="practice-again"
-        onClick={() => start.mutate({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats }, { onSuccess: (s) => nav(`/practice/${s.id}`) })}>{start.isPending || start.isSuccess ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
+      <button className="btn2 main" disabled={start.drawing} data-testid="practice-again"
+        onClick={() => start.begin({ settings: set.settings, count: set.count, order: set.order, allow_repeats: set.allow_repeats })}>{start.drawing ? "Drawing the days…" : `${set.count === 5 ? "Five" : set.count === 10 ? "Ten" : int(set.count)} more, same rules`}</button>
       <Link className="lnk quiet" to="/practice">Change the rules</Link>
-      {start.isError && <span className="note warn" role="alert">{(start.error as ApiError).message}</span>}
+      {start.refused && <span className="note warn" role="alert">{start.refused}</span>}
     </p>
   );
 }
@@ -137,7 +136,7 @@ function Drawn({ set }: { set: PracticeSet }) {
     <Fold q="How the days were drawn" plain testid="review-drawn">
       <p className="note">{d.words} That was before anything was shown, and it never looked at their prices, only at which minutes are stored.{d.seed != null && ` The seed was ${d.seed}. The same days come out of it again only while the same days can be used as then; days you have seen are left out unless you allow them.`}</p>
       {out.length > 0 && <p className="note">Left out: {out.map((x) => `${longDate(x.date)} (${(x.words ?? x.reason ?? "").replace(/\.$/, "").toLowerCase()})`).join("; ")}.</p>}
-      {set.state === "stopped" && <p className="note">The days you did not decide stay hidden and can come again.</p>}
+      {set.state === "stopped" && <p className="note">The days you did not decide stay hidden. Those you had not looked at yet can come again.</p>}
     </Fold>
   );
 }

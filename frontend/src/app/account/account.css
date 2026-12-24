@@ -53,6 +53,8 @@
 .acc-if { margin: 26px 0 0; padding: 14px 0 0; border-top: 1px solid var(--rule); }
 .acc-if h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--paper); }
 .acc-if .fld[data-type="number"] .in input { width: 52px; }
+/* Whole sentences stand in these cells: on one line the last column ran out of the box. */
+.pg .acc-if .v12-tbox td + td { white-space: normal; }
 @media (max-width: 1080px) { .acc-size { flex-basis: 100%; margin-left: 0; gap: 8px 12px; } .acc-size label { width: 62px; } }
 @media (max-width: 760px) { .acc .desk-two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .acc-two { grid-template-columns: minmax(0, 1fr); } }

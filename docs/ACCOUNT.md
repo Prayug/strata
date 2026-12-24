@@ -107,7 +107,8 @@ Example B is A with `"drawdown": {"kind": "trailing_intraday", "amount": 2000, "
    closes; inside a trade, its marks in time order, then its exit.
 3. Which trades are taken is decided in the order they were **entered**, over all days: none on a day the daily limit stopped;
    the position limit rejects a trade that would put more contracts on, beside those open at that moment, than it allows (or
-   fails the account at that entry).
+   fails the account at that entry). Of two trades entered in the same minute the one closed first is taken first. Which came
+   first is not recorded, and the answer does not say so; it matters only when the limit has room for just one of them.
 4. At every mark: equity = closed balance + unrealised. An intraday trailing threshold follows the highest equity
    including unrealised profit. The drawdown and the daily loss limit are checked on that equity. A breach ends the
    account (or stops the day) at that moment, whatever the trade did afterwards. Equity at or under $0 ends it too.
@@ -329,6 +330,12 @@ begin at 18:00 New York the evening before). The end of the backtest's tested pe
   that rule; the truth lay between the two readings for all 1,051 that were not decided by `order` or `forced_close` alone; and it
   was worse than both for 2% to 7% of the others (and better than both for some, which the page says since the second round of V14). The same file holds the defects of V14, each against a figure
   worked out by hand.
+- A third simulator, written by a reviewer from this document alone and run minute by minute on prices that are all known: in the
+  second round of V14 it followed 81,990 accounts on random histories (all rules, trades held overnight and open together). Every
+  decided account ended that way, on that day and by that rule (a limit reached inside a trade held overnight is dated on the day
+  that trade was closed), except two in which two trades were entered in the same minute and the position limit had room for one.
+  On the way it found one account that was called decided although a trade open at its end
+  could have reached the daily limit of the day before; that is corrected (`test_v14_round2_account_practice.py`).
 
 ## Worked example (real output)
 

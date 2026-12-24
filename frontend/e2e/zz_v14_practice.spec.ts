@@ -46,6 +46,7 @@ function listen(page: Page) {
   page.on("response", async (r: Response) => { if (r.url().includes("/api/practice/")) try { got.push({ url: r.url(), text: await r.text() }); } catch { /* the page went on */ } });
   return got;
 }
+const sets = async (): Promise<{ id: string; state: string; decided: number }[]> => (await (await fetch(at("/api/practice/sets"))).json()).sets;
 const setOf = async (id: string) => (await fetch(at(`/api/practice/sets/${id}`))).json();
 const roundOf = async (id: string, n: number) => (await fetch(at(`/api/practice/sets/${id}/rounds/${n}`))).json();
 const idOf = (page: Page) => /\/practice\/(p[0-9a-f]+)/.exec(page.url())![1];
@@ -69,9 +70,10 @@ test("a set is started from the Futures page, and only with rules that can be tr
   await expect(page.getByTestId("practice-start")).toBeDisabled();
   await page.getByTestId("practice-stop_points").fill("20");
   await expect(page.getByTestId("practice-start")).toBeEnabled();
-  await page.getByTestId("practice-start").click();
+  await page.getByTestId("practice-start").dblclick();     // a quick double click draws one set, not two
   await expect(page.getByTestId("practice-decide")).toBeVisible();
   id = idOf(page);
+  expect((await sets()).map((s) => s.id)).toEqual([id]);
 });
 
 test("before the decision nothing that is sent or shown holds the date or a later price", async ({ page }) => {
@@ -212,12 +214,27 @@ test("the set is found again, any day of it opens, and the next five are one pre
   await expect(page.getByTestId("practice-outcome")).toContainText("Skipped");
   await page.goBack();
   const seen = (await setOf(id)).rounds.map((x: { date: string }) => x.date);
-  await page.getByTestId("practice-again").click();
+  await page.getByTestId("practice-again").dblclick();
   await expect(page.getByTestId("practice-decide")).toBeVisible();
   const next = idOf(page);
   expect(next).not.toBe(id);
+  expect(await sets()).toHaveLength(2);
   await page.keyboard.press("l");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("practice-watch")).toBeVisible();
   expect(seen).not.toContain((await roundOf(next, 1)).date);     // a day once decided is not drawn again
+});
+
+test("two sets that are not finished are both shown, and each can be ended on its own", async ({ page }) => {
+  const begun = (await sets()).find((s) => s.state === "in_progress")!;
+  const other = await (await fetch(at("/api/practice/sets"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ settings: {}, count: 5, order: "random", allow_repeats: false }) })).json();
+  await page.goto(at("/practice"));
+  const open = page.getByTestId("practice-unfinished"), first = open.filter({ hasText: "1 of 5 decided" });
+  await expect(open).toHaveCount(2);
+  await first.getByTestId("practice-end").click();
+  await expect(first.getByTestId("practice-end-ask")).toContainText("Your 1 decision stays. The other 4 days stay hidden");
+  await first.getByTestId("practice-end-yes").click();
+  await expect(open).toHaveCount(1);
+  await expect(open).toContainText("0 of 5 decided");
+  expect((await sets()).filter((s) => [begun.id, other.id].includes(s.id)).map((s) => [s.id, s.state, s.decided]).sort()).toEqual([[begun.id, "stopped", 1], [other.id, "in_progress", 0]].sort());
 });
