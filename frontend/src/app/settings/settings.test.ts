@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dollarsTyped, spentWords } from "./Models";
+import { readNumber } from "@/lib/typed";
+import { spentWords } from "./Models";
 
 test("a limit is whole cents as typed, or it is not read at all", () => {
-  assert.equal(dollarsTyped("$4.50")?.value, 4.5);
-  assert.equal(dollarsTyped("")?.value, 0);
-  for (const bad of ["4,50", "1e3", "4.505", "-1", "five"]) assert.equal(dollarsTyped(bad), null, bad);
+  assert.deepEqual(readNumber("$4.50", { min: 0, cents: true }), { ok: true, value: 4.5 });
+  assert.deepEqual(readNumber("1.15", { min: 0, cents: true }), { ok: true, value: 1.15 });
+  for (const bad of ["", "4,50", "1e3", "4.505", "-1", "five"]) assert.equal(readNumber(bad, { min: 0, cents: true }).ok, false, bad);
 });
 
 test("what was spent is said with its limit, and an amount that cannot be read is no zero", () => {

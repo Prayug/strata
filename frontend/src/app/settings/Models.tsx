@@ -31,21 +31,9 @@ export function spentWords(given: Spend): { text: string; warn: boolean } {
   return { text: used + (n ? ` ${n} model${n === 1 ? "" : "s"} without a usable price ${n === 1 ? "is" : "are"} costed on the high side: ${given.unpriced_models!.join(", ")}.` : ""), warn: limit > 0 && usd >= limit };
 }
 
-/** What is typed as a dollar limit: whole cents only, the unit the server compares in. Anything else ("4,50", "1e3", a third decimal)
-    is not reinterpreted, so a pasted "4,50" cannot become 450 dollars. */
-export function dollarsTyped(raw: string): { text: string; value: number } | null {
-  let t = raw.trim();
-  if (t.startsWith("$")) t = t.slice(1).trim();
-  const m = /^(\d*)(?:\.(\d*))?$/.exec(t);
-  if (!m || (m[2] ?? "").length > 2) return null;
-  const value = t === "" || t === "." ? 0 : Number(t);
-  return Number.isFinite(value) ? { text: t, value } : null;
-}
-
 export function Models({ d, draft, set, engine, keyRow }: { d: Stored; draft: Record<string, any>; set: (k: string, v: any) => void; engine: string; keyRow: (name: string) => ReactNode }) {
   const ollama = useQuery({ queryKey: ["ollama"], queryFn: () => api.get<{ models: string[] }>("/api/settings/ollama"), staleTime: 60_000 });
   const usage = useQuery({ queryKey: ["llm-usage"], queryFn: () => api.get<{ rows: { provider: string; model: string; purpose: string; calls: number; input_tokens: number; output_tokens: number }[]; calls: number }>("/api/settings/llm/usage"), staleTime: 15_000 });
-  const [typed, setTyped] = useState<string | null>(null);   // the limit as typed, so that "0." can become "0.5"
   const [fresh, setFresh] = useState<Spend | null>(null);     // the amount used, asked for again after a test
   const [told, setTold] = useState<Record<string, string>>({});
   const test = useMutation({
@@ -63,7 +51,7 @@ export function Models({ d, draft, set, engine, keyRow }: { d: Stored; draft: Re
     onSuccess: ({ id, r }) => setTold((t) => ({ ...t, [id]: r.ok ? `It offers: ${r.models.slice(0, 12).join(", ")}${r.models.length > 12 ? ` and ${r.models.length - 12} more` : ""}` : r.error || "It gave no list." })),
     onError: (e, id) => setTold((t) => ({ ...t, [id]: (e as Error).message })),
   });
-  const s = (typed !== null && Number(draft["llm.spend_limit_usd"]) !== Number(d.settings["llm.spend_limit_usd"])) ? null : fresh ?? d.llm.spend ?? null;
+  const s = Number(draft["llm.spend_limit_usd"] ?? 0) !== Number(d.settings["llm.spend_limit_usd"] ?? 0) ? null : fresh ?? d.llm.spend ?? null;
   const spent = s && spentWords(s);
   const local = d.llm.providers.find((p) => p.id === "ollama");
   const choice = (k: string, label: string, choices: [string, string][], note?: ReactNode, fallback = choices[0][0]) =>
@@ -72,8 +60,8 @@ export function Models({ d, draft, set, engine, keyRow }: { d: Stored; draft: Re
     <div id="models" className="set-models">
       <div className="flds">
         {choice("llm.provider", "Which model", [["auto", "The first one with a key"], ["offline", "None"], ...d.llm.providers.map((p) => [p.id, p.label] as [string, string])], d.llm.error ? <span className="warn">{d.llm.error}</span> : `Now: ${d.llm.active || "none is set up"}.`)}
-        <FieldBox label="Most it may cost in 30 days" type="dollars" before="$" value={typed ?? String(draft["llm.spend_limit_usd"] ?? 0)} testid="spend-limit"
-          onChange={(v) => { const x = dollarsTyped(v); if (x) { setTyped(x.text); set("llm.spend_limit_usd", x.value); } }} note="A model on this Mac costs nothing and needs no limit." />
+        <NumberBox label="Most it may cost in 30 days" cents min={0} before="$" value={Number(draft["llm.spend_limit_usd"] ?? 0)} onChange={(v) => set("llm.spend_limit_usd", v)} testid="spend-limit"
+          note="A model on this Mac costs nothing and needs no limit." />
         <FieldBox label="When it cannot answer" type="choice" value={engine === "tools" ? "tools" : "auto"} onChange={(v) => { if (engine === "auto" || engine === "tools") set("ai.engine", v); }} disabled={engine !== "auto" && engine !== "tools"}
           choices={[["auto", "Strata’s own reader answers"], ["tools", "It says so and answers nothing"]]} />
       </div>

@@ -52,16 +52,17 @@ test("the spending line shows the server's figures and follows the limit after s
   if (s0.unpriced_models.length) await expect(line).toContainText("without a usable price");
   else await expect(line).not.toContainText("without a usable price");
 
-  // V11, after the evaluation: the field takes digits, at most one point and two decimals (after spaces and one leading "$" are
-  // taken off), and leaves itself and the setting as they were for anything else rather than reinterpret it ("4,50" used to
-  // become 450 and "1e3" 13)
-  for (const refused of ["4,50", "1e3", "abc", "4.005"]) {
-    await field.fill(refused);
-    await expect(field).toHaveValue("0");
+  // V14: what is no amount in whole cents is said under the box and changes nothing, typed key by key as well ("4", ",", "5", "0" used to
+  // become 450): the box shows the limit in force again when it is left
+  for (const [refused, why] of [["4,50", "4,50 has a comma where a point belongs. Write 4.50."], ["1e3", "1e3 is not a number."], ["abc", "abc is not a number."], ["4.005", "whole cents, not 4.005"]]) {
+    await field.fill("");
+    await field.pressSequentially(refused);
     await expect(save).toBeDisabled(); // nothing changed, so there is nothing to save
+    await field.blur();
+    await expect(page.locator(".fld", { has: field })).toContainText(why);
+    await expect(field).toHaveValue("0");
   }
   await field.fill(" $4.50 ");
-  await expect(field).toHaveValue("4.50");
   const put = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
   await save.click();
   const s45 = (await (await put).json()).llm.spend;

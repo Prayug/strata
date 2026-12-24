@@ -18,10 +18,11 @@ export function noNumber(text: string): string {
 
 export type Typed = { ok: true; value: number } | { ok: false; why: string };
 /** A number inside its bounds, or the sentence that says what is wrong with it. */
-export function readNumber(text: string, { min, max, whole, above }: { min?: number; max?: number; whole?: boolean; above?: number } = {}): Typed {
+export function readNumber(text: string, { min, max, whole, above, cents }: { min?: number; max?: number; whole?: boolean; above?: number; cents?: boolean } = {}): Typed {
   const v = typedNumber(text), as = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 6 });
   if (v === null) return { ok: false, why: noNumber(text) };
   if (whole && !Number.isInteger(v)) return { ok: false, why: `it must be a whole number, not ${text.trim()}.` };
+  if (cents && Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return { ok: false, why: `it is an amount in whole cents, not ${text.trim()}.` };
   if (above !== undefined && v <= above) return { ok: false, why: `it must be above ${as(above)}.` };
   if (min !== undefined && v < min) return { ok: false, why: `it must be at least ${as(min)}.` };
   if (max !== undefined && v > max) return { ok: false, why: `it can be at most ${as(max)}.` };
