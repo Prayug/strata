@@ -47,7 +47,8 @@ forced close is itself unknown and the two runs may go on to take different trad
 fill and the best fill, and still only their agreement is reported as decided.
 A trade with neither marks nor `mae`/`mfe` has an unknown path: with a drawdown or a daily loss limit in force only a
 failure on the closed balance is certain (the path could only have made it earlier), and not even that when a daily loss
-limit stops the day (an earlier stop could have spared the account later trades); anything else is not decided.
+limit stops the day (an earlier stop could have spared the account later trades), nor when trades were open together or held past
+the end of a day; anything else is not decided.
 Trades open at the same time: the closed balance is followed exactly, but their unrealised results are never added together,
 so an account that held two at once under a drawdown or a daily loss limit is reported as not decided (`together`). With
 neither rule only $0 is looked at while a trade is open (a trade with no record of its ups and downs is taken never to have gone
@@ -55,7 +56,8 @@ beyond its own result, which the output notes), and the account is not decided o
 have reached it. A day the daily limit stopped closes every trade open at that moment at a value nobody
 recorded: the conservative run takes the worst of that trade's life, the optimistic run the best.
 Each reason an account is not decided has a code (`WHY`): the two readings bound the truth only for `order` and
-`forced_close`; for `together` and `held` the truth can be worse than both.
+`forced_close`; for `together` and `held` the truth can lie outside both, worse or better. (Under payout rules `forced_close` does not bound it either:
+a kinder fill can set off a payout, and the account then ends sooner than with a less kind one.)
 """
 from __future__ import annotations
 
@@ -510,6 +512,22 @@ def _public(o: dict | None) -> dict | None:
     return None if o is None else {k: v for k, v in o.items() if not k.startswith("_")}
 
 
+def _outside(R: _R, *runs: dict) -> list[tuple[str, str]]:
+    """What no run settles, however each trade went inside: trades open at the same time, and trades held past the end of a day."""
+    why = []
+    if n := max(o["_together"] for o in runs):
+        why.append(("together", f"{n} of the trades taken were open at the same time as another: each joins the balance when it closes, "
+                                "but their unrealised results were never added together, so neither run tests their combined open result."))
+    if (R.dll is not None or R.kind == 2) and (n := max(o["_spanned"] for o in runs)):
+        # the path inside each day is not recorded per day: where the unrealised loss fell (before or after the day ended) is not
+        # known, so the entry day's daily limit, and the balance the trade started from, are not settled by either run
+        why.append(("held", f"{n} of the trades taken were entered on an earlier trading day than the one they count toward "
+                            "(held overnight, or longer than 24 hours): both runs put the whole trade on its exit day, so the daily loss limit of the day it was "
+                            "entered never saw its unrealised result, and an end-of-day trailing threshold that moved when that day ended was applied to its "
+                            "whole path. Where its unrealised result stood when the day ended is not recorded, so the two runs do not bound this."))
+    return why
+
+
 def judge(days: Any, i0: int, R: _R, overlap: bool = False) -> tuple[dict | None, dict, list[tuple[str, str]]]:
     """Both runs of one account (see `_run`), and why they do not settle it: (code of WHY, sentence) pairs, none when they do. The
     conservative run is None when it cannot be given at all: trades whose path is unknown were taken under rules that look at the path."""
@@ -518,27 +536,19 @@ def judge(days: Any, i0: int, R: _R, overlap: bool = False) -> tuple[dict | None
     if not R.path_rules:  # only $0 is looked at inside a trade, and it does not depend on the order of the extremes: one run is the answer
         why = [("together", "Trades were open at the same time, and their worst open losses added together could have taken the account to $0.")] if opt["_to_zero"] else []
         return opt, opt, why + ([unseen] if opt["_unseen"] else [])
-    why = []
     if opt["_unknown"]:
         # certain on the closed balance alone, since the unknown path could only have ended it earlier; but not when a daily
         # limit stops the day, because a stop the path would have caused could have closed a losing trade early and spared
-        # the account the trades after it
-        if opt["status"] == "failed" and not (R.dll is not None and not R.dll_fail):
+        # the account the trades after it; and not when another trade was open beside the one that closed, or when a trade counts
+        # wholly on its last day: the open profit of the other can have held the account up, and the loss can have fallen on two days
+        beside = _outside(R, opt)
+        if opt["status"] == "failed" and not beside and not (R.dll is not None and not R.dll_fail):
             return opt, opt, []
         return None, opt, [("no_path", f"{opt['_unknown']} of the trades taken have no marks and no mae/mfe: the drawdown and the daily loss limit look at unrealised equity, "
-                                       "which is not known inside them. The optimistic run counts each as if it never went beyond its own result.")]
+                                       "which is not known inside them. The optimistic run counts each as if it never went beyond its own result."), *beside]
     con = _run(days, i0, R, worst=True, overlap=overlap)
-    if max(con["_together"], opt["_together"]):
-        why.append(("together", f"{max(con['_together'], opt['_together'])} of the trades taken were open at the same time as another: each joins the balance when it closes, "
-                                "but their unrealised results were never added together, so neither run tests their combined open loss."))
-    if (R.dll is not None or R.kind == 2) and max(con["_spanned"], opt["_spanned"]):
-        # the path inside each day is not recorded per day: where the unrealised loss fell (before or after the day ended) is not
-        # known, so the entry day's daily limit, and the balance the trade started from, are not settled by either run
-        why.append(("held", f"{max(con['_spanned'], opt['_spanned'])} of the trades taken were entered on an earlier trading day than the one they count toward "
-                            "(held overnight, or longer than 24 hours): both runs put the whole trade on its exit day, so the daily loss limit of the day it was "
-                            "entered never saw its unrealised result, and an end-of-day trailing threshold that moved when that day ended was applied to its "
-                            "whole path. Where its unrealised result stood when the day ended is not recorded, so the two runs do not bound this."))
-    elif con["_unseen"] or opt["_unseen"]:
+    why = _outside(R, con, opt)
+    if (con["_unseen"] or opt["_unseen"]) and "held" not in [c for c, _ in why]:
         why.append(unseen)
     if ending(con) != ending(opt):
         if R.dll is not None and not R.dll_fail and max(con["daily_limit_stops"], opt["daily_limit_stops"]):

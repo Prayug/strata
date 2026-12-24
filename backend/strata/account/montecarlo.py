@@ -374,7 +374,7 @@ def monte_carlo(rules: Any, trades: Any = None, method: str = "block_days", n_si
     out["accounts_where_the_two_readings_differ"] = differ
     out["accounts_not_decided_by"] = {c: k for c, k in why_not.items() if k}
     if out["accounts_not_decided_by"]:
-        out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account")
+        out["not_decided"] = undecided_words(out["accounts_not_decided_by"], "simulated account", r.payout is not None)
     out["status"] = "ok"
     out["standard_errors"] = ("pass_se, fail_se and pass_se_of_resolved are the Monte Carlo standard errors of those shares in percent points (from the number of simulated "
                               "accounts only; they do not cover the uncertainty of the history itself).")

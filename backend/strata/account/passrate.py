@@ -9,7 +9,7 @@ always given, its start days are named, and the rate if every one of them had fa
 THE DENOMINATOR, defined once (`pass_rate`): every start of the path, less only the starts still running when the data ended,
 which are named and counted. No other start is ever left out. The headline is the stricter (conservative) reading's rate and
 its bounds are the two readings' rates, so it lies inside its own bounds by construction. (Bounds of the two readings, not always of the
-truth: `not_decided_by` counts the starts that can have ended worse than both.) A rate over the "decided" starts
+truth: `not_decided_by` counts the starts that can have ended outside both.) A rate over the "decided" starts
 alone (both readings agreeing, and nothing unrecorded that could change it) is NOT given: the starts where the readings differ in anything (the day of the failure, a
 daily-limit stop) are mostly failures under both, and leaving them out once put that rate above both readings (users r1,
 21.62% against 20.28% to 20.42%). `decided` carries counts only.
@@ -89,9 +89,10 @@ def _decided_counts(rows: list[dict]) -> dict:
                    "starts that end the same way under both readings and can put such a rate outside the two readings' rates. The rate is `pass_rate`'s.")}
 
 
-def undecided_words(by: dict[str, int], what: str = "start") -> str:
+def undecided_words(by: dict[str, int], what: str = "start", payout: bool = False) -> str:
     """Why accounts are not settled, one sentence per reason, from the counts of each reason. Only the order of a trade's extremes and the price of
-    a forced close leave the truth between the two readings; trades open together or held past a day can end worse than both."""
+    a forced close leave the truth between the two readings; trades open together or held past a day can end worse than both, or better. With `payout`
+    rules the price of a forced close does not bound it either: a slightly better one can set off a payout that later ends the account."""
     def some(code: str) -> str:
         return f"{by[code]} {what}{'' if by[code] == 1 else 's'}"
     said = []
@@ -100,13 +101,14 @@ def undecided_words(by: dict[str, int], what: str = "start") -> str:
         if by.get(code):
             said.append(f"{some(code)} {'ends' if by[code] == 1 else 'end'} differently depending on {on}.")
     if said and not by.get("together") and not by.get("held"):
-        said.append("The truth lies between the stricter and the kinder reading.")
+        said.append("The truth usually lies between the stricter and the kinder reading; with payouts it can lie outside both." if payout and by.get("forced_close") else
+                    "The truth lies between the stricter and the kinder reading.")
     if by.get("together"):
-        said.append(f"{some('together')} had trades open at the same time. Their open losses were never added together, so neither reading tests their combined loss: "
-                    "the true result can be worse than both.")
+        said.append(f"{some('together')} had trades open at the same time. Their open results were never added together, so neither reading tests them combined: "
+                    "the true result can lie outside both, worse or better.")
     if by.get("held"):
-        said.append(f"{some('held')} held a trade past the end of a day. How far it was down at that moment is not recorded, so neither reading tests it fully: "
-                    "the true result can be worse than both.")
+        said.append(f"{some('held')} held a trade past the end of a day. Where it stood at that moment is not recorded, so neither reading tests it fully: "
+                    "the true result can lie outside both, worse or better.")
     if by.get("no_path"):
         said.append(f"{some('no_path')} took a trade with no record of its ups and downs while it was open. Only the kinder reading can be given: it counts such a "
                     "trade as if it never went beyond its own result.")
@@ -418,10 +420,10 @@ def pass_rate(rules: Any, trades: Any, size: float = 1.0, commissions: list[floa
     else:
         _pass_rate_words(out, h)
     if out["not_decided_by"]:
-        out["not_decided"] = undecided_words(out["not_decided_by"])
-        worse = {c: n for c, n in out["not_decided_by"].items() if c in ("together", "held")}  # the truth can be worse than both readings: said with the figures
-        if worse:
-            out["answer"] += " " + undecided_words(worse)
+        out["not_decided"] = undecided_words(out["not_decided_by"], payout=r.payout is not None)
+        outside = {c: n for c, n in out["not_decided_by"].items() if c in ("together", "held")}  # the truth can lie outside both readings: said with the figures
+        if outside:
+            out["answer"] += " " + undecided_words(outside)
     sens = {}
     if commissions:
         rows_c = []

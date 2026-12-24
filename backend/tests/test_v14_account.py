@@ -261,7 +261,7 @@ def test_trades_held_overnight_are_not_said_to_end_differently_or_to_be_bounded(
     assert r["not_decided_by"] == {"held": 200}
     said = r["not_decided"]
     assert "differently" not in said and "bound" not in said and "between" not in said
-    assert "200 starts" in said and "held" in said and "worse than" in said
+    assert "200 starts" in said and "held" in said and "can lie outside both, worse or better" in said  # it can be better too (second round, account_practice 9)
 
 
 def test_two_trades_open_together_are_said_to_be_untested_for_their_combined_loss():
@@ -272,7 +272,7 @@ def test_two_trades_open_together_are_said_to_be_untested_for_their_combined_los
     assert (r["conservative"]["passed"], r["optimistic"]["passed"], r["ends_differently"]) == (1, 1, 0)
     assert r["not_decided_by"] == {"together": 1}
     said = r["not_decided"]
-    assert "neither reading tests their combined loss" in said and "worse than" in said
+    assert "neither reading tests them combined" in said and "can lie outside both, worse or better" in said
     assert "differently" not in said and "bound" not in said
     assert "together" in simulate(rules, path)["why_codes"]
 
@@ -322,14 +322,14 @@ def test_the_high_of_a_trade_still_open_can_have_raised_an_intraday_threshold_ov
     assert simulate(rules, path)["decided"] is True
 
 
-def test_the_warning_that_the_truth_can_be_worse_travels_with_the_answer():
+def test_the_warning_that_the_truth_can_lie_outside_both_readings_travels_with_the_answer():
     target = {"starting_balance": S, "profit_target": 3000, "drawdown": {"kind": "trailing_end_of_day", "amount": 2000}}
     for rules in (target, {k: v for k, v in target.items() if k != "profit_target"}):
-        assert pass_rate(rules, overnight(60))["answer"].endswith("60 starts held a trade past the end of a day. How far it was down at that moment is not recorded, "
-                                                                  "so neither reading tests it fully: the true result can be worse than both.")
+        assert pass_rate(rules, overnight(60))["answer"].endswith("60 starts held a trade past the end of a day. Where it stood at that moment is not recorded, "
+                                                                  "so neither reading tests it fully: the true result can lie outside both, worse or better.")
     # nothing of the kind when only the order inside a trade is open: there the truth lies between the two readings, which the answer already gives
     path = [day_trade("2024-01-01", 0, worst=-900, best=600), day_trade("2024-01-02", 100, worst=0, best=100)]
-    assert "worse than both" not in pass_rate({"starting_balance": S, "profit_target": 100, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, path)["answer"]
+    assert "outside both" not in pass_rate({"starting_balance": S, "profit_target": 100, "drawdown": {"kind": "trailing_intraday", "amount": 1000}}, path)["answer"]
 
 
 def test_simulated_accounts_are_said_to_differ_only_when_they_end_differently():

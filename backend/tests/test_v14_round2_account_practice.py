@@ -9,6 +9,8 @@ import pytest
 
 from strata.account.montecarlo import monte_carlo
 from strata.account.passrate import pass_rate
+from strata.account.rules import RulesError, parse_rules
+from strata.account.simulate import simulate
 
 S = 50_000
 
@@ -82,3 +84,97 @@ def test_without_a_calendar_limit_the_seeded_figures_are_those_of_before():
     for method, counted in before.items():
         c = monte_carlo(rules, trades, method=method, n_sims=600, horizon_days=120, allow_iid_with_dependence=True)["conservative"]
         assert (c["passed"], c["failed"], c["still_open"]) == counted
+
+
+# ----------------------------------------------------------------------------- account_practice 5: a comma that is no thousands separator is refused, never dropped
+def test_a_decimal_comma_is_refused_with_the_way_to_write_it():
+    with pytest.raises(RulesError) as e:
+        parse_rules({"starting_balance": S, "fees": {"commission_per_contract": "0,70"}})
+    assert e.value.problems == [{"path": "rules.fees.commission_per_contract", "message": "must be a number, written with a point for decimals"}]
+    with pytest.raises(RulesError, match="must be a number$"):
+        parse_rules({"starting_balance": "fifty"})
+
+
+# ----------------------------------------------------------------------------- account_practice 4 and 9: results alone do not settle trades that were open together or held
+def bare(t: dict) -> dict:
+    return {k: v for k, v in t.items() if k not in ("mae", "mfe")}
+
+
+def points(day: str, rows: list[tuple[str, float]]) -> list[dict]:
+    return [{"time": f"{day}T{at}:00+00:00", "low": x, "high": x, "close": x} for at, x in rows]
+
+
+D = "2024-01-02"
+LOSER, WINNER = one(D, -1000), one(D, 2000, "15:05", "17:00")   # when the loser closes at 16:00 the winner stands at +900: equity 49,900, and it goes on to 51,000
+SMALL = {"starting_balance": S, "profit_target": 500, "drawdown": static(1000)}
+
+
+def test_results_alone_do_not_settle_an_account_with_trades_open_together():
+    o = simulate(SMALL, [bare(LOSER), bare(WINNER)])
+    assert (o["decided"], o["status"], o["why_codes"], o["conservative"]) == (False, "not_decided", ["no_path", "together"], None)
+    r = pass_rate(SMALL, [bare(LOSER), bare(WINNER)], n_boot=20)
+    assert (r["decided_starts"], r["not_decided_by"], r["pass_rate"]["reading"]) == (0, {"together": 1, "no_path": 1}, "optimistic")
+    # one after the other they are settled: the closed balance itself reached the limit, whatever happened on the way there
+    after = simulate(SMALL, [bare(LOSER), bare(one(D, 2000, "16:30", "17:00"))])
+    assert (after["decided"], after["status"], after["rule"], after["day"]) == (True, "failed", "drawdown", D)
+
+
+def test_results_alone_do_not_settle_a_trade_held_overnight_under_a_daily_limit():
+    """-1,200 over two days is -600 and -600, which breaks no daily limit of 1,000, or -1,200 on one of them, which does."""
+    rules = {"starting_balance": S, "profit_target": 500, "drawdown": static(5000), "daily_loss_limit": {"amount": 1000, "on_breach": "fail"}}
+    night = {**bare(one("2024-01-03", -1200)), "entry_time": "2024-01-02T20:00:00+00:00", "entry_trade_date": "2024-01-02"}
+    o = simulate(rules, [night, bare(one("2024-01-04", 2000))])
+    assert (o["decided"], o["why_codes"]) == (False, ["no_path", "held"])
+    same_day = simulate(rules, [bare(one("2024-01-03", -1200)), bare(one("2024-01-04", 2000))])
+    assert (same_day["decided"], same_day["status"], same_day["rule"]) == (True, "failed", "daily_loss_limit")
+    no_daily = simulate({**rules, "daily_loss_limit": None, "drawdown": static(1100)}, [night, bare(one("2024-01-04", 2000))])
+    assert (no_daily["decided"], no_daily["status"], no_daily["rule"]) == (True, "failed", "drawdown")   # a fixed floor does not ask on which day it fell
+
+
+def test_what_is_not_known_can_be_better_as_well_as_worse_and_the_sentence_says_so():
+    a = {**LOSER, "marks": points(D, [("15:20", -300), ("15:40", -700), ("16:00", -1000)])}
+    b = {**WINNER, "marks": points(D, [("15:20", 300), ("15:40", 650), ("16:00", 900), ("16:30", 1500), ("17:00", 2000)])}
+    r = pass_rate(SMALL, [a, b], n_boot=20)
+    # by hand the account passed: equity never under 49,900, and 51,000 at the end; both readings have it failed
+    assert (r["conservative"]["failed"], r["optimistic"]["failed"], r["not_decided_by"]) == (1, 1, {"together": 1})
+    assert "can lie outside both, worse or better" in r["not_decided"] and "worse than both" not in r["not_decided"] + r["answer"]
+
+
+def followed(rules: dict, book: list[tuple[int, list[float]]], per_day: int) -> str:
+    """How an account ends whose trades' open results are known at every step, everything open added up: (the step of the entry, the result after each step since)."""
+    start, room, daily = rules["starting_balance"], rules["drawdown"]["amount"], rules.get("daily_loss_limit")
+    trailing, balance = rules["drawdown"]["kind"] == "trailing_end_of_day", start
+    high = opening = start
+    for k in range(max(a + len(v) for a, v in book) + 1):
+        if k % per_day == 0:
+            high, opening = max(high, balance) if trailing else high, balance
+        for a, v in book:
+            balance += v[-1] if a + len(v) == k else 0
+        equity = balance + sum(v[k - a - 1] for a, v in book if a < k < a + len(v))
+        if equity <= high - room or daily and equity <= opening - daily["amount"]:
+            return "failed"
+        if balance - start >= rules["profit_target"] and any(a + len(v) == k for a, v in book):
+            return "passed"
+    return "unresolved"
+
+
+def test_an_account_settled_from_results_alone_really_ended_that_way():
+    """2,000 made-up accounts with a price at every step, given to the simulator with their results only. What it calls settled is what really happened."""
+    rng, met, per_day = random.Random(5), {"settled": 0, "open": 0}, 48
+    for _ in range(2000):
+        rules = {"starting_balance": S, "profit_target": rng.choice([300, 600]), "drawdown": {"kind": rng.choice(["static", "trailing_end_of_day"]), "amount": rng.choice([400, 800])}}
+        if rng.random() < 0.5:
+            rules["daily_loss_limit"] = {"amount": rng.choice([200, 500]), "on_breach": "fail"}
+        book, at = [], 0
+        for _ in range(rng.randint(2, 8)):
+            at += rng.choice([1, 5, 20, 48])
+            steps = [rng.choice([-150, -50, 0, 50, 150]) for _ in range(rng.choice([1, 3, 10, 40]))]
+            book.append((at, [sum(steps[:i + 1]) for i in range(len(steps))]))
+            at += rng.choice([0, len(steps)])
+        when = lambda k: f"{MONDAY + timedelta(days=k // per_day)}T{k % per_day // 2:02}:{30 * (k % 2):02}:00+00:00"
+        trades = [{"entry_time": when(a), "exit_time": when(a + len(v)), "trade_date": when(a + len(v))[:10], "entry_trade_date": when(a)[:10], "pnl": v[-1], "costs": 0, "contracts": 1} for a, v in book]
+        o = simulate(rules, trades)
+        met["settled" if o["decided"] else "open"] += 1
+        if o["decided"]:
+            assert o["status"] == followed(rules, book, per_day), (rules, book)
+    assert met["settled"] > 100 and met["open"] > 100, met
