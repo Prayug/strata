@@ -1,4 +1,4 @@
-/* Dense, terminal-style primitives built on Radix (shadcn/ui pattern, restyled). */
+/* The controls of the older tools, on Radix: the same heights, corners and type as the newer pages'. */
 import * as DialogP from "@radix-ui/react-dialog";
 import * as DropdownP from "@radix-ui/react-dropdown-menu";
 import * as PopoverP from "@radix-ui/react-popover";

@@ -30,13 +30,13 @@
   --color-warn: #dcb350;
   --color-synth: #b796d8;
 
-  --text-2xs: 10.5px;
-  --text-xs: 11.5px;
-  --text-sm: 12.5px;
-  --text-base: 13px;
-  --radius-sm: 2px;
-  --radius: 3px;
-  --radius-md: 4px;
+  --text-2xs: 11.5px;
+  --text-xs: 12.5px;
+  --text-sm: 13.5px;
+  --text-base: 14px;
+  --radius-sm: 4px;
+  --radius: 4px;
+  --radius-md: 5px;
 }
 
 @layer base {
@@ -44,8 +44,9 @@
   html, body, #root { height: 100%; }
   body {
     @apply bg-bg-0 text-fg font-sans antialiased;
-    font-size: 13px;
-    line-height: 1.35;
+    font-size: 13.5px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
     font-feature-settings: "cv11", "ss01";
   }
   * { border-color: var(--color-line); }
@@ -56,21 +57,24 @@
   ::-webkit-scrollbar-thumb:hover { background: #474d59; background-clip: content-box; border: 2px solid transparent; }
   ::-webkit-scrollbar-track { background: transparent; }
   :focus-visible { outline: 1px solid var(--color-accent); outline-offset: 1px; }
+  h1:focus-visible { outline: none; } /* a page's name takes the focus on arrival, for a screen reader; it is no control */
 }
 
 @layer components {
-  .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .label { @apply text-2xs uppercase tracking-[0.06em] text-muted font-medium; }
-  .panel { @apply bg-bg-1 border border-line; }
+  /* figures in the text's own type, all digits of one width; names of things in ordinary case, as on every other page */
+  .num { font-variant-numeric: tabular-nums; }
+  .label { @apply text-xs text-muted font-normal; }
+  .panel { @apply bg-bg-0 border border-line; }
+  .panel > header .label { @apply text-sm text-fg font-medium; }
   .hairline { @apply border-line; }
   .pos { color: var(--color-up); }
   .neg { color: var(--color-down); }
   .tbl { @apply w-full text-xs; border-collapse: separate; border-spacing: 0; }
-  .tbl th { @apply text-2xs uppercase tracking-wide text-muted font-medium text-left px-2 py-1.5 border-b border-line bg-bg-1 sticky top-0 z-10 whitespace-nowrap select-none; }
+  .tbl th { @apply text-xs text-muted font-normal text-left px-2 py-1.5 border-b border-line-2 bg-bg-0 sticky top-0 z-10 whitespace-nowrap select-none; }
   .tbl td { @apply px-2 py-[5px] border-b border-line/60 whitespace-nowrap; }
   .tbl tr:hover td { @apply bg-bg-2; }
   .tbl td.r, .tbl th.r { text-align: right; }
-  .field { @apply h-7 px-2 rounded-sm bg-bg-2 border border-line-2 text-sm outline-none transition-colors hover:border-faint focus:border-accent/70 w-full; }
+  .field { @apply h-7 px-2 rounded-sm bg-bg-0 border border-line-2 text-sm outline-none transition-colors hover:border-faint focus:border-accent/70 w-full; }
   .field-sm { @apply h-6 px-1.5 text-xs; }
 }
 
@@ -92,30 +96,30 @@
 /* ------------------------------------------------------------------ research workspace (AI Lab)
    The lab is a reading-and-thinking surface, not a terminal: larger type, more air, softer
    surfaces. Everything inside .lab uses these tokens; the dense tools elsewhere keep theirs. */
-.lab { font-size: 14px; line-height: 1.5; --lab-r: 10px; }
-.lab h1 { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
+.lab { font-size: 14px; line-height: 1.5; --lab-r: 5px; }
+.lab h1 { font-family: var(--serif); font-size: 27px; line-height: 1.2; font-weight: 400; }
 .lab h2 { font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
 .lab h3 { font-size: 13px; font-weight: 600; color: var(--color-fg-2); }
 .lab .card { background: var(--color-bg-1); border: 1px solid var(--color-line); border-radius: var(--lab-r); }
 .lab .card-2 { background: var(--color-bg-2); border: 1px solid var(--color-line-2); border-radius: var(--lab-r); }
 .lab .soft { color: var(--color-fg-2); }
 .lab .dim { color: var(--color-muted); }
-.lab .eyebrow { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted); font-weight: 600; }
+.lab .eyebrow { font-size: 12.5px; color: var(--color-muted); }
 .lab .chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--color-line-2); font-size: 12px; color: var(--color-fg-2); background: var(--color-bg-2); white-space: nowrap; }
 .lab button.chip { cursor: pointer; transition: border-color 120ms, color 120ms, background 120ms; }
 .lab button.chip:hover { border-color: var(--color-accent); color: var(--color-fg); }
 .lab .chip.on { border-color: var(--color-accent); color: var(--color-accent-2); background: color-mix(in srgb, var(--color-accent) 12%, transparent); }
-.lab .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid var(--color-line-2); background: var(--color-bg-2); color: var(--color-fg); cursor: pointer; transition: background 120ms, border-color 120ms; white-space: nowrap; }
+.lab .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: 4px; font-size: 13px; font-weight: 500; border: 1px solid var(--color-line-2); background: var(--color-bg-2); color: var(--color-fg); cursor: pointer; transition: background 120ms, border-color 120ms; white-space: nowrap; }
 .lab .btn:hover { background: var(--color-bg-3); border-color: var(--color-faint); }
 .lab .btn:disabled { opacity: 0.45; pointer-events: none; }
 .lab .btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: #1a1206; font-weight: 600; }
 .lab .btn.primary:hover { background: var(--color-accent-2); }
 .lab .btn.quiet { background: transparent; border-color: transparent; color: var(--color-fg-2); }
 .lab .btn.quiet:hover { background: var(--color-bg-3); color: var(--color-fg); }
-.lab .btn.sm { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.lab .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; border-radius: 4px; }
 .lab .btn svg { width: 15px; height: 15px; flex: none; }
-.lab .composer { background: var(--color-bg-1); border: 1px solid var(--color-line-2); border-radius: 14px; transition: border-color 150ms, box-shadow 150ms; }
-.lab .composer:focus-within { border-color: color-mix(in srgb, var(--color-accent) 70%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.lab .composer { background: var(--color-bg-1); border: 1px solid var(--color-line-2); border-radius: 5px; transition: border-color 150ms; }
+.lab .composer:focus-within { border-color: color-mix(in srgb, var(--color-accent) 70%, transparent); }
 .lab .composer textarea { width: 100%; resize: none; background: transparent; outline: none; border: 0; font-size: 15px; line-height: 1.5; padding: 14px 16px 6px; }
 .lab .composer textarea::placeholder { color: var(--color-faint); }
 .lab .term { border-bottom: 1px dotted var(--color-faint); cursor: help; }
@@ -135,7 +139,7 @@
 .lab .tab:hover { color: var(--color-fg); }
 .lab .tab.on { color: var(--color-fg); border-color: var(--color-accent); }
 .lab .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.lab .field { height: 32px; border-radius: 7px; font-size: 13px; padding: 0 10px; }
+.lab .field { height: 32px; border-radius: 4px; font-size: 13px; padding: 0 10px; }
 .lab .fade-in { animation: labfade 220ms ease-out both; }
 @keyframes labfade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes labpulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
@@ -161,7 +165,7 @@
 .lab .ticket { background: var(--color-bg-0); border-bottom: 1px solid var(--color-line); }
 .lab .ticket .cell { min-width: 0; padding: 7px 14px 8px; border-right: 1px solid var(--color-line); cursor: pointer; transition: background 120ms; }
 .lab .ticket .cell:hover { background: var(--color-bg-2); }
-.lab .ticket .cell .k { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-muted); white-space: nowrap; }
+.lab .ticket .cell .k { font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .lab .ticket .cell .v { font-size: 12.5px; line-height: 17px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lab .ticket .cell.assumed .v { color: var(--color-warn); }
 .lab .ticket .cell.bad .v { color: var(--color-down); }

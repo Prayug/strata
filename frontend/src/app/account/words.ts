@@ -30,8 +30,6 @@ export const readingWords = (t: string): string => t.replace(/conservative (run|
 
 const finished = (r: Rate): number => r.passed + r.failed;
 export const rateOf = (r: Rate): string => share(r.passed, finished(r));
-/** The denominator is said in the sentence: every start less the ones still open at the end of the data. */
-export const rateText = (r: Rate): string => (finished(r) === 0 ? "no start finished" : `${int(r.passed)} of the ${int(finished(r))} starts that finished passed, ${rateOf(r)}`);
 
 /** The lower and the higher rate of the two readings, or null when they read the same or only one can be given. */
 export function twoRates(d: PassRate): [string, string] | null {
@@ -63,10 +61,6 @@ export function aboutText(d: PassRate): string {
   const each = !c ? "" : ` (${c.min === c.max ? held(c.min) : `${held(c.min)} to ${held(c.max)}`} contract${c.min === c.max && c.min * d.size === 1 ? "" : "s"} a trade)`;
   return `${plural(d.path.trades, "trade")}, ${dateRange(d.path.first_day, d.path.last_day)}, size ${num(d.size, 6)}${each}`;
 }
-
-/** The first and the last day an account was started. */
-export const startSpan = (d: PassRate): [string, string] => [d.starts_by_day[0]?.start ?? d.path.first_day, d.starts_by_day[d.starts_by_day.length - 1]?.start ?? d.path.last_day];
-const startDays = (d: PassRate): string => dateRange(...startSpan(d));
 
 const PARTS: [number, number][] = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4], [1, 5], [2, 5], [3, 5], [4, 5], [1, 6], [5, 6], [1, 7], [1, 8], [1, 9], [1, 10], [9, 10], [1, 12], [1, 15], [1, 20], [19, 20], [1, 25], [1, 30], [1, 40], [1, 50], [49, 50], [1, 100], [99, 100]];
 /** k of n as a reader pictures it: "about 1 time in 7", "about half the time". The exact counts stand beside it. */

@@ -206,8 +206,7 @@ test("the collector, source verification and bulk import are operated from the d
   const src = page.getByTestId("marketplace");
   await expect(src.getByTestId("source-alpaca").getByTestId("verification")).toContainText("unverified");
   await expect(src).toContainText("Files you obtain and import");
-  // bulk import (an advanced tool): the layout is recognised from the columns, then streamed in
-  await page.getByRole("button", { name: /advanced tools/ }).click();
+  // bulk import: the layout is recognised from the columns, then streamed in
   await page.getByRole("tab", { name: /Bulk import/ }).click();
   const imp = page.getByTestId("bulk-import");
   await imp.getByTestId("import-path").fill(path.join(process.env.E2E_DATA_DIR || "", "fixtures", "vendor_quotes.zip"));

@@ -1,0 +1,44 @@
+/* Settings: one column, in the order things are looked for. */
+.set { max-width: 900px; }
+.set-top { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: -26px 0 0; padding: 22px 0 12px; background: var(--ink-0); }
+.set-top > span { display: flex; align-items: center; gap: 14px; }
+.set > section { margin: 10px 0 0; padding: 16px 0 22px; border-top: 1px solid var(--rule); }
+.set section > h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--paper); }
+.set h3 { margin: 22px 0 8px; font-size: 13.5px; font-weight: 600; color: var(--paper); }
+.set-ways { display: grid; gap: 2px; margin: 0 -12px; }
+.set-ways label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; padding: 9px 12px; border-radius: 4px; cursor: pointer; }
+.set-ways label:hover { background: var(--ink-1); }
+.set-ways label[data-on] { background: var(--ink-2); }
+.set-ways label:focus-within { outline: 1px solid var(--rule-2); }
+.set-ways input { width: 15px; height: 15px; margin: 3px 0 0; accent-color: var(--amber); }
+.set-ways span { max-width: 660px; font-size: 13px; line-height: 1.5; color: var(--mute); }
+.set-ways b { display: block; font-size: 14px; font-weight: 500; color: var(--paper); }
+.set .fold { margin-top: 8px; }
+.set .fld select { min-width: 200px; }
+.set .fld small { max-width: 260px; }
+.set .fld small .warn, .set .fld small.warn { color: var(--amber-2); }
+.set .fld[data-type="text"] .in input { width: 240px; }
+.set-say { max-width: 660px; margin: 0 0 4px; color: var(--paper-2); font-size: 14px; }
+.set a:not(.btn2) { color: var(--paper); text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
+.set-list { max-width: 680px; margin: 10px 0 0; padding: 0 0 0 20px; color: var(--paper-2); font-size: 13px; line-height: 1.55; }
+ol.set-list { list-style: decimal; }
+ul.set-list { list-style: disc; }
+.set-list li + li { margin-top: 5px; }
+.set-keys { display: grid; gap: 8px; margin: 14px 0 0; }
+.set-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.set-key label { width: 130px; font-size: 13px; color: var(--paper-2); }
+.set-key input { width: 300px; height: 32px; box-sizing: border-box; padding: 0 9px; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--ink-0); color: var(--paper); font: inherit; font-size: 13.5px; outline: none; }
+.set-key input:focus { border-color: var(--amber); }
+.set-key .note { margin: 0; }
+.set-key p.note { flex-basis: 100%; margin-left: 142px; }
+.set-do { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0 0; }
+.set-do .note { margin: 0; }
+.set-alpaca { margin: 6px 0 14px; }
+.set-alpaca .note { max-width: 680px; }
+.set-provider { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.set-provider > .lnk { height: 32px; font-size: 13px; }
+.set [id] { scroll-margin-top: 78px; }
+.set-provider .set-key { align-self: end; height: 32px; }
+.set-provider .set-key input { width: 210px; }
+.set-provider .set-key label { width: 104px; }
+.set-provider > .note { flex-basis: 100%; }

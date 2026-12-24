@@ -29,7 +29,7 @@ const Futures = page(() => import("@/app/futures/FuturesPage"));
 const Account = page(() => import("@/app/account/AccountPage"));
 const Notebook = page(() => import("@/pages/v8/NotebookPage"));
 const Explorer = page(() => import("@/pages/Explorer"));
-const Settings = page(() => import("@/pages/Settings"));
+const Settings = page(() => import("@/app/settings/SettingsPage"));
 const Status = page(() => import("@/pages/Status"));
 const Builder = page(() => import("@/pages/builder/Builder"));
 const Results = page(() => import("@/pages/results/Results"));

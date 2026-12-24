@@ -136,11 +136,10 @@ export const useBuilder = create<BuilderState>()(
 
 interface UiState {
   navCollapsed: boolean;
-  mode: "simple" | "advanced";  // how much of each screen is shown; never which engine computes it
   lastRunId: string | null;
   returnMode: "dollars" | "pct" | "risk";
   set: (p: Partial<Omit<UiState, "set">>) => void;
 }
 export const useUi = create<UiState>()(
-  persist((set) => ({ navCollapsed: false, mode: "simple", lastRunId: null, returnMode: "dollars", set: (p) => set(p) }), { name: "strata-ui-v1", version: 2, migrate: (st: any) => ({ mode: "simple", ...st }) }),
+  persist((set) => ({ navCollapsed: false, lastRunId: null, returnMode: "dollars", set: (p) => set(p) }), { name: "strata-ui-v1", version: 3, migrate: ({ mode: _gone, ...st }: any) => st }),
 );

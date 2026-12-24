@@ -124,7 +124,7 @@ const StepNode = memo(({ data }: NodeProps<Node<{ n: any }>>) => {
   return (
     <div className={cn("w-[212px] rounded-lg border bg-bg-1 px-2.5 py-1.5 text-left", n.status === "error" ? "border-down/60" : "border-line-2")}>
       <Handle type="target" position={Position.Left} className="!size-1 !border-0 !bg-line-2" />
-      <div className="flex items-center gap-1.5"><span className="size-1.5 rounded-full" style={{ background: tone }} /><span className="text-[10px] font-medium uppercase tracking-wide" style={{ color: tone }}>{n.title}</span></div>
+      <div className="flex items-center gap-1.5"><span className="size-1.5 rounded-full" style={{ background: tone }} /><span className="text-[12px] font-medium" style={{ color: tone }}>{n.title}</span></div>
       <div className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-fg-2">{nodeLine(n) || n.id}</div>
       {n.known_at && ["series", "mask", "outcome", "anchor"].includes(n.output) && <div className="mt-0.5 text-[10px] text-faint">{n.output === "outcome" ? `starts ${n.known_at === "event" ? "at the event" : n.known_at}` : tick(n.known_at)}</div>}
       {n.status === "error" && <div className="mt-0.5 line-clamp-2 text-[10px] text-down">{n.error}</div>}
@@ -182,7 +182,7 @@ export function GraphCard({ c, busy, onDecide, children }: { c: any; busy: boole
       {analyses.length > 0 && <div className="mt-2.5 flex flex-wrap gap-1.5">{analyses.map((n: any) => <span key={n.id} className="chip !h-6">{n.title}</span>)}</div>}
       {(g.assumptions || []).length > 0 && (
         <div className="mt-3 rounded-lg border border-warn/30 bg-warn/[0.05] px-3 py-2" data-testid="graph-assumptions">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-warn">Assumed, because the question did not say</div>
+          <div className="text-[12px] font-medium text-warn">Assumed, because the question did not say</div>
           <ul className="mt-1 flex flex-col gap-1 text-[12.5px] soft">{g.assumptions.map((x: string, i: number) => <li key={i}>· {x}</li>)}</ul>
         </div>
       )}

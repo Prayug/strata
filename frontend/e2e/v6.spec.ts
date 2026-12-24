@@ -135,11 +135,11 @@ test("data readiness is counted from the stored files, and a blocked provider sa
   expect(JSON.stringify(rep).toLowerCase()).not.toContain("secret\":\"");
 
   // the model-backed reader is reported as not run, with the way to configure it, never as passing
-  await page.goto("/settings");
+  await page.goto("/settings#reader");
   const ev = page.getByTestId("eval-panel");
-  await expect(ev.getByTestId("eval-llm")).toContainText("Model-backed reading: NOT RUN");
-  await expect(ev.getByTestId("eval-llm")).toContainText("Model API keys");
-  await expect(ev.getByRole("button", { name: "Measure with the configured model" })).toBeDisabled();
+  await expect(ev.getByTestId("eval-llm")).toContainText("No AI model has been measured");
+  await expect(ev.getByTestId("eval-llm")).toContainText("Other AI models");
+  await expect(ev.getByRole("button", { name: "Measure the AI model" })).toBeDisabled();
   await expect(ev.getByTestId("eval-run")).toBeEnabled();
 
   // the research console reads the store and nothing else

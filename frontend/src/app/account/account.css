@@ -17,7 +17,7 @@
 .acc-rules .fld[data-type="dollars"] .in { width: 124px; }
 .acc-rules .fld[data-type="dollars"] .in:has(i + input + i) { width: 220px; }
 .acc-rules .more .flds + .flds { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
-.acc-from .fld[data-type="number"] .in input { width: 380px; }
+.acc-from .fld[data-type="text"] .in input { width: 380px; }
 .acc-six .btn2, .acc-if .flds .btn2, .acc .exact .flds .btn2 { height: 32px; margin-top: 23px; }
 .acc-size { display: inline-flex; align-items: center; gap: 8px; margin-left: 12px; }
 .acc-size label { color: var(--mute); }

@@ -313,7 +313,7 @@ export default function MlLab() {
                 <div className="mb-1 flex items-center justify-between text-xs dim"><span>Features ({(feats || []).length})</span><button className="underline-offset-2 hover:underline" onClick={() => setFeats(meta.data?.default_features || [])}>reset</button></div>
                 {groups.map(([g, list]) => (
                   <div key={g} className="mb-1.5">
-                    <div className="text-[10.5px] font-medium uppercase tracking-wide text-faint">{g}</div>
+                    <div className="text-[12px] font-medium text-faint">{g}</div>
                     {list.map((f: any) => (
                       <label key={f.name} className={cn("flex items-center gap-2 py-px text-[12px] soft", f.needs_intraday && oc.entry !== "open" && "opacity-70")} title={`${f.expr}${f.needs_intraday ? " · read during the session, so it is left out when the decision is at the open or the close" : ""}`}>
                         <input type="checkbox" className="accent-[var(--color-accent)]" checked={(feats || []).includes(f.name)} onChange={(e) => setFeats((s) => (e.target.checked ? [...(s || []), f.name] : (s || []).filter((x) => x !== f.name)))} /><span className="truncate">{f.label}</span>

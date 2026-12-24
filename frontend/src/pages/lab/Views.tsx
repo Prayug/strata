@@ -121,7 +121,7 @@ function Agreement({ rows, onOpen }: { rows: any[]; onOpen: (id: string) => void
         {has("rest") && <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full border-2 border-fg bg-bg-1" />rest of the session, after the candle</span>}
         <span className="flex items-center gap-1.5"><span className="inline-block h-3 border-l border-dashed border-fg-2" />if the directions were unrelated</span>
       </div>
-      <div className="grid items-end gap-x-4 border-b border-line pb-1 text-[10.5px] uppercase tracking-[0.06em] text-muted" style={grid}>
+      <div className="grid items-end gap-x-4 border-b border-line pb-1 text-[12px] text-muted" style={grid}>
         <span>First candle</span>
         <span className="relative h-4 normal-case tracking-normal">{ticks.map((t) => <span key={t} className="num absolute -translate-x-1/2 text-faint" style={{ left: x(t) }}>{(t * 100).toFixed(0)}%</span>)}</span>
         {has("day") && <span className="text-right">Whole session</span>}

@@ -1,6 +1,6 @@
 /* What is known about the futures data on this Mac: the stored series, what they can and cannot answer, when each session trades on
    the reader's own clock, and what a point is worth. Every figure is the server's (GET /api/futures/overview). */
-import { dateRange, int, moneyTrade, num, plural } from "@/pages/v12/format";
+import { dateRange, int, moneyTrade, num } from "@/pages/v12/format";
 import { type Overview, type StoredSeries } from "@/pages/v13/futures/api";
 import { MY_ZONES, setMyZone, useMyZone, zoneWord } from "@/pages/v13/futures/common";
 import { ImportForm } from "@/pages/v13/futures/ImportForm";

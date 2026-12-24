@@ -250,15 +250,15 @@ test("settings shows the Claude Code program and time limit, and the time limit 
   const before = (await (await request.get("/api/settings")).json()).settings["claude_code.max_minutes"];
   const target = Number(before) === 45 ? 50 : 45;
   try {
-    await page.goto("/settings");
-    await expect(page.getByTestId("settings-status-link")).toHaveText("Status: connections and historical data");
+    await page.goto("/settings#claude-code");
+    await expect(page.getByTestId("settings-status-link")).toHaveText("Connections, versions and the data folder");
     await expect(page.getByTestId("settings-status-link")).toHaveAttribute("href", "/status");
     const pathField = page.getByTestId("claude-code-path");
     const field = page.getByTestId("claude-code-max-minutes");
-    // each field sits in its own label, whose first words are its name
-    await expect(page.locator("label", { has: pathField })).toContainText("Claude Code program");
+    // each field is named by its label
+    await expect(page.getByLabel("Claude Code program")).toHaveAttribute("data-testid", "claude-code-path");
     await expect(pathField).toHaveValue(NO_PROGRAM); // the setting as stored, though the program has gone since
-    await expect(page.locator("label", { has: field })).toContainText("Time limit for one answer, in minutes");
+    await expect(page.getByLabel("Time limit for one answer")).toHaveAttribute("data-testid", "claude-code-max-minutes");
     await expect(field).toHaveValue(String(before ?? 30));
 
     await field.fill(String(target));
@@ -400,7 +400,7 @@ test("the time limit can be emptied and typed digit by digit; a value out of ran
   await standIns(page, () => READY);
   const before = (await (await request.get("/api/settings")).json()).settings["claude_code.max_minutes"];
   const typed = Number(before) === 45 ? "50" : "45";
-  await page.goto("/settings");
+  await page.goto("/settings#claude-code");
   const field = page.getByTestId("claude-code-max-minutes");
   await expect(field).toHaveValue(String(before ?? 30));
   await field.fill("");
@@ -435,7 +435,7 @@ test("Save sends only what was changed on the page, so a choice made elsewhere m
   const elsewhere = closedBefore === "keep" ? "stop" : "keep";
   const target = Number(minutesBefore) === 45 ? 50 : 45;
   try {
-    await page.goto("/settings");
+    await page.goto("/settings#claude-code");
     const field = page.getByTestId("claude-code-max-minutes");
     await expect(field).toHaveValue(String(minutesBefore ?? 30));
 
@@ -470,7 +470,7 @@ test("a time limit out of range typed over the value and saved at once saves not
   let puts = 0;
   page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/settings" && r.method() === "PUT") puts++; });
   try {
-    await page.goto("/settings");
+    await page.goto("/settings#claude-code");
     const field = page.getByTestId("claude-code-max-minutes");
     const save = page.getByRole("button", { name: "Save changes" });
     await expect(field).toHaveValue(shown);

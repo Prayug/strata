@@ -66,7 +66,7 @@ export function RulesForm({ form, set, children }: { form: Form; set: (f: Form) 
           {box("payout_buffer", "Kept above the start")}
         </div>
         <div className="flds acc-from">
-          {box("source", "Where these rules come from", { type: "number", note: "For your own record. Nothing is looked up." })}
+          {box("source", "Where these rules come from", { type: "text", note: "For your own record. Nothing is looked up." })}
           {box("checked_on", "Last checked against the account’s terms", { type: "date" })}
         </div>
       </details>

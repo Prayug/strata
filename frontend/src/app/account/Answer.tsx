@@ -11,7 +11,7 @@ import type { PassRate, Rules, StartRow } from "./api";
 import { Changes } from "./Changes";
 import { MonteCarlo } from "./MonteCarlo";
 import { Starts } from "./Starts";
-import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, ruleWord, share, shortHistory, staleText, startSpan, survivalOf, tradeDays, rateHead } from "./words";
+import { aboutText, cap, counts, daysText, endedWords, intervalText, lead, maxDaysText, overlapText, ruleWord, share, shortHistory, staleText, survivalOf, tradeDays, rateHead } from "./words";
 
 type Lane = { key: string; label: string; tone?: "up" | "down" | "quiet"; has: (r: StartRow) => boolean };
 
@@ -148,6 +148,3 @@ function byYear(rows: StartRow[]): Year[] {
   }
   return [...m.values()];
 }
-
-/** The first and the last start, for a caption. */
-export const spanOf = (d: PassRate) => startSpan(d);
