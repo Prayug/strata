@@ -660,7 +660,7 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
     done_bytes = 0
     rep = {"path": str(p), "provider": provider, "dry": dry, "files": [], "rows_in": 0, "rows_written": 0, "rejected": {}, "sessions": 0, "symbols": [], "skipped": [], "peak_rows_in_memory": 0}
     writers: dict[tuple, _DayWriter] = {}
-    bars: dict[str, list[pl.DataFrame]] = {}
+    bars: dict[tuple[str, str], list[pl.DataFrame]] = {}  # (symbol, length of the bars)
     daily: dict[str, list[pl.DataFrame]] = {}
     seen: set[date] = set()
 
@@ -710,6 +710,7 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
             f_fmt = layout[i]
             kind = FORMATS[f_fmt]["kind"]
             n_in = n_out = 0
+            mine: dict[str, list[pl.DataFrame]] = {}
             try:
                 for b in _batches(fp, f_fmt):
                     cancelled()
@@ -741,16 +742,22 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
                             from strata.data.importers import _regular_session
                             out, outside = _regular_session(out)
                             reject(R.WORDS["outside"], outside)
-                        seen |= set(out["_d"].unique().to_list()) if by_day else set(out["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list())
+                        seen |= set(out["_d"].unique().to_list()) if by_day else set()
                         out = out.drop("_d", strict=False)
-                        (daily if by_day else bars).setdefault(sym, []).append(out)
+                        (daily if by_day else mine).setdefault(sym, []).append(out)
                     n_out += out.height
+                    if sym not in rep["symbols"] and sym not in mine:
+                        rep["symbols"].append(sym)
+                for sym, parts in mine.items():  # by file: a folder can hold one-minute and five-minute bars of a symbol side by side
+                    whole = pl.concat(parts)
+                    bars.setdefault((sym, R.bar_length(whole["ts"])), []).append(whole)
                     if sym not in rep["symbols"]:
                         rep["symbols"].append(sym)
+                    seen |= set(whole["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list())
             except (_NoSymbol, UnsafeArchive, InterruptedError):
                 raise
             except Exception as e:  # noqa: BLE001 - what is wrong with one file is said, and the others are read
-                rep["skipped"].append({"file": label, "reason": R.why_not(e) + (f" (after {n_in:,} rows)" if n_out else "")})
+                rep["skipped"].append({"file": label, "reason": R.why_not(e) + (f" (after {n_in:,} rows)" if n_out and not mine else "")})
                 continue
             done_bytes += fp.stat().st_size if fp.exists() else 0
             rep["files"].append({"file": label, "format": f_fmt, "label": FORMATS[f_fmt]["label"], "rows_in": n_in, "rows_kept": n_out})
@@ -794,14 +801,12 @@ def import_path(path: str, symbol: str | None = None, fmt: str | dict | None = N
             store.write_daily(sym, d, provider=provider, source=str(p))
         rep["rows_written"] += d.height
         rep.setdefault("ranges", {})[f"{sym} daily bars"] = [str(d["date"][0]), str(d["date"][-1])]
-    for sym, parts in bars.items():
+    for (sym, res), parts in bars.items():
         m = pl.concat(parts)
         n, m = m.height, m.unique(subset=["ts"], keep="last").sort("ts")
         reject(R.WORDS["twice_time"], n - m.height)
         if m.is_empty():
             continue
-        step = int(m["ts"].diff().drop_nulls().dt.total_seconds().median() or 60) if m.height > 2 else 60
-        res = "1m" if step <= 60 else "5m" if step <= 300 else "15m" if step <= 900 else "30m" if step <= 1800 else "60m"
         if not dry:
             store.write_bars(sym, res, m, provider=provider, source=str(p))
         rep["rows_written"] += m.height

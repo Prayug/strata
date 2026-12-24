@@ -47,7 +47,6 @@ ALIASES = {
     "corporate_actions": {"date": "ex_date", "exdate": "ex_date", "ex-date": "ex_date", "type": "action", "dividend": "amount", "cash": "amount"},
 }
 _OPTION_NUMBERS = ("bid_size", "ask_size", "last", "volume", "open_interest", "iv", "delta", "gamma", "theta", "vega", "underlying_price")
-STEPS = {60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "60m"}
 
 
 @dataclass
@@ -119,16 +118,6 @@ def _stamps(df: pl.DataFrame, col: str, tz: str) -> pl.Series:
     return ts.alias(col)
 
 
-def _step(ts: pl.Series) -> str:
-    """The length of the bars of a file: the time between one and the next of the same day, when nine in ten have it."""
-    d = ts.to_frame("ts").sort("ts").with_columns(pl.col("ts").diff().over(pl.col("ts").dt.date()).dt.total_seconds().alias("s"))["s"].drop_nulls()
-    d = d.filter(d > 0)
-    if d.len() < 5:
-        return "1m"
-    common = int(d.mode().min())  # type: ignore[arg-type]
-    return STEPS.get(common, "1m") if (d == common).mean() >= .9 else "1m"  # type: ignore[operator]
-
-
 def read_file(path: str, kind: str, symbol: str | None, tz: str = R.NY, column_map: dict | None = None, order: str | None = None) -> Read:
     """What a file says and which of its rows cannot be right. Nothing is stored. Raises rows.TwoReadings when its dates can be read two ways and
     nothing in it tells which (`order`: "mdy" or "dmy", the way somebody chose), and ValueError, in words, for a file that cannot be read."""
@@ -162,8 +151,8 @@ def read_file(path: str, kind: str, symbol: str | None, tz: str = R.NY, column_m
             df = df.with_columns(pl.col("ts").dt.convert_time_zone(R.NY).dt.date().alias("_d"))
         df, left = R.sift(df, R.why_no_bar(R.shut_days(df["_d"]), kind == "underlying_daily"))
         if kind == "underlying_minutes":
-            res = _step(df["ts"])
             df, outside = _regular_session(df)
+            res = R.bar_length(df["ts"])
             if outside:
                 left["outside"] = outside
         df = R.once(df, ["date" if kind == "underlying_daily" else "ts"], "twice_day" if kind == "underlying_daily" else "twice_time", left)
@@ -228,6 +217,33 @@ def _whole_sessions(m: pl.DataFrame) -> pl.DataFrame:
     return d.filter(pl.col("_d").is_in(whole)).drop("_d")
 
 
+def _made_daily(store: MarketStore, symbol: str, prov: str) -> pl.DataFrame:
+    """The daily prices of an import that its one-minute bars made: a stored day with exactly the prices of its stored minutes. The others came from a file of
+    daily prices, and what is taken out with the one leaves the other alone."""
+    if not any(k.provider == prov for k in store.datasets(symbol, "underlying", res="1d")):
+        return pl.DataFrame(schema=DAILY_SCHEMA)
+    daily, whole = store.read_daily(symbol, provider=prov), _whole_sessions(_regular_session(store.read_minutes(symbol, provider=prov))[0])
+    return daily.join(minutes_to_daily(whole), on=["date", "open", "high", "low", "close"], how="semi") if not whole.is_empty() else daily.clear()
+
+
+def _take_out(store: MarketStore, r: Read, prov: str) -> bool:
+    """Removes what earlier imports of this kind stored for the symbol, and the daily prices that were made from it."""
+    gone, stays = _held(store, r, prov), None
+    if r.kind == "underlying_daily":
+        stays = _made_daily(store, r.symbol, prov)
+    elif r.kind == "underlying_minutes" and r.res == "1m" and gone:
+        made = _made_daily(store, r.symbol, prov)
+        if not made.is_empty():
+            stays = store.read_daily(r.symbol, provider=prov).join(made, on="date", how="anti")
+            gone += [k for k in store.datasets(r.symbol, "underlying", res="1d") if k.provider == prov]
+    for k in gone:
+        if k.res == "1d" and stays is not None and not stays.is_empty():
+            store.write_daily(r.symbol, stays, provider=prov, instead=True)
+        else:
+            store.remove_dataset(k)
+    return bool(gone)
+
+
 def _held(store: MarketStore, r: Read, prov: str) -> list[DatasetKey]:
     """The stored datasets this file would be merged into: those an earlier import of the same kind made for the symbol."""
     if r.kind == "option_quotes":
@@ -235,16 +251,16 @@ def _held(store: MarketStore, r: Read, prov: str) -> list[DatasetKey]:
         return [k] if k is not None and k.provider == prov else []
     if r.kind not in ("underlying_daily", "underlying_minutes"):
         return []
-    want = {"1d"} if r.kind == "underlying_daily" else {r.res or "1m", "1d"}
-    return [k for k in store.datasets(r.symbol, "underlying") if k.provider == prov and k.res in want]
+    want = "1d" if r.kind == "underlying_daily" else r.res or "1m"
+    return [k for k in store.datasets(r.symbol, "underlying") if k.provider == prov and k.res == want]
 
 
 def _held_days(store: MarketStore, r: Read, prov: str) -> set[date]:
     if r.kind == "option_quotes":
         return set(store.option_days(r.symbol, "quote", prov)) if _held(store, r, prov) else set()
     if r.kind == "underlying_daily":
-        return set(store.read_daily(r.symbol, provider=prov)["date"].to_list()) if _held(store, r, prov) else set()
-    if r.kind == "underlying_minutes" and any(k.res != "1d" for k in _held(store, r, prov)):
+        return set(store.read_daily(r.symbol, provider=prov)["date"].to_list()) - set(_made_daily(store, r.symbol, prov)["date"].to_list()) if _held(store, r, prov) else set()
+    if r.kind == "underlying_minutes" and _held(store, r, prov):
         b = store.read_bars(r.symbol, r.res or "1m", provider=prov)
         return set(b["ts"].dt.convert_time_zone(R.NY).dt.date().unique().to_list()) if not b.is_empty() else set()
     return set()
@@ -277,10 +293,7 @@ def import_file(path: str, kind: str, symbol: str | None, tz: str = R.NY, column
         why = "; ".join(f"{w} ({n})" for w, n in report["left_out"].items())
         raise ValueError(f"no row of the file could be stored: {why or 'it holds none'}. Nothing was changed")
     if fresh:
-        gone = _held(store, r, prov)
-        for k in gone:
-            store.remove_dataset(k)
-        report["replaced"] = len(gone) > 0
+        report["replaced"] = _take_out(store, r, prov)
     note = [*r.notes]
     if kind == "underlying_minutes":
         res = r.res or "1m"

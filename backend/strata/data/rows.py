@@ -7,6 +7,7 @@ tells, it is not read until somebody says which (`TwoReadings`). A row that cann
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -48,6 +49,39 @@ def why_not(e: Exception) -> str:
     if isinstance(e, PermissionError):
         return "this Mac does not let Strata open it"
     return "it is not a table of rows and columns that Strata can read"
+
+
+# ----------------------------------------------------------------------------- how long its bars are
+LENGTHS = {60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "60m"}
+_STORED = "Strata stores bars of 1, 5, 15, 30 or 60 minutes"
+
+
+def bar_length(ts: pl.Series) -> str:
+    """How long the bars of a file are, from their starts inside the regular session: the longest step that all of them fall on within a day. Bars may be missing, so the
+    commonest gap alone does not tell. Raises ValueError, in words, for a length that is not stored: 10-minute bars taken for one-minute ones gave the price of 10:10
+    for that of 10:05, in results that both calculations confirmed."""
+    s = ts.drop_nulls().unique().sort().to_frame("ts")
+    gaps = s.select(pl.col("ts").diff().over(pl.col("ts").dt.convert_time_zone(NY).dt.date()).dt.total_seconds().alias("s"))["s"].drop_nulls()
+    if gaps.len() < 5:
+        return "1m"  # too few rows to tell
+    counted = gaps.value_counts(sort=True)
+    often = [(int(g), k) for g, k in counted.iter_rows() if gaps.len() < 200 or k >= gaps.len() * .01]  # one odd row in a hundred is passed over
+    common, times = often[0]
+    step = math.gcd(*(g for g, _ in often))
+    if step < 60:
+        if common >= 60:
+            return "1m"  # stamped a second early or late
+        raise ValueError(f"its rows are {common} second{'s' * (common != 1)} apart, and the shortest bar Strata stores is one minute. Export it again by the minute")
+    if common > step and times >= gaps.len() / 2:  # hourly bars of which the first of a day is a half hour, or two lengths in one file
+        raise ValueError(f"its bars are not all equally long: most are {_minutes(common)} apart and some {_minutes(step)}. {_STORED}, all of one length")
+    if step not in LENGTHS:
+        raise ValueError(f"its bars are {_minutes(step)} long. {_STORED}: export it again in one of these lengths")
+    return LENGTHS[step]
+
+
+def _minutes(seconds: int) -> str:
+    m = seconds / 60
+    return f"{m:g} minute{'s' * (m != 1)}"
 
 
 # ----------------------------------------------------------------------------- which way round its dates are

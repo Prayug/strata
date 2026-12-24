@@ -481,13 +481,14 @@ class MarketStore:
                 cols.append(pl.lit(None, dtype=t).alias(c))
         return df.select(cols)
 
-    def write_daily(self, sym: str, df: pl.DataFrame, provider: str = "import", obs: str = "trade", source: str | None = None, **desc) -> Path:
+    def write_daily(self, sym: str, df: pl.DataFrame, provider: str = "import", obs: str = "trade", source: str | None = None, instead: bool = False, **desc) -> Path:
+        """Daily bars, merged by date with what the dataset holds; `instead`: in place of it, in one step."""
         df = self._conform(df, DAILY_SCHEMA, ["date", "open", "high", "low", "close"]).drop_nulls(["date"])
         key = self.ensure_dataset(provider, sym, "underlying", obs, "1d", **desc)
         p = self.dataset_dir(key) / "data" / "daily.parquet"
         p.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
-            if p.exists():
+            if p.exists() and not instead:
                 df = pl.concat([pl.read_parquet(p), df]).unique(subset=["date"], keep="last")
             _atomic_parquet(df.sort("date"), p, compression="zstd")
             self._note(key, p, source=source, rows=df.height)
