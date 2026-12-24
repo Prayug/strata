@@ -614,3 +614,135 @@ def test_an_older_study_of_a_whole_year_is_marked_when_that_year_of_minute_price
     assert AF.stale(whole, s)["level"] == "data"
     assert AF.stale(part, s) is None, "part of the year: which of its days changed is not known, so nothing is said"
     assert AF.stale(closes, s) is None, "it reads daily prices only"
+
+
+# ----------------------------------------------------------------------------- the same mark wherever a result's figures are handed over (A1)
+def _shown_from(monkeypatch, tk) -> None:
+    """The library reads the test's own folder and store."""
+    monkeypatch.setattr(L, "results_dir", lambda: tk.results.root)
+    monkeypatch.setattr(L, "_market_store", lambda: tk.store)
+    monkeypatch.setattr(L, "_db_entries", lambda: [])
+
+
+def _two_backtests(tmp_path, monkeypatch):
+    """Two confirmed backtests of the same sessions; the second has a stop and slippage and was stored by engine 7.2.2."""
+    tk, _, first, plan = _backtest_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    second = tk.call("run_backtest", {"plan": {**plan, "exits": {"time": "15:55", "stop_loss": {"percent": 90}}, "costs": {**plan["costs"], "slippage_percent": 1.0}}})
+    assert second["status"] == "confirmed" and second["figures"]["trades"] == 6
+    edit_record(tk, second["result_id"], engine_version="7.2.2")
+    return tk, first, second["result_id"]
+
+
+def test_a_comparison_and_the_trades_of_a_backtest_say_that_it_is_out_of_date(tmp_path, monkeypatch):
+    tk, now, old = _two_backtests(tmp_path, monkeypatch)
+    page = L.result_view(old)["stale"]
+    assert page["level"] == "affected"
+    items = {it["id"]: it for it in L.compare_view([now, old])["items"]}
+    assert items[old]["stale"] == page and items[now]["stale"] is None
+    got = tk.call("compare_results", {"result_ids": [now, old]})
+    assert [r["stale"] for r in got["results"]] == [None, page] and got["stale_next"] == T.STALE_NEXT
+    trades = tk.call("get_trades", {"result_id": old})
+    assert trades["stale"] == page and trades["stale_next"] == T.STALE_NEXT and trades["total"] == 6
+    assert tk.call("get_trade", {"result_id": old, "trade": 1})["stale"] == page
+    current = tk.call("get_trades", {"result_id": now})
+    assert "stale" not in current and "stale_next" not in current
+
+
+def test_a_comparison_and_the_trades_of_a_futures_backtest_say_that_it_is_out_of_date(tmp_path):
+    from tests.test_v13_futures_plan_tools import BT
+    tk, put = _futures_kit(tmp_path)
+    ids = [tk.call("run_backtest", {"plan": {**BT, "seed": s, "period": p}})["result_id"] for s, p in
+           ((1, BT["period"]), (2, {"start": "2026-11-30", "end": "2026-12-03"}))]
+    put(12)
+    got = tk.call("compare_results", {"result_ids": ids})
+    assert [i["result_id"] for i in got["items"]] == ids
+    assert got["items"][0]["stale"]["level"] == "data" and got["items"][1]["stale"] is None and got["stale_next"] == T.STALE_NEXT
+    assert tk.call("get_trades", {"result_id": ids[0]})["stale"]["level"] == "data"
+    assert "stale" not in tk.call("get_trades", {"result_id": ids[1]})
+
+
+def test_the_trades_of_an_older_run_say_what_its_own_page_says(tmp_path, kit):
+    d = kit.runs_dir / "0123456789ab"
+    d.mkdir(parents=True)
+    run = older_run()
+    run["meta"] = {"engine_version": "7.0.1"}
+    (d / "result.json").write_text(json.dumps(run))
+    (d / "trades.json").write_text(json.dumps([{"id": 1, "pnl": 5.0}]))
+    got = kit.call("get_trades", {"result_id": "run:0123456789ab"})
+    assert got["total"] == 1 and got["stale"] == AF.run_stale(run) and got["stale"]["reasons"]
+
+
+def test_the_command_line_prints_one_line_that_says_a_result_is_out_of_date(tmp_path, monkeypatch):
+    from strata.plan import __main__ as CLI
+    tk, now, old = _two_backtests(tmp_path, monkeypatch)
+    lines = CLI._lines(tk.call("get_result", {"result_id": old}))
+    said = [x for x in lines if "out of date" in x.lower()]
+    assert len(said) == 1 and "targets and stops" in said[0] and "figures" in said[0]
+    assert not any("out of date" in x.lower() or "earlier engine" in x for x in CLI._lines(tk.call("get_result", {"result_id": now})))
+
+
+def test_an_answer_that_hands_back_a_stored_result_says_when_the_result_its_days_come_from_is_out_of_date(kit):
+    parent = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    plan = {**closed(0, 49), "where": [{"type": "dates", "from_result": parent, "which": "hits"}]}
+    first = kit.call("run_study", {"plan": plan})
+    edit_record(kit, parent, data_changed_during_run=True)
+    again = kit.call("run_study", {"plan": plan})
+    assert again["result_id"] == first["result_id"] and again["reused"]
+    assert again["stale"]["level"] == "affected" and parent in again["stale"]["reasons"][0]
+
+
+# ----------------------------------------------------------------------------- the sessions of a study and the prices beside them (A3)
+def test_rows_never_put_a_stored_outcome_beside_prices_that_contradict_it(kit):
+    rid = kit.call("run_study", {"plan": {**PLAN, "period": {"start": DAYS[0].isoformat()}}})["result_id"]
+    before = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert "read_now" not in before and "stale" not in before
+
+    def true_to_its_values(got: dict) -> bool:  # worked out here from the values shown: the close against the open
+        names = [c["what"] for c in got["columns"]]
+        close, open_ = names.index(next(n for n in names if "close" in n)), names.index(next(n for n in names if "open" in n))
+        return all((r["outcome"] == "yes") == (r["values"][close] > r["values"][open_]) for r in got["rows"])
+    assert true_to_its_values(before)
+    # sessions added after it: the same sessions, the same outcomes
+    put_daily(kit.store, 70)
+    more = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert more["rows"] == before["rows"] and more["stale"]["level"] == "data"
+    # one of the five shown is corrected: refused, and the reason is said
+    was = next(r["outcome"] for r in before["rows"] if r["date"] == DAYS[1].isoformat())
+    change_day(kit.store, 1, **({"close": 99.0, "low": 98.5} if was == "yes" else {"close": 101.0, "high": 101.5}))
+    got = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert got["error"]["kind"] == "data_changed" and "run its plan again" in got["error"]["message"].lower()
+    assert "1 of the 5 sessions" in got["error"]["message"] and DAYS[1].isoformat() in got["error"]["message"] and "rows" not in got
+    # a page without that session still answers, and says when its values were read
+    other = kit.call("get_rows", {"result_id": rid, "offset": 10, "limit": 5})
+    assert true_to_its_values(other) and "as it is now" in other["read_now"] and other["stale"]["level"] == "data"
+
+
+def test_rows_of_an_older_result_without_marks_are_checked_by_calculating_again(kit):
+    rid = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    without_marks(kit, rid)
+    put_daily(kit.store, 70)
+    got = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert len(got["rows"]) == 5 and "as it is now" in got["read_now"]
+    put_daily(kit.store, 70, up_when=lambda i: i % 3 == 0)  # every day the other way round
+    got = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert got["error"]["kind"] == "data_changed" and "5 of the 5 sessions" in got["error"]["message"]
+
+
+def test_rows_of_a_statistic_are_refused_when_the_stored_value_is_not_the_one_read_now(kit):
+    rid = kit.call("run_study", {"plan": {**closed(0, 49), "measure": {"type": "statistics", "value": "day_change_percent"}}})["result_id"]
+    change_day(kit.store, 3, close=104.0, high=104.5)
+    assert kit.call("get_rows", {"result_id": rid, "limit": 10})["error"]["kind"] == "data_changed"
+    assert len(kit.call("get_rows", {"result_id": rid, "offset": 10, "limit": 10})["rows"]) == 10
+
+
+def test_rows_of_a_result_of_an_earlier_engine_are_checked_against_the_present_calculation(kit):
+    rid = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    rec = edit_record(kit, rid, engine_version="7.2.2")
+    got = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert got["read_now"].startswith("What calculates this result changed since it was made.") and len(got["rows"]) == 5
+    m = rec["_raw"]["first"]["measure"]  # an outcome the present calculation does not give: one hit filed as a miss
+    m["hits"], m["misses"] = m["hits"][1:], sorted([*m["misses"], m["hits"][0]])
+    edit_record(kit, rid, _raw=rec["_raw"])
+    got = kit.call("get_rows", {"result_id": rid, "limit": 5})
+    assert got["error"]["kind"] == "data_changed" and "it says no; now it is yes" in got["error"]["message"]

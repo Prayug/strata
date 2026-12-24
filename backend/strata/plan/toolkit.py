@@ -1150,6 +1150,7 @@ class Toolkit:
         if rec.get("_reused"):
             out["reused"] = REUSED_NOTE.format(created=rec.get("created"))
             out["reused_created"] = rec.get("created")  # when the stored record was made (a page says it: contract C-E)
+            self._marked(out, self._stale(rec))  # the engine and the data are the present ones; a result its days come from may not be
         if rec.get("_not_linked"):
             out["not_linked"] = rec["_not_linked"]  # R2-7: the result it was to be run again from was not named
         return out
@@ -1162,6 +1163,24 @@ class Toolkit:
         except ToolError:
             p = None
         return stale_with_level(p, self.store, rec) if p is not None and p.is_file() else AF.stale(rec, self.store)
+
+    @staticmethod
+    def _marked(out: dict, *stale: dict | None) -> dict:
+        """An answer read from stored results: with the `stale` of the one it was read from (each item of a comparison carries its own) and
+        STALE_NEXT, when a result is not what this engine on the data as it is now would calculate; unchanged otherwise."""
+        if len(stale) == 1 and stale[0]:
+            out["stale"] = stale[0]
+        if any(stale):
+            out["stale_next"] = STALE_NEXT
+        return out
+
+    def _run_stale(self, ref: str) -> dict | None:
+        """The same for an older run (`run:...`), decided from what it stored: the sentences its own page shows."""
+        from strata.plan import affected as AF
+        try:
+            return AF.run_stale(json.loads((Path(self.runs_dir) / str(ref).strip().partition(":")[2] / "result.json").read_text()))
+        except (OSError, ValueError):
+            return None
 
     def _period_data(self, raw: dict, symbol: str) -> dict:
         """The marks of the stored data inside the result's period (plan/affected.py), so that a price corrected or filled there later is
@@ -1490,11 +1509,8 @@ class Toolkit:
         # them the assistant guessed the mechanics and called a stated rule undocumented (users_r1 quant, ALL_ISSUES 57)
         if rec.get("conventions"):
             out["conventions"] = rec.get("conventions")
-        # V13 staleness contract: null when this engine on the data as it is now would calculate it; otherwise why not
-        out["stale"] = self._stale(rec)
-        if out["stale"]:
-            out["stale_next"] = STALE_NEXT
-        return out
+        out["stale"] = self._stale(rec)  # V13 staleness contract: null when this engine on the data as it is now would calculate it
+        return self._marked(out, out["stale"])
 
     def tool_compare_results(self, result_ids: Any) -> dict:
         if not isinstance(result_ids, list) or not 2 <= len(result_ids) <= MAX_COMPARED or len(set(map(str, result_ids))) != len(result_ids):
@@ -1511,11 +1527,17 @@ class Toolkit:
         if futures_n:
             if recs[0].get("kind") != "backtest":
                 raise ToolError("unsupported", "Futures studies are not compared figure by figure here: get_result gives each one; report them one by one.")
-            return {"kind": "backtest", "asset_class": "future", **_ft().compare(recs)}
+            out = {"kind": "backtest", "asset_class": "future", **_ft().compare(recs)}
+            stale = [self._stale(r) for r in recs]
+            for it, st in zip(out["items"], stale):  # one item a result, in the order they were named
+                it["stale"] = st
+            return self._marked(out, *stale)
         texts = [{p["path"]: p["text"] for p in r.get("parts") or [] if not str(p.get("path", "")).startswith("assumptions")} for r in recs]
         paths = list(dict.fromkeys(k for tx in texts for k in tx))
+        stale = [self._stale(r) for r in recs]
         out: dict = {"kind": recs[0].get("kind"),
-                     "results": [{"result_id": r["result_id"], "reading": r.get("reading"), "headline": r.get("headline"), "status": r.get("status")} for r in recs],
+                     "results": [{"result_id": r["result_id"], "reading": r.get("reading"), "headline": r.get("headline"), "status": r.get("status"), "stale": st}
+                                 for r, st in zip(recs, stale)],
                      "plans_differ_in": [{"part": k, "in_each": [tx.get(k, "(not in this plan)") for tx in texts]} for k in paths if len({tx.get(k) for tx in texts}) > 1]}
         if recs[0].get("kind") == "backtest":
             figs = [r.get("figures") or {} for r in recs]
@@ -1570,7 +1592,7 @@ class Toolkit:
         out["page"] = ("/compare?ids=" + ",".join(str(r["result_id"]) for r in recs) if out["kind"] == "backtest" else None)
         if out["page"] is None:
             out["pages"] = [f"/r/{r['result_id']}" for r in recs]
-        return out
+        return self._marked(out, *stale)
 
     def _measure_of(self, rec: dict, plan: S.Study, measure: Any) -> tuple[dict, S.Study]:
         """A study result narrowed to one of its measures (1 = the first): the record and the plan with that measure alone."""
@@ -1605,15 +1627,19 @@ class Toolkit:
         """The observations behind a result, calculated twice. A list is read a page at a time, so the last few lists are
         kept for a few minutes: the next page of the same list is not calculated again (and belongs to the same calculation
         as the page before it). Only a list the two calculations agree on is kept."""
+        return self._kept("rows", ev, lambda got: got.get("agree"))
+
+    def _kept(self, job: str, ev: S.Study, good) -> dict:
+        """One calculation on the data as it is now, handed back for EVIDENCE_KEPT_SECONDS while the data stays what it is."""
         payload = RS.plan_json(ev)
-        key = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([job, payload, self._mark(ev.symbol)], sort_keys=True, default=str).encode()).hexdigest()
         now = _time.monotonic()
         with self._lock:
             hit = self._evidence_kept.get(key)
             if hit and now - hit[0] < EVIDENCE_KEPT_SECONDS:
                 return hit[1]
-        got = self.runner.run("rows", {"plan": payload}, self.limits.study_seconds)
-        if got.get("agree"):
+        got = self.runner.run(job, {"plan": payload}, self.limits.study_seconds)
+        if good(got):
             with self._lock:
                 self._evidence_kept[key] = (now, got)
                 for k in [k for k, (t, _) in self._evidence_kept.items() if now - t >= EVIDENCE_KEPT_SECONDS]:
@@ -1621,6 +1647,50 @@ class Toolkit:
                 while len(self._evidence_kept) > EVIDENCE_KEPT:
                     del self._evidence_kept[next(iter(self._evidence_kept))]
         return got
+
+    def _made_as_now(self, rec: dict, symbol: str) -> bool:
+        """Is a stored study what would be calculated now: this engine and code, and the data of its period as it was?"""
+        from strata.config import ENGINE_VERSION
+        from strata.plan import affected as AF
+        if rec.get("engine_version") != ENGINE_VERSION or rec.get("code_fingerprint", "") != code_fingerprint() or rec.get("data_changed_during_run"):
+            return False
+        return rec.get("data_fingerprint") == self._mark(symbol) or AF.same_data(rec, self.store) is True
+
+    @staticmethod
+    def _said_of(m: dict, selected: list, not_evaluable: list) -> dict[str, Any]:
+        """{session: what a study's stored lists say of it}: its outcome, its value, or that it was selected or left out."""
+        out: dict[str, Any] = {**{d: "left out" for d in not_evaluable}, **{d: "selected" for d in selected}}
+        for k, word in (("hits", "yes"), ("misses", "no"), ("unknown", "unknown")):
+            out.update({d: word for d in m.get(k) or []})
+        for k, days in (m.get("dates") or {}).items():
+            out.update({d: k for d in days or []})
+        out.update({str(x[0]): _round(x[1]) for x in m.get("values") or [] if isinstance(x, (list, tuple)) and len(x) >= 2})
+        return out
+
+    def _still_says(self, rec: dict, plan: S.Study, group: str | None, days: list[str]) -> str:
+        """The prices beside a stored outcome are read now. When the data or the calculation is not what it was, the study is calculated
+        again and what it says of the sessions shown must be what the result says of them: "" or a sentence saying that it is so; a
+        refusal otherwise, never an outcome beside prices that contradict it."""
+        if self._made_as_now(rec, plan.symbol):
+            return ""
+        now = self._kept("study", plan, lambda got: got.get("status") != "withheld")
+        if now.get("status") == "withheld":
+            raise ToolError("data_changed", "What this result was calculated on changed since, and on the data as it is now its two calculations do not agree, so its "
+                                            "sessions are not listed. Its stored figures are unchanged.")
+        then = self._said_of(*self._block(rec, plan, group)[:3])
+        try:
+            new = self._said_of(*self._block(now, plan, group)[:3])
+        except ToolError:  # a group that has no session now
+            new = {}
+        differ = [d for d in days if then.get(d) != new.get(d)]
+        moved = rec.get("data_fingerprint") != self._mark(plan.symbol)
+        what = "The stored data changed since this result was calculated" if moved else "What calculates this result changed since it was made"
+        if not differ:
+            return f"{what}. The values are read from the data as it is now; every session listed here is still what the result says it was."
+        d = differ[0]
+        raise ToolError("data_changed", f"{what}: {len(differ):,} of the {len(days):,} sessions asked for are not what it says of them (on {d} it says "
+                                        f"{then.get(d, 'nothing')}; now it is {new.get(d, 'not one of its sessions')}). Their prices would contradict the stored outcomes, so they are not listed. "
+                                        "Run its plan again and list the sessions of the new result; this one stays as it is.")
 
     def tool_get_rows(self, result_id: str, which: str | None = None, group: str | None = None, sort: str | None = None, offset: int | None = None,
                       limit: int | None = None, measure: int | None = None) -> dict:
@@ -1630,9 +1700,11 @@ class Toolkit:
         if _is_future(rec):
             if rec.get("status") == "withheld":
                 raise ToolError("unconfirmed", "This result is withheld: its two calculations do not agree, so there is no confirmed list of rows to show.")
-            return _ft().rows(rec, which or "all", "time", _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50))
+            return self._marked(_ft().rows(rec, which or "all", "time", _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)),
+                                self._stale(rec))
         if rec.get("status") == "withheld":
             raise ToolError("unconfirmed", "This result is withheld: the two calculations do not agree on it, so there is no confirmed list of sessions to show.")
+        stale = self._stale(rec)
         rec, plan = self._measure_of(rec, S.Study.model_validate(rec["plan"]), measure)
         m, selected, not_evaluable, gi, measure = self._block(rec, plan, group)
         kinds = {"frequency": ("hits", "misses", "unknown"), "race": ("a_first", "b_first", "same_minute", "neither")}.get(m.get("type"), ())
@@ -1666,7 +1738,8 @@ class Toolkit:
         elif sort == "date_desc":
             rows = rows[::-1]
         page = rows[offset:offset + limit]
-        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page),
+        read_now = self._still_says(rec, plan, group, [r["date"] for r in page])
+        out = {"result_id": result_id, "which": which, "total": len(rows), "offset": offset, "returned": len(page), **({"read_now": read_now} if read_now else {}),
                "columns": [{"label": c.label, "what": R.value(c.value), "unit": UNIT.get(k, "")} for c, k in zip(ev.measure.columns, kinds_)], "rows": page}
         if group:
             out["group"] = group
@@ -1674,7 +1747,7 @@ class Toolkit:
             out["outcome_means"] = R.condition(measure.outcome) if isinstance(measure, S.Frequency) else {"a_first": R.reaches(measure.a), "b_first": R.reaches(measure.b)} if isinstance(measure, S.Race) else None
         if offset + limit < len(rows):
             out["more"] = f"{len(rows) - offset - limit} more: call again with offset {offset + limit}."
-        return out
+        return self._marked(out, stale)
 
     def tool_get_bars(self, symbol: str, date: str, start: str | None = None, end: str | None = None, step_minutes: int | None = None) -> dict:
         import polars as pl
@@ -1798,8 +1871,8 @@ class Toolkit:
                 except Exception:  # noqa: BLE001  (a record that cannot be read is listed without it, never hidden)
                     i["stale"] = None
         return {"total": len(items), "returned": len(shown), "items": shown, "next": "get_research with a `ref` shows one of these in full."
-                + (" An item whose `stale` is not null was calculated by an older engine or before data was added: `stale.reasons` says "
-                   "why; running its plan again stores a new result beside it." if any(i.get("stale") for i in shown) else "")}
+                + (" An item whose `stale` is not null is not what would be calculated now: `stale.reasons` says why, and only the levels affected "
+                   "and data can change its figures. Running its plan again stores a new result beside it." if any(i.get("stale") for i in shown) else "")}
 
     def _stale_of_id(self, rid: str) -> dict | None:
         return stale_with_level(self.results._path(rid), self.store)
@@ -1871,7 +1944,8 @@ class Toolkit:
                 items = out["items"][::-1]
                 o, n = _int(offset, "offset", 0, 1_000_000, 0), _int(limit, "limit", 1, self.limits.rows_per_call, 50)
                 out.update(offset=o, items=items[o:o + n])
-            return {**out, "which": which, "sort": sort, "columns": "pnl, costs, mfe and mae are dollars for the whole position after costs; times are UTC."}
+            return self._marked({**out, "which": which, "sort": sort, "columns": "pnl, costs, mfe and mae are dollars for the whole position after costs; times are UTC."},
+                                self._stale(rec))
         which = _choice(which, "which", ("all", "winners", "losers"), "all")
         sort = _choice(sort, "sort", ("date", "date_desc", "best", "worst"), "date")
         offset = _int(offset, "offset", 0, 1_000_000, 0)
@@ -1889,7 +1963,7 @@ class Toolkit:
         if rec.get("status") == "withheld":
             return _unconfirmed({"result_id": result_id, "which": which, "sort": sort, "offset": offset, "limit": limit},
                                 {k: v for k, v in out.items() if k not in ("result_id", "which", "offset")}, rec)
-        return out
+        return self._marked(out, self._stale(rec) if rec else self._run_stale(result_id))
 
     def tool_get_trade(self, result_id: str, trade: int) -> dict:
         trades, rec = self._trades(result_id)
@@ -1900,7 +1974,7 @@ class Toolkit:
             got = _ft().trade(rec, n)
             if "error" in got:
                 raise ToolError("not_found", f"This futures backtest has no trade number {n}; get_trades lists its trades.")
-            return got
+            return self._marked(got, self._stale(rec))
         t = next((x for x in trades if x.get("id") == n), None)
         withheld = rec.get("status") == "withheld"
         if withheld:
@@ -1912,7 +1986,7 @@ class Toolkit:
             if not trades:
                 raise ToolError("not_found", f"This backtest has no trade number {n}: it has no trades.")
             raise ToolError("not_found", f"This backtest has no trade number {n}; its trades are numbered 1 to {len(trades)}.")
-        return {"result_id": result_id, "trade": _trade_full(t)}
+        return self._marked({"result_id": result_id, "trade": _trade_full(t)}, self._stale(rec) if rec else self._run_stale(result_id))
 
     # V13: accounts with rules over a trade path or a stored backtest's trades (strata.account); they read stored results only
     def tool_account_simulate(self, **kw) -> dict:

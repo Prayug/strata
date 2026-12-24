@@ -44,8 +44,20 @@ LEVEL_OF = {"figures": "affected", "recheck": "recheck", "report": "report"}  # 
 DATA_CHANGED_MEANWHILE = "The stored data changed while this was calculated; run it again."
 
 
+LEVEL_WORDS = {"affected": "Out of date: figures of this result can change when it is run again.",
+               "data": "Out of date: the stored data of its period is not what it was.",
+               "recheck": "It was withheld, and running it again may confirm it.",
+               "report": "An earlier engine calculated it: no figure changes, and one made now says more about them.",
+               "older": "An earlier engine calculated it, or a result its days come from."}
+
+
 def strongest(levels) -> str:
     return min(levels, key=LEVELS.index, default="older")
+
+
+def in_words(stale: dict | None) -> str:
+    """One line for a place that shows no mark of its own (a terminal, an exported file); "" for a current result."""
+    return " ".join([LEVEL_WORDS[stale["level"]], *stale["reasons"]]) if stale else ""
 
 
 def _v(s: Any) -> tuple:
@@ -1114,9 +1126,25 @@ def _period_reasons(store, pd: dict, name: str) -> list[str]:
 
 def _waited_for(store, pd: dict, kind: str | None) -> list[str]:
     """The sessions stored since that a result needs beyond the last one marked."""
-    n = int(pd.get("ahead") or 0) and min(int(pd["ahead"]), sum(1 for d in _stored_sessions(store, pd["parts"][0]["symbol"], "daily") if d > pd["to"]))
+    held = _daily_rows(store, pd["parts"][0]["symbol"]) if pd.get("ahead") else None
+    n = min(int(pd["ahead"]), sum(1 for d in held[0] if d > pd["to"])) if held else 0
     who = "its open positions were waiting for" if kind == "backtest" else "its last days look ahead to"
     return [f"{n:,} session{'s' if n != 1 else ''} that {who} {'were' if n != 1 else 'was'} stored since."] if n else []
+
+
+def same_data(rec: dict, store) -> bool | None:
+    """Is all the stored data a result was calculated on what it was, with nothing stored since that it was waiting for? Looked at now,
+    not SESSIONS_KEPT_SECONDS ago. None when the record keeps no marks of it (one stored before V14)."""
+    marks = rec.get("period_data")
+    if store is None or not isinstance(marks, dict) or rec.get("data_changed_during_run"):
+        return None
+    for symbol in {p["symbol"] for p in marks.get("parts") or []}:
+        _stored_state(store, symbol, fresh=True)
+    return not (_period_reasons(store, marks, _name_of(marks)) or _waited_for(store, marks, rec.get("kind")))
+
+
+def _name_of(marks: dict | None) -> str:
+    return hashlib.sha256(json.dumps(marks, sort_keys=True).encode()).hexdigest()[:16] if marks else ""
 
 
 # ----------------------------------------------------------------------------- futures: the series a record was calculated on
@@ -1298,7 +1326,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
             "futures": _futures_facts(rec), "folder": folder, "period_data": marks,
-            "period_name": hashlib.sha256(json.dumps(marks, sort_keys=True).encode()).hexdigest()[:16] if marks else "",
+            "period_name": _name_of(marks),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 
 
