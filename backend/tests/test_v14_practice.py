@@ -783,6 +783,19 @@ def test_settings_the_engine_does_not_take_are_refused_before_a_day_is_drawn(use
     assert CONTRACT not in r.text and "2025" not in r.text
 
 
+def test_a_time_that_fails_on_most_days_is_practised_on_the_others(use, tmp_path):
+    """07:30 in Tokyo is 18:30 in New York the evening before in summer, and 17:30, when the market rests, in winter. What the count promises, the draw keeps."""
+    days = [d for d in weekdays(date(2025, 10, 6), date(2025, 12, 19)) if d not in (date(2025, 11, 27), date(2025, 11, 28))]
+    c = use(world(tmp_path, "asia", days=days))
+    body = ask("asia", 5, at="07:30", warmup_minutes=30, flat_at="12:00")
+    told = c.post(f"{API}/check", json=body).json()
+    summer = [str(d) for d in days if d < date(2025, 11, 3)]
+    assert told["ok"] and told["dates"]["eligible"] == len(summer) == 20 and 2 * len(summer) < len(days)
+    sid = c.post(f"{API}/sets", json=body).json()["id"]
+    dates = [decide(c, sid, n).json() for n in range(1, 6)]
+    assert all(r["date"] in summer and r["trade"] for r in dates) and c.get(f"{API}/sets/{sid}").json()["state"] == "finished"
+
+
 def test_settings_are_completed_and_said_in_money(use, tmp_path):
     c = use(world(tmp_path, days=weekdays()[:5]))
     r = c.post(f"{API}/check", json={"settings": {"symbol": "nq", "contracts": 2}, "count": 5}).json()
