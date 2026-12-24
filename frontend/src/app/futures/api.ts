@@ -41,7 +41,10 @@ export interface ImportPreview { /** the file's own clock, in the server's words
   /** exactly what storing the file does, in the server's words */
   will_store?: string }
 
+/** one part of a trade that was closed in several, with its own fill (New York time) */
+export interface FPart { reason: string; price: number; contracts: number; time: string; ny: string | null }
 export interface FTrade {
+  /** given when the trade was closed in more than one part */ parts?: FPart[];
   id: number; trade_date: string; contract: string | null; side: string; contracts: number; entry_exchange: string | null; exit_exchange: string | null;
   entry_ny: string | null; exit_ny: string | null; entry_pacific?: string | null; exit_pacific?: string | null; entry_time: string; exit_time: string; entry_price: number | null; exit_price: number | null;
   stop_price: number | null; target_prices: number[]; points: number | null; ticks: number | null; pnl: number; gross: number | null; costs: number | null;

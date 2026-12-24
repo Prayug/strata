@@ -16,7 +16,7 @@ import { useRun } from "../run";
 import { useLoadSample, useOverview, type Overview } from "./api";
 import { Import } from "./Import";
 import { Running } from "../Running";
-import { BACK, barSizes, CLOCKS, defaultsOf, dollarsOf, fieldOf, FORMS, inAddress, keysOf, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
+import { BACK, barSizes, CLOCKS, defaultsOf, dollarsOf, eveningsOf, fieldOf, FORMS, inAddress, inSteps, keysOf, num, NY, otherClock, planOf, RANGES, sentence, SESSIONS, SIDES, spanOf, symbolsOf, unread, valuesOf, WEEKDAYS, type FormId } from "./forms";
 import { Clocks, Contracts, Limits, Stored } from "./Stored";
 import "./futures.css";
 
@@ -135,24 +135,31 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
     const edge = span ? (k === "from" ? span.first : span.last) : "";
     return <FieldBox key={k} label={label} type="date" value={v[k] || edge} onChange={(x) => put(k, x === edge ? "" : x)} note={v[k] && edge ? `stored ${k === "from" ? "from" : "to"} ${date(edge)}` : null} problem={about.has(k)} testid={`futures-${k}`} dataPath={k} />;
   };
-  const several = (k: string, label: string, choices: [string, string][], all: boolean) => {
+  const several = (k: string, label: string, choices: [string, string][], all: boolean, note?: string | null) => {
     const on = v[k] ? v[k].split(",") : all ? choices.map(([c]) => c) : [];
     const flip = (c: string) => { const next = choices.map(([x]) => x).filter((x) => (x === c ? !on.includes(x) : on.includes(x))); pick(k, all && next.length === choices.length ? "" : next.join(",")); };
     return (
       <div className="fld" role="group" aria-label={label} data-path={k}>
         <span className="fld-l">{label}</span>
         <span className="opts">{choices.map(([c, w]) => <button key={c} type="button" aria-pressed={on.includes(c)} onClick={() => flip(c)} disabled={all && on.length === 1 && on.includes(c)}>{w}</button>)}</span>
-        {bad[k] && <small>{bad[k]}</small>}
+        {(bad[k] ?? note) && <small data-testid={`futures-${k}-note`}>{bad[k] ?? note}</small>}
       </div>
     );
   };
   const contract = choice("symbol", "Contract", (off ? [{ root: v.symbol, from: null }] : symbolsOf(o)).map((s) => [s.root, s.from ? `${s.root} (${s.from}’s prices)` : s.root]), i ? `${moneyEach(i.point_value)} a point` : null);
   const entry = <span className="fut-at" key="at">{field("at", "Enter at", "time", { note: span && otherClock(v.at, v.clock, v.from || span.first, v.to || span.last) })}{choice("clock", "Clock", CLOCKS)}</span>;
   const side = [choice("side", "Side", form === "first" ? [...SIDES.slice(0, 2), ["both", "Each by itself"], SIDES[2]] : SIDES), v.side === "random" && field("seed", "Seed", "int", { note: "the same seed, the same coin" })];
+  /** what a distance is worth, and the distance itself where the contract cannot have the one typed */
+  const worth = (k: string, dollars: number | null | undefined) => {
+    if (dollars == null || !i) return form === "test" ? "none" : null;
+    const typed = num(v[k])!, had = inSteps(typed, i.tick_size);
+    return `${moneyEach(dollars)}${form === "test" ? "" : " a contract"}${had === typed ? "" : `, taken as ${had}: ${v.symbol} moves in steps of ${i.tick_size}`}`;
+  };
   const levels = [
-    field("target", "Target", "number", { after: "points", placeholder: "none", note: d?.target != null ? `${moneyEach(d.target)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
-    field("stop", "Stop", "number", { after: "points", placeholder: "none", note: d?.stop != null ? `${moneyEach(d.stop)}${form === "test" ? "" : " a contract"}` : form === "test" ? "none" : null }),
+    field("target", "Target", "number", { after: "points", placeholder: "none", note: worth("target", d?.target) }),
+    field("stop", "Stop", "number", { after: "points", placeholder: "none", note: worth("stop", d?.stop) }),
   ];
+  const eve = eveningsOf({ ...v, days: v.days || "mon" }), evenings = !eve ? null : v.days ? `${cap(eve.slice(3))}` : `Mon means ${eve.slice(3)}`;
   const until = (label: string) => field("until", label, "time", { note: span && otherClock(v.until, NY, span.last, span.last) });
 
   return (
@@ -171,7 +178,7 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
           {choice("range", "The range of", RANGES)}
           {v.range === "ny" && field("mins", "Minutes from 09:30", "int")}
           {choice("breaks", "Broken at", [["either", "Either end"], ["high", "Its high"], ["low", "Its low"]])}
-          {field("go", "Goes on by", "number", { after: "points", note: i && Number(v.go) > 0 ? `${moneyEach(Number(v.go) * i.point_value)} a contract` : null })}
+          {field("go", "Goes on by", "number", { after: "points", note: i && (num(v.go) ?? 0) > 0 ? `${moneyEach(inSteps(num(v.go)!, i.tick_size) * i.point_value)} a contract` : null })}
           {choice("back", "Before it is back at", BACK)}
           {v.back === "distance" && field("backby", "Back by", "number", { after: "points" })}
           {choice("begin", "Counting from", [["break_bar", "The bar that breaks it"], ["after_break_bar", "The bar after it"]], v.begin === "break_bar" ? null : "what the breaking bar itself did is not looked at")}
@@ -186,12 +193,12 @@ function Ask({ o, off }: { o: Overview; off: string | null }) {
         {day("from", "From")}
         {day("to", "To")}
         {choice("bars", "Bars", (off ? [1] : barSizes(o, v.symbol)).map((n) => [String(n), n === 60 ? "1 hour" : `${n} min`]))}
-        {several("days", "Weekdays", WEEKDAYS, true)}
+        {several("days", "Weekdays", WEEKDAYS, true, form === "first" || form === "test" ? evenings : null)}
       </div>
 
       <div className="fut-go">
         <button className="btn2 main" onClick={start} disabled={busy || !!off || wrong || refused.length > 0} data-testid="futures-run-go">{busy ? "Running…" : "Run it"}</button>
-        <p data-testid="futures-money">{off ?? (wrong ? "First put right what is marked above." : d?.even == null ? null : form === "test"
+        <p data-testid="futures-money">{off ?? (wrong ? "First put right what is marked above." : d?.won != null && d.won <= 0 ? <>After costs even a target {d.won < -0.004 ? <>loses <b className="down">{moneyEach(-d.won)}</b></> : "pays nothing"}, so this trade cannot make money.</> : d?.even == null ? null : form === "test"
           ? <>After costs a stop is <b className="down">{moneySigned(-d.lost!, true)}</b> and a target <b className="up">{moneySigned(d.won, true)}</b>: the target has to come first {d.even.toFixed(1)}% of the time to break even.</>
           : <>A price without any drift would reach the target first {d.even.toFixed(1)}% of the time.</>)}</p>
         {keysOf(form).some((k) => k !== "symbol" && v[k] !== base[k]) && !busy && <button className="lnk quiet" onClick={() => set(Object.fromEntries(keysOf(form).map((k) => [k, null])))} data-testid="futures-run-reset">Start over</button>}

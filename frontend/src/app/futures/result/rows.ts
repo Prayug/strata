@@ -1,7 +1,7 @@
 /* What a futures result lists and draws, read from its stored record: the outcome of each day or trade in words, which rows a filter
    leaves, and the same trades in other cases. The arithmetic here only adds up trades the engine calculated. */
-import { listed } from "@/pages/v12/format";
-import type { FResult, FTrade } from "../api";
+import { date as fmtDate, listed, plural } from "@/pages/v12/format";
+import type { FPart, FResult, FTrade } from "../api";
 import { dateMatches, type Sort } from "../../result/desk";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -22,6 +22,32 @@ export const CLOSED: Record<string, string> = {
   stop: "Stop", target: "Target", flat_at: "Closed at the set time", session_end: "End of the day", max_minutes: "Time limit", roll: "Contract change", roll_flat: "Contract change", daily_loss_limit: "Daily loss limit",
   end_of_data: "End of the data", data_end_early: "The day’s bars ended early", trail: "Trailing stop", break_even: "Break-even stop",
 };
+/** How a trade was closed, in a word or two. `guessed`: the months of a joined history whose changes were found by the size of a price jump alone. */
+export const wayOut = (reason: string | null | undefined, guessed: boolean) => (guessed && /^roll/.test(reason ?? "") ? "Possible contract change" : CLOSED[reason ?? ""] ?? cap(String(reason ?? "closed").replace(/_/g, " ")));
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const AT: Record<string, string> = { stop: "the stop", target: "a target", trail: "the trailing stop", break_even: "the break-even stop", flat_at: "the set time", session_end: "the end of the day", max_minutes: "the time limit",
+  daily_loss_limit: "the daily loss limit", end_of_data: "the end of the data", data_end_early: "the last bar of the day" };
+const IN_A_BAR = ["stop", "target", "trail", "break_even"];   // reached at a moment inside a bar; the others at the bar's end
+const price = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** " on Wed 9 Sep" beside a time of a trade that is listed under another date: a trading day begins at 18:00 the evening before. Both times get
+    their date as soon as one needs it. */
+export function onDay(t: Pick<FTrade, "entry_ny" | "exit_ny" | "trade_date">, at: string | null): string {
+  if (!at || ![t.entry_ny, t.exit_ny].some((x) => x && x.slice(0, 10) !== t.trade_date)) return "";
+  const d = at.slice(0, 10);
+  return ` on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${d}T12:00:00Z`).getUTCDay()]} ${fmtDate(d).replace(/ \d{4}$/, "")}`;
+}
+
+/** The end of a trade in a sentence or two; one closed in parts names each part with its own price, because their average is no price anyone was paid. */
+export function ended(t: FTrade, guessed: boolean): string {
+  const parts = t.parts ?? [], at = (reason: string | null, ny: string | null) => `${IN_A_BAR.includes(reason ?? "") ? `${onDay(t, ny) ? `${onDay(t, ny)},` : ""} in the bar that ended at ${hm(ny)}` : ` at ${hm(ny)}${onDay(t, ny)}`}`;
+  if (parts.length < 2) {
+    const r = t.exit_reason ?? "";
+    return IN_A_BAR.includes(r) ? `The ${r === "stop" || r === "target" ? r : AT[r].slice(4)} was reached${at(r, t.exit_ny)}.` : `${wayOut(r, guessed)}${at(r, t.exit_ny)}.`;
+  }
+  const how = (p: FPart) => `closed at ${AT[p.reason] ?? (guessed ? "a possible contract change" : "the contract change")}, ${price(p.price)},${at(p.reason, p.ny)}`;
+  return parts.map((p, i) => (i < parts.length - 1 ? `${plural(p.contracts, "contract")} ${p.contracts === 1 ? "was" : "were"}` : p.contracts === 1 ? "The last was" : `The last ${p.contracts} were`) + ` ${how(p)}.`).join(" ");
+}
 export interface TradeChoice { show: string; exit: string | null; session: string | null; find: string; sort: Sort }
 
 export function chooseTrades(rows: FTrade[], c: TradeChoice): FTrade[] {

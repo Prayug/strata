@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { casesOf, chooseRows, chooseTrades, outcomeOf, studyRows } from "./rows";
+import { casesOf, chooseRows, chooseTrades, ended, onDay, outcomeOf, studyRows, wayOut } from "./rows";
 import { sortFrom } from "../../result/desk";
 
 const trade = (id: number, pnl: number, more = {}) => ({ id, pnl, trade_date: `2026-10-${String(id).padStart(2, "0")}`, entry_time: `2026-10-${String(id).padStart(2, "0")}T13:30:00Z`, exit_reason: pnl > 0 ? "target" : "stop", session: "ny_morning", ambiguous: false, ...more }) as any;
@@ -27,4 +27,28 @@ test("a day's outcome in the words of its measure", () => {
   assert.equal(outcomeOf("opening_range", { up_break_time: "10:01", down_break_time: null }), "high");
   const rows = studyRows("first_passage", [{ trade_date: "2026-10-01", outcome: "target", minutes: 5 }, { trade_date: "2026-10-02", outcome: "neither", minutes: null }, { trade_date: "2026-10-05", outcome: "stop", minutes: 2 }]);
   assert.deepEqual(chooseRows(rows, { show: "all", side: null, find: "", sort: sortFrom("value", "date") }).map((r) => r.date.slice(-2)), ["05", "01", "02"]);   // not known comes last
+});
+
+test("a trade's times name their own date where that is not the heading's", () => {
+  const t = (entry_ny: string, exit_ny: string, trade_date: string) => ({ entry_ny, exit_ny, trade_date }) as any;
+  const day = t("2026-09-10 09:30", "2026-09-10 16:00", "2026-09-10"), night = t("2026-09-09 18:30", "2026-09-10 00:16", "2026-09-10"), held = t("2026-09-10 09:30", "2026-09-11 10:00", "2026-09-11");
+  assert.deepEqual([onDay(day, day.entry_ny), onDay(day, day.exit_ny)], ["", ""]);
+  assert.deepEqual([onDay(night, night.entry_ny), onDay(night, night.exit_ny)], [" on Wed 9 Sep", " on Thu 10 Sep"]);   // opened the evening before the day it is listed under
+  assert.deepEqual([onDay(held, held.entry_ny), onDay(held, held.exit_ny)], [" on Thu 10 Sep", " on Fri 11 Sep"]);
+});
+
+test("a trade closed in parts says each part, never an average as a price", () => {
+  const part = (reason: string, price: number, ny: string, contracts = 1) => ({ reason, price, contracts, ny, time: "" });
+  const t = { trade_date: "2026-09-10", entry_ny: "2026-09-10 09:30", exit_ny: "2026-09-10 09:43", parts: [part("target", 25216.75, "2026-09-10 09:34"), part("stop", 25267, "2026-09-10 09:43")] } as any;
+  assert.equal(ended(t, false), "1 contract was closed at a target, 25,216.75, in the bar that ended at 09:34. The last was closed at the stop, 25,267.00, in the bar that ended at 09:43.");
+  const three = { ...t, parts: [part("target", 25216.75, "2026-09-10 09:34", 2), part("flat_at", 25200, "2026-09-10 16:00", 3)] };
+  assert.equal(ended(three, false), "2 contracts were closed at a target, 25,216.75, in the bar that ended at 09:34. The last 3 were closed at the set time, 25,200.00, at 16:00.");
+  assert.equal(ended({ ...t, parts: [], exit_reason: "stop" }, false), "The stop was reached in the bar that ended at 09:43.");
+  assert.equal(ended({ ...t, parts: undefined, exit_reason: "flat_at", exit_ny: "2026-09-10 16:00" }, false), "Closed at the set time at 16:00.");
+});
+
+test("a contract change that was only found by the size of a gap is called possible", () => {
+  assert.equal(wayOut("roll_flat", false), "Contract change");
+  assert.equal(wayOut("roll_flat", true), "Possible contract change");
+  assert.equal(wayOut("stop", true), "Stop");
 });

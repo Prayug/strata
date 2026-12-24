@@ -488,7 +488,21 @@ def _trade_row(t: dict, spec, ex: ZoneInfo) -> dict:
             "commission": t.get("commission"), "slippage": t.get("slippage"), "mfe": t.get("mfe"), "mae": t.get("mae"),
             "exit_reason": t.get("exit_reason"), "entry_reason": t.get("entry_reason"), "ambiguous": bool(t.get("ambiguous")),
             "linked_to": t.get("linked_to"), "minutes": t.get("minutes"), "session": session_of(t.get("entry_time")), "entry_trade_date": entered,
-            "weekday": WEEKDAYS[datetime.fromisoformat(entered).weekday()]}
+            "weekday": WEEKDAYS[datetime.fromisoformat(entered).weekday()],
+            **({"parts": parts} if len(parts := _parts(t)) > 1 else {})}
+
+
+def _parts(t: dict) -> list[dict]:
+    """The parts a trade was closed in, those at one price in one bar as one: the exit price of a trade closed at two targets is an average nobody was paid."""
+    out: list[dict] = []
+    for f in (t.get("fills") or [])[1:]:
+        if f.get("reason") == "add":
+            continue
+        if out and (out[-1]["reason"], out[-1]["price"], out[-1]["time"]) == (f["reason"], f["price"], f["time"]):
+            out[-1]["contracts"] += f["contracts"]
+        else:
+            out.append({"reason": f["reason"], "price": f["price"], "contracts": f["contracts"], "time": f["time"], "ny": _clock(f["time"], NYZ)})
+    return out
 
 
 def _flat_due(t: dict, flat_at: dict, end: datetime, bar_s: int) -> datetime:

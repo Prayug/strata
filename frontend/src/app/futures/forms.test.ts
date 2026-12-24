@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { add, barSizes, defaultsOf, dollarsOf, elsewhere, FORMS, inAddress, instant, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, unread, valuesOf, type FormId } from "./forms";
+import { add, barSizes, defaultsOf, dollarsOf, elsewhere, eveningsOf, FORMS, inAddress, inSteps, instant, keysOf, otherClock, planOf, sentence, spanOf, symbolsOf, unread, valuesOf, type FormId } from "./forms";
 
 const NY = "America/New_York", LA = "America/Los_Angeles", LONDON = "Europe/London", TOKYO = "Asia/Tokyo";
 const NQ = { root: "NQ", point_value: 20, tick_size: 0.25, tick_value: 5, commission_assumed_per_side: 2.25, mini: null } as any, MNQ = { ...NQ, root: "MNQ", point_value: 2, tick_value: 0.5, mini: "NQ" } as any;
@@ -67,4 +67,56 @@ test("clock times of two cities on days when only one of them has changed its cl
   assert.equal(add("23:45", 30), "00:15");
   assert.equal(otherClock("09:30", NY, "2026-09-10", "2026-12-11"), "6:30 Pacific");
   assert.equal(otherClock("08:00", LONDON, "2026-10-19", "2026-11-06"), "3:00 New York; 4:00 on 5 days");
+});
+
+test("a comma marks thousands only: a decimal comma is asked for again, never taken ten times as large", () => {
+  assert.deepEqual(unread("test", values("test", "stop=12,5")), { stop: "Write 12.5" });
+  assert.deepEqual(unread("test", values("test", "stop=1,250.5&target=2,000")), {});
+  assert.equal(planOf("test", values("test", "stop=1,250.5")).exits.stop, 1250.5);
+  assert.deepEqual(Object.keys(unread("break", values("break", "go=2,5&back=distance&backby=1,25,0"))).sort(), ["backby", "go"]);
+  assert.ok(unread("test", values("test", "fee=2,25")).fee.includes("2.25"));
+});
+
+test("the first minutes of a day session are at most the whole of it", () => {
+  assert.deepEqual(unread("break", values("break", "mins=390")), {});
+  for (const m of ["391", "1470", "0", "7.5"]) assert.ok(unread("break", values("break", `mins=${m}`)).mins, m);
+});
+
+test("the question names the weekdays chosen, in every form", () => {
+  const ask = (form: FormId, q: string) => sentence(form, values(form, q));
+  assert.equal(ask("test", "days=mon"), "What would 1 NQ contract have made, long at 09:30 on Mondays with a 20-point stop and a 40-point target, flat by 16:00?");
+  assert.equal(ask("first", "days=tue,thu"), "From 09:30 on Tuesdays and Thursdays, does NQ go 40 points up before 20 down, by 16:00?");
+  assert.equal(ask("first", "days=tue&side=both"), "From 09:30 on Tuesdays, how often does NQ go 40 points one way before 20 the other, by 16:00, long and short each by itself?");
+  assert.equal(ask("break", "days=mon,tue,wed"), "On Mondays, Tuesdays and Wednesdays, when NQ breaks either end of the first 30 minutes from 09:30, does it go 20 points further before it is back at the other end?");
+  assert.equal(ask("sessions", "days=fri"), "On Fridays, which session moves NQ more: Asia, London, New York morning or New York afternoon?");
+  assert.equal(ask("sessions", "days=fri&windows=asia"), "On Fridays, how far does NQ move in the Asia session?");
+});
+
+test("an entry in the evening belongs to the next trading day, and is called by the evening it is made on", () => {
+  // Monday's trading day begins on Sunday at 18:00 New York: "Mon" with an entry at 18:30 buys on Sunday evenings
+  const at = (time: string, zone: string, days: string) => eveningsOf(values("test", new URLSearchParams({ at: time, clock: zone, days }).toString()));
+  assert.equal(at("18:30", NY, "mon"), "on Sunday evenings (Monday’s trading day)");
+  assert.equal(at("23:59", NY, "tue,fri"), "on Monday and Thursday evenings (Tuesday’s and Friday’s trading days)");
+  assert.equal(at("15:30", LA, "mon"), "on Sunday afternoons (Monday’s trading day)");       // 18:30 in New York
+  assert.equal(at("23:30", LONDON, "mon"), "on Sunday evenings (Monday’s trading day)");     // 18:30 in New York
+  assert.equal(at("17:59", NY, "mon"), null);
+  assert.equal(at("00:30", NY, "mon"), null);                                                 // Monday itself
+  assert.equal(at("08:30", TOKYO, "mon"), null);                                              // Sunday evening in New York, but Monday on the clock chosen
+  assert.equal(sentence("test", values("test", "at=18:30&days=mon")), "What would 1 NQ contract have made, long at 18:30 on Sunday evenings (Monday’s trading day) with a 20-point stop and a 40-point target, flat by 16:00?");
+  assert.equal(sentence("test", values("test", "at=18:30")), "What would 1 NQ contract have made, long at 18:30 every day with a 20-point stop and a 40-point target, flat by 16:00?");
+});
+
+test("distances are those the contract can have, and a target that pays nothing cannot break even", () => {
+  assert.deepEqual([20.3, 40.1, 0.1, 20, 40.125].map((x) => inSteps(x, 0.25)), [20.25, 40, 0.25, 20, 40.25]);   // the engine's rule: the nearest step, half up, one step at least
+  assert.equal(inSteps(0.35, 0.1), 0.4);
+  const d = dollarsOf("test", values("test", "stop=20.3&target=40.1"), NQ)!;     // 20.25 points are $405 and 40 are $800; $4.50 of commissions, $5 of slippage on the stop
+  assert.deepEqual([d.won, d.lost], [795.5, 414.5]);
+  const m = dollarsOf("test", values("test", "stop=20&target=0.5&fee=0.6"), MNQ)!;   // half a point of $2 is $1.00, two commissions are $1.20
+  assert.ok(Math.abs(m.won! + 0.2) < 1e-9);
+  assert.equal(m.even, null);
+});
+
+test("clock differences are counted over the whole period, not its first two years", () => {
+  // London is one hour nearer from the second Sunday of March to the last of March, and from the last Sunday of October to the first of November
+  assert.equal(otherClock("08:00", LONDON, "2022-01-03", "2026-12-11"), "3:00 New York; 4:00 on 90 days");
 });

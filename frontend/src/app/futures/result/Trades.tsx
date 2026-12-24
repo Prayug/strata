@@ -10,11 +10,12 @@ import { useMyZone, zoneClock, zoneWord } from "../zones";
 import { useChoice, useRested, type Change } from "../../choice";
 import { Fold } from "../../Fold";
 import { sortFrom, sortTo } from "../../result/desk";
+import { weekday } from "../../result/TradeDesk";
 import { List, Step, type Col } from "../../result/List";
 import { CaseBars } from "../../result/WhatIf";
 import { NY } from "../forms";
 import { level, Prices } from "./Prices";
-import { casesOf, chooseTrades, CLOSED, hm, someDates } from "./rows";
+import { casesOf, chooseTrades, ended, hm, onDay, someDates, wayOut } from "./rows";
 import { Sides } from "./Sides";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -22,7 +23,8 @@ const tone = (x: number | null | undefined) => (!ok(x) || x === 0 ? undefined : 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const whole = (x: number) => moneyWhole(x, true);
 const NO_RANGE: Record<string, string> = { dates: "too few days to give a range", trades: "too few trades to give a range", alike: "all came out alike, so no range" };
-const nights = (t: FTrade) => (t.entry_ny && t.exit_ny ? Math.round((Date.parse(t.exit_ny.slice(0, 10)) - Date.parse(t.entry_ny.slice(0, 10))) / 86_400_000) : 0);
+/** Were the changes of contract of a joined history found by the size of a price jump alone? */
+const guessed = (r: FResult) => r.series?.kind === "provider_continuous" && r.series?.rolls === "detected";
 
 export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
   const { params, set, later, resting } = useChoice();
@@ -35,10 +37,11 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
   const go = (i: number) => rows[i] && later({ trade: String(rows[i].id) });
   const mixed = new Set(all.map((t) => `${t.side} ${hm(t.entry_ny)}`)).size > 1, once = new Set(all.map((t) => hm(t.entry_ny))).size === 1;   // what is the same every day is said once, above
   const counts: [string, string, number][] = [["all", "All", all.length], ["won", "Made money", all.filter((t) => t.pnl > 0).length], ["lost", "Lost money", all.filter((t) => t.pnl <= 0).length], ["unclear", "Unclear bars", all.filter((t) => t.ambiguous).length]];
+  const out = (reason: string | null) => wayOut(reason, guessed(r));
   const cols: Col<FTrade>[] = [
-    { key: "date", label: "Date", width: "120px", sort: { key: "date", first: "down" }, cell: (t) => <>{cap(t.weekday)} {fmtDate(t.trade_date)}</> },
+    { key: "date", label: "Date", width: "120px", sort: { key: "date", first: "down" }, cell: (t) => <>{weekday(t.trade_date)} {fmtDate(t.trade_date)}</> },
     ...(mixed ? [{ key: "side", label: once ? "Side" : "Opened", width: once ? "44px" : "82px", cell: (t: FTrade) => once ? t.side : `${t.side} ${hm(t.entry_ny)}` } as Col<FTrade>] : []),
-    { key: "out", label: "Closed", width: "minmax(0, 1fr)", cell: (t) => <span className={t.ambiguous ? "late" : "quiet"}>{(CLOSED[t.exit_reason ?? ""] ?? "").split(" ").slice(0, 2).join(" ").toLowerCase()} {(once || !mixed) && hm(t.exit_ny)}</span>, title: (t) => `${CLOSED[t.exit_reason ?? ""] ?? t.exit_reason}${t.ambiguous ? ". One bar held both the stop and the target" : ""}`, hint: "New York time. White: one bar held both the stop and the target" },
+    { key: "out", label: "Closed", width: "minmax(0, 1fr)", cell: (t) => <span className={t.ambiguous ? "late" : "quiet"}>{out(t.exit_reason).split(" ").slice(0, /^Possible/.test(out(t.exit_reason)) ? 3 : 2).join(" ").toLowerCase()} {(once || !mixed) && hm(t.exit_ny)}</span>, title: (t) => `${out(t.exit_reason)}${t.ambiguous ? ". One bar held both the stop and the target" : ""}`, hint: "New York time. White: one bar held both the stop and the target" },
     { key: "pnl", label: "After costs", width: "78px", right: true, sort: { key: "pnl", first: show === "lost" ? "up" : "down" }, cell: (t) => <span className={tone(t.pnl)}>{moneySigned(t.pnl, true)}</span> },
   ];
   return (
@@ -63,7 +66,7 @@ export function TradesBody({ v, r }: { v: ResultView; r: FResult }) {
           <div className="opts" role="group" aria-label="Which trades">
             {counts.filter(([k, , n]) => k !== "unclear" || n > 0).map(([k, label, n]) => <button key={k} aria-pressed={show === k} onClick={() => choose({ show: k === "all" ? null : k })} data-testid={`trades-${k}`}>{label} <span>{int(n)}</span></button>)}
           </div>
-          {exits.length > 1 && <select value={exit ?? ""} onChange={(e) => choose({ exit: e.target.value })} aria-label="How the trade was closed" data-testid="trades-exit-filter"><option value="">Closed any way</option>{exits.map((k) => <option key={k} value={k}>{CLOSED[k] ?? k}</option>)}</select>}
+          {exits.length > 1 && <select value={exit ?? ""} onChange={(e) => choose({ exit: e.target.value })} aria-label="How the trade was closed" data-testid="trades-exit-filter"><option value="">Closed any way</option>{exits.map((k) => <option key={k} value={k}>{out(k)}</option>)}</select>}
           {sessions.length > 1 && <select value={session ?? ""} onChange={(e) => choose({ session: e.target.value })} aria-label="Session" data-testid="trades-session-filter"><option value="">Any session</option>{sessions.map((k) => <option key={k} value={k}>{SESSION_WORD[k] ?? k}</option>)}</select>}
           <input type="search" value={find} onChange={(e) => later({ trade: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2026-10 or 9 Oct" data-testid="trades-search" />
           <span className="desk-count" data-testid="trades-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
@@ -125,27 +128,26 @@ function stepsIn(r: FResult): string {
 }
 
 function Open({ r, t, moving, step }: { r: FResult; t: FTrade; moving: boolean; step: ReactNode }) {
-  const mine = useMyZone(), a = unix(t.entry_time), b = unix(t.exit_time), n = nights(t);
+  const mine = useMyZone(), a = unix(t.entry_time), b = unix(t.exit_time);
+  const ends = (t.parts?.length ?? 0) > 1 ? t.parts! : [{ reason: t.exit_reason ?? "", price: t.exit_price, time: t.exit_time, ny: t.exit_ny }];   // a trade closed in parts has no one price it was closed at
   const twin = t.ambiguous ? (r.optimistic_trades ?? []).find((x) => x.id === t.id) : null;
-  const how = CLOSED[t.exit_reason ?? ""] ?? cap(String(t.exit_reason ?? "closed"));
   const per = r.spec?.point_value ?? null;
   return (
     <article className="open" data-testid="open-trade" data-trade={t.id} aria-busy={moving || undefined}>
       <header>
-        <h3>{cap(t.weekday)} {fmtDate(t.trade_date)} <span>trade {t.id}, {t.side} {plural(t.contracts, "contract")}</span></h3>
+        <h3>{weekday(t.trade_date)} {fmtDate(t.trade_date)} <span>trade {t.id}, {t.side} {plural(t.contracts, "contract")}</span></h3>
         <b className={tone(t.pnl)} data-testid="open-pnl">{moneySigned(t.pnl, true)}</b>
         {step}
       </header>
       <Prices id={r.result_id} date={t.trade_date} view={`${r.result_id}:${t.id}`} around={[a, b]}
-        marks={[{ t: a, label: `${cap(t.side)} ${hm(t.entry_ny)}` }, { t: b, label: `${how} ${hm(t.exit_ny)}` }]}
-        points={[...(ok(t.entry_price) ? [{ t: a, price: t.entry_price }] : []), ...(ok(t.exit_price) ? [{ t: b, price: t.exit_price }] : [])]}
+        marks={[{ t: a, label: `${cap(t.side)} ${hm(t.entry_ny)}` }, ...ends.map((x) => ({ t: unix(x.time), label: `${wayOut(x.reason, guessed(r))} ${hm(x.ny)}` }))]}
+        points={[...(ok(t.entry_price) ? [{ t: a, price: t.entry_price }] : []), ...ends.flatMap((x) => (ok(x.price) ? [{ t: unix(x.time), price: x.price }] : []))]}
         lines={[...(ok(t.stop_price) ? [{ price: t.stop_price, label: "Stop", tone: "loss" as const }] : []), ...t.target_prices.map((p, i) => ({ price: p, label: t.target_prices.length > 1 ? `Target ${i + 1}` : "Target", tone: "gain" as const }))]} />
       <div className="open-two">
         <div className="open-why">
           <h4>What happened</h4>
           <p data-testid="open-why">
-            {t.side === "long" ? "Bought" : "Sold short"} {plural(t.contracts, "contract")} at {level(t.entry_price)}, the start of the {hm(t.entry_ny)} bar{mine !== NY ? ` (${zoneClock(t.entry_time, mine)} ${zoneWord(mine)})` : ""}, {stepsIn(r)}.{" "}
-            {t.exit_reason === "stop" || t.exit_reason === "target" ? `The ${t.exit_reason} was reached` : `${how}`} {n > 0 ? `${plural(n, "day")} later, ` : ""}{t.exit_reason === "stop" || t.exit_reason === "target" ? "in the bar that ended at" : "at"} {hm(t.exit_ny)}.
+            {t.side === "long" ? "Bought" : "Sold short"} {plural(t.contracts, "contract")} at {level(t.entry_price)}, the start of the {hm(t.entry_ny)} bar{mine !== NY ? ` (${zoneClock(t.entry_time, mine)} ${zoneWord(mine)})` : ""}{onDay(t, t.entry_ny)}, {stepsIn(r)}. {ended(t, guessed(r))}
           </p>
           {t.ambiguous && <p data-testid="open-unclear">That bar held both the stop and the target, and nothing stored says which came first. It is counted as the stop{twin ? <>; as the target it would have been <span className={tone(twin.pnl)}>{moneySigned(twin.pnl, true)}</span></> : ""}.</p>}
           {t.after_wiped_out && <p className="note warn" data-testid="futures-after-wiped-out">The account had already reached zero, so this trade could not have been placed. It is still in the figures.</p>}
@@ -155,7 +157,7 @@ function Open({ r, t, moving, step }: { r: FResult; t: FTrade; moving: boolean; 
           <table data-testid="trade-numbers">
             <tbody>
               <tr><th scope="row">In at</th><td>{level(t.entry_price)}</td></tr>
-              <tr><th scope="row">Out at</th><td>{level(t.exit_price)}</td></tr>
+              <tr><th scope="row">{ends.length > 1 ? "Out at, on average" : "Out at"}</th><td>{level(t.exit_price)}</td></tr>
               <tr><th scope="row">{ok(t.points) ? `${t.points > 0 ? "+" : ""}${level(t.points)} points${per ? ` at ${moneyEach(per)}` : ""}${t.contracts > 1 ? `, ${t.contracts} contracts` : ""}` : "Points"}</th><td>{moneySigned(t.gross, true)}</td></tr>
             </tbody>
             <tbody className="sum">
@@ -180,7 +182,7 @@ function Groups({ r }: { r: FResult }) {
   return (
     <>
       <div className="open-two flat">{s.length > 0 && <Group rows={s} word={SESSION_WORD} head="Session" />}{w.length > 0 && <Group rows={w} word={WEEKDAY_WORD} head="Weekday" />}</div>
-      <p className="note">Counted by when the trade was opened, New York time.{w.some((g) => g.trades < 20) ? " Fewer than 20 trades say little on their own." : ""}</p>
+      <p className="note">Sessions are counted by the hour a trade was opened, New York time. Weekdays are counted by trading day, which begins at 18:00 New York the evening before: a trade opened on Monday at 18:30 counts as Tuesday.{w.some((g) => g.trades < 20) ? " Fewer than 20 trades say little on their own." : ""}</p>
     </>
   );
 }
