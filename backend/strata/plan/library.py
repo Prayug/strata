@@ -10,6 +10,7 @@ prices come from the market store's own readers. The figures and their words are
   result_view(rid)                  ResultView: the answer, the checks, the charts' data, the neighbours
   trade_rows(rid) / trade_view(rid, n)   the trades of a backtest, and one trade with the prices around it
   session_rows(rid, measure, outcome, offset, limit)   the sessions behind a study's measure, from its stored lists
+  sessions_behind(rid, measure, outcome)   the same, all of them, with their column in words (for the tables of api/csvout.py)
   bars(symbol, day)                 one session of one-minute bars
   compare_view(ids, costs)          several backtests side by side
   stream_events(...)                the library's live feed: a head whenever one appears or changes
@@ -1509,7 +1510,7 @@ def group_cards(gid: str) -> dict:
 # ----------------------------------------------------------------------------- the trades of a backtest
 def _backtest_record(rid: str) -> tuple[dict, dict]:
     rec, derived = _cached(rid)
-    if not I.confirmed(rec):
+    if not I.confirmed(rec) and not I.no_result(rec):  # a run in which nothing qualified is a confirmed "none": it has no trades, and is not withheld
         raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its trades and sessions are not shown as results.")
     if rec.get("kind") != "backtest":
         raise LibraryError("invalid", "This is a study: it has sessions, not trades.")
@@ -1523,11 +1524,11 @@ def _leg_name(l: dict, with_exp: bool = False) -> str:
     return s + (f" exp {l.get('expiration')}" if with_exp and l.get("expiration") else "")
 
 
-def _what(t: dict) -> str:
+def _what(t: dict, with_exp: bool = False) -> str:
     bits = []
     for l in t.get("legs") or []:
         q = int(abs(_num(l.get("contracts")) or 1))
-        name = _leg_name(l)
+        name = _leg_name(l, with_exp)
         if name == "shares":
             bits.append(f"{q:,} shares" if q else "shares")
             continue
@@ -1930,16 +1931,37 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
     """GET /api/lib/results/{id}/sessions: the sessions behind one measure, from the record's stored lists (no calculation).
     A frequency measure: each session with its outcome (hit, miss, unknown). A statistics measure: each session's value
     (its outcome is null)."""
+    if not 0 <= int(offset) or not 1 <= int(limit) <= 20000:
+        raise LibraryError("invalid", "`offset` is 0 or more and `limit` is 1 to 20,000.")
+    rows, _ = _sessions(rid, measure, outcome)
+    return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
+
+
+def sessions_behind(rid: str, measure: int = 0, outcome: str = "all") -> tuple[list[dict], list[str], str, str | None, str | None]:
+    """For a table of them (api/csvout.py): the sessions behind one measure, the labels of the study's groups, what stands in
+    their column in words (the condition that held or not, or the value), and the value's kind and unit."""
+    rows, labels = _sessions(rid, measure, outcome)
+    rec, i = _cached(rid)[0], int(measure)
+    parts, plan = I._measure_words(rec), I._plan(rec)
+    if not rows and not any(k in (I._measure_parts(rec)[i]["raw"] or {}) for k in ("hits", "misses", "values")):
+        raise LibraryError("invalid", "This measure is a count or a course over the day: it has no list of sessions.")
+    if parts[i]["outcome"]:
+        return rows, labels, parts[i]["outcome"], None, None
+    from strata.plan import render
+    words = render.value(plan.measures()[i].value) if plan is not None else "value"
+    return rows, labels, words, *(I._value_kind(rec, i)[k] for k in ("value_kind", "unit_label"))
+
+
+def _sessions(rid: str, measure: int, outcome: str) -> tuple[list[dict], list[str]]:
+    """(every session behind one measure, the labels of the study's groups)."""
     rec, _ = _cached(rid)
-    if not I.confirmed(rec):
+    if not I.confirmed(rec) and not I.no_result(rec):
         raise LibraryError("withheld", "This result is withheld as unconfirmed: a check of it failed, so its sessions are not shown as results.")
     if rec.get("kind") != "study":
         raise LibraryError("invalid", "This is a backtest: it has trades, not sessions.")
     outcome = (outcome or "all").strip().lower()
     if outcome not in ("all", "hit", "miss", "unknown"):
         raise LibraryError("invalid", f"`outcome` is all, hit, miss or unknown; {outcome[:20]!r} was given.")
-    if not 0 <= int(offset) or not 1 <= int(limit) <= 20000:
-        raise LibraryError("invalid", "`offset` is 0 or more and `limit` is 1 to 20,000.")
     parts = I._measure_parts(rec)
     if not 0 <= int(measure) < len(parts):
         raise LibraryError("invalid", f"This study has {len(parts)} measure{'s' if len(parts) != 1 else ''}: `measure` is 0 to {len(parts) - 1}.")
@@ -1958,9 +1980,8 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
     more = [m for m in rec.get("more") or [] if isinstance(m, dict)]
     src = rec if int(measure) == 0 else (more[int(measure) - 1] if int(measure) - 1 < len(more) else {})
     member: dict[str, list[str]] = {}
-    for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or []:
-        if not isinstance(g, dict):
-            continue
+    groups = [g for g in ((src.get("_raw") or {}).get("first") or {}).get("groups") or [] if isinstance(g, dict)]
+    for g in groups:
         gm = g.get("measure") or {}
         ds = [*(gm.get("hits") or []), *(gm.get("misses") or []), *(gm.get("unknown") or []),
               *(x[0] for x in gm.get("values") or [] if isinstance(x, (list, tuple)) and x)]
@@ -1970,7 +1991,7 @@ def session_rows(rid: str, measure: int = 0, outcome: str = "all", offset: int =
         for r in rows:
             r["groups"] = member.get(r["date"], [])
     rows.sort(key=lambda r: r["date"])
-    return {"rows": rows[int(offset):int(offset) + int(limit)], "total": len(rows)}
+    return rows, [str(g.get("label")) for g in groups]
 
 
 # ----------------------------------------------------------------------------- one session's bars

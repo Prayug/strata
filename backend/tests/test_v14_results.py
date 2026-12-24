@@ -5,6 +5,8 @@ Every record here is written by hand or calculated on a SYNTHETIC store built in
 from __future__ import annotations
 
 import contextlib
+import csv
+import io
 import json
 import os
 import queue
@@ -1722,3 +1724,268 @@ def test_a_lock_left_by_a_process_that_died_is_no_obstacle_and_is_cleared_away(k
     out = kit.call("run_study", {"plan": PLAN})
     assert out["status"] == "confirmed" and "reused" not in out
     assert not left.exists() and not old.exists()
+
+
+# ----------------------------------------------------------------------------- a result as a table for a spreadsheet (A21)
+def library_routes():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from strata.api import lib_api
+    app = FastAPI()
+    app.include_router(lib_api.router)
+    return TestClient(app)
+
+
+def read_table(r) -> tuple[list[str], list[dict]]:
+    """A downloaded file as a spreadsheet reads it: the first line is the header, every other line is a row of it."""
+    assert r.status_code == 200, r.text[:300]
+    assert r.headers["content-type"] == "text/csv; charset=utf-8" and r.headers["content-disposition"].startswith('attachment; filename="')
+    assert r.content.startswith(b"\xef\xbb\xbf"), "without this mark Excel takes the file for another alphabet and spoils every accent and dash"
+    lines = list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"), newline="")))
+    assert all(len(x) == len(lines[0]) for x in lines)
+    return lines[0], [dict(zip(lines[0], x)) for x in lines[1:]]
+
+
+def test_a_text_is_never_run_as_a_formula_and_a_number_stays_a_number():
+    from strata.api import csvout
+    rows = [{"a": "=1+1", "b": -5.25}, {"a": "+1 C500", "b": "-5.25"}, {"a": "@SUM(A1)", "b": 6.300000000000001}, {"a": "\tx", "b": None}, {"a": "\rx", "b": float("nan")},
+            {"a": "-1 P500", "b": np.float64(0.1) + np.float64(0.2)}, {"a": "plain, with a comma", "b": np.int64(-3)}, {"a": True, "b": float("-inf")}, {"b": -0.0}]
+    body = csvout.table({"a": "", "b": "$"}, rows)
+    assert body.startswith("\ufeffa,b ($)\r\n")
+    got = list(csv.reader(io.StringIO(body[1:], newline="")))[1:]
+    assert [x[0] for x in got] == ["'=1+1", "'+1 C500", "'@SUM(A1)", "'\tx", "'\rx", "'-1 P500", "plain, with a comma", "True", ""]
+    assert [x[1] for x in got] == ["-5.25", "-5.25", "6.3", "", "", "0.3", "-3", "", "0.0"]
+    assert csvout.table({"=cmd": ""}, []) == "\ufeff'=cmd\r\n", "a header can be a label somebody typed"
+
+
+def test_a_time_is_written_in_new_york_time_in_a_form_a_spreadsheet_reads():
+    """In summer New York is four hours behind UTC, in winter five."""
+    from strata.api import csvout
+    given = ["2024-07-01T14:00:00Z", "2024-01-16T15:00:00+00:00", 1711375200, "2024-07-01T10:00:00-04:00", "2024-07-01 10:00:00", 570, "15:55", None]
+    body = csvout.table({"at": csvout.NEW_YORK}, [{"at": x} for x in given])
+    assert body[1:].split("\r\n")[:-1] == ["at (New York)", "2024-07-01 10:00:00", "2024-01-16 10:00:00", "2024-03-25 10:00:00", "2024-07-01 10:00:00", "2024-07-01 10:00:00",
+                                           "09:30", "15:55", '""']
+
+
+TRADE_COLUMNS = ["trade", "date", "position", "what was traded", "entry (New York)", "exit (New York)", "units", "contracts", "entry price ($ per share)", "exit price ($ per share)",
+                 "before costs ($)", "commissions ($)", "slippage ($)", "after costs ($)", "buying power used ($)", "best while open ($)", "worst while open ($)",
+                 "SPY at entry ($)", "SPY at exit ($)", "how it closed", "age of the exit price (seconds)", "result id"]
+
+
+def test_the_trades_of_a_backtest_are_a_table_whose_columns_add_up(tmp_path, monkeypatch):
+    tk, _, _, plan = _backtest_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    out = tk.call("run_backtest", {"plan": at_costs(plan, 0.7)})
+    rid = out["result_id"]
+    web = library_routes()
+    r = web.get(f"/api/lib/results/{rid}/trades.csv")
+    head, rows = read_table(r)
+    assert head == TRADE_COLUMNS and f'filename="strata-{rid}-trades.csv"' in r.headers["content-disposition"]
+    # the first trade by hand: a call bought at 0.96 at ten and sold at 0.51 at 15:55, one contract of 100 shares, 70 cents each time
+    one = rows[0]
+    assert [one[c] for c in ("trade", "date", "what was traded", "entry (New York)", "exit (New York)", "units", "contracts", "result id")] == [
+        "1", "2024-03-25", "500 call exp 2024-03-25", "2024-03-25 10:00:00", "2024-03-25 15:55:00", "1", "1", rid]
+    assert [float(one[c]) for c in head[8:14]] == [0.96, 0.51, -45, 1.4, 0, -46.4]
+    assert len(rows) == len(web.get(f"/api/lib/results/{rid}/trades").json()["rows"]) == out["figures"]["trades"] == 6
+    for x in rows:
+        assert float(x["before costs ($)"]) - float(x["commissions ($)"]) - float(x["slippage ($)"]) == pytest.approx(float(x["after costs ($)"]))
+    assert sum(float(x["after costs ($)"]) for x in rows) == pytest.approx(out["figures"]["net_pnl"])
+
+
+def test_the_table_says_what_the_price_of_several_legs_is(tmp_path, monkeypatch):
+    """A put sold at 1.20 with a lower one bought at 0.45 as its protection: the two together bring in 0.75 a share."""
+    tk, _, rid, _ = _backtest_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    rec = tk.results.load(rid)
+    leg = rec["_trades"][0]["legs"][0]
+    rec["_trades"][0]["legs"] = [{**leg, "id": "s", "right": "P", "strike": 498.0, "side": "sell", "ratio": -1, "entry_price": 1.2, "exit_price": 0.1},
+                                 {**leg, "id": "l", "right": "P", "strike": 495.0, "side": "buy", "ratio": 1, "entry_price": 0.45, "exit_price": 0.05}]
+    edit_record(tk, rid, _trades=rec["_trades"])
+    head, rows = read_table(library_routes().get(f"/api/lib/results/{rid}/trades.csv"))
+    price = [h for h in head if "price (" in h][:2]
+    assert price == ["entry price ($ per share; several legs together, a credit negative)", "exit price ($ per share; several legs together, a credit negative)"]
+    assert rows[0]["what was traded"] == "sold 498 put exp 2024-03-25 + 495 put exp 2024-03-25" and rows[0]["contracts"] == "2"
+    assert [float(rows[0][h]) for h in price] == [-0.75, -0.05] and float(rows[1][price[0]]) > 0
+
+
+GROUPS = [{"label": "Tuesdays", "where": [{"type": "weekday", "days": ["tue"]}]}, {"label": "=the other days", "where": [{"type": "weekday", "days": ["mon", "wed", "thu", "fri"]}]}]
+
+
+def test_the_sessions_of_a_study_are_a_table_of_what_the_page_lists(kit):
+    rid = kit.call("run_study", {"plan": {**closed(0, 49), "groups": GROUPS}})["result_id"]
+    web = library_routes()
+    at_ = f"/api/lib/results/{rid}/sessions"
+    head, rows = read_table(web.get(f"{at_}.csv"))
+    assert head == ["session", "the close is above the open", "group", "result id"]
+    # 50 sessions of which every third (the 1st, 4th, 7th, ...) closed lower: 17 of 50
+    assert [r["the close is above the open"] for r in rows].count("no") == 17 and len(rows) == 50 and {r["result id"] for r in rows} == {rid}
+    assert rows[0] == {"session": "2024-01-02", "the close is above the open": "no", "group": "Tuesdays", "result id": rid} and rows[1]["group"] == "'=the other days"
+    r = web.get(f"{at_}.csv?outcome=hit")
+    _, hits = read_table(r)
+    page = web.get(f"{at_}?outcome=hit").json()
+    assert len(hits) == page["total"] == 33 and [x["session"] for x in hits] == [x["date"] for x in page["rows"]] and {x["the close is above the open"] for x in hits} == {"yes"}
+    assert f'filename="strata-{rid}-sessions-yes.csv"' in r.headers["content-disposition"]
+    _, tue = read_table(web.get(f"{at_}.csv", params={"group": "Tuesdays"}))
+    tuesdays = [str(d) for d in DAYS[:50] if d.weekday() == 1]
+    assert [x["session"] for x in tue] == tuesdays
+    _, both = read_table(web.get(f"{at_}.csv", params={"group": "=the other days", "outcome": "miss"}))
+    assert [x["session"] for x in both] == [str(d) for i, d in enumerate(DAYS[:50]) if d.weekday() != 1 and i % 3 == 0]
+    bad = web.get(f"{at_}.csv", params={"group": "Mondays"})
+    assert bad.status_code == 422 and "Tuesdays" in bad.json()["detail"] and "=the other days" in bad.json()["detail"]
+
+
+@pytest.mark.parametrize("value, header, first", [
+    ({"type": "change", "from": "open", "to": "close", "unit": "percent"}, "the percent change from the open to the close (%)", -1),
+    ({"type": "change", "from": "open", "to": "close", "unit": "points"}, "the change in points from the open to the close (points)", -1),
+    ("close", "the close ($)", 99),
+    ("volume", "the volume (shares)", 1_000_000),
+])
+def test_the_value_of_each_session_stands_under_its_words_and_unit(kit, value, header, first):
+    rid = kit.call("run_study", {"plan": {**closed(0, 49), "measure": {"type": "statistics", "value": value}, "more_measures": [{"type": "frequency", "outcome": UP}]}})["result_id"]
+    web = library_routes()
+    head, rows = read_table(web.get(f"/api/lib/results/{rid}/sessions.csv"))
+    assert head == ["session", header, "result id"] and float(rows[0][header]) == pytest.approx(first) and len(rows) == 50
+    second = web.get(f"/api/lib/results/{rid}/sessions.csv?measure=1")
+    assert read_table(second)[0] == ["session", "the close is above the open", "result id"] and f"strata-{rid}-sessions-measure-2.csv" in second.headers["content-disposition"]
+    assert web.get(f"/api/lib/results/{rid}/sessions.csv?measure=2").status_code == 422
+    alone = web.get(f"/api/lib/results/{rid}/sessions.csv?group=Tuesdays")
+    assert alone.status_code == 422 and alone.json()["detail"] == "This study has no groups."
+
+
+def test_a_withheld_result_gives_no_file_and_a_result_of_the_other_kind_says_so(tmp_path, monkeypatch, kit):
+    study = kit.call("run_study", {"plan": closed(0, 49)})["result_id"]
+    web = library_routes()
+    wrong = web.get(f"/api/lib/results/{study}/trades.csv")
+    assert wrong.status_code == 422 and wrong.json()["detail"] == "This is a study: it has sessions, not trades."
+    edit_record(kit, study, status="withheld")
+    for what in ("sessions.csv", "about.txt"):
+        r = web.get(f"/api/lib/results/{study}/{what}")
+        assert r.status_code == 409 and "withheld" in r.json()["detail"], what
+    tk, _, rid, _ = _backtest_kit(tmp_path / "options")
+    _shown_from(monkeypatch, tk)
+    assert web.get(f"/api/lib/results/{rid}/sessions.csv").status_code == 422
+    edit_record(tk, rid, status="withheld")
+    assert web.get(f"/api/lib/results/{rid}/trades.csv").status_code == 409 and web.get("/api/lib/results/0123456789ab/trades.csv").status_code == 404
+
+
+def test_a_result_in_which_nothing_qualified_has_an_empty_table_and_is_not_called_withheld(kit):
+    """"None" is a confirmed answer: its lists are empty, and no check of it failed."""
+    out = kit.call("run_study", {"plan": {**closed(0, 49), "where": [is_("close", ">", 1000)]}})
+    assert out["status"] == "empty"
+    web = library_routes()
+    at_ = f"/api/lib/results/{out['result_id']}"
+    assert web.get(f"{at_}/sessions").json() == {"rows": [], "total": 0}
+    assert read_table(web.get(f"{at_}/sessions.csv")) == (["session", "the close is above the open", "result id"], [])
+    assert "no session in the period meets the conditions" in web.get(f"{at_}/about.txt").text
+    none = {"result_id": "0123456789ab", "kind": "backtest", "status": "empty", "symbol": SYM, "plan": PLAN, "check": {"status": "ok", "levels": []}, "figures": {"trades": 0}}
+    (kit.results.root / "0123456789ab.json").write_text(json.dumps(none))
+    assert web.get("/api/lib/results/0123456789ab/trades").json() == {"rows": [], "total": 0}
+    head, rows = read_table(web.get("/api/lib/results/0123456789ab/trades.csv"))
+    assert head[0] == "trade" and rows == []
+
+
+def test_the_minutes_of_a_session_are_a_table(tmp_path, monkeypatch):
+    tk, store, _, _ = _backtest_kit(tmp_path)
+    _shown_from(monkeypatch, tk)
+    monkeypatch.setattr(L, "_store", lambda: store)
+    web = library_routes()
+    r = web.get("/api/lib/bars.csv?symbol=spy&date=2024-03-25")
+    head, rows = read_table(r)
+    assert head == ["minute it starts (New York)", "open ($)", "high ($)", "low ($)", "close ($)", "volume (shares)"] and 'filename="strata-SPY-2024-03-25-minutes.csv"' in r.headers["content-disposition"]
+    page = web.get("/api/lib/bars?symbol=SPY&date=2024-03-25").json()["bars"]
+    assert len(rows) == len(page) == 390 and rows[0][head[0]] == "2024-03-25 09:30:00" and rows[-1][head[0]] == "2024-03-25 15:59:00"
+    assert [float(rows[7][h]) for h in head[1:]] == page[7][1:]
+    assert web.get("/api/lib/bars.csv?symbol=SPY&date=2024-03-23").status_code == 404, "a Saturday"
+    # an index has points, not dollars; and what the sandbox made up says so in every row
+    store.upsert_symbol(SymbolMeta(symbol="SPX", kind="index"))
+    store.write_minutes("SPX", store.read_minutes("SPY", date(2024, 3, 25), date(2024, 3, 25)), provider="synthetic", synthetic=True)
+    head, rows = read_table(web.get("/api/lib/bars.csv?symbol=SPX&date=2024-03-25"))
+    assert head[1:3] == ["open (points)", "high (points)"] and head[-1] == "prices" and {r["prices"] for r in rows} == {"SYNTHETIC, not market prices"}
+    # the day is stored without its minutes: there is nothing to put in a table
+    store.write_daily("SPY", pl.DataFrame({"date": [date(2024, 3, 1)], "open": [500.0], "high": [501.0], "low": [499.0], "close": [500.0], "volume": [1e6]}), provider="import")
+    none = web.get("/api/lib/bars.csv?symbol=SPY&date=2024-03-01")
+    assert none.status_code == 404 and none.json()["detail"] == "No one-minute bars of SPY are stored for 2024-03-01."
+
+
+def test_the_file_beside_a_table_holds_the_exact_plan_and_the_version_of_the_data(changed_twice):
+    tk, _, _, one, two, _ = changed_twice
+    web = library_routes()
+    r = web.get(f"/api/lib/results/{two}/about.txt")
+    assert r.status_code == 200 and r.headers["content-type"] == "text/plain; charset=utf-8" and f'filename="strata-{two}-about.txt"' in r.headers["content-disposition"]
+    text, rec = r.content.decode("utf-8-sig"), tk.results.load(two)
+    assert json.loads(text[text.index("\n{") + 1:]) == rec["plan"], "the plan is the last thing in the file, exactly as it was calculated"
+    said = text[:text.index("\n{")]
+    for needed in (L.result_view(two)["title"], two, rec["headline"], rec["reading"], ASKED, "commission per contract ($): 0 \u2192 0.65", rec["data_fingerprint"], "engine 7.3.0"):
+        assert needed in said, needed
+    assert "Nothing that changes this result had changed since it was calculated." in said and "0.65 \u2192 1" not in said
+    edit_record(tk, two, engine_version="7.2.2")
+    later = web.get(f"/api/lib/results/{two}/about.txt").content.decode("utf-8-sig")
+    stale = L.result_view(two)["stale"]
+    assert AF.in_words(stale) in later and all(x in later for x in stale["reasons"]) and "Nothing that changes" not in later
+
+
+def test_the_trades_and_the_rows_of_a_futures_result_are_tables_too(tmp_path, monkeypatch):
+    from tests.test_v13_futures_plan_tools import BT, ST
+    from strata.futures import web as FW
+    tk, put = _futures_kit(tmp_path)
+    put(8)
+    _shown_from(monkeypatch, tk)
+    web = library_routes()
+    bt = tk.call("run_backtest", {"plan": BT})["result_id"]
+    head, rows = read_table(web.get(f"/api/lib/results/{bt}/trades.csv"))
+    assert head == ["trade", "trade date", "contract", "side", "entry (New York)", "exit (New York)", "contracts", "entry price (points)", "exit price (points)", "result (points)",
+                    "before costs ($)", "commission ($)", "slippage ($)", "after costs ($)", "best while open ($)", "worst while open ($)", "closed by",
+                    "stop and target in one bar", "prices", "result id"]
+    assert {r["prices"] for r in rows} == {"SYNTHETIC, not market prices"}, "a table travels without its page"
+    # by hand: bought at 21,126.25 and stopped at 21,106.00, 20.25 points of $20; $10 of that is slippage, and $4.50 is the commission
+    one = rows[0]
+    assert [one[h] for h in head[:7]] == ["1", "2026-11-30", "NQZ2026", "long", "2026-11-30 09:30:00", "2026-11-30 09:50:00", "1"]
+    assert [float(one[h]) for h in head[7:14]] == [21126.25, 21106, -20.25, -395, 4.5, 10, -409.5] and one["closed by"] == "the stop" and one["stop and target in one bar"] == "no"
+    page = FW.result_page(bt)["trades"]
+    assert [float(r["after costs ($)"]) for r in rows] == [t["pnl"] for t in page] and len(rows) == 6
+    st = tk.call("run_study", {"plan": ST})["result_id"]
+    head, rows = read_table(web.get(f"/api/lib/results/{st}/sessions.csv"))
+    assert head == ["time (New York)", "trade date", "side", "entry (points)", "target price (points)", "stop price (points)", "target points", "stop points", "outcome", "minutes", "prices", "result id"]
+    assert len(rows) == 120 and rows[0]["time (New York)"] == "2026-11-30 03:00:00" and rows[0]["result id"] == st
+    _, target = read_table(web.get(f"/api/lib/results/{st}/sessions.csv?outcome=target"))
+    assert 0 < len(target) < 120 and {r["outcome"] for r in target} == {"target"} and len(target) == [r["outcome"] for r in rows].count("target")
+    assert web.get(f"/api/lib/results/{st}/sessions.csv?outcome=hit").status_code == 422
+    about = web.get(f"/api/lib/results/{st}/about.txt").content.decode("utf-8-sig")
+    rec = tk.results.load(st)
+    assert rec["series"]["fingerprint"] in about and "Its prices are SYNTHETIC" in about and json.loads(about[about.index("\n{") + 1:]) == rec["plan"]
+    edit_record(tk, st, status="withheld")
+    edit_record(tk, bt, status="withheld")
+    assert [web.get(f"/api/lib/results/{x}").status_code for x in (f"{st}/sessions.csv", f"{bt}/trades.csv", f"{bt}/about.txt")] == [409, 409, 409]
+
+
+def test_the_files_of_the_older_runs_say_dollars_and_new_york_time(tmp_settings, monkeypatch):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    import strata.api.app as appmod
+    from strata.engine import hires as H
+    from strata.research import experiment as EXP
+    from strata.research.report import csv_text
+    web = TestClient(appmod.app)
+    trade = {"id": 1, "strategy": "=1+1", "symbol": "SPY", "entry_time": "2024-03-25T10:00:00-04:00", "exit_time": None, "units": 1, "entry_cash": -96.0, "exit_cash": 51.0,
+             "commissions": 1.4, "slippage": 0.0, "pnl": -46.4, "return_on_risk": -0.483333333333333, "entry_iv": 18.4, "flags": ["stale_quotes", "trade_based_fill"],
+             "legs": [{"side": "buy", "contracts": 1, "strike": 500.0, "right": "C", "entry_price": 0.96, "exit_price": 0.51}]}
+    monkeypatch.setattr(appmod, "load_trades", lambda rid: [trade])
+    head, [row] = read_table(web.get("/api/backtests/0123456789ab/trades.csv"))
+    assert (row["strategy"], row["entry_time (New York)"], row["exit_time (New York)"], row["pnl ($)"], row["entry_iv (%)"]) == ("'=1+1", "2024-03-25 10:00:00", "", "-46.4", "18.4")
+    assert row["legs (prices in $ per share)"] == "buy1x500.0C@0.96->0.51" and row["flags"] == "stale_quotes|trade_based_fill" and len(head) == 24
+    figures = {"trades": 2, "expectancy": -3.5, "net": -7.0}
+    cell = {"key": {"exit_minutes": 15}, "label": "-15 min", "status": "done", "metrics": {**figures, "win_rate": 50.0, "profit_factor": None, "max_drawdown": 9.0, "ci95": [-8.0, 1.0],
+            "t": None, "earlier": figures, "later": figures, "coverage": {"signals": 2, "executed": 2, "pct": 100.0}, "sensitivity": {"2%": -9.25}}}
+    monkeypatch.setattr(EXP, "load", lambda rid: {"cells": [cell]})
+    head, [row] = read_table(web.get("/api/experiments/0123456789ab/table.csv"))
+    assert row["net ($)"] == "-7.0" and row["expectancy ($ per trade)"] == "-3.5" and row["win_rate (%)"] == "50.0" and row["net_with_2%_worse_fills ($)"] == "-9.25" and row["label"] == "'-15 min"
+    assert row["setting_exit_minutes"] == "15" and row["ci95_low ($ per trade)"] == "-8.0"
+    leg = {"contract": "O:SPY", "side": "buy", "contracts": 1, "entry": {"decision": "2024-03-25T14:00:00.000000001Z", "bar_price": 1.05, "bar_print_age_seconds": 4}, "exit": {}}
+    monkeypatch.setattr(H, "saved", lambda rid: {"decision_clock": {"positions": [{"id": 1, "date": "2024-03-25", "status": "repriced", "legs": [leg], "bar": {"pnl": -5.0}}]}})
+    head, [row] = read_table(web.get("/api/backtests/0123456789ab/hires.csv"))
+    assert row["entry_decision_utc"] == "2024-03-25T14:00:00.000000001Z" and row["entry_bar_price ($ per share)"] == "1.05" and row["pnl_bar ($)"] == "-5.0"
+    assert row["entry_bar_print_age_s (seconds)"] == "4"
+    body = csv_text(["date", "outcome", "entry_minute", "end_return_pct", "contract", "pnl"], [{"date": "2024-03-25", "outcome": "target", "entry_minute": 570, "end_return_pct": -0.4,
+                                                                                             "contract": "+1 C500", "pnl": -5.0}])
+    assert body[1:].split("\r\n")[:2] == ["date,outcome,entry_minute (New York),end_return_pct (%),contract,pnl ($)", "2024-03-25,target,09:30,-0.4,'+1 C500,-5.0"]

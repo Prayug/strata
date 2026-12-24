@@ -103,8 +103,10 @@ def test_every_fill_can_be_checked_against_the_stored_bar_it_was_priced_from(tmp
     g = PF.fills(rid, st)
     assert g["matching"] == 3 and g["fills"][0]["matches_stored_bar"] is False and g["fills"][0]["stored_bar_close"] == 2.9 and g["fills"][0]["print_used"] == 2.75
     api = TestClient(appmod.app)
-    rows = list(csv.DictReader(io.StringIO(api.get(f"/api/backtests/{rid}/fills.csv").text)))
-    assert len(rows) == 4 and rows[0]["contract"] == occ and rows[0]["matches_stored_bar"] == "False" and rows[1]["matches_stored_bar"] == "True" and set(g["columns"]) == set(rows[0])
+    # V14: the file says its units and New York time in the header (it begins with the mark that tells Excel its alphabet)
+    rows = list(csv.DictReader(io.StringIO(api.get(f"/api/backtests/{rid}/fills.csv").content.decode("utf-8-sig"))))
+    assert len(rows) == 4 and rows[0]["contract"] == occ and rows[0]["matches_stored_bar"] == "False" and rows[1]["matches_stored_bar"] == "True" and [c.split(" (")[0] for c in rows[0]] == g["columns"]
+    assert rows[0]["decided_et (New York)"] == f"{DAYS[0]} 10:00:00" and rows[0]["print_used ($ per share)"] == "2.75" and rows[0]["stored_bar_close ($ per share)"] == "2.9"
     assert api.get(f"/api/backtests/{rid}/fills").json()["matching"] == 3 and api.get("/api/backtests/nope/fills").status_code == 404
     card = api.get(f"/api/backtests/{rid}/performance").json()
     assert [s["id"] for s in card["sections"]] == ORDER and api.get("/api/backtests/nope/performance").status_code == 404
