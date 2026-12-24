@@ -27,11 +27,11 @@ Three levels of detail exist: **marks**, **mae/mfe only**, **exit only**. A rule
 says so or gives bounds; it never guesses.
 
 A trade whose `entry_trade_date` is earlier than its `trade_date`, or that was open more than 24 hours, **spans days**. It
-is still counted wholly on its `trade_date`, so the daily loss limit of the day it was entered never sees its unrealised
-result, and an end-of-day trailing threshold that moved when that day ended is applied to its whole path. Where its
-unrealised result stood when the entry day ended is not recorded, so under a daily loss limit or an end-of-day trailing
-drawdown an account that took such a trade is **not decided** (`why_not_decided` says so). A static or intraday trailing
-threshold does not depend on the day.
+is still counted wholly on its `trade_date`: a failure inside it is dated there, which can be later than the day its open loss
+reached the limit; the daily loss limit of the day it was entered never sees its unrealised result; and an end-of-day trailing
+threshold that moved when that day ended is applied to its whole path. Where its unrealised result stood when the entry day
+ended is not recorded, so under a daily loss limit or an end-of-day trailing drawdown an account that took such a trade is
+**not decided** (`why_not_decided` says so, code `held`). A static or intraday trailing threshold does not depend on the day.
 
 ## The rules (`account/rules.py`)
 
@@ -44,16 +44,23 @@ One validated JSON object; unknown fields are refused. Only `starting_balance` i
   starting balance plus this many dollars (0 = locks at the starting balance). Equity touching the threshold ends the account.
 - `daily_loss_limit`: `amount`, and `on_breach` = `stop_for_day` (the open trade is closed, no more trades that day) or
   `fail`. Measured on the day's closed result plus the open trade's unrealised result. No default for `on_breach`.
-- `position_limit`: `contracts`, `over_limit` = `reject_trade` (counted) or `fail`.
+- `position_limit`: `contracts`, `over_limit` = `reject_trade` (counted) or `fail`. Looked at when a trade is entered, on its
+  contracts and those of the trades open at that moment.
 - `consistency`: `max_day_percent`: at the moment of passing no single day may hold more than this share of the total
   profit; until it holds, the target does not count and trading goes on.
-- `min_trading_days`, `max_trading_days`, `max_calendar_days`.
+- `min_trading_days`, `max_trading_days`: days with a trade. A day without one is not counted, so at a firm that counts every
+  day its market is open the maximum is reached sooner (the form, the rules read back and the page say this). `max_calendar_days`:
+  every day, from the day the account was opened; it runs out whether or not anything is traded later.
 - `fees`: `commission_per_contract` (round turn, ONLY if the trades do not already include it), `evaluation`
   (`amount`, `billing` one_time | monthly), `reset`, `activation`. Fees other than commission are reported, never taken
   off the balance.
 - `payout` (accounts without a target): `profit_split_percent`, `threshold`, `min_trading_days_between`, `buffer`. A
   withdrawal does not lower a trailing threshold, so a payout that leaves the balance at or under the threshold ends the
   account that day (rule `drawdown`, with the cause in the events); a `buffer` of at least the drawdown distance avoids it.
+
+Whatever the rules say, an account at or under $0 has no money left to trade with: it ends there, by the rule `no_money`, unless a
+drawdown threshold at or above $0 was reached first (V14 A5: with no drawdown rule, or one larger than the balance, a $5,000
+account that had lost $6,000 went on trading and could pass).
 
 `reading(rules)` says the rule set back in plain English, for the user to compare with the account's terms.
 
@@ -71,7 +78,9 @@ Saved rule sets live in `account/rule_sets.json` in the data folder. When that f
 not text, or not rule sets by name: a hand edit or a sync conflict), the list says so and names the file instead of listing
 nothing, and saving or deleting a rule set is refused (HTTP 409) with the file left exactly as it was: writing would replace it
 and lose the sets in it. Repair the file, or move it out of the data folder to start a new one. A missing or empty file holds
-no rule sets.
+no rule sets. Saving under a name that is taken, whatever its capitals, is refused as well (HTTP 409 with `{"kind": "exists",
+"name", "saved"}` in `detail`) until the request says `"replace": true`: the page asks "Replace it?" first, and it asks once
+before it deletes a rule set.
 
 ### Two ILLUSTRATIVE rule sets
 
@@ -88,41 +97,64 @@ Example B is A with `"drawdown": {"kind": "trailing_intraday", "amount": 2000, "
 
 ## The event order (`account/simulate.py`)
 
-1. Days in date order; inside a day, trades in entry order; inside a trade, its marks in time order, then its exit.
-2. Before a trade: none on a day the daily limit stopped; the position limit rejects (or fails).
-3. At every mark: equity = closed balance + unrealised. An intraday trailing threshold follows the highest equity
+1. An account is opened on a day on which a trade was entered. It takes only trades entered on that day or later, never one that
+   was already open, and its calendar days are counted from that day.
+2. Days in date order; inside a day, trades in the order they were **closed**, because a result joins the balance when its trade
+   closes; inside a trade, its marks in time order, then its exit.
+3. Which trades are taken is decided in the order they were **entered**, over all days: none on a day the daily limit stopped;
+   the position limit rejects a trade that would put more contracts on, beside those open at that moment, than it allows (or
+   fails the account at that entry).
+4. At every mark: equity = closed balance + unrealised. An intraday trailing threshold follows the highest equity
    including unrealised profit. The drawdown and the daily loss limit are checked on that equity. A breach ends the
-   account (or stops the day) at that moment, whatever the trade did afterwards.
-4. At the exit: the result joins the balance; the limits are checked again (a closed balance at or under the drawdown
+   account (or stops the day) at that moment, whatever the trade did afterwards. Equity at or under $0 ends it too.
+5. At the exit: the result joins the balance; the limits are checked again (a closed balance at or under the drawdown
    threshold ends the account even when the daily limit, being the higher level, stopped the day first); then the target,
    which counts only when the minimum trading days and the consistency rule hold.
-5. At the end of the day: an end-of-day trailing threshold moves on the closing balance; payouts (and the threshold is
+6. At the end of the day: an end-of-day trailing threshold moves on the closing balance; payouts (and the threshold is
    looked at again after one); maximum trading days.
+7. An account that has not passed by the end of its last allowed calendar day fails on that day, whether or not anything was
+   traded later: `data_end` is the last day the data cover (for a stored backtest, the end of its tested period).
 
 Inside one bar (or, with mae/mfe only, inside one trade) the order of the low and the high is unknown, so every account is
 followed twice: **conservative** (favourable extreme first, which raises an intraday trailing threshold, then the adverse
-one) and **optimistic** (adverse first). An outcome is `decided` only when both end the same way on the same day. With
-exit-only trades and a rule that looks inside trades, only a failure on the closed balance is certain (and not even that
-when a daily limit stops the day); everything else is `not_decided`. Trades open at the same time are followed one after
-another, so such an account is reported as not decided.
+one) and **optimistic** (adverse first). An outcome is `decided` only when both end the same way on the same day and nothing
+that could change it is unrecorded. With exit-only trades and a rule that looks inside trades, only a failure on the closed
+balance is certain (and not even that when a daily limit stops the day); everything else is `not_decided`. Each reason has a
+code (`simulate.WHY`), and one start can have several:
+
+| code | what is not recorded | the truth |
+|---|---|---|
+| `order` | which came first inside a trade or a bar, its best or its worst moment | lies between the two readings |
+| `forced_close` | the price at which the daily limit closed a trade | lies between the two readings |
+| `together` | how far trades that were open at the same time were down together: their unrealised results are never added | can be worse than both |
+| `held` | where a trade stood when a day, or the account, ended while it was open | can be worse than both |
+| `no_path` | the ups and downs of a trade while it was open | only the kinder reading can be given |
 
 ## Historical pass rate (`account/passrate.py`)
 
-An account is started on every trading day of the path and followed: passed (days taken), failed (rule, day), or
-unresolved when the data ended. Unresolved starts are **censored**: reported apart, never counted as a pass or a failure.
-`pass_rate_range_over_censored_percent` gives the rate if every censored start had failed and if every one had passed.
+An account is started on every day a trade was entered and followed: passed (days taken, those with a trade and those on the
+calendar), failed (rule, day), or unresolved when the data ended. Unresolved starts are **censored**: reported apart, never
+counted as a pass or a failure. `pass_rate_range_over_censored_percent` gives the rate if every censored start had failed and
+if every one had passed.
 
 **The denominator, defined once** (`pass_rate` in the output): every start of the path, less only the starts still
 running when the data ended, which are counted (`still_running`) and named (`still_running_starts`). No other start is
 left out. The rate given first is the stricter (conservative) reading's; `bounds_percent` are the lower and the higher of
-the two readings' rates over the same starts, so the headline lies inside its bounds by construction. `decided` carries
-counts only (the starts both readings end the same way on the same day, and how many of the others still end the same way
+the two readings' rates, each over the starts that finished under that reading, so the headline is one of its own bounds.
+`not_decided_by` counts the starts that are not decided by reason and `ends_differently` those the two readings end
+differently; `not_decided` says it in one sentence per reason, and only for `order` and `forced_close` that the truth lies
+between the readings (V14 A1: starts that held a trade overnight were said to "end differently", when none did). `decided` carries
+counts only (the starts with nothing in doubt, and how many of the others still have the same ending
 under both): a rate over the decided starts alone is not given, because the starts left out of it (readings that differ
 only in the day of the failure or in a daily-limit stop) are mostly failures under both readings. Until V13 fix5 that rate
 was in the output and was quoted to a user first: 21.62% (144 passed / 522 failed of 717 starts) against the readings'
-20.28% (145 / 570, 2 still running) and 20.42%. The page and the assistant's tool now lead with 20.28%, between 20.28%
-and 20.42%; a stored answer that quoted the decided rate keeps its text, and the same question asked again gives the
+20.28% (145 / 570, 2 still running) and 20.42%. The page and the assistant's tool now lead with 20.3%, between 20.3%
+and 20.4%; a stored answer that quoted the decided rate keeps its text, and the same question asked again gives the
 stricter reading's rate.
+
+Every share in a sentence is calculated once, from its counts, to one decimal with halves up (`share`, written once for the
+server in `passrate.py` and once for the page in `words.ts`): 6 of 13 is 46.2% in both, where the page used to round 46.15% to
+46.1%. It never reads 0.0% when some passed or 100.0% when not all did. The data fields keep two decimals.
 
 `failing_day_result` summarises the trading result of the day each failed attempt ended (drawdown or daily loss limit
 only; the account is closed at its threshold, so that loss is at most the distance left to it): one big day or the end of
@@ -161,17 +193,45 @@ size (1), and the address written after a run carries the number that was run, n
 Starts on neighbouring days share trades, so they are not independent: the 95% interval comes from a **moving-block
 bootstrap over start days**, not a binomial interval. The block is the longer of the 90th percentile of the days a start
 took to resolve and twice the lag at which the pass/fail series of the starts stops being autocorrelated (at least 5); a
-history then holds few blocks (`effective_blocks`, printed as a number in `interval_is`), so the interval is the estimate plus or minus Student's t on
-(blocks - 1) degrees of freedom times the bootstrap standard error. On synthetic dependent histories with a known truth
-it covered the truth 80% of the time with 400 starts, 86% to 90% with 500 and 96% with 1,500, for a nominal 95% (the median-block
-percentile interval used before: about 70%; a binomial interval: about 27%). With few blocks it is still somewhat too
+history then holds few blocks (`effective_blocks`, printed as a number in `interval_is`), so the error is Student's t on
+(blocks - 1) degrees of freedom times the bootstrap standard error. It is put on the scale of the odds: with a rate p and an
+error e, both as fractions, h = e / (p (1 - p)), and the limits are the rates whose ln(p / (1 - p)) is h below and h above the
+estimate's. They come near 0% and 100% and never reach a rate that the counted starts rule out. Until V14 the error was
+taken off and added to the rate itself and cut at 0 and 100: 130 passes and 557 failures printed 0.0% to 44.9%, now 4.1% to
+55.9% (A8). On synthetic dependent histories with a known truth, at rates of 18%, 32% and 49% and 250 to 1,500 starts, it
+covered the truth 87% to 95% of the time for a nominal 95%, and the interval cut at 0 and 100 77% to 92%, less often in each of
+the 15 settings. With few blocks it is still somewhat too
 narrow, and with 4 or 5 blocks it is very wide: that width is what the history can tell. When every resolved start ended
 the same way (0% or 100%) every resample does too and the bootstrap has no spread; the interval is then a one-sided 95%
 bound from the number of independent blocks of resolved starts B (resolved starts / block): all B pass with probability
-p^B, so the lower bound is 0.05^(1/B) (60.7% for 6 blocks), and for 0% the upper bound is 1 - 0.05^(1/B). Also: days to pass, failures by
+p^B, so the lower bound is 0.05^(1/B) (60.7% for 6 blocks), and for 0% the upper bound is 1 - 0.05^(1/B). Also: days to pass, with a trade and on the calendar (a strategy that trades on Fridays passed in 19
+days with a trade, which are 127 on the calendar: V14 A3), failures by
 rule, how often the daily limit stopped trading, sensitivity to commission (each value replaces the rules' commission)
 and to size (every trade's result, costs and unrealised values scaled; fills assumed unchanged), and a random-entry control
 when a second trade path is given.
+
+**What an answer is about, and whether it still holds.** Beside its answer the page names the backtest, its trades, their dates
+and the size. When the rules, the size or the backtest on the form are changed afterwards, the answer is marked "These figures are
+for the settings before your change", with a button to work it out again. The answer about a stored backtest also carries that
+backtest's `stale` (`input.stale`, worked out when it is asked for: plan/affected.py); when a correction applies to the backtest
+or days were added to its data, the sentence about the figures says so, on the page and in the tools. A withheld backtest is
+called withheld, never deleted, and is not followed.
+
+## Two settings on the same starts (`account/compare.py`)
+
+`compare_with`, `{"rules", "size"}` with either left out when it stays the same, adds `comparison`: the second setting followed
+by the same simulation from the same start days, both under one reading (the stricter when both settings have it on every
+start). `switched` lists each start whose result changed, `{start, before: {result, rule, day}, after: {result, rule, day},
+first_rule: {rule, did, day, in}, certain}`; `counts` has every pair of results (`passed_to_failed`, ...), `first_rules` how
+often each rule was the first to make a difference, and `answer` the same in words. With a profit target a start still running under either setting has
+no result to compare: it is left out and counted (`left_out`). Without one it survived, which is its result.
+
+The first rule is the first thing a rule did to only one of the two accounts (`did`: stopped a day, refused a trade, held back
+the target, ended the account; `in`: before or after the change). It can come before the rule that ended the account: a drawdown may
+be reached only because the daily limit had closed a trade that recovered. It is what came first, not a proof that the
+result would have been the same without it. `certain` is false when either account is not decided. The page shows the
+comparison under "What changes if…", with a second size and a second kind of drawdown; the assistant's tool lists at most 100
+of the changed starts and counts them all.
 
 ## Monte Carlo (`account/montecarlo.py`)
 
@@ -183,8 +243,11 @@ results, since independent signs with large results in spells are not independen
 measure is beyond its 95% band (or when the history has fewer than 20 trading days and the dependence cannot be measured), unless `allow_iid_with_dependence` is set, in which case the output still says it is not
 appropriate. Several tests at 5% each will sometimes flag independent data; the refusal errs on the side of not using IID.
 `parametric`: win rate, win and loss sizes (optionally spread), trades per day; a trade is assumed to go straight to its
-result, so its path is known and the two readings agree. Outputs: pass / fail / censored shares with Monte Carlo standard errors, risk of ruin (share ended by the
-drawdown), days to pass and to fail. Accounts still running at `horizon_days` are censored. A history of fewer than 30 trades
+result, so its path is known and the two readings agree. `answer` leads with the share of the simulated accounts that finished,
+the basis of the historical rate, and says how many were still open (V14 A18: 95.3% of all of them stood beside a history of
+100.0% of the finished starts, when the comparable figure was 99.9%). Outputs: pass / fail / censored shares of all accounts and
+the pass share of those that finished, with Monte Carlo standard errors, risk of ruin (share ended by the
+drawdown or with no money left), days to pass and to fail. Accounts still running at `horizon_days` are censored. A history of fewer than 30 trades
 carries `few_trades`, a sentence the page shows above the figures: every simulated account is built from those same few trades
 (users r2: "100.0% passed, standard error 0 points" from 12 Mondays picked after seeing a weekday table).
 
@@ -203,7 +266,8 @@ times, valued at **mid prices** after the entry commission. No per-bar marks. So
 come as bounds, and mid valuation is kinder than the bid/ask a forced close would get. Each trade counts toward the
 New York session date of its exit; the session date of its entry is passed as `entry_trade_date`, so a position held
 overnight spans days (above). A futures backtest's trades carry the engine's own `entry_trade_date` (futures trade dates
-begin at 18:00 New York the evening before). Withheld (unconfirmed) results are refused.
+begin at 18:00 New York the evening before). The end of the backtest's tested period goes along as `data_end`. Withheld
+(unconfirmed) results are refused.
 
 ## Verification (`backend/tests/test_v13_account_*.py`)
 
@@ -217,14 +281,23 @@ begin at 18:00 New York the evening before). Withheld (unconfirmed) results are 
 - Hypothesis properties, start by start in each reading: a larger drawdown allowance never turns a pass into a non-pass;
   intraday trailing is never more lenient than end-of-day trailing with the same amount.
 - Censoring: starts the data ends on are counted apart.
-- An independent check (`test_v13_account_verify.py`): a second, plain simulator written from the trade-path contract
+- An independent check (`test_v13_account_verify.py`): a second, plain simulator written from the trade-path contract (since
+  V14 a diary of entries and closes in the order they happened)
   is compared with this one in both readings on random synthetic paths and rule sets (all three drawdown kinds, daily
-  limits that stop or fail, consistency, minimum and maximum days, position limits, payouts; exact ties included). The
-  verifier ran it on 16,000 paths (56,846 runs) with no disagreement after the fixes it found: a closed balance at
+  limits that stop or fail, consistency, minimum and maximum days, position limits, payouts; trades held over days and open
+  together, accounts opened on any entry day, data that go on after the last trade; exact ties included). For V14 both followed
+  the same accounts 6,740 times with no disagreement. V13's
+  verifier ran its own on 16,000 paths (56,846 runs) with no disagreement after the fixes it found: a closed balance at
   the threshold under a stopping daily limit, a payout onto the threshold, the record shown for exit-only trades, and
   parametric trades given two readings. Also there: a bar that makes a new high and breaches; target and drawdown in one
   bar; a daily limit hit exactly; a trade across midnight on its trade date; fees larger than the profit; whole days and
   seeds in the block Monte Carlo; and the coverage of the pass-rate interval on dependent histories.
+- Accounts whose every price is known (`test_v14_account.py`): made-up trades with their open result every ten minutes are
+  followed step by step with everything open added up, and compared with the two readings made from what a backtest keeps
+  (4,800 accounts in the test, 28,800 in a longer run of it). In that run each of the 14,809 decided ones had ended that way, by
+  that rule; the truth lay between the two readings for all 1,051 that were not decided by `order` or `forced_close` alone; and it
+  was worse than both for 2% to 7% of the others, as the page warns. The same file holds the defects of V14, each against a figure
+  worked out by hand.
 
 ## Worked example (real output)
 
@@ -238,10 +311,13 @@ Called through `Toolkit.call` with the registration below applied in memory.
 
 `account_pass_rate` (0.82 s for A with the sensitivity runs, 0.36 s for B; rerun by the verifier after the interval changed):
 
-| | starts | decided (count) | conservative passed / failed / censored | pass rate cons. | pass rate opt. | 95% block bootstrap (cons.) |
+| | starts | decided (count) | conservative passed / failed / censored | pass rate cons. | pass rate opt. | 95% block bootstrap (cons.), V14 |
 |---|---|---|---|---|---|---|
-| A (end-of-day trailing) | 709 | 709 | 112 / 577 / 20 | 16.26% | 16.26% | 0% to 40.26% (block 164 days, 4.3 blocks) |
-| B (intraday trailing, daily limit) | 709 | 570 | 41 / 657 / 11 | 5.87% | 18.48% | 0% to 12.54% (block 139 days, 5.1 blocks) |
+| A (end-of-day trailing) | 709 | 709 | 112 / 577 / 20 | 16.26% | 16.26% | 3.22% to 53.10% (block 164 days, 4.3 blocks) |
+| B (intraday trailing, daily limit) | 709 | 570 | 41 / 657 / 11 | 5.87% | 18.48% | 1.83% to 17.24% (block 139 days, 5.1 blocks) |
+
+The two intervals are V13's errors (0% to 40.26% and 0% to 12.54%) put on the scale of the odds; every other figure is as V13 gave
+it: one trade a day, closed the same day, is followed in V14 as it was before (compared on 12 synthetic histories of this kind).
 
 Counting the censored starts as all failed or all passed: A 15.80% to 18.62%; B conservative 5.78% to 7.33%.
 
@@ -254,6 +330,7 @@ starts carry far less information than 709 independent accounts would: about fou
 `account_monte_carlo`, rules A: the dependence check found the lag-1 autocorrelation of daily (and trade) P&L at -0.0976,
 outside +/-0.074 (Ljung-Box over 5 lags p = 0.053, runs test p = 0.134), so `iid_trades` was **not run** and said IID is not
 appropriate. `block_days` (2,000 accounts, blocks of 5 days, horizon 250 days, 0.59 s): passed 22.85% (MC s.e. 0.94),
-failed 76.55% (all by the drawdown), censored 0.6%, median 63 trading days to pass. That differs from the historical 16.26%
+failed 76.55% (all by the drawdown), censored 0.6%, median 63 trading days to pass: 22.99% of the accounts that finished, the
+basis of the historical rate. That differs from the historical 16.26%
 because the resampled order of days is not the historical one: the historical figure is what happened on this path, the
 simulation is the spread under its assumptions. Neither is a forecast.

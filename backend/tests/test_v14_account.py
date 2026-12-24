@@ -2,13 +2,17 @@
 beside it, or by separate code in this file, never by the function under test."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+import itertools
+import math
+import random
+from collections import Counter
+from datetime import date, datetime, timedelta
 
 import pytest
 
 from strata.account.passrate import pass_rate
 from strata.account.rules import parse_rules, reading
-from strata.account.simulate import simulate
+from strata.account.simulate import _R, compile_path, judge, simulate
 
 S = 50000
 
@@ -332,6 +336,115 @@ def test_simulated_accounts_are_said_to_differ_only_when_they_end_differently():
     from strata.account.montecarlo import monte_carlo
     m = monte_carlo({"starting_balance": S, "profit_target": 1500, "drawdown": {"kind": "trailing_end_of_day", "amount": 1500}}, overnight(60), n_sims=200, horizon_days=60)
     assert m["accounts_where_the_two_readings_differ"] == 0 and m["accounts_not_decided_by"] == {"held": 200}
+
+
+# what "settled" and "the truth lies between the two readings" claim, tried on accounts whose every price is known
+MONDAY, STEP = datetime(2025, 1, 6), timedelta(minutes=10)
+
+
+def priced(rng: random.Random, held: bool, together: bool) -> list[tuple]:
+    """Made-up trades whose open result is known every ten minutes: (the step of the entry, the result after each step since)."""
+    book, at = [], 84
+    for _ in range(rng.randint(2, 14)):
+        at += rng.choice([1, 3, 10, 60, 144])
+        n = rng.choice([1, 2, 5, 12] + [150, 300] * held)
+        if not held and at % 144 + n >= 143:
+            at += 228 - at % 144  # the next day at two in the afternoon
+        book.append((at, list(itertools.accumulate(rng.choice([-300, -150, -50, 0, 50, 150, 300]) for _ in range(n)))))
+        at += 0 if together else n
+    return book
+
+
+def day_of(step: int) -> str:
+    return (MONDAY + step * STEP).date().isoformat()
+
+
+def kept(rng: random.Random, at: int, values: list[float]) -> dict:
+    """What a backtest keeps of such a trade: its result with its worst and best moment, or with bars of a few steps each."""
+    when = lambda step: (MONDAY + step * STEP).isoformat()[:16].replace("T", " ")
+    if rng.random() < 0.5:
+        return trade(when(at), when(at + len(values)), values[-1], min(0, *values, 0), max(0, *values, 0))
+    k = rng.choice([1, 2, 4])
+    bars = [(i, values[i:i + k]) for i in range(0, len(values), k)]
+    return trade(when(at), when(at + len(values)), values[-1],
+                 marks=[{"time": when(at + i + len(b)).replace(" ", "T") + ":00Z", "low": min(b), "high": max(b), "close": b[-1]} for i, b in bars])
+
+
+def real_ending(rules: dict, book: list[tuple], first: str) -> tuple[str, str | None]:
+    """How the account opened on `first` ended, and by which rule, followed step by step with the open results of all its trades added up."""
+    start, kind, amount, daily = rules["starting_balance"], rules["drawdown"]["kind"], rules["drawdown"]["amount"], rules.get("daily_loss_limit")
+    book = [b for b in book if day_of(b[0]) >= first]
+    balance = highest = opening = start
+    on, today, stopped = [], "", False
+
+    def levels() -> tuple[float, float]:
+        return (start if kind == "static" else highest) - amount, opening - daily["amount"] if daily else -math.inf
+
+    def close(result: float) -> tuple | None:
+        nonlocal balance, highest, stopped
+        balance += result
+        floor, limit = levels()
+        if balance <= floor and (floor >= limit or daily["on_breach"] == "stop_for_day"):
+            return "failed", "drawdown"
+        if balance <= limit:
+            if daily["on_breach"] == "fail":
+                return "failed", "daily_loss_limit"
+            stopped = True
+        highest = max(highest, balance) if kind == "trailing_intraday" else highest
+        return ("passed", None) if balance - start >= rules["profit_target"] else None
+
+    for k in range(min(a for a, _ in book), max(a + len(v) for a, v in book) + 1):
+        if day_of(k) != today:
+            highest = max(highest, balance) if kind == "trailing_end_of_day" else highest
+            today, opening, stopped = day_of(k), balance, False
+        floor, limit = levels()
+        equity = balance + sum(v[k - a - 1] for a, v in on)
+        if on and equity <= max(floor, limit):
+            if floor >= limit or daily["on_breach"] == "fail":
+                return "failed", "drawdown" if floor >= limit else "daily_loss_limit"
+            on = []
+            if end := close(equity - balance):
+                return end
+            stopped = True
+        elif kind == "trailing_intraday":
+            highest = max(highest, equity)
+        while closing := [b for b in on if b[0] + len(b[1]) == k]:
+            on.remove(closing[0])
+            if end := close(closing[0][1][-1]):
+                return end
+            if stopped and on:  # that result stopped the day: what is still open is closed now
+                rest, on = sum(v[k - a - 1] for a, v in on), []
+                if end := close(rest):
+                    return end
+        if not stopped:
+            on += [b for b in book if b[0] == k]
+    return "unresolved", None
+
+
+@pytest.mark.parametrize("held, together", [(False, False), (True, False), (False, True), (True, True)])
+def test_a_settled_start_really_ended_that_way_and_the_truth_lies_between_the_readings_where_that_is_said(held, together):
+    rank = {"failed": 0, "unresolved": 1, "passed": 2}
+    rng, met = random.Random(3), Counter()
+    for _ in range(1200):
+        rules = {"starting_balance": S, "profit_target": rng.choice([300, 600, 1200]),
+                 "drawdown": {"kind": rng.choice(["static", "trailing_end_of_day", "trailing_intraday"]), "amount": rng.choice([400, 800, 1500])}}
+        if rng.random() < 0.75:
+            rules["daily_loss_limit"] = {"amount": rng.choice([200, 400, 700]), "on_breach": rng.choice(["stop_for_day", "stop_for_day", "fail"])}
+        book = priced(rng, held, together)
+        path = compile_path([kept(rng, *b) for b in book])
+        n = rng.randrange(len(path.starts))
+        strict, kind, why = judge(path, n, _R(parse_rules(rules)))
+        true, codes = real_ending(rules, book, path.starts[n][0].isoformat()), {c for c, _ in why}
+        if not codes:
+            met["settled"] += 1
+            assert true == (kind["status"], kind["rule"]) == (strict["status"], strict["rule"]), (rules, book)
+        elif codes <= {"order", "forced_close"}:
+            met["between"] += 1
+            assert rank[strict["status"]] <= rank[true[0]] <= rank[kind["status"]], (rules, book)
+        else:
+            met["worse than both"] += rank[true[0]] < rank[strict["status"]]
+    assert met["settled"] > 200 and met["between"] > 5
+    assert (met["worse than both"] > 3) == (held or together)  # the warning is no empty one: it comes true for some of the accounts it is given for
 
 
 # ----------------------------------------------------------------------------- A8: the interval of a pass rate
