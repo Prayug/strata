@@ -13,6 +13,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from importlib import metadata
 from pathlib import Path
 
@@ -227,6 +228,7 @@ def test_a_fresh_copy_that_never_had_a_data_folder_starts_with_an_empty_library_
     home, data = usual
     w = desktop.where()
     assert w["ok"] is True and w["new_library"] is True and w["data_dir"] == str(data) and not data.exists()
+    assert f"Strata's data folder {desktop._tilde(data)} is not there." in w["question"]  # what an application that has shown a library from there asks instead
 
 
 def test_when_strata_was_used_from_a_copy_before_and_its_folder_is_not_there_the_owner_is_asked(usual):
@@ -468,3 +470,27 @@ def test_the_commands_the_application_uses_answer_one_json_object(usual, tmp_pat
     for argv, key in ((["folder", str(tmp_path)], "kind"), (["new-folder"], "data_dir"), (["first-backup", "--into", str(tmp_path / "b")], "backup")):
         assert desktop.main(argv) == 0
         assert key in json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macos/build.sh needs macOS")
+def test_an_application_is_not_built_with_pages_that_are_missing_or_older_than_their_sources(tmp_path):
+    """Refused before anything is compiled: new code with old pages would look like Strata and behave like neither."""
+    script = tmp_path / "macos" / "build.sh"
+    script.parent.mkdir()
+    shutil.copy(BACKEND.parent / "macos" / "build.sh", script)
+    (tmp_path / "frontend" / "src").mkdir(parents=True)
+
+    def build(*more) -> str:
+        r = subprocess.run(["/bin/bash", str(script), "--candidate", str(tmp_path / "out" / "Strata 14.app"), *more], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(tmp_path)})
+        assert r.returncode == 1 and not (tmp_path / "out").exists() and not (tmp_path / "macos" / "build.noindex").exists()
+        return r.stderr
+    assert "there are no built pages in" in build()
+    dist = tmp_path / "frontend" / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("built")
+    source = tmp_path / "frontend" / "src" / "App.tsx"
+    source.write_text("changed since")
+    os.utime(source, (time.time() + 10, time.time() + 10))
+    assert "are older than their sources" in build()
+    assert "there are no built pages in" in build("--pages", str(tmp_path / "nowhere"))

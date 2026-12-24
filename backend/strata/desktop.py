@@ -265,7 +265,7 @@ def _undo_half_way() -> str | None:
     if others:
         return (f"The last update was cut off while its files were being put in place, and {_plural(len(others), 'file')} it brings "
                 f"{'has' if len(others) == 1 else 'have'} been changed here since ({', '.join(others[:3])}). Move {'it' if len(others) == 1 else 'them'} "
-                "to another place, then choose Update again.")
+                "to another place, then try again.")
     if not begun:
         return None
     lock_note = _clear_stale_index_lock()
@@ -392,9 +392,10 @@ def where() -> dict:
     if not data.is_dir():
         # the usual folder, which a first start makes. It is made without a question only where no library was ever opened:
         # a folder that was moved, or is on a disk that is away, must not be answered with an empty library in its place
+        question = NO_LIBRARY.format(folder=_tilde(data))
         if _ran_here(_home()):
-            return {**out, "ok": False, "state": "data_unknown", "error": NO_LIBRARY.format(folder=_tilde(data))}
-        out["new_library"] = True
+            return {**out, "ok": False, "state": "data_unknown", "error": question}
+        out.update(new_library=True, question=question)  # an application that has shown a library from there asks it
     return out
 
 
@@ -961,7 +962,7 @@ def git_state(fetch: bool = True, expect_remote: str | None = None) -> dict:
     left = unfinished()
     if left:
         return {"key": "copy", "state": "unfinished", "action": "update", "local": _git("rev-parse", "--short", "HEAD")[1],
-                "sentence": f"{left} Choose Update to finish it: it takes about a minute and needs the internet."}
+                "sentence": f"{left} Finish the Update installs what is missing: it takes about a minute and needs the internet."}
     code, _ = _git("rev-parse", "--is-inside-work-tree")
     if code != 0:
         return {"key": "copy", "state": "not_git", "action": None,
@@ -1251,7 +1252,7 @@ def _update(expect_remote: str | None) -> dict:
         steps.append({"name": "Install what the engine needs", "ok": code == 0, "detail": detail})
         if code != 0 and not before:  # which version this copy had is not known: it stays, and the way on is said
             return refused(f"Installing what the engine needs failed ({detail or 'no reason was given'}), so Strata cannot start yet. "
-                           "Check the internet connection, then choose Update again.")
+                           "Check the internet connection, then try again.")
         if code != 0:  # the new code would not start on the old packages: the copy goes back to where it was
             return _put_back(before, steps, "installing what the engine needs")
     if {"frontend/pnpm-lock.yaml", "frontend/package-lock.json", "frontend/package.json"} & changed:
