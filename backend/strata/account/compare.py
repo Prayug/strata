@@ -6,7 +6,8 @@ none: it is left out, and counted. Without a target it survived to the end of th
 same way: under the stricter reading when both have one on every start, else under the kinder.
 
 THE FIRST RULE. The rules act on an account while it is followed: the daily loss limit stops a day, the position limit refuses a trade, the minimum
-days or the consistency rule hold back the profit target, a payout takes money out, the profit target is reached, and one of them ends the account.
+days or the consistency rule hold back the profit target, a payout takes money out, the profit target is reached (also when it does not count yet), and
+one of them ends the account.
 The first rule to make a difference is the first of these acts that only one of the two accounts had, by day and then by its moment in the day. It can
 come before the rule that ended the account: a drawdown may be reached only because the daily limit had closed a trade that recovered, and an account
 may have passed long before the other one failed. It is what the record shows came first, not a proof that the result would have been the same without it.
@@ -68,7 +69,10 @@ def _first_rule(now: dict, acts: dict[tuple, tuple], acts2: dict[tuple, tuple]) 
     sides = [("after", acts2, acts), ("before", acts, acts2)]
     if now["result"] != "failed":
         sides.reverse()
-    day, _, _, side, rule, did = min((a[0], when, n, side, a[1], a[2]) for n, (side, own, others) in enumerate(sides) for a, when in own.items() if a not in others)
+    day, when, _, side, rule, did = min((a[0], when, n, side, a[1], a[2]) for n, (side, own, others) in enumerate(sides) for a, when in own.items() if a not in others)
+    own = acts if side == "before" else acts2
+    if did == "was_reached" and any(own.get((day, x, "held_back_the_target"), ())[:2] == when for x in ("min_trading_days", "consistency")):
+        did = "was_reached_but_did_not_count"
     return {"rule": rule, "did": did, "day": day.isoformat(), "in": side}
 
 

@@ -115,6 +115,7 @@ test("the closed part of the rules names what is set in it", () => {
 test("what a rule did first is said of the rule, a target reached and a payout too", () => {
   const f = { rule: "profit_target", did: "was_reached", day: "2025-05-29", in: "after" } as const;
   assert.equal(firstRuleWords(f), "The profit target was reached on 29 May 2025, with the change");
+  assert.equal(firstRuleWords({ ...f, did: "was_reached_but_did_not_count" }), "The profit target was reached on 29 May 2025, with the change, but did not count yet");
   assert.equal(firstRuleWords({ ...f, rule: "payout", did: "took_money_out", in: "before" }), "A payout took money out on 29 May 2025, without the change");
   assert.match(payoutWords(1), /^This account was ended by its own payout: the money taken out left the balance at or below the drawdown limit, which a payout does not lower\./);
   assert.match(payoutWords(12), /^12 of these accounts were ended by their own payout: /);

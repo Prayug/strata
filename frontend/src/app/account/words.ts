@@ -50,8 +50,8 @@ export const resultWords = (r: StartResult): string =>
 /** The first thing a rule did to only one of two accounts: "The daily loss limit stopped trading on 2 Jan 2023, with the change". */
 export function firstRuleWords(f: FirstRule): string {
   const did = { ended_the_account: "ended the account", stopped_the_day: "stopped trading", refused_a_trade: "refused a trade", held_back_the_target: "held back the profit target",
-    took_money_out: "took money out", was_reached: "was reached" }[f.did];
-  return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}`;
+    took_money_out: "took money out", was_reached: "was reached", was_reached_but_did_not_count: "was reached" }[f.did];
+  return `${cap(ruleWord(f.rule))} ${did} on ${date(f.day)}, ${f.in === "after" ? "with the change" : "without the change"}${f.did === "was_reached_but_did_not_count" ? ", but did not count yet" : ""}`;
 }
 
 /** What the figures are about, beside them: how many trades, from when to when, and at what size. */

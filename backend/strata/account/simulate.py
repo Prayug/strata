@@ -448,14 +448,14 @@ def _run(days: Any, i0: int, R: _R, worst: bool, log: list | None = None, daily:
                     floor, ends_by = R.ends_at(peak)
             day_real += realised
             if target is not None and bal - start >= target - EPS:
+                if acts is not None:
+                    acts.append((day, (t.exit, _AT_EXIT), "profit_target", "was_reached"))
                 if days_traded >= R.min_days and (R.cons is None or max(best_day, day_real) <= R.cons * (bal - start) + EPS):
                     status = "passed"
-                    if acts is not None:
-                        acts.append((day, (t.exit, _AT_EXIT), "profit_target", "was_reached"))
                     break
                 blocked += 1
-                if acts is not None:
-                    acts.append((day, (t.exit, _AT_EXIT), "min_trading_days" if days_traded < R.min_days else "consistency", "held_back_the_target"))
+                if acts is not None:  # after the reaching of the target, which an account with a farther one has not done
+                    acts.append((day, (t.exit, _AT_EXIT, 1), "min_trading_days" if days_traded < R.min_days else "consistency", "held_back_the_target"))
         if status is None and real and entries is not None and (x := entries.decide(bal, through=day)) is not None:
             status, rule, still_open, when = "failed", "position_limit", entries.open, (x.entry, _AT_ENTRY)  # entered after the day's last close
         if traded:

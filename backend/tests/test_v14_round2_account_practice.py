@@ -334,6 +334,17 @@ def test_what_came_first_on_one_day_is_named():
     assert first_rules(rules, day, kinder) == [("failed", "passed", "drawdown", "ended_the_account", "2024-01-02", "before")]
 
 
+def test_a_target_reached_too_early_is_the_targets_doing_when_the_target_was_changed():
+    """+300, +300, +10 and then -2,500 with at least three trading days. A target of 500 is reached on the second day and counts on the third; one of 2,000 never is. With the same
+    target and four days instead of three, it is the days that make the difference, on the third."""
+    base = {"starting_balance": S, "drawdown": static(1400), "min_trading_days": 3}
+    days = [one("2024-01-02", 300), one("2024-01-03", 300), one("2024-01-04", 10), one("2024-01-05", -2500)]
+    assert first_rules({**base, "profit_target": 2000}, days, {"rules": {**base, "profit_target": 500}}) == [
+        ("failed", "passed", "profit_target", "was_reached_but_did_not_count", "2024-01-03", "after")]
+    assert first_rules({**base, "profit_target": 500}, days, {"rules": {**base, "profit_target": 500, "min_trading_days": 4}}) == [
+        ("passed", "failed", "min_trading_days", "held_back_the_target", "2024-01-04", "after")]
+
+
 def test_a_payout_that_only_one_account_had_is_what_made_the_difference():
     """+900 and then -200 under a drawdown of 1,000 from the highest close, so the level stands at 49,900: 50,700 is above it, the 49,800 left after a payout of 900 is not."""
     rules = {"starting_balance": S, "drawdown": {"kind": "trailing_end_of_day", "amount": 1000}}

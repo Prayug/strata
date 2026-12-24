@@ -250,12 +250,13 @@ often each rule was the first to make a difference, and `answer` the same in wor
 no result to compare: it is left out and counted (`left_out`). Without one it survived, which is its result.
 
 The first rule is the first thing a rule did to only one of the two accounts (`did`: stopped a day, refused a trade, held back
-the target, took money out as a payout, ended the account, or the target was reached; `in`: before or after the change). Inside a
-day the moment decides: a trade is refused before it runs, a limit is met at a bar of it, a target at its exit, a payout and the
-limits that count days at the end of the day; of two at the same moment the failed account's is named. It can come before the rule that ended
+the target, took money out as a payout, ended the account, or the target was reached, also when it did not count yet; `in`: before or
+after the change). Inside a day the moment decides: a trade is refused before it runs, a limit is met at a bar of it, a target at its
+exit, the rule that holds it back after that, a payout and the limits that count days at the end of the day; of two at the same moment the failed account's is named. It can come before the rule that ended
 the account: a drawdown may be reached only because the daily limit had closed a trade that recovered, and the other account may
 have passed long before (V14: reaching the target was not counted, and in 195 of 724 changed starts of four stored backtests the
-rule named acted after the other account had passed). It is what came first, not a proof that the result would have been the same
+rule named acted after the other account had passed. A reviewer's own comparison of 2,100 random pairs of settings, 3,605 changed
+starts, names the same rule every time, and when one rule was changed it is that one). It is what came first, not a proof that the result would have been the same
 without it. `certain` is false when either account is not decided. The page shows the
 comparison under "What changes if…", with a second size and a second kind of drawdown; the assistant's tool lists at most 100
 of the changed starts and counts them all.

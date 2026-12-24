@@ -916,12 +916,13 @@ def by_diary(rules: dict, days: list[tuple], i: int, k: float) -> tuple[str, lis
         if before - balance >= rules.get("daily_loss_limit", {}).get("amount", 1e9):
             acts.append((day, "daily_loss_limit", "stopped_the_day"))
         if target and balance >= target:
+            acts.append((day, "profit_target", "was_reached"))
             if traded < rules.get("min_trading_days", 0):
                 acts.append((day, "min_trading_days", "held_back_the_target"))
             elif "consistency" in rules and max(best, x) > rules["consistency"]["max_day_percent"] / 100 * balance:
                 acts.append((day, "consistency", "held_back_the_target"))
             else:
-                return "passed", acts + [(day, "profit_target", "was_reached")]
+                return "passed", acts
         best, top = max(best, x), max(top, balance)
         if traded == rules.get("max_trading_days"):
             return "failed", acts + [(day, "max_trading_days", "ended_the_account")]
@@ -952,14 +953,15 @@ def test_the_first_rule_is_the_first_thing_a_rule_did_to_only_one_of_the_two_acc
             assert (row["before"]["result"], row["after"]["result"]) == (was, now)
             mine, other = (("after", acts2), ("before", acts)) if now == "failed" else (("before", acts), ("after", acts2))
             only = [(day, name, rule, did) for name, own, others in ((*mine, other[1]), (*other, mine[1])) for day, rule, did in own if (day, rule, did) not in others]
-            # in a day: a trade is refused before it runs, a limit is met while it runs, a target when it is closed, and the days run out with the day
-            step = lambda x: (x[0], 0 if x[3] == "refused_a_trade" else 3 if x[2] == "max_trading_days" else 2 if x[3] in ("held_back_the_target", "was_reached") else 1)
+            # in a day: a trade is refused before it runs, a limit is met while it runs, a target when it is closed, what holds it back after that, and the days run out with the day
+            step = lambda x: (x[0], 0 if x[3] == "refused_a_trade" else 4 if x[2] == "max_trading_days" else 3 if x[3] == "held_back_the_target" else 2 if x[3] == "was_reached" else 1)
             first = next(x for x in only if step(x) == min(map(step, only)))
-            assert in_words(row)[3] == (first[2], first[3], first[0], first[1])
-            seen.add((first[2], first[3]))
+            did = "was_reached_but_did_not_count" if first[3] == "was_reached" and any(x[0] == first[0] and x[2] == "held_back_the_target" for x in dict((mine, other))[first[1]]) else first[3]
+            assert in_words(row)[3] == (first[2], did, first[0], first[1])
+            seen.add((first[2], did))
             checked += 1
     assert checked > 700 and seen == {("drawdown", "ended_the_account"), ("daily_loss_limit", "stopped_the_day"), ("position_limit", "refused_a_trade"), ("consistency", "held_back_the_target"),
-                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account"), ("profit_target", "was_reached")}
+                                      ("min_trading_days", "held_back_the_target"), ("max_trading_days", "ended_the_account"), ("profit_target", "was_reached"), ("profit_target", "was_reached_but_did_not_count")}
 
 
 def test_a_change_that_the_record_cannot_settle_is_said_not_to_be_certain():
