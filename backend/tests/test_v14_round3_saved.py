@@ -2,8 +2,10 @@
 without its trade, two looks at one moment write one record."""
 from __future__ import annotations
 
+import errno
 import json
 import math
+import os
 import threading
 from datetime import date, datetime, timedelta, timezone
 
@@ -546,3 +548,60 @@ def test_where_the_older_record_holds_no_trades_it_is_said_that_this_could_not_b
     d = page.get(f"/api/lab/findings/{fid}").json()
     assert v["holdout_spent_at_registration"] is False
     assert "holds no trades of that rule: whether this one takes nearly the same trades could not be checked" in d["holdout"]["why"]
+
+
+# ------------------------------------------------------------------------------------------------ 10: a disk without hard links
+@pytest.fixture
+def no_links(monkeypatch):
+    def link(*a, **kw):
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
+    monkeypatch.setattr(os, "link", link)
+
+
+def test_a_disk_without_hard_links_keeps_answers_and_never_replaces_one(no_links, tmp_path):
+    """ExFAT, what external disks are sold with: of eight writers of one name one succeeds, and what is read is whole at every moment."""
+    from strata.plan.toolkit import ResultStore
+    from strata.practice import keep
+    store, wins, seen = ResultStore(tmp_path / "r"), [], []
+    go, stop = threading.Barrier(9), threading.Event()
+    big = lambda k: {"by": k, "days": list(range(20_000)), "end": k}  # noqa: E731
+
+    def write(k):
+        go.wait()
+        wins.append((k, store.create("a" * 12, big(k), {"by": k})))
+
+    def read():
+        go.wait()
+        while not stop.is_set():
+            p = tmp_path / "r" / f"{'a' * 12}.json"
+            if p.exists():
+                seen.append(json.loads(p.read_text()))
+    reader = threading.Thread(target=read)
+    ts = [threading.Thread(target=write, args=(k,)) for k in range(8)]
+    for t in [reader, *ts]:
+        t.start()
+    for t in ts:
+        t.join()
+    stop.set()
+    reader.join()
+    [winner] = [k for k, won in wins if won]
+    assert json.loads((tmp_path / "r" / f"{'a' * 12}.json").read_text()) == big(winner) and all(r == big(winner) for r in seen)
+    assert json.loads((tmp_path / "r" / f"{'a' * 12}.head.json").read_text()) == {"by": winner}
+    assert not store.create("a" * 12, big(9), {"by": 9}) and [p.name for p in (tmp_path / "r").iterdir() if p.name.endswith((".claim", ".tmp"))] == []
+    assert keep.once(tmp_path / "one.json", {"a": 1}) and not keep.once(tmp_path / "one.json", {"a": 2}) and json.loads((tmp_path / "one.json").read_text()) == {"a": 1}
+
+
+def test_a_claim_that_a_program_left_when_it_ended_is_taken_over(no_links, tmp_path, monkeypatch):
+    from strata.core import place
+    monkeypatch.setattr(place, "LEFT", 0.2)
+    (tmp_path / "whole").write_text("x")
+    (tmp_path / ".r.json.claim").write_text("")
+    assert place.once(tmp_path / "whole", tmp_path / "r.json") and (tmp_path / "r.json").read_text() == "x" and not (tmp_path / ".r.json.claim").exists()
+
+
+def test_another_error_of_the_disk_is_still_an_error(monkeypatch, tmp_path):
+    from strata.core import place
+    (tmp_path / "whole").write_text("x")
+    monkeypatch.setattr(os, "link", lambda *a, **kw: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+    with pytest.raises(OSError, match="full"):
+        place.once(tmp_path / "whole", tmp_path / "r.json")
