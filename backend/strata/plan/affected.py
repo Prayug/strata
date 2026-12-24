@@ -12,7 +12,8 @@ LEVELS, the strongest first:
   recheck   it was withheld, and a correction made since may let it be confirmed
   report    no trade or result changes; the record says less about them than one made now
   older     an earlier engine made it; no correction in the table touches it
-A result built on another one's days takes over that one's level when it is affected or its data changed; "older" otherwise.
+A result built on another one's days takes over that one's level when it is affected or its data changed; "older" otherwise. Its plan holds
+those days themselves, so where this is all that is out of date `can_rerun` is False: run again it would say the same.
 
 FIXES is the table of the corrections that can touch a stored record, built from the "effect on stored results" parts of the
 V13 fix reports (and the ENGINE_VERSION history in config.py). Each entry names the version it was made in, a test of the stored
@@ -1843,7 +1844,8 @@ def parent_reasons(folder: Path | None, ids: list[str], store, seen: frozenset =
         else:
             old = stale_of_facts(f, store, seen | {rid})
             if old and old["level"] in ("affected", "data"):
-                out.append((old["level"], f"Its days come from result {rid}, which is out of date: run that one again first."))
+                out.append((old["level"], f"Its days come from result {rid}, which is out of date. Run that one again, then ask this question on the days of the new result: "
+                                           "this one, run again, would keep the old days."))
             elif old:
                 out.append(("older", f"Its days come from result {rid}, which an earlier engine calculated."))
     return out
@@ -1911,10 +1913,12 @@ def stale_of_facts(f: dict | None, store=None, seen: frozenset = frozenset()) ->
     said = list(f["corrections"])
     if f["changed_meanwhile"]:
         said.append(("affected", DATA_CHANGED_MEANWHILE))
-    said += [("data", x) for x in data_reasons(store, f)] + parent_reasons(f["folder"], f["days_from"], store, seen)
+    said += [("data", x) for x in data_reasons(store, f)]
+    own = bool(said)  # a plan holds the days it was given by another result: where nothing else is out of date, run again it says the same
+    said += parent_reasons(f["folder"], f["days_from"], store, seen)
     if not said:
         return None
-    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said], "can_rerun": f["can_rerun"],
+    return {"engine": f["engine"], "current": f["current"], "reasons": [x for _, x in said], "can_rerun": f["can_rerun"] and own,
             "level": strongest([x for x, _ in said])}
 
 

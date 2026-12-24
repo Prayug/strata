@@ -530,7 +530,7 @@ def test_a_study_on_the_days_of_another_result_is_marked_when_that_result_is_out
     edit_record(kit, parent, engine_version="7.1.0", not_evaluable=3)
     assert kit.call("get_result", {"result_id": parent})["stale"]["level"] == "affected"
     got = kit.call("get_result", {"result_id": child})["stale"]
-    assert got["level"] == "affected" and got["reasons"] == [f"Its days come from result {parent}, which is out of date: run that one again first."]
+    assert got["level"] == "affected" and got["reasons"] == [f"Its days come from result {parent}, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days."]
     # the same is said as a note when a new study is built on it
     other = kit.call("run_study", {"plan": {**child_plan, "measure": {"type": "count"}}})
     assert any(parent in n and "out of date" in n for n in other["notes"]), other["notes"]
@@ -549,7 +549,7 @@ def test_a_study_run_again_from_its_page_still_knows_whose_days_it_uses(kit):
     again = kit.call("run_study", {"plan": {**stored, "measure": {"type": "count"}}})["result_id"]
     edit_record(kit, parent, engine_version="7.1.0", not_evaluable=3)
     assert kit.call("get_result", {"result_id": again})["stale"]["reasons"] == [
-        f"Its days come from result {parent}, which is out of date: run that one again first."]
+        f"Its days come from result {parent}, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days."]
 
 
 # ----------------------------------------------------------------------------- the stored data inside the period (A4)

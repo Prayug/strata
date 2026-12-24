@@ -585,6 +585,24 @@ def test_a_result_that_cannot_be_saved_says_so_and_why(kit, futures, monkeypatch
             f.chmod(0o755)
 
 
+# ----------------------------------------------------------------------------- days that come from another result
+def test_a_result_that_is_out_of_date_only_by_the_days_it_was_given_is_not_offered_to_be_run_again(kit):
+    """Its plan holds the days themselves: run again it uses the same ones and is handed back, still out of date, however often."""
+    first = kit.call("run_study", {"plan": closed(0, 40)})["result_id"]
+    on_it = {**closed(0, 40), "where": [{"type": "dates", "from_result": first, "which": "hits"}]}
+    second = kit.call("run_study", {"plan": on_it})["result_id"]
+    put_daily(kit.store, 60, up_when=lambda i: i % 4 != 0)
+    assert stale_now(kit, first)["can_rerun"] and stale_now(kit, second)["can_rerun"], "each has prices of its own that changed"
+    again = kit.call("run_study", {"plan": kit.results.load(second)["plan"]})["result_id"]
+    now = stale_now(kit, again)
+    assert again != second and now["level"] == "data" and now["can_rerun"] is False and now["reasons"] == [
+        f"Its days come from result {first}, which is out of date. Run that one again, then ask this question on the days of the new result: this one, run again, would keep the old days."]
+    assert kit.call("run_study", {"plan": kit.results.load(again)["plan"]})["result_id"] == again
+    new = kit.call("run_study", {"plan": closed(0, 40)})["result_id"]
+    asked = kit.call("run_study", {"plan": {**on_it, "where": [{"type": "dates", "from_result": new, "which": "hits"}]}})["result_id"]
+    assert stale_now(kit, new) is None and stale_now(kit, asked) is None
+
+
 # ----------------------------------------------------------------------------- what is said to differ between two results
 CONVERSATION = {"via": "website", "conversation": "a" * 12}
 MOVED = "calculated on stored data that has changed since"

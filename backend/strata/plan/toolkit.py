@@ -2236,7 +2236,7 @@ def stale_with_level(path: Path, store=None, rec: dict | None = None) -> dict | 
 STALE_NEXT = ("`stale` is not null: what calculates this result, or what it was calculated on, is not what it was (`stale.reasons` says which, and "
               "what of it may differ; `stale.level`: affected and data can change its figures, recheck and report cannot, older says only that an "
               "earlier engine made it, or the result its days come from). Say so when you report it. Its figures are those stored; running its plan again stores a new result "
-              "beside this one, which is never changed.")
+              "beside this one, which is never changed (where `stale.can_rerun` is false it would say the same again).")
 WITHHELD_SUMMARY = "Withheld as unconfirmed: a check of this result failed, so it has no figure. get_research says why."
 UNCONFIRMED = ("Values of a result that failed its checks. They are not an answer: do not report them as one. They are here only to look "
                "into the failure.")
