@@ -1195,6 +1195,11 @@ def test_two_futures_backtests_are_compared_by_trade_date_with_all_their_costs(k
     assert compare.costs_setting(assumed)["commission_per_contract"] == NQ.commission_per_side
     with pytest.raises(ValueError, match="cannot be set side by side"):
         compare.view([a, {**b, "result_id": "ffffffffffff", "asset_class": None}])
+    # the assistant's comparison says the same, with each one's side and costs
+    said = tools.compare([a, b])
+    assert [(i["direction"], i["net_pnl"], i["total_costs"], i["on_common_dates"]) for i in said["items"]] == [
+        ("long", 1918, 102, {"trades": 2, "net_pnl": 1564}), ("short", -846, 56, {"trades": 2, "net_pnl": -846})]
+    assert said["common_trade_dates"] == 2 and said["pairs"][0]["mean_difference"] == 1205 and "the 2 sessions both traded" in said["pairs"][0]["verdict"]
 
 
 def test_a_date_on_which_a_futures_plan_could_not_trade_is_left_out_of_the_comparison_and_counted(kept_results):

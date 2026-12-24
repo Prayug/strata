@@ -422,19 +422,24 @@ def bars(store, symbol: str, date: str, start=None, end=None, step_minutes: int 
 
 
 def compare(recs: list[dict]) -> dict:
-    """Futures backtests side by side, and each one's result over the trade dates all of them traded."""
-    items, common = [], None
-    for r in recs:
-        days = {t["trade_date"] for t in r.get("_trades") or []}
-        common = days if common is None else common & days
-    for r in recs:
-        f = r.get("figures") or {}
-        both = [t for t in r.get("_trades") or [] if t["trade_date"] in (common or set())]
-        items.append({"result_id": r.get("result_id"), "symbol": r.get("symbol"), "status": r.get("status"), "reading": r.get("reading"),
-                      "trades": f.get("trades"), "net_pnl": f.get("net_pnl"), "win_rate_percent": f.get("win_rate_percent"), "average_trade": f.get("average_trade"),
-                      "max_drawdown_dollars": f.get("max_drawdown_dollars"), "sizing": r.get("sizing"),
-                      "on_common_dates": {"trades": len(both), "net_pnl": round(sum(t["pnl"] for t in both), 2)}})
-    return {"items": items, "common_trade_dates": len(common or ()), "note": "No cost grid for futures; each result's own costs are inside its figures."}
+    """Futures backtests side by side, each one's result over the trade dates on which all of them entered a trade, and how far two of them are apart."""
+    from strata.plan import compare as CP
+    from strata.plan.insight import confirmed
+    entered = [[(t.get("entry_trade_date") or t["trade_date"], t["pnl"]) for t in r.get("_trades") or []] for r in recs]
+    common = set.intersection(*({d for d, _ in x} for x in entered)) if entered else set()
+    items = []
+    for r, x in zip(recs, entered):
+        f, plan = r.get("figures") or {}, r.get("plan") or {}
+        both = [p for d, p in x if d in common]
+        items.append({"result_id": r.get("result_id"), "symbol": r.get("symbol"), "status": r.get("status"), "reading": r.get("reading"), "direction": plan.get("direction"),
+                      **({"seed": plan.get("seed", 0)} if plan.get("direction") == "random" else {}),
+                      "trades": f.get("trades"), "net_pnl": f.get("net_pnl"), "total_costs": f.get("total_costs"), "win_rate_percent": f.get("win_rate_percent"),
+                      "average_trade": f.get("average_trade"), "max_drawdown_dollars": f.get("max_drawdown_dollars"), "sizing": r.get("sizing"),
+                      "on_common_dates": {"trades": len(both), "net_pnl": round(sum(both), 2)}})
+    pairs = [{k: p[k] for k in ("a", "b", "n", "mean_difference", "interval_95", "p_value", "verdict")} for p in CP.view(recs)["pairs"]] if all(confirmed(r) for r in recs) else []
+    return {"items": items, "common_trade_dates": len(common), "pairs": pairs,
+            "note": "No cost grid for futures; each result's own costs are inside its figures. Two runs of one rule, one long and one short, need not trade at the same moments, "
+                    "so the gap between them is not the side alone."}
 
 
 def mark(store) -> str:
