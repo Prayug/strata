@@ -40,7 +40,8 @@ export function Picker({ own, here, near = [], start, most = 12, go, label, futu
             return (
               <li key={id}>
                 <label>
-                  <input type="checkbox" checked={on} disabled={!on && picked.length >= room} data-testid="compare-pick" onChange={(x) => setPicked((p) => (x.target.checked ? [...p, id] : p.filter((r) => r !== id)))} />
+                  {/* of two questions the one ticked last takes the place of the first; with twelve backtests on the page nothing is taken off by itself */}
+                  <input type="checkbox" checked={on} disabled={!studies && !on && picked.length >= room} data-testid="compare-pick" onChange={(x) => setPicked((p) => (x.target.checked ? [...p, id].slice(-room) : p.filter((r) => r !== id)))} />
                   <span>{e.title || typedQuestion((e as any).question)}<small>{[why, e.subtitle, e.created && when(e.created)].filter(Boolean).join(" · ")}</small></span>
                 </label>
               </li>
@@ -50,7 +51,7 @@ export function Picker({ own, here, near = [], start, most = 12, go, label, futu
       )}
       {q.isLoading && list.length > 0 && <p className="note" aria-busy>Reading the rest of the library…</p>}
       <div className="chg-do"><button className="btn2 main" onClick={() => go(picked)} disabled={picked.length < (own.length === 1 ? 1 : 2)} data-testid="compare-go">{label(picked.length)}</button>
-        {picked.length >= room && <span>{studies ? "Two are held against each other at a time." : "Twelve is the most that fit side by side."}</span>}</div>
+        {!studies && picked.length >= room && <span>Twelve is the most that fit side by side.</span>}</div>
     </>
   );
 }
