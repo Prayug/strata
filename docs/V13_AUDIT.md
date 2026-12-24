@@ -926,6 +926,8 @@ includes ai-bridge-10, which its engineer judged designed behaviour.
 
 ## 5. Not corrected, and why
 
+> What version 14 did with each of these: [What became of V13's open points](V14_REPORT.md#what-became-of-v13s-open-points).
+
 | id | reason given | what to know when using the feature |
 |---|---|---|
 | backtest-engine-2 | too large to finish safely: paying dividends needs a cash flow in positions and account, a trade field, the audit's independent P&L check and the replay | positions holding shares (covered calls) are understated by the amount the record now states in `dividends_left_out` |

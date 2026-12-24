@@ -26,7 +26,8 @@ day or trade to see its chart. **Change and run again** runs the same thing with
 the idea today and judges it only on trading days that have not happened yet (*Forward tests* in *All tools* shows where each one stands).
 
 **When something is missing.** A page says what is not there and has the button for it. **Data** shows what is stored and gets more
-(some of it free). **Futures** can load a sample of one quarter with one click. **Settings** says which assistant answers and what
+(some of it free). On a Mac without prices you can first open an invented market and try everything on it ([how](docs/MAC_APP.md#a-made-up-market-to-try-strata-out)).
+**Futures** can load a sample of one quarter with one click. **Settings** says which assistant answers and what
 each one costs. A result marked *out of date* is kept as it was; the note says why, and **Run it again** makes a new one beside it. **Check
 the numbers** (in *All tools*, or from the Library) does that for all of them at once and names the days and trades that came out differently.
 

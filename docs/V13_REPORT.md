@@ -692,6 +692,8 @@ because the old engine does not know their requests.
 
 ## 13. What needs your decision or authorization
 
+> What version 14 did with each of these: [What became of V13's open points](V14_REPORT.md#what-became-of-v13s-open-points).
+
 Nothing below was decided for you. Each item says what each choice would change.
 
 1. **How a stop is carried out when a leg has no fresh trade.** Three models: (a) wait until every leg has a trade at most five minutes
