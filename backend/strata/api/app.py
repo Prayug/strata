@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-import csv
 import hashlib
-import io
 import json
 import math
 import os
@@ -21,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from strata.api import db
+from strata.api import csvout, db
 from strata.api.jobs import JobManager
 from strata.api.results import _clean, delete_results, dumps, load_result, load_trades, run_dir, trade_replay
 from strata.config import ENGINE_VERSION, get_settings
@@ -1143,17 +1141,18 @@ def backtest_trades(rid: str, compact: bool = True):
     return J(tr)
 
 
+TRADE_UNITS = {"entry_time": csvout.NEW_YORK, "exit_time": csvout.NEW_YORK, "return_on_risk": "1 is 100%", "entry_spot": "price of the underlying", "exit_spot": "price of the underlying",
+               "entry_dte": "days", "entry_vix": "points", "entry_iv": "%", "legs": "prices in $ per share",
+               **dict.fromkeys(("entry_cash", "exit_cash", "commissions", "slippage", "pnl", "max_risk", "mfe", "mae"), "$")}
+
+
 @app.get("/api/backtests/{rid}/trades.csv")
 def backtest_trades_csv(rid: str):
-    tr = load_trades(rid)
     cols = ["id", "strategy", "symbol", "entry_time", "exit_time", "units", "entry_cash", "exit_cash", "commissions", "slippage", "pnl", "max_risk", "return_on_risk",
-            "exit_reason", "entry_spot", "exit_spot", "entry_dte", "short_delta", "entry_vix", "entry_iv", "mfe", "mae", "flags"]
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(cols + ["legs"])
-    for t in tr:
-        w.writerow([t.get(c) if c != "flags" else "|".join(t.get("flags", [])) for c in cols] + [" ".join(f"{l['side']}{l['contracts']}x{l['strike']}{l['right'] or ''}@{l['entry_price']:.2f}->{(l['exit_price'] or 0):.2f}" for l in t["legs"])])
-    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename=trades_{rid}.csv"})
+            "exit_reason", "entry_spot", "exit_spot", "entry_dte", "short_delta", "entry_vix", "entry_iv", "mfe", "mae", "flags", "legs"]
+    rows = [{**t, "flags": "|".join(t.get("flags", [])),
+             "legs": " ".join(f"{l['side']}{l['contracts']}x{l['strike']}{l['right'] or ''}@{l['entry_price']:.2f}->{(l['exit_price'] or 0):.2f}" for l in t["legs"])} for t in load_trades(rid)]
+    return csvout.download(csvout.table({c: TRADE_UNITS.get(c, "") for c in cols}, rows), f"trades_{rid}.csv")
 
 
 @app.get("/api/backtests/{rid}/trades/{tid}")

@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from strata.plan import toolkit as T
+from strata.plan import affected as AF
 from tests.test_v11_plan_api import PLAN, api  # noqa: F401  (the fixture: a real toolkit over a small synthetic store)
 
 
@@ -68,11 +68,9 @@ def test_a_record_made_on_data_that_changed_during_its_run_is_not_reused_by_a_pa
 
 
 def test_stale_level_is_data_when_only_sessions_were_stored_after_it_and_affected_wins_over_data():
-    version = "No engine version was recorded with it (made by engine 7.0.3 or earlier)."
-    data = "Its period has no end date, and 4 sessions were stored after its last one (2026-12-04)."
-    fix = "May be affected: a session on which a condition could not be checked is now in neither the count nor the baseline."
-    # the final walk: /r/227b22a85533 with these two reasons said "a correction made since applies to it"
-    assert T.with_stale_level({"reasons": [version, data]}, [version])["level"] == "data"
-    assert T.with_stale_level({"reasons": [data]}, [])["level"] == "data"
-    assert T.with_stale_level({"reasons": [version, fix, data]}, [version, fix])["level"] == "affected"
-    assert T.with_stale_level({"reasons": [version]}, [version])["level"] == "older"
+    # the final walk: /r/227b22a85533, of an earlier engine and with sessions stored after it, said "a correction made since applies to it".
+    # V14 (A12): plan/affected.py gives every reason its own level and `stale` the strongest; before, any named correction was "affected"
+    assert AF.strongest(["older", "data"]) == "data"
+    assert AF.strongest(["data"]) == "data"
+    assert AF.strongest(["older", "affected", "data"]) == "affected"
+    assert AF.strongest(["older"]) == "older"

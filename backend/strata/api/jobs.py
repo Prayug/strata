@@ -33,6 +33,7 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
         q.put({"id": run_id, "status": "error", "message": chk["sentence"][:300]})
         return
     from strata.api.tasks import execute
+    from strata.plan import work
 
     last = [0.0]
 
@@ -45,8 +46,15 @@ def _worker(run_id: str, kind: str, payload: dict, data_dir: str, q, cancel_ev):
     _db.update_run(run_id, status="running", started_at=_db.now())
     q.put({"id": run_id, "status": "running", "progress": 0.0, "message": "started"})
     _watch_server(run_id, cancel_ev)
+    # V14 (A16): this job is in the list of what Strata is doing already. A plan it runs is part of it, not a second entry, and cancelling
+    # the job stops that calculation at once (before, it went on until this process was ended, CANCEL_WAIT later)
+    mine = work.Work(None, kind, kind, asked=cancel_ev.is_set)
     try:
-        summary = execute(run_id, kind, payload, progress, cancel_ev.is_set)
+        with work.doing(mine):
+            summary = execute(run_id, kind, payload, progress, cancel_ev.is_set)
+        if mine.stopped:  # what it returned is what is left of a job whose calculation was stopped
+            from strata.engine.engine import BacktestCancelled
+            raise BacktestCancelled()
         # error=None: a record must never read done with an error text (V13, api-db-security-5)
         _db.update_run(run_id, status="done", progress=1.0, summary=summary, finished_at=_db.now(), message="complete", error=None)
         q.put({"id": run_id, "status": "done", "progress": 1.0, "message": "complete"})

@@ -11,6 +11,12 @@ writing an empty `<id>.stop` beside the file, which the process that owns the wo
 
 An entry whose process has gone is not running: it is reported as `lost`, never as finished, and removed by the next `begin`.
 Nothing here decides anything about a calculation, and a folder that cannot be written never stops one.
+
+A job of the application (a fetch that ends by running a plan again) is in the list of the application's jobs already. Its process
+gives its calculations a Work without a folder, `Work(None, ..., asked=...)`: they belong to that one entry, and cancelling the job
+stops them.
+
+The same folder holds `run-<plan>.lock` while that plan is calculated, for whoever asks for the same (strata.plan.worker.turn).
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 WORK_ID = re.compile(r"^w[0-9a-f]{12}$")
@@ -56,15 +63,19 @@ def _lost(d: dict, touched: float) -> bool:
 
 
 class Work:
-    """One piece of work, owned by this process. With no `root` it is kept in no list and cannot be stopped from elsewhere."""
+    """One piece of work, owned by this process. With no `root` it is kept in no list and cannot be stopped from elsewhere, unless `asked`
+    says when it is to stop; `stopped` is then whether something of it was told to. `can_stop` False: nothing in it looks for a stop."""
 
-    def __init__(self, root: Path | None, kind: str, title: str, by: str = "", total: int = 1, href: str | None = None, parent: str | None = None):
+    def __init__(self, root: Path | None, kind: str, title: str, by: str = "", total: int = 1, href: str | None = None, parent: str | None = None,
+                 can_stop: bool = True, asked: Callable[[], bool] | None = None):
         self.id = "w" + secrets.token_hex(6)
         self.root = root
+        self.stopped, self._asked = False, asked
         self._lock = threading.Lock()
         self._last = 0.0
         self.state = {"id": self.id, "pid": os.getpid(), "kind": kind, "title": (title or "").strip()[:200], "by": by, "status": "running", "started": time.time(),
-                      "ended": None, "done": 0, "total": max(1, int(total)), "now": "", "results": [], "href": href, "parent": parent, "error": None}
+                      "ended": None, "done": 0, "total": max(1, int(total)), "now": "", "results": [], "href": href, "parent": parent, "error": None,
+                      "can_stop": can_stop}
         self._write()
 
     @property
@@ -94,8 +105,10 @@ class Work:
 
     def stopping(self) -> bool:
         """Whether a stop was asked for. Asked many times a second by the one waiting for a worker, so it is also the sign of life."""
+        if self._asked is not None and self._asked():
+            self.stopped = True
         if self.root is None:
-            return False
+            return self.stopped
         if time.time() - self._last > BEAT_SECONDS:
             with self._lock:
                 self.state["beats"] = True
@@ -114,12 +127,12 @@ class Work:
 
 
 def begin(kind: str, title: str, by: str = "", total: int = 1, root: Path | str | None = None, href: str | None = None, parent: str | None = None,
-          listed: bool = True) -> Work:
+          listed: bool = True, can_stop: bool = True) -> Work:
     if not listed:
-        return Work(None, kind, title, by, total, href, parent)
+        return Work(None, kind, title, by, total, href, parent, can_stop)
     where = folder(root)
     sweep(where)
-    return Work(where, kind, title, by, total, href, parent)
+    return Work(where, kind, title, by, total, href, parent, can_stop)
 
 
 def current() -> Work | None:
@@ -171,12 +184,12 @@ def listing(root: Path | str | None = None, recent_seconds: float = KEEP_SECONDS
 
 
 def stop(work_id: str, root: Path | str | None = None) -> bool:
-    """Ask for a piece of work to stop. True when it was running (its owner stops it within a fraction of a second)."""
+    """Ask for a piece of work to stop. True when it was running and can be stopped (its owner stops it within a fraction of a second)."""
     if not WORK_ID.match(work_id or ""):
         return False
     where = folder(root)
     d = _read(where / f"{work_id}.json")
-    if d is None or d["status"] != "running" or not _alive(int(d.get("pid") or 0)):
+    if d is None or d["status"] != "running" or not d.get("can_stop", True) or not _alive(int(d.get("pid") or 0)):
         return False
     (where / f"{work_id}.stop").touch()
     return True
@@ -191,7 +204,7 @@ def sweep(where: Path) -> None:
     """Remove what ended long ago, and what a process that is gone left behind."""
     now = time.time()
     with contextlib.suppress(OSError):
-        for f in list(where.glob("w*")):
+        for f in [*where.glob("w*"), *where.glob("run-*.lock")]:
             with contextlib.suppress(OSError):
                 if now - f.stat().st_mtime < KEEP_SECONDS:
                     continue

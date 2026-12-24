@@ -312,12 +312,14 @@ def render_html(r: dict) -> str:
     return "".join(H)
 
 
+# what the numbers of research.views.observations are: the sessions of a study, or the trades of a run (which have a contract)
+UNITS = {**dict.fromkeys(("entry_minute", "entry_time", "exit_time", "minute"), "New York"),
+         **dict.fromkeys(("entry_price", "target_level", "stop_level", "entry_spot", "exit_spot", "price"), "price of the underlying"),
+         **dict.fromkeys(("mfe_pct", "mae_pct", "end_return_pct", "prev_return_pct", "gap_pct"), "%"),
+         "pnl": "$", "minutes_to_target": "minutes", "fill_delay_s": "seconds", "vix_prev": "points"}
+
+
 def csv_text(columns: list[str], rows: list[dict]) -> str:
-    import csv
-    import io
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    w.writerow(columns)
-    for r in rows:
-        w.writerow(["" if r.get(c) is None else r.get(c) for c in columns])
-    return buf.getvalue()
+    from strata.api import csvout
+    units = {**UNITS, "entry_price": "$ per share", "exit_price": "$ per share"} if "contract" in columns else UNITS
+    return csvout.table({c: units.get(c, "") for c in columns}, rows)
