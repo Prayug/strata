@@ -487,6 +487,12 @@ def identity(rec: dict, store) -> str:
     return hashlib.sha256(json.dumps([read, said, asdict(specs.get(rec["symbol"], _fs(store).m))], sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def terms(symbol: str, store) -> dict:
+    """What is set for a contract that its results are worked out with. Kept with each result (V14), so that its page can say when it is set otherwise."""
+    spec = asdict(specs.get(symbol, _fs(store).m))
+    return {k: spec[k] for k in ("root", "multiplier", "tick_size", "commission_per_side", "calendar", "months", "expiration", "last_trade_ny")}
+
+
 def still_stored(rec: dict, store) -> bool:
     """Is every dataset a futures result read stored in the version it read? Not when one was written to while it was calculated."""
     fs = _fs(store)
@@ -561,7 +567,7 @@ def run(plan, store, results: Path | None = None, question: str | None = None, w
     read = identity(raw, store)
     key = read + "|engine " + ENGINE_VERSION + (f"|code {code}" if code else "")
     rec = {"result_id": RS.plan_id(node, key), "created": datetime.now(timezone.utc).strftime(T.ISO_FORMAT),
-           "question": (question or "")[:2000], **raw, "data_fingerprint": read, "code_fingerprint": code}
+           "question": (question or "")[:2000], **raw, "contract_set": terms(node.symbol, store), "data_fingerprint": read, "code_fingerprint": code}
     if results is not None:
         rec = store_record(rec, results, node=node, key=key, store=store)
     return {"brief": brief(rec), "record": rec}

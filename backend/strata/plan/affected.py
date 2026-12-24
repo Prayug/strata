@@ -1693,6 +1693,31 @@ def _other_bars(store, f: dict) -> list[str]:
     return _once(("other bars", str(store.root), json.dumps([series, bars], sort_keys=True, default=str)), _futures_state(store), work)
 
 
+def _terms_used(rec: dict) -> dict | None:
+    """What was set for a futures result's contract that its figures were worked out with (`contract_set`, V14): no study counts in dollars, and a plan
+    that names its commission does not use the one that is set."""
+    terms = rec.get("contract_set")
+    if not isinstance(terms, dict):
+        return None
+    costs = _plan(rec).get("costs") if isinstance(_plan(rec).get("costs"), dict) else {}
+    unused = [*(["multiplier"] if rec.get("kind") == "study" else []), *(["commission_per_side"] if rec.get("kind") == "study" or costs.get("commission_per_side") is not None else [])]
+    return {k: v for k, v in terms.items() if k not in unused}
+
+
+def _set_otherwise(store, then: dict) -> list[str]:
+    """What is set for the contract now that was set otherwise when a result was calculated, in one sentence. Its bars can be the same."""
+    from strata.futures.tools import terms
+    from strata.plan.words import money
+    now = terms(then["root"], store)
+    differ = {k: (now[k], v) for k, v in then.items() if k in now and now[k] != v}
+    said = [f"{words} {how(differ[k][0])}, not {how(differ[k][1])}" for k, words, how in (
+        ("multiplier", "a point is worth", lambda x: money(x, True)), ("tick_size", "the price moves in steps of", lambda x: f"{x:g}"),
+        ("commission_per_side", "the commission a side is", lambda x: money(x, True))) if k in differ]
+    if set(differ) - {"multiplier", "tick_size", "commission_per_side"}:
+        said.append("its trading hours or its dates of expiry are others")
+    return [f"The {then['root']} contract is set otherwise now than when this was calculated: {', and '.join([', '.join(said[:-1]), said[-1]] if len(said) > 1 else said)}."] if said else []
+
+
 def same_series(rec: dict, store) -> bool:
     """Would the plan of a futures result read now exactly what was read then, stored as it was: every dataset in the version read, the contract and
     the roll rule? Looked at now."""
@@ -1775,6 +1800,11 @@ def data_reasons(store, f: dict) -> list[str]:
         # a trade date stored outside its period changes the fingerprint too: only without one can it be the bars it was calculated on
         if now and not now["same"] and not any(d < sp["first"] or d > sp["last"] for d in now["dates"]):
             out.append("The bars of its series, or what is set for the contract, were stored again since it was calculated, and may not be the same.")
+    if f.get("contract") and store is not None:
+        try:
+            out += _set_otherwise(store, f["contract"])
+        except Exception:  # noqa: BLE001  (a contract nothing is set for any more)
+            pass
     if f.get("bars") and f.get("futures") and store is not None:
         try:
             out += _other_bars(store, f)
@@ -1845,7 +1875,7 @@ def _facts(rec: dict, store, folder: Path | None) -> dict:
     return {"engine": rec.get("engine_version") or None, "current": current(), "corrections": said, "engine_reasons": [x for _, x in said], "span": span(rec),
             "symbol": rec.get("symbol"), "kind": rec.get("kind"), "asset_class": rec.get("asset_class"), "can_rerun": can_rerun(rec),
             "source": _source(rec), "status": rec.get("status"), "changed_meanwhile": bool(rec.get("data_changed_during_run")),
-            "futures": _futures_facts(rec), "bars": _futures_bars(rec), "folder": folder, "period_data": marks,
+            "futures": _futures_facts(rec), "bars": _futures_bars(rec), "contract": _terms_used(rec), "folder": folder, "period_data": marks,
             "period_name": _name_of(marks),
             "days_from": days_from(_plan(rec), (rec.get("origin") or {}).get("uses") if isinstance(rec.get("origin"), dict) else [])}
 

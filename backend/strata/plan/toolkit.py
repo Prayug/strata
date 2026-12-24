@@ -1485,7 +1485,7 @@ class Toolkit:
                     raw["notes"] = [DATA_CHANGED_NOTE.format(symbol=node.symbol)] + raw["notes"]
                     marks, key = {"data_changed_during_run": True}, f"{key}|data changed during the run"
                 rec = {"result_id": RS.plan_id(node, key), "created": _now(), "question": _text(question, self.limits.text_chars), "symbol": node.symbol, **raw,
-                       "data_fingerprint": read, "code_fingerprint": code, **marks}
+                       "contract_set": _ft().terms(node.symbol, self.store), "data_fingerprint": read, "code_fingerprint": code, **marks}
                 rec = self._store(rec, uses, batch, again, node=node, key=key, question=question, reuse=True, changes=changes)
             mine.leave(rec["result_id"])
             w.step(add=0 if batch else 1, result=rec["result_id"])

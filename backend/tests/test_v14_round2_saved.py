@@ -263,6 +263,7 @@ def test_the_code_that_decides_a_figure_or_a_note_counts_as_calculation_code(tmp
     from pathlib import Path
 
     from strata.plan import worker as W
+    monkeypatch.setattr("strata.config.CARRIED", True)  # as an application that carries its code: the tests can run on a copy without its history
     was = W.calculation_code()
     shutil.copytree(Path(W.__file__).resolve().parents[1], tmp_path / "strata", ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(W, "__file__", str(tmp_path / "strata" / "plan" / "worker.py"))
@@ -694,3 +695,30 @@ def test_a_count_and_a_course_over_the_day_have_no_list_of_days(kit, measure):
     rid = kit.call("run_study", {"plan": {**closed(0, 2), "measure": measure}})["result_id"]
     said = library_routes().get(f"/api/lib/results/{rid}/sessions.csv")
     assert said.status_code == 422 and said.json()["detail"] == "This measure is a count or a course over the day: it has no list of sessions."
+
+
+# ----------------------------------------------------------------------------- what is set for a contract
+def test_a_futures_result_says_when_its_contract_is_set_otherwise_now(futures):
+    """A file imported again with the right value of a point leaves the same bars: without this the results in the wrong dollars looked up to date."""
+    micro, _ = ask(futures, {**OPEN_BAR, "symbol": "MNQ"})
+    own, _ = ask(futures, OPEN_BAR)
+    assumed, _ = ask(futures, {**OPEN_BAR, "symbol": "MNQ", "costs": {"slippage_ticks": 0}})
+    study, _ = ask(futures, {**ST, "symbol": "MNQ"})
+    assert [stale_now(futures, x["result_id"]) for x in (micro, own, assumed, study)] == [None] * 4
+    was = specs.get("MNQ", futures.store)
+    specs.save_user_spec(futures.store, replace(was, name="called otherwise"))
+    AF.clear()
+    assert stale_now(futures, micro["result_id"]) is None, "its name changes no figure"
+    specs.save_user_spec(futures.store, replace(was, multiplier=5.0, commission_per_side=0.95))
+    AF.clear()
+    said = stale_now(futures, micro["result_id"])
+    assert (said["level"], said["reasons"]) == ("data", ["The MNQ contract is set otherwise now than when this was calculated: a point is worth $5.00, not $2.00."])
+    assert stale_now(futures, assumed["result_id"])["reasons"] == ["The MNQ contract is set otherwise now than when this was calculated: a point is worth $5.00, not $2.00, "
+                                                                 "and the commission a side is $0.95, not $0.60."]
+    assert stale_now(futures, own["result_id"]) is None and stale_now(futures, study["result_id"]) is None, "another contract, and a study in points"
+    specs.save_user_spec(futures.store, replace(was, tick_size=0.5))
+    AF.clear()
+    assert "the price moves in steps of 0.5, not 0.25" in stale_now(futures, study["result_id"])["reasons"][0]
+    specs.save_user_spec(futures.store, was)
+    AF.clear()
+    assert [stale_now(futures, x["result_id"]) for x in (micro, own, assumed, study)] == [None] * 4, "set as it was again"
