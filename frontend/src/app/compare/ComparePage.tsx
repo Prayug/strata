@@ -58,7 +58,7 @@ export default function ComparePage() {
   }, [v?.all, ids, off]);
   const choose = (
     <section className="acts-open" data-testid="panel-choose" aria-label="Which backtests">
-      <Picker own={ids} start={ids} futures={v?.all.length ? v.all[0].asset_class === "future" : undefined} go={(next) => setParams(patch(params, { ids: next.join(","), off: null, x: null, y: null, day: null, do: null }))} label={(n) => (n >= 2 ? `Compare the ${n}` : "Choose at least two")} />
+      <Picker own={ids} here={v?.all} start={ids} futures={v?.all.length ? v.all[0].asset_class === "future" : undefined} go={(next) => setParams(patch(params, { ids: next.join(","), off: null, x: null, y: null, day: null, do: null }))} label={(n) => (n >= 2 ? `Compare the ${n}` : "Choose at least two")} />
     </section>
   );
   if (ids.length < 2 || ids.length > 12) {
