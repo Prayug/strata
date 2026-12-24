@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -344,42 +345,57 @@ def preview_import(filename: str, data: bytes, args: dict) -> dict:
         path.unlink(missing_ok=True)
         (path.parent / f"{token}.json").unlink(missing_ok=True)
         raise WebError(422, f"The file could not be read: {e}")
-    existing = importers.merge(_fs(), got["dataset"], incoming)
-    key = DatasetKey.parse(got["dataset"])
-    # S2-3: the dataset id and the file's own row count go with the token, so that the commit can refuse to merge into a dataset stored
-    # under that id without the user's confirmation (also one stored after this preview) and can count what it replaced
-    (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a, "dataset": got["dataset"], "file_bars": incoming.height}))
-    return {"token": token, "filename": filename, "args": a, "bars": got["bars"], "first": got["first"], "last": got["last"],
+    fs, key = _fs(), DatasetKey.parse(got["dataset"])
+    state = fs.state(key)
+    existing = importers.merge(fs, got["dataset"], incoming)
+    for kind, n, words in importers.other_prices(fs, got["dataset"], incoming):
+        got["quality"]["findings"].insert(0, {"kind": kind, "count": n, "words": words})
+        got["quality"]["warnings"].insert(0, words)
+    # S2-3: what this preview says storing would do goes with the token, with the state of the stored bars it was said of, so that the commit never
+    # replaces more than was said
+    (path.parent / f"{token}.json").write_text(json.dumps({"filename": filename, "args": a, "dataset": got["dataset"], "file_bars": incoming.height,
+                                                           "replaced_bars": existing["replaced_bars"] if existing else 0, "state": state}))
+    return {"token": token, "filename": filename, "args": a, "bars": got["bars"], "first": got["first"], "last": got["last"], "clock": got["clock"],
             "quality": got["quality"], "dataset": got["dataset"], "existing": existing, "will_store": importers.merge_words(existing, key.symbol, key.res, got["bars"]),
             "committed": False}
 
 
+_storing = threading.Lock()  # two files stored at the same moment are stored one after the other, each against what the one before left
+
+
 def commit_import(token: str, replace: bool = False) -> dict:
-    """Store a previewed file. When a dataset of the same id is already stored the import merges into it, replacing the stored bars at
-    the file's times: that needs `replace` (the page asks in words first), and is refused with 409 otherwise, also when the dataset
-    was stored after the preview (S2-3)."""
+    """Store a previewed file. Where a series of that name is stored the import merges into it, and the file's bars take the place of the stored ones
+    at the same times. That cannot be undone, so it needs `replace` (the page asks in words first) and is refused with 409 otherwise; and it is
+    refused with 409 whatever `replace` says when it would now replace more bars than the preview said (S2-3)."""
     if not isinstance(token, str) or not TOKEN.match(token):
         raise WebError(422, "That is not a preview token: preview the file first.")
     pend = _pending()
     meta_p = pend / f"{token}.json"
-    files = [p for p in pend.glob(f"{token}.*") if p.suffix != ".json"]
-    if not meta_p.exists() or not files:
-        raise WebError(404, "That preview is no longer waiting: preview the file again.")
-    meta = json.loads(meta_p.read_text())
-    if not meta.get("dataset"):
-        # a preview made before S2-3 does not know where it would store: read it again so that what it would replace is said first
-        raise WebError(409, "That preview was made before Strata checked what an import replaces: read the file again.")
-    from strata.futures import importers
-    ex = importers.merge(_fs(), meta["dataset"])
-    if ex is not None and not replace:
-        raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0)
-                       + " Read the file again to see how many, then confirm that the stored bars may be replaced.")
-    try:
-        got = importers.import_file(_fs(), str(files[0]), **meta["args"], name=meta.get("filename"))
-    except Exception as e:  # noqa: BLE001
-        raise WebError(422, f"The file could not be stored: {e}")
-    files[0].unlink(missing_ok=True)
-    meta_p.unlink(missing_ok=True)
+    with _storing:
+        files = [p for p in pend.glob(f"{token}.*") if p.suffix != ".json"]
+        if not meta_p.exists() or not files:
+            raise WebError(404, "That preview is no longer waiting: preview the file again.")
+        meta = json.loads(meta_p.read_text())
+        if not meta.get("dataset") or meta.get("replaced_bars") is None:
+            # a preview of an earlier version of Strata did not keep what it said it would replace
+            raise WebError(409, "Nothing was stored. That preview was made before Strata kept what an import replaces. Read the file again.")
+        from strata.futures import importers
+        fs, said = _fs(), int(meta["replaced_bars"])
+        ex, n = importers.merge(fs, meta["dataset"]), said
+        if ex is not None and fs.state(DatasetKey.parse(meta["dataset"])) != meta["state"]:
+            ex = importers.merge(fs, meta["dataset"], importers.tried(str(files[0]), **meta["args"])[1])
+            n = ex["replaced_bars"]
+        if ex is not None and n > said:
+            raise WebError(409, f"Nothing was stored. {ex['series_id']} ({ex['res']}) is already stored, and it changed after this file was read: storing the file would now replace {n:,} "
+                                f"of its bars, and you were told of {said or 'none'}. Read the file again to see what it would replace.")
+        if ex is not None and n and not replace:
+            raise WebError(409, "Nothing was stored. " + importers.merge_words(ex, ex["series_id"], ex["res"], 0) + " Confirm that the stored bars may be replaced.")
+        try:
+            got = importers.import_file(fs, str(files[0]), **meta["args"], name=meta.get("filename"))
+        except Exception as e:  # noqa: BLE001
+            raise WebError(422, f"The file could not be stored: {e}")
+        files[0].unlink(missing_ok=True)
+        meta_p.unlink(missing_ok=True)
     merged = None
     if ex is not None:
         now = _fs()._read_stored(DatasetKey.parse(got["dataset"])).height
@@ -472,7 +488,21 @@ def _trade_row(t: dict, spec, ex: ZoneInfo) -> dict:
             "commission": t.get("commission"), "slippage": t.get("slippage"), "mfe": t.get("mfe"), "mae": t.get("mae"),
             "exit_reason": t.get("exit_reason"), "entry_reason": t.get("entry_reason"), "ambiguous": bool(t.get("ambiguous")),
             "linked_to": t.get("linked_to"), "minutes": t.get("minutes"), "session": session_of(t.get("entry_time")), "entry_trade_date": entered,
-            "weekday": WEEKDAYS[datetime.fromisoformat(entered).weekday()]}
+            "weekday": WEEKDAYS[datetime.fromisoformat(entered).weekday()],
+            **({"parts": parts} if len(parts := _parts(t)) > 1 else {})}
+
+
+def _parts(t: dict) -> list[dict]:
+    """The parts a trade was closed in, those at one price in one bar as one: the exit price of a trade closed at two targets is an average nobody was paid."""
+    out: list[dict] = []
+    for f in (t.get("fills") or [])[1:]:
+        if f.get("reason") == "add":
+            continue
+        if out and (out[-1]["reason"], out[-1]["price"], out[-1]["time"]) == (f["reason"], f["price"], f["time"]):
+            out[-1]["contracts"] += f["contracts"]
+        else:
+            out.append({"reason": f["reason"], "price": f["price"], "contracts": f["contracts"], "time": f["time"], "ny": _clock(f["time"], NYZ)})
+    return out
 
 
 def _flat_due(t: dict, flat_at: dict, end: datetime, bar_s: int) -> datetime:
@@ -579,6 +609,11 @@ def result_page(rid: str) -> dict:
     head = {k: rec.get(k) for k in ("result_id", "kind", "status", "symbol", "question", "created", "headline", "reading", "parts", "assumptions",
                                     "conventions", "series", "period", "check", "notes", "plan", "engine_version", "quality", "finer", "sizing")}
     head["intervals"] = (rec.get("intervals") or {}) if rec.get("status") != "withheld" else {}
+    if rec.get("kind") == "backtest" and rec.get("status") == "confirmed":
+        from strata.futures.run import no_range
+        head["no_range"] = no_range(rec)
+        if head["no_range"]:  # also a range stored before the rule that a few trades give none
+            head["intervals"] = {}
     head["check"] = {k: (rec.get("check") or {}).get(k) for k in ("agree", "method", "differences_total", "trades_compared", "error")}
     head.update(bars_since=changed.of_file(_file(rid), _fs().m, rec), cautions=rec.get("cautions") or [], skipped_dates=rec.get("skipped_dates") or {})
     try:

@@ -41,10 +41,12 @@ def _break_gaps(frame: pl.DataFrame) -> pl.DataFrame:
 
 def locate_rolls(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec, declared: pl.DataFrame | None = None) -> tuple[pl.DataFrame, pl.DataFrame]:
     """`segment` set on a provider-rolled frame and its roll table. A declared table wins. Otherwise, in each roll window: on
-    intraday bars the largest daily-break gap is the roll when it is at least T.ROLL_CONFIDENCE times the median absolute
-    daily-break gap of the 20 trade dates before the window (`detected`); else (or on daily bars, where a roll gap cannot be told
-    from a day's move) `unlocated`: a new segment starts at every trade date of the window and at the first trade date after it,
-    so nothing is carried from one day to the next across the days the roll may have fallen on."""
+    intraday bars a daily-break gap is the roll (`detected`) when it alone stands out: T.ROLL_CONFIDENCE times the usual gap of its
+    kind before the window, and T.ROLL_ALONE times as far as the next one. A night is measured against nights and a weekend against
+    weekends: an ordinary weekend is often larger than the change of contract, and taking it for the change booked the difference
+    between two contracts as profit. Else (or on daily bars, where a roll gap cannot be told from a day's move) `unlocated`: a new
+    segment starts at every trade date of the window and at the first trade date after it, so nothing is carried from one day to
+    the next across the days the roll may have fallen on."""
     if frame.height == 0 or info.kind != "provider_continuous":
         return frame, _empty_rolls()
     ts_us = frame["ts"].dt.epoch("us").to_numpy()
@@ -61,19 +63,26 @@ def locate_rolls(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec
         g = _break_gaps(frame)
         tds = g["trade_date"].to_list()
         gaps = g["gap"].to_numpy()
+        closed = [False] + [(b - a).days > 1 for a, b in zip(tds, tds[1:])]  # the break before this trade date holds a weekend or a holiday
         daily = info.bar_seconds >= 86400
+
+        def usual(over: bool, first: int) -> float:
+            """The middle size of the gaps of one kind before the window: 20 nights, or 8 weekends. At least one tick, so that a flat
+            stretch (every gap 0) does not make any gap "infinitely" large; not known from fewer than 5."""
+            got = [abs(gaps[j]) for j in range(1, first) if closed[j] == over and not np.isnan(gaps[j])][-8 if over else -20:]
+            return max(float(np.median(got)), spec.tick_size) if len(got) >= 5 else float("nan")
         for ws, we, exp in roll_windows(spec, tds[0], tds[-1]):
             inwin = [j for j, d in enumerate(tds) if ws <= d <= we]
             if not inwin:
                 continue
             after = next((j for j, d in enumerate(tds) if d > we), None)
             cand = [j for j in inwin + ([after] if after is not None else []) if j > 0 and not np.isnan(gaps[j])]
-            before = [abs(gaps[j]) for j in range(max(1, inwin[0] - 20), inwin[0]) if not np.isnan(gaps[j])]
-            # the baseline is at least one tick, so that a flat stretch (every break gap 0) does not make any gap "infinitely" large
-            base = max(float(np.median(before)), spec.tick_size) if len(before) >= 5 else float("nan")
-            best = max(cand, key=lambda j: abs(gaps[j])) if cand else None
-            conf = (abs(gaps[best]) / base) if best is not None and base > 0 else float("nan")
-            if not daily and best is not None and conf >= T.ROLL_CONFIDENCE:
+            nights, weekends = usual(False, inwin[0]), usual(True, inwin[0])
+            # a weekend whose like is not known yet is measured against nights: it can keep another gap from standing alone, but is never the roll itself
+            far = sorted(((abs(gaps[j]) / (weekends if closed[j] and weekends == weekends else nights), j) for j in cand), reverse=True) if nights == nights else []
+            conf, best = far[0] if far else (float("nan"), None)
+            alone = best is not None and (len(far) < 2 or (far[1][0] < T.ROLL_CONFIDENCE and T.ROLL_ALONE * far[1][0] <= conf)) and not (closed[best] and weekends != weekends)
+            if not daily and alone and conf >= T.ROLL_CONFIDENCE:
                 j = best
                 starts.append(int(g["i0"][j]))
                 fp, tp = float(g["prev_close"][j]), float(g["first_open"][j])
@@ -91,6 +100,17 @@ def locate_rolls(frame: pl.DataFrame, info: T.SeriesInfo, spec: T.InstrumentSpec
         seg[i:] += 1
     out = frame.with_columns(pl.Series("segment", seg, dtype=pl.Int32))
     return out, (pl.DataFrame(rows, schema=T.ROLL_SCHEMA) if rows else _empty_rolls())
+
+
+def how_found(rolls: pl.DataFrame, first: date, last: date) -> str:
+    """What is known of the changes of contract between two trade dates of a joined history that came without a roll table, in words."""
+    near = rolls.filter((pl.col("trade_date") <= last) & (pl.col("trade_date") + pl.duration(days=pl.when(pl.col("how") == "unlocated").then(T.ROLL_WINDOW_DAYS).otherwise(0)) >= first))
+    by_size, none = (near.filter(pl.col("how") == how).height for how in ("detected", "unlocated"))
+    found = [f"{by_size} change{' was' if by_size == 1 else 's were'} found only by the size of a price jump"] if by_size else []
+    if none:
+        found.append(f"{'around' if by_size else 'Around'} {none} expiration{'' if none == 1 else 's'} no single jump stood out, so nothing is carried from one trading day to the next there")
+    return ("This history joins contract months, and its file does not say when it changes from one to the next. " + ("; ".join(found) + ". " if found else "")
+            + "A change on another date or at another hour is not noticed: the price difference between the two contracts would then count as a move of the price.")
 
 
 def _consecutive(spec: T.InstrumentSpec, a: str, b: str) -> bool:

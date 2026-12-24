@@ -28,13 +28,15 @@ SERIES_ID = re.compile(r"^(?P<root>[A-Z0-9]{1,6})(?:(?P<month>[FGHJKMNQUVXZ])(?P
 # "NQH2026" a dated contract; "NQ.c" a continuous series as its provider rolled it; "NQ.c.firstrate" a second one kept apart;
 # "NQ.b" is never stored: it names the series Strata builds from stored dated contracts when it is read; "BTC.spot" a spot series
 ISO_FORMAT = "%Y-%m-%dT%H:%M:%SZ"   # every time in a result: UTC, whole seconds
+SOURCE_NAMES = {"import": "your import", "cnbc": "CNBC"}  # how a sentence names where stored bars came from
 TRADE_DATE_ROLLOVER = "18:00"       # New York time: a bar that starts at or after it belongs to the next calendar day's trade date
 BREAK_NY = ("17:00", "18:00")       # the daily maintenance break, New York time: no bar starts inside it
 ENTRY_GRACE_MINUTES = 5             # an entry due at a moment takes the first bar that starts in [moment, moment + max(this, one bar)); else no_bar
 WINDOW_EDGE_MINUTES = 5             # a window is complete when its first bar starts and its last bar ends within max(this, one bar) of its ends ...
 WINDOW_MIN_COVERAGE = 0.8           # ... and it holds at least this share of the bars its length allows
 ROLL_WINDOW_DAYS = 12               # a provider-rolled series is searched for its roll in the trade dates this many calendar days before each expiration
-ROLL_CONFIDENCE = 5.0               # a gap is a located roll when it is at least this many times the median absolute daily-break gap of the 20 trade dates before
+ROLL_CONFIDENCE = 5.0               # a gap stands out when it is at least this many times the usual one of its kind before the window (a night, or a weekend or holiday)
+ROLL_ALONE = 3.0                    # it is a located roll only when it is the one gap of its window that stands out, this many times as far as the next
 INTERVAL = ("the trade dates are redrawn 1,000 times in runs of five neighbouring dates, and the range is widened when they are few; none is given under 15 "
             "trade dates, or when all came out alike")  # how the 95% intervals are made: strata.futures.intervals
 
@@ -64,14 +66,14 @@ ROLL_SCHEMA: dict[str, Any] = {
     "from_price": pl.Float64, "to_price": pl.Float64,      # both contracts at the last bar both have before the roll (detected: the two sides of the gap)
     "gap": pl.Float64, "ratio": pl.Float64,                # to_price - from_price, to_price / from_price
     "how": pl.String,                # ROLL_HOW
-    "confidence": pl.Float64,        # detected only: the gap over the median absolute session-break gap of the 20 trade dates before
+    "confidence": pl.Float64,        # detected and unlocated: how many times the usual gap of its kind the furthest one of the window is
 }
 
 ASSET_CLASSES = ("etf", "equity", "index", "volatility_index", "future", "crypto")  # the first four are SymbolMeta.kind of the option side
 SERIES_KINDS = ("contract", "provider_continuous", "built_continuous", "spot")
 ADJUSTMENTS = ("none", "difference", "ratio", "unknown")       # what the PRICES of a stored series are (declared at import)
 ROLL_KNOWLEDGE = ("none", "known", "declared", "detected")     # of a SERIES. none: a dated contract or spot; known: Strata built it; declared: a roll table came with the file
-ROLL_HOW = ("known", "declared", "detected", "unlocated")      # of ONE roll. unlocated: no jump stood out in its roll window, so every daily break of the window ends a segment
+ROLL_HOW = ("known", "declared", "detected", "unlocated")      # of ONE roll. unlocated: no single jump stood out in its roll window, so every daily break of the window ends a segment
 DAILY_BASIS = ("globex_session", "regular_hours", "unknown")   # which hours a stored daily bar covers
 SESSIONS = ("asia", "london", "ny_morning", "ny_afternoon", "rth", "eth")
 # name -> (start clock, start zone, end clock, end zone, words). Half-open: a bar belongs when it starts at or after the start and ends at or before the end.

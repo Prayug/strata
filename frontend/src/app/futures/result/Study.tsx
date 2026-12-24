@@ -1,6 +1,7 @@
 /* A futures study: its shares or sizes on one scale beside what they are compared with, how the days came out, and every day with
    its bars. The figures are the engine's; what each kind of study shows is decided here and nowhere else. */
 import { useMemo, type ReactNode } from "react";
+import type { ResultView } from "@/pages/v12/api";
 import { date as fmtDate, int, num, pct, plural } from "@/pages/v12/format";
 import { SESSION_WORD, unix, useOverview, type FResult } from "../api";
 import { AllFigures } from "./AllFigures";
@@ -13,7 +14,7 @@ import { List, Step, type Col } from "../../result/List";
 import { Odds, type Odd } from "../../result/Odds";
 import { instant, NY, windowOf } from "../forms";
 import { level, Prices } from "./Prices";
-import { chooseRows, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
+import { chooseRows, enteredOn, LEFT_OUT_WORD, OUTCOMES, studyRows, VALUE, type Outcome, type Raw, type StudyRow } from "./rows";
 import { Sample } from "./Trades";
 
 const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
@@ -26,11 +27,11 @@ const hmOf = (t: number) => hm(new Date(t * 1000).toISOString());
 const END: Record<string, string> = { high: "Its high", low: "Its low" };
 const NAME: Record<string, string> = { ...SESSION_WORD, high: "High broken", low: "Low broken", long: "Long", short: "Short" };
 
-export function StudyBody({ r }: { r: FResult }) {
+export function StudyBody({ v, r }: { v: ResultView; r: FResult }) {
   const m = r.measure, outs = OUTCOMES[m ?? ""] ?? [];
   return (
     <div className="res-body" data-testid="futures-study">
-      <Top r={r} />
+      <Top r={r} chance={!v.conclusion || v.conclusion.benchmark !== null} />
       {(r.rows ?? []).length > 0 && m !== "relationship" ? <Days r={r} outs={outs} /> : null}
       <div className="folds">
         <Fold q="Every figure of this study" testid="futures-figures"><AllFigures r={r} /></Fold>
@@ -44,29 +45,30 @@ export function StudyBody({ r }: { r: FResult }) {
 const odd = (key: string, label: string, k: number, n: number, percent: number, role: Odd["role"], range?: [number, number] | null): Odd => ({ key, label, k, n, percent, role, range });
 const iv = (r: FResult, key: string) => { const x = r.intervals?.[key]; return Array.isArray(x) && ok(x[0]) && ok(x[1]) ? (x as [number, number]) : null; };
 
-function Top({ r }: { r: FResult }) {
+/** `chance`: may the share be held against a price without drift? Not where what the bars leave open could turn the answer round: then no line is drawn for it. */
+function Top({ r, chance }: { r: FResult; chance: boolean }) {
   const f = r.figures ?? {}, two = (a: ReactNode, b: ReactNode) => <div className="two"><section>{a}</section><section>{b}</section></div>;
   const plan = (r.plan?.measure ?? {}) as Raw;
 
   if (r.measure === "first_passage") {
-    const sides = ["long", "short"].filter((s) => f[s]?.target_first_percent != null), base = r.baseline?.break_even_percent as number | undefined, one = sides.length < 2, all = f.all ?? f[sides[0]] ?? {};
+    const sides = ["long", "short"].filter((s) => f[s]?.target_first_percent != null), base = r.baseline?.break_even_percent as number, drawn = chance && ok(base), one = sides.length < 2, all = f.all ?? f[sides[0]] ?? {};
     const rows: Odd[] = sides.map((s) => odd(s, one ? "Target first" : `${NAME[s]}: target first`, f[s].target_first, f[s].target_first + f[s].stop_first, f[s].target_first_percent, "asked", iv(r, one ? "target_first_percent" : `target_first_percent:${s}`) ?? iv(r, "target_first_percent")));
     return two(
       <><h2 className="pane-t">How often the target came first</h2>
-        <Odds rows={rows} against={ok(base) ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note="Of the entries where one level was clearly reached first. The line through a dot is its 95% range; the dashed line is what a price without drift would do." /></>,
+        <Odds rows={rows} against={drawn ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note={`Of the entries where one level was clearly reached first. The line through a dot is its 95% range${drawn ? "; the dashed line is what a price without drift would do" : ""}.`} /></>,
       <><h2 className="pane-t">How the entries ended</h2><Counts r={r} n={all.entries ?? 0} what="entries" of={{ target: all.target_first, stop: all.stop_first, both_in_one_bar: all.both_in_one_bar, neither: all.neither }}
         after={{ target: all.median_minutes_to_target, stop: all.median_minutes_to_stop }} />
         {(all.both_in_one_bar ?? 0) > 0 && ok(all.target_first_percent_low) && <p className="cap" data-testid="futures-bounds">With every unclear entry counted as a stop the share is {pct(all.target_first_percent_low)}; with every one as a target, {pct(all.target_first_percent_high)}.</p>}</>,
     );
   }
   if (r.measure === "level_break") {
-    const ends = ["high", "low"].filter((s) => f[s]?.continuation_percent != null), all = f.all ?? f[ends[0]] ?? {}, base = r.baseline?.driftless_continuation_percent as number | undefined;
+    const ends = ["high", "low"].filter((s) => f[s]?.continuation_percent != null), all = f.all ?? f[ends[0]] ?? {}, base = r.baseline?.driftless_continuation_percent as number, drawn = chance && ok(base);
     const rv = iv(r, "reversal_percent"), one = ends.length === 1;
     return two(
       <><h2 className="pane-t">How often it went on after the break</h2>
         <Odds rows={[...ends.map((s) => odd(s, NAME[s], f[s].continuation_first, f[s].continuation_first + f[s].reversal_first, f[s].continuation_percent, one ? "asked" : "other", one && rv ? [100 - rv[1], 100 - rv[0]] : null)),
           ...(one ? [] : [odd("all", "Either end", all.continuation_first, all.continuation_first + all.reversal_first, all.continuation_percent, "asked", rv ? [100 - rv[1], 100 - rv[0]] : null)])]}
-          against={ok(base) ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note="Of the breaks where one came clearly first. The dashed line is what a price without drift would do from the same distances." /></>,
+          against={drawn ? { label: "without drift", percent: base } : undefined} testid="futures-interval" note={`Of the breaks where one came clearly first.${drawn ? " The dashed line is what a price without drift would do from the same distances." : ""}`} /></>,
       <><h2 className="pane-t">How the days ended</h2><Counts r={r} n={all.dates ?? 0} what="chances" of={{ continuation: all.continuation_first, reversal: all.reversal_first, both_in_one_bar: all.both_in_one_bar, undecided_in_break_bar: all.undecided_in_break_bar, neither: all.neither, unbroken: (all.dates ?? 0) - (all.broken ?? 0) }} />
         {(all.both_in_one_bar ?? 0) + (all.undecided_in_break_bar ?? 0) > 0 && ok(all.continuation_percent_low) && <p className="cap" data-testid="futures-bounds">With every unclear break counted as turned back it went on {pct(all.continuation_percent_low)} of the time; with every one as gone on, {pct(all.continuation_percent_high)}.</p>}
         {ok(all.closed_back_inside_percent) && <p className="cap">{pct(all.closed_back_inside_percent)} of the breaks were back inside the range at the end.</p>}</>,
@@ -243,11 +245,12 @@ function OpenDay({ r, x, word, moving, step }: { r: FResult; x: StudyRow; word: 
   const m = r.measure ?? "", part = (r.plan?.measure as Raw | undefined)?.bucket_minutes ?? 60;
   const from = m === "time_profile" && x.raw.start ? instant(x.date, x.raw.start, NY) / 1000 - (x.raw.start >= "18:00" ? 86_400 : 0) : null;   // the trading day begins the evening before
   const look = lookOf(m, x.raw, m === "sessions" ? windowOf(sessions?.find((s) => s.key === x.raw.window), x.date) : from ? [from, from + part * 60] : null);
+  const eve = enteredOn(x.raw.time ?? x.raw.break_time, x.date), facts: [string, string][] = [...(eve ? [[x.raw.time ? "Entered" : "Broken", eve] as [string, string]] : []), ...look.facts.filter(([, w]) => !w.startsWith("—"))];
   const side = x.raw.side ? `, ${m === "level_break" ? (x.raw.side === "high" ? "its high" : "its low") : x.raw.side}` : "";
   return (
     <article className="open" data-testid="open-day" data-day={x.date} aria-busy={moving || undefined}>
       <header><h3>{weekday(x.date)} {fmtDate(x.date)} <span>{word ? `${word}${side}` : side.slice(2)}</span></h3>{step}</header>
-      {look.facts.length > 0 && <dl className="open-facts">{look.facts.filter(([, w]) => !w.startsWith("—")).map(([k, w]) => <div key={k}><dt>{k}</dt><dd>{w}</dd></div>)}</dl>}
+      {facts.length > 0 && <dl className="open-facts">{facts.map(([k, w]) => <div key={k}><dt>{k}</dt><dd>{w}</dd></div>)}</dl>}
       <Prices id={r.result_id} date={x.date} view={`${r.result_id}:${x.id}`} marks={look.marks} points={look.points} lines={look.lines} around={look.around} />
       {(x.out === "both_in_one_bar" || x.out === "undecided_in_break_bar") && <p className="note" data-testid="open-unclear">One bar held both levels. The bars do not say which came first, so this one is counted as neither.</p>}
     </article>

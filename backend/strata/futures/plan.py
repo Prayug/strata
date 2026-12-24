@@ -127,7 +127,7 @@ def review(node, store) -> tuple[list[Problem], list[str]]:
                                             'Write "adjust": "none", or build the series from dated contracts with "series": {"roll": {"type": "calendar"}}'))
     dates = [d for d in ch["dates"] if not node.weekdays or DAYS[d.weekday()] in node.weekdays]
     found, said = feasible.check(node, spec, ch, dates)
-    out += found
+    out += found + feasible.too_far(node, spec, fs.lowest(ch))
     if node.kind == "futures_backtest":
         from strata.futures import engine
         out += [Problem(r["path"], r["message"]) for r in engine.refusals(node, info, spec)

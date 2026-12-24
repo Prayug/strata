@@ -29,18 +29,22 @@ export interface QualityReport {
   first_trade_date?: string; last_trade_date?: string; warnings: string[]; usable_for: string[];
   /** what was found in the bars, the ones that can make a figure wrong before the others; `warnings` are the same words alone */
   findings?: { kind: string; count: number; words: string }[];
-  timezone_check?: { busiest_ny_hour: number | null; ok: boolean | null };
+  /** `words`: what shows that the clock was read rightly, or that the bars cannot tell; a clock read wrongly is one of the findings */
+  timezone_check?: { busiest_ny_hour: number | null; ok: boolean | null; words?: string | null };
 }
 /** what is already stored under the name an import writes to (null: nothing): the file's bars are merged into it */
 export interface ImportExisting { series_id: string; res: string; stored_bars: number; replaced_bars: number | null; added_bars: number | null; other_prices?: number;
   other_prices_examples?: { time: string; stored: number[]; file: number[] }[] }
 export interface ImportMerged { stored_before: number; bars_now: number; added_bars: number; replaced_bars: number; previous_source_file?: string | null }
-export interface ImportPreview { token?: string; filename?: string; bars: number; first: string | null; last: string | null; quality: QualityReport; committed: boolean; dataset?: string;
+export interface ImportPreview { /** the file's own clock, in the server's words, when its times carry one */ clock?: string | null; token?: string; filename?: string; bars: number; first: string | null; last: string | null; quality: QualityReport; committed: boolean; dataset?: string;
   existing?: ImportExisting | null; merged?: ImportMerged | null;
   /** exactly what storing the file does, in the server's words */
   will_store?: string }
 
+/** one part of a trade that was closed in several, with its own fill (New York time) */
+export interface FPart { reason: string; price: number; contracts: number; time: string; ny: string | null }
 export interface FTrade {
+  /** given when the trade was closed in more than one part */ parts?: FPart[];
   id: number; trade_date: string; contract: string | null; side: string; contracts: number; entry_exchange: string | null; exit_exchange: string | null;
   entry_ny: string | null; exit_ny: string | null; entry_pacific?: string | null; exit_pacific?: string | null; entry_time: string; exit_time: string; entry_price: number | null; exit_price: number | null;
   stop_price: number | null; target_prices: number[]; points: number | null; ticks: number | null; pnl: number; gross: number | null; costs: number | null;
@@ -79,6 +83,8 @@ export interface FResult {
   unconfirmed_note?: string;
   /** each distance of the plan in dollars a contract, for the contract and its mini or micro (absent on older servers) */
   distance_dollars?: { part: string; label?: string; points: number | null; per_contract: { root: string; dollars: number }[]; words: string }[];
+  /** why the average trade has no 95% range: too few days, too few of them with a trade, or all of them alike */
+  no_range?: "dates" | "trades" | "alike" | null;
   /** nothing qualified and every check passed (status "empty"): the lead to print, which says so and why */
   empty?: boolean; empty_lead?: string | null; engine_version?: string | null;
   // backtest

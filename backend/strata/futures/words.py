@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from strata.futures import types as T
 from strata.plan.insight import day_words
 from strata.plan.words import after_costs, alike, money, none_counted
 
@@ -32,11 +33,23 @@ def _pair(iv: Any) -> tuple[float, float] | None:
 NOT_SAID = "These days are too few to say whether the difference is more than chance."  # no 95% range is given (strata.futures.intervals)
 
 
-def _against(value: float, iv: tuple[float, float] | None, base: float) -> str:
-    """"more often than", "less often than" or "about as often as": what the 95% range allows to be said."""
-    if iv and iv[0] <= base <= iv[1]:
-        return "about as often as"
-    return "more often than" if value > base else "less often than"
+def _against(value: float, iv: tuple[float, float], base: float, low: float | None = None, high: float | None = None) -> str | None:
+    """"more often than", "less often than" or "about as often as": what the 95% range allows to be said of a share. `low` and `high` are the share with
+    what the bars leave open counted one way and the other. A bar that also touched the level behind is left open, one that touched only the level ahead
+    is counted, so the share leans one way: nothing is said (None) where what is open could turn the answer round."""
+    low, high = min(value, value if low is None else low), max(value, value if high is None else high)
+    settled = low == high  # nothing is open: the range alone decides
+    if iv[0] <= base <= iv[1]:
+        return "about as often as" if settled or not low <= base <= high or (iv[0] <= low and high <= iv[1]) else None
+    if value > base:
+        return "more often than" if settled or iv[0] - (value - low) > base else None
+    return "less often than" if settled or iv[1] + (high - value) < base else None
+
+
+def _too_open(n: int, minutes: Any, finer: str | None = None) -> str:
+    """Why a share is not compared with chance while `n` cases are open, and what would settle them; finer bars that are stored are named by the sentence after it."""
+    return f"{'It' if n == 1 else 'They'} could turn the answer round, so the share cannot be compared with chance" + (
+        "." if finer else ": distances wider than a one-minute bar would leave fewer open." if minutes == 1 else f": finer bars would settle {'it' if n == 1 else 'more of them'}.")
 
 
 def _distance(d: Any) -> str:
@@ -61,28 +74,43 @@ def _session(w: Any) -> str:
 
 
 # ----------------------------------------------------------------------------- the kinds of study
+def not_compared(r: dict) -> float | None:
+    """The driftless share of a stored study that its measured one must not be held against, because what single bars leave open could turn the answer round."""
+    base = next((v for k, v in (r.get("baseline") or {}).items() if k in ("break_even_percent", "driftless_continuation_percent") and v is not None), None)
+    said = conclusion(r) if base is not None else None
+    return base if said is not None and said["benchmark"] is None else None
+
+
 def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     side = m.get("side") or "long"
     g = f.get("all") or f.get(side) or {}
     if side == "both" and isinstance(f.get("long"), dict) and isinstance(f.get("short"), dict):
         lo, sh = f["long"], f["short"]
-        base = (r.get("baseline") or {}).get("break_even_percent")
+        base, minutes = (r.get("baseline") or {}).get("break_even_percent"), (r.get("plan") or {}).get("bar_minutes")
         if lo.get("target_first_percent") is None or sh.get("target_first_percent") is None:
             return None
+        ivs = [(x, _pair((r.get("intervals") or {}).get(f"target_first_percent:{side}"))) for side, x in (("long", lo), ("short", sh))]
+        turns = base is not None and any(iv and _against(x["target_first_percent"], iv, base, x.get("target_first_percent_low"), x.get("target_first_percent_high")) is None for x, iv in ivs)
+        why = _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None, minutes, r.get("finer_stored"), turns)
+        base = None if turns else base
         lead = f"The target came first {_pct(lo['target_first_percent'])} of the time for a long and {_pct(sh['target_first_percent'])} for a short."
         second = f"A price without drift would reach it first {_pct(base)} of the time." if base is not None else None
-        return _said(lead, second, _unknown(lo.get("both_in_one_bar", 0) + sh.get("both_in_one_bar", 0), lo.get("entries", 0) + sh.get("entries", 0), None, None), None, base)
+        return _said(lead, second, why, None, base)
     p, k, stopped = g.get("target_first_percent"), g.get("target_first"), g.get("stop_first")
     if p is None or k is None:
         return None
     base = (r.get("baseline") or {}).get("break_even_percent")
     iv = _pair((r.get("intervals") or {}).get("target_first_percent"))
     n = k + (stopped or 0)
+    low, high, minutes = g.get("target_first_percent_low"), g.get("target_first_percent_high"), (r.get("plan") or {}).get("bar_minutes")
+    than = _against(p, iv, base, low, high) if base is not None and iv else None
+    turns = base is not None and iv is not None and than is None
+    why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, low, high, minutes, r.get("finer_stored"), turns)
+    base = None if turns else base
     lead = f"The target came first {_times(k)} in {n:,} ({_pct(p)})"
-    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
+    lead += f", {than} a price without any drift would do it." if than else "."
     second = (f"Without drift it would be {_pct(base)}. " if base is not None else "") + (f"The 95% range of what was measured is {_pct(iv[0])} to {_pct(iv[1])}." if iv else "")
     neither = g.get("neither") or 0
-    why = _unknown(g.get("both_in_one_bar") or 0, g.get("entries") or n, g.get("target_first_percent_low"), g.get("target_first_percent_high"))
     if neither:
         why = " ".join(x for x in (why, f"{_n(neither, 'entry', 'entries')} reached neither level in time.") if x)
     if base is not None and not iv:
@@ -90,12 +118,18 @@ def _first_passage(r: dict, f: dict, m: dict) -> dict | None:
     return _said(lead, second.strip() or None, why, p, base)
 
 
-def _unknown(both: int, entries: int, low: float | None, high: float | None) -> str | None:
+def _unknown(both: int, entries: int, low: float | None, high: float | None, minutes: Any = None, finer: str | None = None, turns: bool = False) -> str | None:
+    """`finer`: the size of finer bars of the same series that are stored; this study reads the bars it is given only. `turns`: what is open could turn the answer round."""
     if not both:
         return None
-    out = f"In {both:,} of {entries:,} entries one bar held both levels, and the bars do not say which came first, so {'it is' if both == 1 else 'they are'} left out of that share."
+    which = f"{minutes}-minute bars cannot say" if finer else "the bars do not say"
+    out = f"In {both:,} of {entries:,} entries one bar held both levels, and {which} which came first, so {'it is' if both == 1 else 'they are'} left out of that share."
     if low is not None and high is not None:
-        out += f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
+        out += f" Counting it as a stop the share is {_pct(low)}, as a target {_pct(high)}." if both == 1 else f" Counting all of them as stops it is {_pct(low)}, all as targets {_pct(high)}."
+    if turns:
+        out += f" {_too_open(both, minutes, finer)}"
+    if finer:
+        out += f" {T.BAR_SIZES[finer] // 60}-minute bars are stored: choose them to settle {'it' if both == 1 else 'most of these'}."
     return out
 
 
@@ -135,17 +169,20 @@ def _level_break(r: dict, f: dict, m: dict) -> dict | None:
     iv = _pair((r.get("intervals") or {}).get("continuation_percent"))
     if not iv and (rv := _pair((r.get("intervals") or {}).get("reversal_percent"))):
         iv = (100 - rv[1], 100 - rv[0])
-    ran = _distance(m.get("continuation"))
+    ran, minutes = _distance(m.get("continuation")), (r.get("plan") or {}).get("bar_minutes")
+    lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
+    why = f"{lost:,} of {_n(broken, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
+    than = _against(p, iv, base, g.get("continuation_percent_low"), g.get("continuation_percent_high")) if base is not None and iv else None
+    if base is not None and iv and than is None:
+        base, why = None, f"{why} {_too_open(lost, minutes)}"
     lead = f"After a break it went {ran + ' ' if ran else ''}further before it turned back {_times(k)} in {n:,} ({_pct(p)})"
-    lead += f", {_against(p, iv, base)} a price without any drift would do it." if base is not None and iv else "."
+    lead += f", {than} a price without any drift would do it." if than else "."
     # each end by itself: with both watched a day counts twice in "all", and "89% of 130" is no share of days
     ends = [(k, f[k]) for k in ("high", "low") if isinstance(f.get(k), dict) and f[k].get("dates")]
     second = (f"The {ends[0][0]} of {_session(m['of'])} was broken on " + " and its low on ".join(f"{e['broken']:,} of {_n(e['dates'], 'day') if i == 0 else format(e['dates'], ',')} ({_pct(e['broken_percent'])})"
               for i, (_, e) in enumerate(ends)) + ".") if ends and m.get("of") else None
     if base is not None:
         second = " ".join(x for x in (second, f"Without drift it would go on {_pct(base)} of the time.") if x)
-    lost = (g.get("both_in_one_bar") or 0) + (g.get("undecided_in_break_bar") or 0)
-    why = f"{_n(lost, 'break')} could not be told apart inside one bar and {'is' if lost == 1 else 'are'} left out of that share." if lost else None
     if base is not None and not iv:
         why = " ".join(x for x in (NOT_SAID, why) if x)
     return _said(lead, second, why, p, base)
@@ -301,8 +338,14 @@ def _backtest(r: dict, f: dict) -> dict | None:
                f"{'a stop' if both == 1 else 'stops'}; the other way round the result is {say(other)}"
                + (", so these bars cannot say whether it makes or loses money." if flips else "."))
     else:
-        iv = _pair((r.get("intervals") or {}).get("average_trade"))
-        if iv:
+        from strata.futures.run import no_range, trade_days
+        iv, none = _pair((r.get("intervals") or {}).get("average_trade")), no_range(r)
+        if none == "trades":
+            k = trade_days(r)
+            why = f"{_n(k, 'day')} with a trade {'is' if k == 1 else 'are'} too few to tell this from luck."
+        elif none == "alike":
+            why = "Its trades came out alike, so they do not show how much such a result can vary."
+        elif iv:
             why = ("The average trade is too close to zero, for how much the trades vary, to tell this from luck." if iv[0] <= 0 <= iv[1]
                    else "The average trade is above zero by more than chance usually gives, in one short stretch of one market." if net > 0
                    else f"The average trade lost {money(abs(net) / n, True)}, further below zero than chance usually gives.")

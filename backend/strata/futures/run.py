@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 
 import numpy as np
 
-from strata.futures import changed, intervals
+from strata.data.store import DatasetKey
+from strata.futures import changed, continuous, intervals
 from strata.futures import plan as P
 from strata.futures import render as R
 from strata.futures import sessions
@@ -54,13 +55,15 @@ def job(payload: dict, store) -> dict:
     t_load = time.perf_counter() - t0
     first, last = str(frame["trade_date"].min()), str(frame["trade_date"].max())
     quality = _quality(frame, info, spec)
-    said = P.cautions(node, store)
+    said, guessed = P.cautions(node, store), _guessed_rolls(fs, frame, info)
+    if guessed:
+        info = replace(info, limitations=(*info.limitations, guessed))
     series = {"provider": info.provider, "id": info.series_id, "res": info.res, "kind": info.kind, "rolls": info.rolls, "contract": info.contract,
               "priced_from": info.priced_from, "fingerprint": info.fingerprint, "limitations": list(info.limitations), "synthetic": info.synthetic,
               "front_from": str(info.front_from) if info.front_from else None, "stored_trade_dates": frame["trade_date"].n_unique(),
               "contracts": list(info.contracts), "left_out": list(info.left_out)}
     rec: dict = {"kind": "study" if node.kind == "futures_study" else "backtest", "asset_class": "future", "plan": P.plan_json(node), "symbol": node.symbol,
-                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": said,
+                 "reading": R.sentence(node, info, spec, first, last, said), "parts": R.parts(node, info, spec, first, last), "cautions": [*said, *([guessed] if guessed and node.kind == "futures_backtest" and node.exits.overnight else [])],
                  "assumptions": list(node.assumptions), "conventions": R.conventions(node, info, spec), "series": series, "quality": quality,
                  "period": {"first": first, "last": last}}
     if node.kind == "futures_backtest" and start_given(payload) is not None:
@@ -70,6 +73,14 @@ def job(payload: dict, store) -> dict:
     rec["bars_read"] = changed.kept(fs, **read)
     rec["seconds"] = {**(rec.get("seconds") or {}), "load": round(t_load, 4), "total": round(time.perf_counter() - t0, 4)}
     return rec
+
+
+def _guessed_rolls(fs, frame, info) -> str | None:
+    """How the changes of contract of a joined history were found when nobody declared them: what a trade held over one of them rests on."""
+    if info.kind != "provider_continuous" or info.rolls != "detected":
+        return None
+    key = DatasetKey.parse(info.read[0][0])
+    return continuous.how_found(fs.rolls(T.SeriesRef(key.provider, key.symbol), key.res), frame["trade_date"].min(), frame["trade_date"].max())
 
 
 def _quality(frame, info, spec) -> dict:
@@ -137,6 +148,8 @@ def _study(rec, node, frame, info, spec, fs, read) -> None:
                 "baseline": a.get("baseline"), "intervals": out.get("intervals") or {}, "_rows": a["rows"], "study_notes": a.get("notes") or []})
     if a.get("difference"):
         rec["difference"] = a["difference"]
+    if node.measure.type == "first_passage" and ((a["figures"] or {}).get("all") or {}).get("both_in_one_bar") and (finer_res := fs.finest(info)):
+        rec["finer_stored"] = finer_res  # this study reads the bars it is given only: what they leave open, the finer ones stored would settle
     rec["headline"] = headline(rec)
     rec["notes"] = notes(rec, info, rec["quality"])
 
@@ -216,9 +229,27 @@ def backtest_intervals(equity: list[dict]) -> dict:
     """T.INTERVAL of a backtest's net result and of its average trade (F7), from each trade date's realised result and number of trades."""
     real = np.array([float(e.get("realised") or 0.0) for e in equity])
     count = np.array([int(e.get("trades") or 0) for e in equity])
+    if (count > 0).sum() < intervals.LEAST_TRADED:
+        return {}
     got = {"net_pnl": intervals.interval(len(equity), lambda pick: float(real[pick].sum())),
            "average_trade": intervals.interval(len(equity), lambda pick: float(real[pick].sum() / count[pick].sum()) if count[pick].sum() else None)}
     return {k: v for k, v in got.items() if v is not None}
+
+
+def trade_days(rec: dict) -> int:
+    """On how many trade dates of a stored backtest a trade was closed; a record without its daily values has at most one date a trade."""
+    eq = rec.get("equity") or []
+    return sum(1 for e in eq if e.get("trades")) if eq else int((rec.get("figures") or {}).get("trades") or 0)
+
+
+def no_range(rec: dict) -> str | None:
+    """Why a stored backtest has no 95% range to be read with: "dates" (too few of them), "trades" (too few dates with a trade, also for a result stored
+    before that rule, which carries a range) or "alike" (every date came out the same); None when it has one."""
+    if trade_days(rec) < intervals.LEAST_TRADED:
+        return "dates" if 0 < len(rec.get("equity") or []) < intervals.LEAST_DATES else "trades"
+    if (rec.get("intervals") or {}).get("average_trade"):
+        return None
+    return "alike" if len(rec.get("equity") or []) >= intervals.LEAST_DATES else "dates"
 
 
 # the named windows in words for a headline; a custom window keeps its own label
@@ -353,7 +384,10 @@ def _headline(rec: dict) -> str:
              f"({p.get('entries')} entries, {ne} reached neither")
         s += f", {b_} reached both in one bar)" if b_ else ")"
         base = (rec.get("baseline") or {}).get("break_even_percent")
-        if base is not None:
+        from strata.futures.words import not_compared
+        if base is not None and not_compared(rec) is not None:
+            s += f"; {'that one' if b_ == 1 else f'those {b_}'} could turn the answer round, so the share cannot be called more or less than the {_pct(base)} of a driftless path"
+        elif base is not None:
             s += f", against {_pct(base)} for a driftless path"
         else:
             s += f"; no driftless baseline: stop / (stop + target) assumes every entry is decided, and {_pct(p.get('neither_percent'))} were not"
@@ -432,6 +466,9 @@ def notes(rec: dict, info: T.SeriesInfo, quality: dict) -> list[str]:
     used = (rec.get("trade_dates") or {}).get("used")
     if rec.get("kind") == "study" and used is not None and used < 20:
         out.append(f"Only {used} trade dates were usable: too few for a share or an average to mean much.")
+    from strata.futures.words import not_compared
+    if rec.get("kind") == "study" and (base := not_compared(rec)) is not None:
+        out.append(f"What single bars leave open could turn the answer round: this share cannot be called more or less than the {_pct(base)} of a price without drift.")
     if rec.get("kind") == "backtest":
         tr = (rec.get("figures") or {}).get("trades")
         if tr is not None and tr < 30:
@@ -500,6 +537,9 @@ def _no_interval(rec: dict) -> str | None:
         return None
     if n is not None and n < intervals.LEAST_DATES:
         return f"No 95% interval is given: {n} trade date{'s are' if n != 1 else ' is'} too few to tell how much the figures can vary (it takes {intervals.LEAST_DATES})."
+    if rec.get("kind") == "backtest" and no_range(rec) == "trades":
+        k = trade_days(rec)
+        return f"No 95% interval is given: {k} trade date{'s' if k != 1 else ''} with a trade {'are' if k != 1 else 'is'} too few to tell how much the figures can vary (it takes {intervals.LEAST_TRADED})."
     return "No 95% interval is given: the trade dates came out alike, so they do not show how much the figures can vary."
 
 

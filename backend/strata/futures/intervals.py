@@ -15,6 +15,7 @@ import numpy as np
 
 RUN, DRAWS = 5, 1000
 LEAST_DATES = 15  # three runs: with fewer there is nothing to tell their spread from
+LEAST_TRADED = 10  # trade dates with a trade that a backtest's range needs: redrawing sixty dates of which two traded only repeats those two
 
 
 def interval(n: int, figure: Callable[[np.ndarray], float | None], lowest: float | None = None, highest: float | None = None,

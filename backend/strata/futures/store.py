@@ -21,6 +21,7 @@ from strata.futures import types as T
 PROVIDER_ORDER = ("import", "cnbc", "coinbase", "bitstamp", "yahoo", "synthetic")
 _FACTS: dict[str, tuple] = {}  # FuturesStore.facts, by dataset folder: (the state of its files, what it holds)
 _DAYS: dict[str, tuple] = {}   # FuturesStore.days, the same way
+_ROLLS: dict[str, tuple] = {}  # FuturesStore.rolls, the same way
 
 
 def _dtype_of(series_id: str) -> str:
@@ -166,8 +167,13 @@ class FuturesStore:
         files = sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
         return pl.concat([pl.read_parquet(f) for f in files]) if files else pl.DataFrame(schema=T.STORED_SCHEMA)
 
+    def lowest(self, ch: dict) -> float | None:
+        """The lowest price on the trade dates a choice of prices (`choose`) reads."""
+        dates = set(ch["dates"])
+        return min((x for k in ch["parts"] for d, x in self.facts(k)["low"].items() if d in dates and x is not None), default=None)
+
     def facts(self, key: DatasetKey) -> dict:
-        """What a stored dataset holds: its bars, first and last time, its trade dates and the contracts traded on each. Read once for each
+        """What a stored dataset holds: its bars, first and last time, its trade dates, the contracts traded and the lowest price on each. Read once for each
         state of its files: the list of what is stored, the choice of a series and the check of a plan all ask for it."""
         base = self.m.dataset_dir(key) / "data"
         files = [base / "daily.parquet"] if key.res == "1d" else sorted(p for p in base.glob("*.parquet") if p.stem.isdigit())
@@ -178,9 +184,9 @@ class FuturesStore:
         df = self._read_stored(key)
         col = "date" if key.res == "1d" else "ts"
         day = pl.col("date") if key.res == "1d" else sessions.trade_date_expr("ts")
-        g = df.select(day.alias("d"), pl.col("volume").alias("v")).group_by("d").agg(pl.col("v").sum()).sort("d")
+        g = df.select(day.alias("d"), pl.col("volume").alias("v"), pl.col("low")).group_by("d").agg(pl.col("v").sum(), pl.col("low").min()).sort("d")
         dates = g["d"].to_list()
-        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list()))}
+        out = {"bars": df.height, "first": df[col].min(), "last": df[col].max(), "dates": dates, "volume": dict(zip(dates, g["v"].to_list())), "low": dict(zip(dates, g["low"].to_list()))}
         if len(_FACTS) > 512:
             _FACTS.clear()
         _FACTS[str(base)] = (state, out)
@@ -259,11 +265,13 @@ class FuturesStore:
         rolls located (or declared) and `segment` set, over its whole history before the period is cut."""
         key = self._key(ref, res)
         info, version = self.info_of(key), self.m.head(key).get("version", "")  # the version before the bars are read: a write meanwhile is seen
+        state = self._state(key)
         frame = to_frame(self._read_stored(key), info)
         if info.kind == "provider_continuous":
             rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
             declared = pl.read_parquet(rf) if rf.exists() else None
-            frame, _ = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
+            frame, table = continuous.locate_rolls(frame, info, specs.get(info.root, self.m), declared)
+            _ROLLS[str(self.m.dataset_dir(key))] = (state, table)
         if start is not None:
             frame = frame.filter(pl.col("trade_date") >= start)
         if end is not None:
@@ -271,11 +279,29 @@ class FuturesStore:
         return frame, T.SeriesInfo(**{**asdict(info), "read": _read(key.id, version, frame)})
 
     def rolls(self, ref: T.SeriesRef, res: str) -> pl.DataFrame:
+        """The roll table of one stored joined series (T.ROLL_SCHEMA), of all its dates."""
         key = self._key(ref, res)
-        info = self.info_of(key)
-        rf = self.m.dataset_dir(key) / "data" / "rolls.parquet"
-        frame = to_frame(self._read_stored(key), info)
-        return continuous.locate_rolls(frame, info, specs.get(info.root, self.m), pl.read_parquet(rf) if rf.exists() else None)[1]
+        hit = _ROLLS.get(str(self.m.dataset_dir(key)))
+        if hit is None or hit[0] != self._state(key):
+            if self.info_of(key).kind != "provider_continuous":
+                return pl.DataFrame(schema=T.ROLL_SCHEMA)
+            self.load(ref, res)
+            hit = _ROLLS[str(self.m.dataset_dir(key))]
+        return hit[1]
+
+    def state(self, key: DatasetKey) -> list[list]:
+        """The names, times and sizes of the files of a stored dataset: equal states, equal bars. Lists, so that it can be kept as JSON."""
+        return [list(x) for x in self._state(key)]
+
+    def _state(self, key: DatasetKey) -> tuple:
+        return tuple((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in sorted((self.m.dataset_dir(key) / "data").glob("*.parquet")))
+
+    def finest(self, info: T.SeriesInfo) -> str | None:
+        """The finest bar size below info.bar_seconds that is stored of the same source for the series, or for every contract it is joined from."""
+        names = info.contracts if info.kind == "built_continuous" else (info.series_id,)
+        have = [{k.res for k in self.keys() if k.symbol == n and k.provider == info.provider and T.BAR_SIZES[k.res] < info.bar_seconds
+                 and info.bar_seconds % T.BAR_SIZES[k.res] == 0} for n in names]
+        return min(set.intersection(*have), key=T.BAR_SIZES.get, default=None) if have else None
 
     def finer(self, info: T.SeriesInfo, start: date, end: date, frame: pl.DataFrame | None = None) -> tuple[pl.DataFrame, T.SeriesInfo] | None:
         """The finest stored bars below info.bar_seconds that divide it, of the same series and source. For a series joined from contracts
@@ -387,7 +413,7 @@ class FuturesStore:
             if more and (c["series_id"] not in rest or len(more) > rest[c["series_id"]][0]):
                 rest[c["series_id"]] = (len(more), c, more)
         for sid, (n, c, more) in sorted(rest.items(), key=lambda x: x[1][2][0]):
-            src = {"import": "your import", "cnbc": "CNBC"}.get(c["provider"], c["provider"])
+            src = T.SOURCE_NAMES.get(c["provider"], c["provider"])
             head = f"{sid} from {src} is stored too ({n} more trade date{'s' if n != 1 else ''}, {more[0]} to {more[-1]}) and is not read"
             if c["kind"] != "contract":
                 why = "name it as the series to read it instead."
