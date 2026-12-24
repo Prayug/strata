@@ -92,8 +92,7 @@ export function Select<T extends string>({ value, onChange, options, className, 
   value: T; onChange: (v: T) => void; options: (T | { value: T; label: string })[]; className?: string; sz?: "sm" | "md"; disabled?: boolean;
 }) {
   return (
-    <select disabled={disabled} className={cn("field appearance-none pr-5 bg-no-repeat cursor-pointer", sz === "sm" && "field-sm", className)}
-      style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%237a8496'/%3E%3C/svg%3E\")", backgroundPosition: "right 6px center" }}
+    <select disabled={disabled} className={cn("field cursor-pointer", sz === "sm" && "field-sm", className)}
       value={value} onChange={(e) => onChange(e.target.value as T)}>
       {options.map((o) => {
         const v = typeof o === "string" ? o : o.value;

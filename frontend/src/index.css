@@ -40,6 +40,7 @@
 }
 
 @layer base {
+  :root { color-scheme: dark; accent-color: var(--color-accent); }
   html, body, #root { height: 100%; }
   body {
     @apply bg-bg-0 text-fg font-sans antialiased;
@@ -143,12 +144,12 @@
 .lab .day:hover { transform: scale(1.25); outline-color: var(--color-fg-2); }
 .lab .day.off { background: transparent; cursor: default; pointer-events: none; }
 .lab .day.sel { outline: 2px solid var(--color-fg); outline-offset: 1px; }
-.s-target, .s-win { background: #26a69a !important; }
-.s-stop, .s-loss { background: #ef5350 !important; }
+.s-target, .s-win { background: #45b58f !important; }
+.s-stop, .s-loss { background: #e8705b !important; }
 .s-neither { background: #4c8dff !important; }
 .s-ambiguous { background: #e2b93b !important; }
 .s-skipped { background: #b980ff !important; }
-.s-missing { background: repeating-linear-gradient(45deg, #3a4354 0 2px, #1a202b 2px 4px) !important; }
+.s-missing { background: repeating-linear-gradient(45deg, #3a4354 0 2px, #191c22 2px 4px) !important; }
 
 /* ----------------------------------------------------------------------------- the research desk (V7)
    One screen for the whole path: a command line across the top, the reading of the request as a ticket under it, the

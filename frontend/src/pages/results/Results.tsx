@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { DataTable, Empty, Loading, PageHeader, Pnl, StatusDot, SyntheticBadge, type Col } from "@/components/common";
+import { DataTable, Empty, Failed, Loading, PageHeader, Pnl, StatusDot, SyntheticBadge, type Col } from "@/components/common";
 import { Input, Segmented } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago, money, num, pct } from "@/lib/format";
@@ -21,7 +21,7 @@ function Spark({ data }: { data: number[] }) {
   const min = Math.min(...data), max = Math.max(...data);
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * 80},${18 - ((v - min) / (max - min || 1)) * 16}`).join(" ");
   const up = data[data.length - 1] >= data[0];
-  return <svg width="80" height="20"><polyline points={pts} fill="none" stroke={up ? "#26a69a" : "#ef5350"} strokeWidth="1.2" /></svg>;
+  return <svg width="80" height="20"><polyline points={pts} fill="none" stroke={up ? "#45b58f" : "#e8705b"} strokeWidth="1.2" /></svg>;
 }
 
 // a research run that stopped to ask has no result by design (the server sends summary.outcome "needs_decision")
@@ -67,8 +67,8 @@ function RunList() {
         <Segmented value={kind} onChange={setKind} options={[{ value: "backtest,portfolio,study", label: "All" }, { value: "backtest", label: "Option backtests" }, { value: "study", label: "Market studies" }, { value: "portfolio", label: "Portfolios" }]} />
       </PageHeader>
       <div className="min-h-0 flex-1">
-        {runs.isLoading ? <Loading /> : rows.length === 0 ? (
-          <Empty icon={BarChart3} title="No runs yet">Ask a question in the AI Lab, or build a strategy in the Strategy Builder and press Run (⌘↵). Every run is stored with its configuration hash, dataset version and engine version so it can be reproduced.</Empty>
+        {runs.isLoading ? <Loading /> : !runs.data ? <Failed what="The runs could not be read." error={runs.error} again={() => runs.refetch()} /> : rows.length === 0 ? (
+          <Empty icon={BarChart3} title={runs.data.length ? "No run matches" : "No runs yet"}>{runs.data.length ? "Clear the search, or choose another kind above." : "This list holds the runs of the older strategy builder. Build a strategy there and press Run, or ask a question on the first page: its results are in the Library."}</Empty>
         ) : (
           <DataTable rows={rows} cols={cols} rowKey={(r) => r.id} onRowClick={(r) => nav(r.kind === "portfolio" ? `/portfolio/${r.id}` : `/results/${r.id}`)} defaultSort={{ key: "created", dir: -1 }} />
         )}

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Scale, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { DataTable, Empty, Loading, PageHeader, Panel, Stat, type Col } from "@/components/common";
+import { DataTable, Empty, Failed, Loading, PageHeader, Panel, Stat, type Col } from "@/components/common";
 import { Dialog, Input, Select, Tip } from "@/components/ui";
 import { api } from "@/lib/api";
 import { ago, cn } from "@/lib/format";
@@ -75,10 +75,11 @@ export default function Registry() {
   ], []);
 
   if (ov.isLoading) return <Loading />;
+  if (!d) return <Failed what="The record of what was tried could not be read." error={ov.error} again={() => ov.refetch()} />;
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="registry">
       <PageHeader title={<span className="flex items-center gap-2"><Scale className="size-3.5 text-up" />Experiment registry</span>} sub={<span className="text-xs text-muted">Every configuration evaluated, on which dates, in which notebook</span>} />
-      {!d?.configurations ? <Empty title="Nothing has been evaluated yet" icon={Scale}>Every study, backtest, sweep and pattern exploration is recorded here as it runs, so the registry can say which dates have already been looked at.</Empty> : (
+      {!d.configurations ? <Empty title="Nothing has been evaluated yet" icon={Scale}>Every study, backtest, sweep and pattern exploration is recorded here as it runs, so the registry can say which dates have already been looked at.</Empty> : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-2">
           <div className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-5">
             <div className="panel"><Stat label="Configurations" value={d.configurations.toLocaleString()} sub={`${d.evaluations.toLocaleString()} evaluations`} hint="Distinct configurations by fingerprint. Running the same one twice is one configuration and two evaluations." /></div>

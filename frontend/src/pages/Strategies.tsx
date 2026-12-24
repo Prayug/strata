@@ -89,7 +89,7 @@ function Compare({ ids, strategies, onClose }: { ids: string[]; strategies: any[
       <div className="grid min-h-0 flex-1 grid-cols-[1.4fr_1fr] gap-px bg-line overflow-auto">
         <Panel className="border-0" title="Equity (% return), each on its own capital"><LWChart series={series} height={280} /></Panel>
         <Panel className="border-0" title="Daily-return correlation">
-          {corr ? <EChart height={280} option={{ grid: { left: 110, right: 10, top: 10, bottom: 60 }, xAxis: { type: "category", data: withRuns.map((s) => s.name), axisLabel: { rotate: 25, fontSize: 9 } }, yAxis: { type: "category", data: withRuns.map((s) => s.name), inverse: true, axisLabel: { fontSize: 9 } }, visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#4c8dff", "#141922", "#ef5350"] } }, series: [{ type: "heatmap", data: corr.flatMap((row, i) => row.map((v, j) => [j, i, +v.toFixed(2)])), label: { show: true, color: "#d6dce5", fontSize: 10 } }] } as any} /> : <Loading />}
+          {corr ? <EChart height={280} option={{ grid: { left: 110, right: 10, top: 10, bottom: 60 }, xAxis: { type: "category", data: withRuns.map((s) => s.name), axisLabel: { rotate: 25, fontSize: 9 } }, yAxis: { type: "category", data: withRuns.map((s) => s.name), inverse: true, axisLabel: { fontSize: 9 } }, visualMap: { min: -1, max: 1, show: false, inRange: { color: ["#4c8dff", "#141922", "#e8705b"] } }, series: [{ type: "heatmap", data: corr.flatMap((row, i) => row.map((v, j) => [j, i, +v.toFixed(2)])), label: { show: true, color: "#ece8e0", fontSize: 10 } }] } as any} /> : <Loading />}
         </Panel>
         <Panel className="col-span-2 border-0" title="Side by side">
           <table className="tbl">

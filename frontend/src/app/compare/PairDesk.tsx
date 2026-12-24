@@ -1,12 +1,13 @@
 /* Any two strategies day by day: how far apart they are on average and whether chance alone gives that, then the days that made
    the difference, largest first, and both trades of the open day on one chart. */
 import { useMemo, useRef, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useTrade, useTrades, type TradeView } from "@/pages/v12/api";
 import { date as fmtDate, int, moneySigned } from "@/pages/v12/format";
 import { closedSentence, tradedWords, tradeSentence, type Row } from "@/pages/v12/TradeSheet";
 import { DayChart, type DayMark, type DayPane } from "../charts/DayChart";
-import { dateMatches, patch, sortFrom, sortTo } from "../result/desk";
+import { useChoice, useRested, type Change } from "../choice";
+import { dateMatches, sortFrom, sortTo } from "../result/desk";
 import { List, Step, type Col } from "../result/List";
 import { contractPanes, marksOf, underlyingPane } from "../result/tradeChart";
 import { weekday } from "../result/TradeDesk";
@@ -16,8 +17,7 @@ import { short, Tag, tone, type Strat } from "./ComparePage";
 const CLEAR = 0.05;
 
 export function PairDesk({ v, strats }: { v: SideBySide; strats: Strat[] }) {
-  const [params, setParams] = useSearchParams();
-  const set = (c: Record<string, string | null | undefined>) => setParams(patch(params, c), { replace: true });
+  const { params, set, later, resting } = useChoice();
   const ranked = [...strats].sort((a, b) => (v.scopes.full.items[b.id]?.net ?? 0) - (v.scopes.full.items[a.id]?.net ?? 0));
   const x = strats.find((s) => s.id === params.get("x")) ?? (strats.length === 2 ? strats[0] : ranked[0]);
   const y = strats.find((s) => s.id === params.get("y") && s.id !== x.id) ?? (strats.length === 2 ? strats[1] : ranked.find((s) => s.id !== x.id)!);
@@ -41,7 +41,7 @@ export function PairDesk({ v, strats }: { v: SideBySide; strats: Strat[] }) {
           {pair?.verdict && <details className="more"><summary>Only the days both traded</summary><p>{pair.verdict}</p></details>}
         </div>
       </div>
-      <PairDays v={v} x={x} y={y} params={params} set={set} />
+      <PairDays v={v} x={x} y={y} params={params} set={set} later={later} resting={resting} />
     </section>
   );
 }
@@ -75,7 +75,7 @@ function Grid({ v, strats, x, y, choose }: { v: SideBySide; strats: Strat[]; x: 
 
 const SAID: Record<State, string> = { t: "", n: "stayed out", x: "could not", u: "no trade" };
 
-function PairDays({ v, x, y, params, set }: { v: SideBySide; x: Strat; y: Strat; params: URLSearchParams; set: (c: Record<string, string | null | undefined>) => void }) {
+function PairDays({ v, x, y, params, set, later, resting }: { v: SideBySide; x: Strat; y: Strat; params: URLSearchParams; set: (c: Change) => void; later: (c: Change) => void; resting: boolean }) {
   const all = useMemo(() => pairDays(v.days, x.id, y.id), [v.days, x.id, y.id]);
   const show = (["both", "x", "y"].includes(params.get("show") ?? "") ? params.get("show") : "all") as PairShow;
   const find = params.get("find") ?? "", sort = sortFrom(params.get("sort"), "-gap");
@@ -90,7 +90,8 @@ function PairDays({ v, x, y, params, set }: { v: SideBySide; x: Strat; y: Strat;
     });
   }, [all, show, find, sort.key, sort.dir]);
   const asked = params.get("day"), open = asked && all.some((d) => d.date === asked) ? asked : rows[0]?.date ?? null;
-  const at = rows.findIndex((d) => d.date === open), day = all.find((d) => d.date === open);
+  const shown = useRested(open, resting);   // both trades of a day are read when the list comes to rest on it
+  const at = rows.findIndex((d) => d.date === open), day = all.find((d) => d.date === shown);
   const cell = (s: State, x: number | null): ReactNode => (s === "t" ? <span className={tone(x)}>{short(x)}</span> : <span className="q">{SAID[s]}</span>);
   const cols: Col<PairDay>[] = [
     { key: "date", label: "Date", width: "118px", sort: { key: "date", first: "down" }, cell: (d) => <>{weekday(d.date)} {fmtDate(d.date)}</> },
@@ -98,7 +99,7 @@ function PairDays({ v, x, y, params, set }: { v: SideBySide; x: Strat; y: Strat;
     { key: "y", label: y.letter, width: "minmax(0, 1fr)", right: true, sort: { key: "y", first: "down" }, cell: (d) => cell(d.sy, d.y) },
     { key: "gap", label: `${x.letter} ahead by`, width: "76px", right: true, sort: { key: "gap", first: "down" }, cell: (d) => (d.gap === null ? <span className="q">left out</span> : short(d.gap)), hint: "Ordered by size, whichever is ahead. A day a rule sat out counts as $0." },
   ];
-  const go = (i: number) => rows[i] && set({ day: rows[i].date });
+  const go = (i: number) => rows[i] && later({ day: rows[i].date });
   return (
     <>
       <div className="desk-bar pair-bar">
@@ -106,13 +107,13 @@ function PairDays({ v, x, y, params, set }: { v: SideBySide; x: Strat; y: Strat;
         <div className="opts" role="group" aria-label="Which days to list">
           {([["all", "All"], ["both", "Both traded"], ["x", `Only ${x.letter}`], ["y", `Only ${y.letter}`]] as const).map(([k, label]) => <button key={k} aria-pressed={show === k} onClick={() => set({ show: k === "all" ? null : k, day: null })} data-testid={`days-${k}`}>{label} <span>{int(n[k])}</span></button>)}
         </div>
-        <input type="search" value={find} onChange={(e) => set({ find: e.target.value, day: null })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="days-search" />
+        <input type="search" value={find} onChange={(e) => later({ find: e.target.value, day: null })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="days-search" />
         <span className="desk-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
       </div>
       <div className="desk-two">
-        <List rows={rows} cols={cols} id={(d) => d.date} open={open} onOpen={(d) => set({ day: d.date })} sort={sort} onSort={(s) => set({ sort: sortTo(s) === "-gap" ? null : sortTo(s), day: null })} label="Days. Up and down open the next one."
+        <List rows={rows} cols={cols} id={(d) => d.date} open={open} onOpen={(d) => later({ day: d.date })} sort={sort} onSort={(s) => set({ sort: sortTo(s) === "-gap" ? null : sortTo(s), day: null })} label="Days. Up and down open the next one."
           testid="top-sessions" rowTestid="pair-day" height={520} empty={<>No day matches. <button className="lnk" onClick={() => set({ show: null, find: null })}>Show every day</button></>} />
-        <div className="desk-open">{day && <OpenDay key={x.id + y.id} v={v} d={day} x={x} y={y} at={at} of={rows.length} go={go} leave={() => set({ without: [...v.without, day.date].join(","), day: null })} />}</div>
+        <div className="desk-open">{day && <OpenDay key={x.id + y.id} v={v} d={day} moving={shown !== open} x={x} y={y} at={at} of={rows.length} go={go} leave={() => set({ without: [...v.without, day.date].join(","), day: null })} />}</div>
       </div>
     </>
   );
@@ -126,7 +127,7 @@ function useTradeOn(id: string, date: string, traded: boolean) {
   return { v: q.data && q.data.row.date.slice(0, 10) === date ? q.data : null, count: mine.length, error: q.isError ? (q.error as Error).message : null };
 }
 
-function OpenDay({ v, d, x, y, at, of, go, leave }: { v: SideBySide; d: PairDay; x: Strat; y: Strat; at: number; of: number; go: (i: number) => void; leave: () => void }) {
+function OpenDay({ v, d, moving, x, y, at, of, go, leave }: { v: SideBySide; d: PairDay; moving: boolean; x: Strat; y: Strat; at: number; of: number; go: (i: number) => void; leave: () => void }) {
   const tx = useTradeOn(x.id, d.date, d.sx === "t"), ty = useTradeOn(y.id, d.date, d.sy === "t");
   const waiting = (d.sx === "t" && !tx.v && !tx.error) || (d.sy === "t" && !ty.v && !ty.error);
   const last = useRef<ReactNode>(null);
@@ -152,7 +153,7 @@ function OpenDay({ v, d, x, y, at, of, go, leave }: { v: SideBySide; d: PairDay;
     </div>
   );
   return (
-    <article className="open" data-testid="open-day" data-day={d.date} aria-busy={waiting || undefined}>
+    <article className="open" data-testid="open-day" data-day={d.date} aria-busy={waiting || moving || undefined}>
       <header>
         <h3>{weekday(d.date)} {fmtDate(d.date)}{got.length === 1 || same ? <span>{tradedWords(got[0][1].row as Row)}</span> : null}</h3>
         {d.gap !== null && <b>{d.gap === 0 ? "the same" : `${d.gap > 0 ? x.letter : y.letter} ahead by ${moneySigned(Math.abs(d.gap), true).replace("+", "")}`}</b>}

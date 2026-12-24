@@ -185,7 +185,7 @@ function NoData({ sample }: { sample: boolean }) {
       <p>Strata answers only from prices stored here, so nothing can be calculated until some are. Choose one:</p>
       <ul>
         {sample && <li><Link className="btn2" to="/futures">Load the futures sample</Link><span>A few months of index futures by the minute, already in your data folder. Nothing is downloaded.</span></li>}
-        <li><Link className="btn2" to="/data?tab=bulk">Get free price history</Link><span>Daily prices, and recent minute bars, of SPY and others from a free source. You see what will be fetched first.</span></li>
+        <li><Link className="btn2" to="/data?tab=free">Get free price history</Link><span>Daily prices, and recent minute bars, of SPY and others from a free source. You see what will be fetched first.</span></li>
         <li><Link className="btn2" to="/data">Import your own files</Link><span>Files you already have. They stay on this Mac.</span></li>
       </ul>
     </section>

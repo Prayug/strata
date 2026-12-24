@@ -53,7 +53,7 @@ export function StudyCharts({ res }: { res: any }) {
       xAxis: { type: "category", data: y.map((r: any) => r.year) },
       yAxis: [{ type: "value", minInterval: 1 }, { type: "value", max: hasT ? 1 : undefined, axisLabel: { formatter: (v: number) => (hasT ? `${Math.round(v * 100)}%` : `${v.toFixed(1)}`) }, splitLine: { show: false } }],
       series: [
-        { name: "qualifying sessions", type: "bar", data: y.map((r: any) => r.n), itemStyle: { color: "#2b3442" }, barMaxWidth: 18 },
+        { name: "qualifying sessions", type: "bar", data: y.map((r: any) => r.n), itemStyle: { color: "#353a44" }, barMaxWidth: 18 },
         { name: hasT ? "frequency" : "avg end return", type: "line", yAxisIndex: 1, data: y.map((r: any) => (hasT ? r.probability : r.avg_end_return_pct)), symbolSize: 5, lineStyle: { width: 1.5, color: C.accent }, itemStyle: { color: C.accent }, connectNulls: false },
       ],
     };
@@ -96,8 +96,8 @@ export function StudyCharts({ res }: { res: any }) {
       tooltip: { formatter: (p: any) => `target ${s.direction === "up" ? "+" : "−"}${s.targets_pct[p.value[0]]}% before stop ${s.direction === "up" ? "−" : "+"}${s.stops_pct[p.value[1]]}%: ${p.value[2]}%<br/>ambiguous share ${(s.ambiguous_share[p.value[1]][p.value[0]] * 100).toFixed(0)}%` },
       xAxis: { type: "category", data: s.targets_pct.map((v: number) => `${v}%`), name: `target (${s.direction})`, nameLocation: "middle", nameGap: 24, nameTextStyle: { color: C.faint, fontSize: 10 }, splitArea: { show: false } },
       yAxis: { type: "category", data: s.stops_pct.map((v: number) => `${v}%`), name: "stop", nameTextStyle: { color: C.faint, fontSize: 10 } },
-      visualMap: { show: false, min: 0, max: 100, inRange: { color: ["#1a202b", "#5a4a22", "#e8a33d"] } },
-      series: [{ type: "heatmap", data, label: { show: true, fontSize: 9.5, color: "#d6dce5", fontFamily: "JetBrains Mono", formatter: (p: any) => (p.value[2] === "-" ? "" : `${p.value[2]}`) }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
+      visualMap: { show: false, min: 0, max: 100, inRange: { color: ["#191c22", "#5a4a22", "#e8a33d"] } },
+      series: [{ type: "heatmap", data, label: { show: true, fontSize: 9.5, color: "#ece8e0", fontFamily: "JetBrains Mono", formatter: (p: any) => (p.value[2] === "-" ? "" : `${p.value[2]}`) }, itemStyle: { borderColor: "#090b0f", borderWidth: 1 } }],
     };
   }, [res]);
   return (
@@ -152,7 +152,7 @@ export function SessionReplay({ symbol, row, height = 260 }: { symbol: string; r
       ...(row.target_level ? [{ price: row.target_level, color: C.up, title: "target", style: "solid" as const }] : []),
       ...(row.stop_level ? [{ price: row.stop_level, color: C.down, title: "stop", style: "solid" as const }] : []),
       { price: row.entry_price, color: C.accent, title: "start" },
-      ...(d.prev_close ? [{ price: d.prev_close, color: "#7a8496", title: "prev close" }] : []),
+      ...(d.prev_close ? [{ price: d.prev_close, color: "#969085", title: "prev close" }] : []),
     ];
     return [{ type: "candles" as const, data: d.bars.map((b: number[]) => ({ time: daily ? dailyTime(b[0]) : etChartTime(b[0]), open: b[1], high: b[2], low: b[3], close: b[4] })), priceLines: lines,
       markers: daily ? [{ time: dayTime(row.date), position: "aboveBar" as const, color: C.accent, shape: "arrowDown" as const, text: row.date }] : [] }];

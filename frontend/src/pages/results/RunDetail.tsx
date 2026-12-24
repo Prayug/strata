@@ -351,16 +351,16 @@ function Performance({ res, trades, mode }: { res: any; trades?: Trade[]; mode: 
     return [
       { type: "area" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.equity[i]) })), options: { lineColor: C.accent, topColor: "rgba(232,163,61,0.22)", bottomColor: "rgba(232,163,61,0.0)", title: "strategy" } },
       { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: s.benchmark[i] === null ? undefined : conv(s.benchmark[i]) })).filter((p) => p.value !== undefined), options: { color: "#4c8dff", lineWidth: 1, title: `buy & hold ${res.meta.benchmark}`, priceScaleId: "left" } },
-      { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.cash[i]) })), options: { color: "#535d6e", lineWidth: 1, lineStyle: 2, title: "cash" } },
+      { type: "line" as const, data: d.map((x, i) => ({ time: dayTime(x), value: conv(s.cash[i]) })), options: { color: "#827c72", lineWidth: 1, lineStyle: 2, title: "cash" } },
     ];
   }, [s, mode, trades, init, res.meta.benchmark]);
   const dd = useMemo(() => [{ type: "area" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.drawdown[i] * 100 })), options: { lineColor: C.down, topColor: "rgba(239,83,80,0.05)", bottomColor: "rgba(239,83,80,0.35)", invertFilledArea: true, lineWidth: 1 } }], [s]);
-  const rs = useMemo(() => [{ type: "line" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.rolling_sharpe[i] })).filter((p: any) => p.value !== null), options: { color: C.info, lineWidth: 1 }, priceLines: [{ price: 0, color: "#535d6e" }] }], [s]);
+  const rs = useMemo(() => [{ type: "line" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.rolling_sharpe[i] })).filter((p: any) => p.value !== null), options: { color: C.info, lineWidth: 1 }, priceLines: [{ price: 0, color: "#827c72" }] }], [s]);
   const bp = useMemo(() => [{ type: "histogram" as const, data: s.dates.map((x: string, i: number) => ({ time: dayTime(x), value: s.bp_used[i], color: "rgba(76,141,255,0.55)" })) }], [s]);
   return (
     <div className="grid grid-cols-3 gap-px bg-line">
       <Panel className="col-span-3 border-0" title={mode === "risk" ? "Cumulative R (P&L ÷ buying power at risk, by exit date)" : `Equity vs benchmarks ${mode === "pct" ? "(% return)" : "($)"}`} right={<span className="text-2xs text-muted">orange strategy & grey cash @ {pct(res.config.capital.cash_benchmark_rate, 1)} (right axis) · blue buy & hold (left axis)</span>}>
-        <LWChart series={series} height={300} extra={{ leftPriceScale: { visible: mode !== "risk", borderColor: "#1f2631" } }} />
+        <LWChart series={series} height={300} extra={{ leftPriceScale: { visible: mode !== "risk", borderColor: "#262a32" } }} />
       </Panel>
       <Panel className="border-0" title="Underwater (drawdown %)"><LWChart series={dd} height={170} /></Panel>
       <Panel className="border-0" title="Rolling Sharpe (63 sessions)"><LWChart series={rs} height={170} /></Panel>
@@ -389,8 +389,8 @@ function Distribution({ res, trades, mode }: { res: any; trades?: Trade[]; mode:
       tooltip: { formatter: (p: any) => `${months[p.value[0]]} ${years[p.value[1]]}: ${p.value[2]}%` },
       xAxis: { type: "category", data: months, splitArea: { show: false } },
       yAxis: [{ type: "category", data: years }, { type: "category", data: yearly.map((y) => `${(y * 100).toFixed(1)}%`), position: "right", axisLabel: { color: C.fg } }],
-      visualMap: { min: -mx, max: mx, show: false, inRange: { color: ["#ef5350", "#3a1f22", "#141922", "#16332f", "#26a69a"] } },
-      series: [{ type: "heatmap", data, label: { show: true, formatter: (p: any) => (p.value[2] === null ? "" : p.value[2].toFixed(1)), fontSize: 10, color: "#d6dce5", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 2 } }],
+      visualMap: { min: -mx, max: mx, show: false, inRange: { color: ["#e8705b", "#3a1f22", "#141922", "#16332f", "#45b58f"] } },
+      series: [{ type: "heatmap", data, label: { show: true, formatter: (p: any) => (p.value[2] === null ? "" : p.value[2].toFixed(1)), fontSize: 10, color: "#ece8e0", fontFamily: "JetBrains Mono" }, itemStyle: { borderColor: "#090b0f", borderWidth: 2 } }],
     };
   }, [res]);
   const mfe = useMemo(() => trades && ({

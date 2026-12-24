@@ -9,7 +9,7 @@ import { SharedHistogram } from "../charts/SharedHistogram";
 import { date as fmtDate, dateRange, int, moneySigned, pct, plural } from "@/pages/v12/format";
 import { seriesColor } from "@/pages/v12/theme";
 import { Fold } from "../result/Actions";
-import { patch } from "../result/desk";
+import { patch } from "../choice";
 import { costWords } from "../result/words";
 import { colourOf, running, useSideBySide, type Item, type SideBySide } from "./api";
 import { PairDesk } from "./PairDesk";

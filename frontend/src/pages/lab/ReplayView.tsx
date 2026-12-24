@@ -16,7 +16,7 @@ const usd = (v: number | null | undefined, dp = 2) => (v === null || v === undef
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false, hour: "2-digit", minute: "2-digit" });
 const stamp = (t: number) => new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/New_York", hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const age = (s: number | null | undefined) => (s == null ? "–" : s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
-const AXIS = { rightPriceScale: { borderColor: "#1f2631", scaleMargins: { top: 0.08, bottom: 0.08 }, minimumWidth: 72 } };  // one axis width: the same minute sits at the same x in every chart
+const AXIS = { rightPriceScale: { borderColor: "#262a32", scaleMargins: { top: 0.08, bottom: 0.08 }, minimumWidth: 72 } };  // one axis width: the same minute sits at the same x in every chart
 const LEVELS: [string, string][] = [["vwap", "VWAP"], ["ema9", "EMA 9"], ["ema21", "EMA 21"], ["or", "Opening range"], ["prev", "Yesterday"]];
 
 type Props = { runId?: string; tradeId?: number; symbol?: string; date?: string; onTrade?: (tid: number) => void; tradeCount?: number };
@@ -95,10 +95,10 @@ export function ReplayView({ runId, tradeId, symbol, date, onTrade, tradeCount }
     const T = (i: number) => etChartTime(times[i]);
     const line = (key: string, color: string, w = 1) => ({ type: "line" as const, data: candles.map((_, i) => (i <= cut && und[key][i] != null ? { time: T(i), value: und[key][i] } : { time: T(i) })), options: { color, lineWidth: w, lastValueVisible: false, crosshairMarkerVisible: false } });
     const priceLines: any[] = [];
-    if (on.prev && ses.previous) priceLines.push({ price: ses.previous.close, color: "#7a8496", title: "prev close" }, { price: ses.previous.high, color: "#535d6e", title: "prev high" }, { price: ses.previous.low, color: "#535d6e", title: "prev low" });
+    if (on.prev && ses.previous) priceLines.push({ price: ses.previous.close, color: "#969085", title: "prev close" }, { price: ses.previous.high, color: "#827c72", title: "prev high" }, { price: ses.previous.low, color: "#827c72", title: "prev low" });
     if (on.or && ses.opening_range?.["15"] && und.sessions.length === 1) priceLines.push({ price: ses.opening_range["15"].high, color: "#4c8dff", title: "first 15m high" }, { price: ses.opening_range["15"].low, color: "#4c8dff", title: "first 15m low" });
-    for (const l of (onOwn || tradeMode ? tq.data?.levels?.underlying || [] : [])) if (l.price) priceLines.push({ price: l.price, color: l.rule.includes("stop") ? "#ef5350" : "#26a69a", title: l.rule });
-    const ms = tradeMode ? markers.filter((m) => m.t <= times[cut] + sec).map((m) => ({ time: etChartTime(snap(m.kind === "decision" || m.kind === "exit_decision" ? m.t : m.t - 1)), position: m.kind === "exit" ? "aboveBar" : "belowBar", color: m.kind === "entry" ? "#e8a33d" : m.kind === "exit" ? "#d6dce5" : "#7a8496",
+    for (const l of (onOwn || tradeMode ? tq.data?.levels?.underlying || [] : [])) if (l.price) priceLines.push({ price: l.price, color: l.rule.includes("stop") ? "#e8705b" : "#45b58f", title: l.rule });
+    const ms = tradeMode ? markers.filter((m) => m.t <= times[cut] + sec).map((m) => ({ time: etChartTime(snap(m.kind === "decision" || m.kind === "exit_decision" ? m.t : m.t - 1)), position: m.kind === "exit" ? "aboveBar" : "belowBar", color: m.kind === "entry" ? "#e8a33d" : m.kind === "exit" ? "#ece8e0" : "#969085",
       shape: m.kind === "entry" ? "arrowUp" : m.kind === "exit" ? "arrowDown" : "circle", text: m.kind === "decision" ? "rule held" : m.kind === "entry" ? "in" : m.kind === "exit" ? "out" : m.kind.replace("_", " ") })) : [];
     const out: LWSeries[] = [{ type: "candles", data: candles.map((c, i) => (i <= cut ? { time: T(i), open: c[1], high: c[2], low: c[3], close: c[4] } : { time: T(i) })), priceLines, markers: ms as any }];
     if (on.vwap) out.push(line("vwap", "#e8a33d", 1.5));
@@ -114,10 +114,10 @@ export function ReplayView({ runId, tradeId, symbol, date, onTrade, tradeCount }
     const ms: any[] = [];
     if (onOwn && own) {
       priceLines.push({ price: own.entry_price, color: "#e8a33d", title: `${own.side === "buy" ? "paid" : "received"} ${own.entry_price.toFixed(2)}`, style: "solid" });
-      for (const l of tq.data?.levels?.premium || []) if (l.price) priceLines.push({ price: l.price, color: l.rule.includes("stop") ? "#ef5350" : "#26a69a", title: l.rule });
+      for (const l of tq.data?.levels?.premium || []) if (l.price) priceLines.push({ price: l.price, color: l.rule.includes("stop") ? "#e8705b" : "#45b58f", title: l.rule });
       const e = mk("entry"), x = mk("exit");
       if (e && e.t <= times[cut] + sec) ms.push({ time: etChartTime(snap(e.t - 1)), position: "belowBar", color: "#e8a33d", shape: "arrowUp", text: `${own.side} ${own.entry_price.toFixed(2)}` });
-      if (x && x.t <= times[cut] + sec && own.exit_price != null) ms.push({ time: etChartTime(snap(x.t - 1)), position: "aboveBar", color: "#d6dce5", shape: "arrowDown", text: `${own.side === "buy" ? "sell" : "buy"} ${own.exit_price.toFixed(2)}` });
+      if (x && x.t <= times[cut] + sec && own.exit_price != null) ms.push({ time: etChartTime(snap(x.t - 1)), position: "aboveBar", color: "#ece8e0", shape: "arrowDown", text: `${own.side === "buy" ? "sell" : "buy"} ${own.exit_price.toFixed(2)}` });
     }
     return [
       { type: "candles", data: candles.map((_, i) => { const b = optBy.get(times[i]); return b && i <= cut ? { time: T(i), open: b[1], high: b[2], low: b[3], close: b[4] } : { time: T(i) }; }), priceLines, markers: ms },

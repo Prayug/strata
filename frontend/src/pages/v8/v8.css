@@ -4,20 +4,6 @@
    instead of cards, colour only where it carries meaning (amber = you can click this number,
    green/red = up/down in a chart). The dense tool pages keep their own styles. */
 .v8 {
-  --ink-0: #0c0d10;
-  --ink-1: #121419;
-  --ink-2: #191c22;
-  --rule: #262a32;
-  --rule-2: #353a44;
-  --paper: #ece8e0;
-  --paper-2: #c4beb3;
-  --mute: #8f897f;
-  --faint: #615d56;
-  --amber: #e8a33d;
-  --amber-2: #f3c071;
-  --up: #45b58f;
-  --down: #e3654f;
-  --serif: "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
   background: var(--ink-0);
   color: var(--paper);
   font-size: 15px;

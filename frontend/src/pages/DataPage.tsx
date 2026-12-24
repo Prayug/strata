@@ -232,7 +232,7 @@ function SymbolDetail({ sym }: { sym: string }) {
     const missing = new Set(o.missing_sessions);
     return {
       tooltip: { formatter: (p: any) => `${p.value[0]}: ${p.value[1] === 0 ? "MISSING" : `${p.value[1]} snapshots`}` },
-      visualMap: { show: false, min: 0, max: o.median_snapshots, inRange: { color: ["#ef5350", "#e2b93b", "#1f6f66", "#26a69a"] } },
+      visualMap: { show: false, min: 0, max: o.median_snapshots, inRange: { color: ["#e8705b", "#e2b93b", "#1f6f66", "#45b58f"] } },
       calendar: years.map((y, i) => ({ range: y, top: 24 + i * 120, left: 40, right: 10, cellSize: ["auto", 12], splitLine: { lineStyle: { color: "#090b0f" } }, itemStyle: { color: "#141922", borderColor: "#090b0f" }, yearLabel: { color: C.muted, fontSize: 11 }, monthLabel: { color: C.muted, fontSize: 10 }, dayLabel: { color: C.faint, fontSize: 9 } })),
       series: years.map((y, i) => ({ type: "heatmap", coordinateSystem: "calendar", calendarIndex: i, data: [...o.daily_snapshots.filter((x: any) => x.date.startsWith(y)).map((x: any) => [x.date, x.n]), ...[...missing].filter((m: any) => m.startsWith(y)).map((m) => [m, 0])] })),
       height: years.length * 120 + 20,

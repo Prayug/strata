@@ -102,7 +102,7 @@ export function Forest({ rows, unit = "pts", scale = 100 }: { rows: { label: str
 
 /* ----------------------------------------------------------------------------- the graph itself */
 const CAT_X: Record<string, number> = { Data: 0, Features: 1, Events: 1, Conditions: 2, Outcomes: 2, Analysis: 3, Validation: 3, Strategy: 3 };
-const CAT_TONE: Record<string, string> = { Data: "#7a8496", Features: "#4c8dff", Conditions: "#e8a33d", Events: "#c678dd", Outcomes: "#26a69a", Analysis: "#d6dce5", Validation: "#98c379", Strategy: "#56b6c2" };
+const CAT_TONE: Record<string, string> = { Data: "#969085", Features: "#4c8dff", Conditions: "#e8a33d", Events: "#c678dd", Outcomes: "#45b58f", Analysis: "#ece8e0", Validation: "#98c379", Strategy: "#56b6c2" };
 
 function nodeLine(n: any): string {
   const p = n.params || {};
@@ -120,7 +120,7 @@ function nodeLine(n: any): string {
 
 const StepNode = memo(({ data }: NodeProps<Node<{ n: any }>>) => {
   const n = data.n;
-  const tone = CAT_TONE[n.category] || "#7a8496";
+  const tone = CAT_TONE[n.category] || "#969085";
   return (
     <div className={cn("w-[212px] rounded-lg border bg-bg-1 px-2.5 py-1.5 text-left", n.status === "error" ? "border-down/60" : "border-line-2")}>
       <Handle type="target" position={Position.Left} className="!size-1 !border-0 !bg-line-2" />
@@ -143,7 +143,7 @@ export function GraphDiagram({ nodes, height = 300 }: { nodes: any[]; height?: n
       const row = (rows[col] = (rows[col] ?? -1) + 1);
       return { id: n.id, type: "step", position: { x: col * 262, y: row * 78 }, data: { n }, draggable: false, selectable: false };
     });
-    const es: Edge[] = nodes.flatMap((n) => Object.values(n.inputs || {}).flat().map((src: any) => ({ id: `${src}>${n.id}`, source: String(src), target: n.id, style: { stroke: "#2b3442", strokeWidth: 1.2 } })));
+    const es: Edge[] = nodes.flatMap((n) => Object.values(n.inputs || {}).flat().map((src: any) => ({ id: `${src}>${n.id}`, source: String(src), target: n.id, style: { stroke: "#353a44", strokeWidth: 1.2 } })));
     return { ns, es };
   }, [nodes]);
   return (

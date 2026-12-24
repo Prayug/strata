@@ -1,5 +1,7 @@
 /* The two plan routes: what a plan would calculate (POST /api/plan/check) and calculating it (POST /api/plan/run).
    A refusal arrives as {"error": {kind, message, problems}} with an HTTP status; it is thrown in the engine's own words. */
+import { ENGINE_OLDER, engineIsOlder, UNREACHABLE } from "@/lib/api";
+
 export type Plan = Record<string, any>;
 export interface Problem { path: string; message: string }
 
@@ -13,8 +15,6 @@ export interface RunAnswer { result_id: string; status: "confirmed" | "withheld"
 export class PlanRefusal extends Error {
   constructor(public status: number, public kind: string, message: string, public problems: Problem[] = []) { super(message); }
 }
-
-const UNREACHABLE = "Strata's engine could not be reached, so nothing was sent. In the menu bar choose Strata, Restart Strata; then try again.";
 
 const problemsOf = (x: any): Problem[] =>
   Array.isArray(x) ? x.map((p) => ({ path: String(p?.path ?? "(the plan)"), message: String(p?.message ?? p) })) : [];
@@ -36,7 +36,7 @@ export async function post(path: string, body: unknown): Promise<any> {
   if (!res.ok) {
     let msg: any = data && typeof data === "object" && data.detail ? data.detail : typeof data === "string" && data ? data : res.statusText;
     if (Array.isArray(msg)) msg = msg.map((e: any) => `${(e.loc || []).slice(1).join(".")}: ${e.msg}`).join("; ");
-    throw new PlanRefusal(res.status, "http", String(msg || `The engine answered ${res.status}.`).slice(0, 800));
+    throw new PlanRefusal(res.status, "http", engineIsOlder(path, res.status, msg) ? ENGINE_OLDER : String(msg || `The engine answered ${res.status}.`).slice(0, 800));
   }
   return data;
 }

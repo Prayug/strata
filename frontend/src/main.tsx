@@ -11,6 +11,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router-dom"
 import { Toaster } from "sonner";
 import { Loading } from "@/components/common";
 import { Frame } from "@/app/Frame";
+import { placeToRestore } from "@/app/place";
 import { TooltipProvider } from "@/components/ui";
 import { queryClient } from "@/lib/api";
 
@@ -113,12 +114,17 @@ function Lazy({ page: P }: { page: Page }) {
 }
 const S = (P: Page) => <Lazy page={P} />;
 
+// Strata opens where it was left. The address is changed before the router reads it, so that no page is drawn and left again
+const left = placeToRestore(location.pathname + location.search);
+if (left) history.replaceState(null, "", left);
+
+// a page that fails is replaced inside the frame (the inner errorElement): the sidebar stays, and with it every other page
 const router = createBrowserRouter([
   {
     path: "/",
     element: <Frame />,
-    errorElement: <PageError />,
-    children: [
+    errorElement: <PageError alone />,
+    children: [{ errorElement: <PageError />, children: [
       { index: true, element: S(Home) },
       { path: "library", element: S(Library) },
       { path: "r/:id", element: S(Result) },
@@ -159,7 +165,7 @@ const router = createBrowserRouter([
       { path: "status", element: S(Status) },
       { path: "tools", element: S(Tools) },
       { path: "*", element: <NotFound /> },
-    ],
+    ] }],
   },
 ]);
 
@@ -182,7 +188,7 @@ createRoot(document.getElementById("root")!).render(
       <TooltipProvider delayDuration={250}>
         <RouterProvider router={router} />
         <Booted />
-        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "#1a202b", border: "1px solid #2b3442", color: "#d6dce5", fontSize: 12, borderRadius: 3 } }} />
+        <Toaster theme="dark" position="bottom-right" toastOptions={{ style: { background: "var(--ink-3)", border: "1px solid var(--rule-2)", color: "var(--paper)", fontSize: 13, borderRadius: 3 } }} />
       </TooltipProvider>
     </QueryClientProvider>
   </StrictMode>,

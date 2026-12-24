@@ -30,6 +30,8 @@
 .side-recent a:hover, .side-recent a[aria-current="page"] { color: var(--paper); }
 .side-fill { flex: 1 1 0; min-height: 8px; }
 .side-foot { border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 8px; }
+.side-offline { display: block; padding: 5px 14px 6px 18px; font-size: 12px; color: var(--amber-2); text-decoration: none; }
+.app[data-side="rail"] .side-offline, .app[data-side="top"] .side-offline { display: none; }
 .side kbd { font: 11px var(--font-mono); color: var(--faint); }
 
 /* what is running: one row each, with its own Stop */

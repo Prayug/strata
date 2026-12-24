@@ -71,9 +71,9 @@ export function ExperimentView({ runId, onAsk }: { runId: string; onAsk?: (text:
     xAxis: { type: "category", data: xd!.values.map((v) => valueLabel(xd!.field, v)), name: FIELD[xd!.field], nameLocation: "middle", nameGap: 28, splitArea: { show: false } },
     yAxis: { type: "category", data: yd ? yd.values.map((v) => valueLabel(yd.field, v)) : [""], name: yd ? FIELD[yd.field] : "", nameLocation: "middle", nameGap: 58, splitArea: { show: false } },
     visualMap: diverging ? { show: false, min: -lim, max: lim, inRange: { color: ["#8f2f2d", "#3a2325", "#161b24", "#17332f", "#1c8076"] } } : { show: false, min: Math.min(...vals, 0), max: Math.max(...vals, 1), inRange: { color: ["#161b24", "#1f3b5c", "#4c8dff"] } },
-    series: [{ type: "heatmap", data: grid.map((g) => ({ value: [g.x, g.y, g.v ?? "-"], itemStyle: { borderColor: g.c.i === sel ? "#fff" : stableIds.has(g.c.i) ? C.accent : g.c.i === stab.best ? "#d6dce5" : "#090b0f",
+    series: [{ type: "heatmap", data: grid.map((g) => ({ value: [g.x, g.y, g.v ?? "-"], itemStyle: { borderColor: g.c.i === sel ? "#fff" : stableIds.has(g.c.i) ? C.accent : g.c.i === stab.best ? "#ece8e0" : "#090b0f",
         borderWidth: g.c.i === sel ? 2 : stableIds.has(g.c.i) ? 1.5 : g.c.i === stab.best ? 1 : 1, borderType: g.c.i === stab.best && !stableIds.has(g.c.i) ? "dashed" : "solid" } })),
-      label: { show: grid.length <= 80, color: "#d6dce5", fontSize: 10.5, fontFamily: "JetBrains Mono", formatter: (p: any) => show(met[3], grid[p.dataIndex].v) }, emphasis: { itemStyle: { borderColor: "#fff", borderWidth: 1.5 } } }],
+      label: { show: grid.length <= 80, color: "#ece8e0", fontSize: 10.5, fontFamily: "JetBrains Mono", formatter: (p: any) => show(met[3], grid[p.dataIndex].v) }, emphasis: { itemStyle: { borderColor: "#fff", borderWidth: 1.5 } } }],
   };
   const both = cells.filter((c) => c.metrics.earlier?.trades >= 5 && c.metrics.later?.trades >= 5);
   const elim = Math.max(1, ...both.flatMap((c) => [Math.abs(c.metrics.earlier.expectancy), Math.abs(c.metrics.later.expectancy)]));

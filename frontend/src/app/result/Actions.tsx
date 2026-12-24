@@ -6,7 +6,7 @@ import { followUpText } from "../plan/edit";
 import { AskBox } from "../AskBox";
 import { Picker } from "../compare/Picker";
 import { Change } from "./Change";
-import { patch } from "./desk";
+import { patch } from "../choice";
 
 type Do = "change" | "ask" | "compare";
 

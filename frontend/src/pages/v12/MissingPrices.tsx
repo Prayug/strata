@@ -65,10 +65,13 @@ export default function MissingPrices({ id }: { id: string }) {
   };
   const stop = async () => { if (job) { try { await api.post(`/api/jobs/${job}/cancel`); } catch (e) { setProblem(said(e)); } } };
 
-  if (q.isLoading) return null;
+  if (q.isLoading) return <p className="v12r-check" aria-busy>Looking up which prices are missing…</p>;
   // 404 / 422: not a stored backtest (nothing to say here). 409: nothing is missing any more, or nothing can be fetched now.
   const refusal = q.isError && q.error instanceof ApiError && q.error.status === 409 ? q.error.message : null;
   const m = q.data;
+  if (q.isError && !refusal && !m && !ended && !(q.error instanceof ApiError && [404, 422].includes(q.error.status))) {
+    return <p className="v12r-check" role="alert" data-testid="missing-problem">Which prices are missing could not be looked up. {said(q.error)} <button className="v12-action" onClick={() => q.refetch()}>Try again</button></p>;
+  }
   if (!m && !refusal && !ended) return null;
   const est = m?.estimate;
   const running = !!job;

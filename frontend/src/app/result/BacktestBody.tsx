@@ -4,10 +4,10 @@ import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { BacktestView as BV, ResultView } from "@/pages/v12/api";
 import { CalendarSection, CarefulSection, drawdownBasis, ExitsSection, MoneySection, SkippedSection } from "@/pages/v12/BacktestView";
-import { date as fmtDate, int, moneySigned, moneyTrade, pct, pctLikeServer, plural } from "@/pages/v12/format";
+import { date as fmtDate, int, moneySigned, moneyTrade, pct, plural } from "@/pages/v12/format";
 import { Account } from "./Account";
 import { Fold } from "./Actions";
-import { patch } from "./desk";
+import { patch } from "../choice";
 import { TradeDesk } from "./TradeDesk";
 import { WhatIf, type WhatIfView } from "./WhatIf";
 
@@ -60,9 +60,9 @@ function Facts({ v, bt }: { v: ResultView; bt: BV }) {
   return (
     <>
       <dl className="facts" data-testid="backtest-figures">
-        <div><dt>Trades that made money</dt><dd>{pctLikeServer(f.win_rate_percent)}</dd><small>{int(f.winners)} of {plural(f.trades, "trade")}</small></div>
-        <div><dt>Average trade</dt><dd className={tone(f.average_pnl)}>{moneySigned(f.average_pnl, true)}</dd><small>{Array.isArray(r) && ok(r[0]) && ok(r[1]) ? `95% range ${moneySigned(r[0], true)} to ${moneySigned(r[1], true)}` : `median ${moneySigned(f.median_pnl, true)}`}</small></div>
-        <div title={drawdownBasis(dd)}><dt>Largest fall from a peak</dt><dd className={fall ? "down" : undefined}>{moneySigned(fall)}</dd><small>{[ok(f.max_drawdown_percent) && `${pctLikeServer(f.max_drawdown_percent)} of the account`, span].filter(Boolean).join(", ")}</small></div>
+        <div><dt>Trades that made money</dt><dd>{pct(f.win_rate_percent)}</dd><small>{int(f.winners)} of {plural(f.trades, "trade")}</small></div>
+        <div><dt>Average trade</dt><dd className={tone(f.average_pnl)}>{moneySigned(f.average_pnl, true)}</dd><small>{Array.isArray(r) && ok(r[0]) && ok(r[1]) ? <>95% range <span className="nb">{moneySigned(r[0], true)}</span> to <span className="nb">{moneySigned(r[1], true)}</span></> : `median ${moneySigned(f.median_pnl, true)}`}</small></div>
+        <div title={drawdownBasis(dd)}><dt>Largest fall from a peak</dt><dd className={fall ? "down" : undefined}>{moneySigned(fall)}</dd><small>{[ok(f.max_drawdown_percent) && `${pct(f.max_drawdown_percent)} of the account`, span].filter(Boolean).join(", ")}</small></div>
         <div><dt>Best and worst trade</dt><dd><span className={tone(f.best_pnl)}>{whole(f.best_pnl)}</span> <i>/</i> <span className={tone(f.worst_pnl)}>{whole(f.worst_pnl)}</span></dd><small>{f.average_winner && f.average_loser ? `typical win ${moneyTrade(f.average_winner)}, loss ${moneyTrade(Math.abs(f.average_loser))}` : ""}</small></div>
         {ok(f.underlying_change_percent) && <div><dt>{v.symbol} itself</dt><dd>{f.underlying_change_percent > 0 ? "+" : ""}{pct(f.underlying_change_percent)}</dd><small>over the same dates, just held</small></div>}
       </dl>

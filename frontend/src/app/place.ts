@@ -22,17 +22,24 @@ export function placeToRestore(path: string, now = Date.now(), local: Storage = 
   return now - last.at < KEEP_DAYS * 86_400_000 ? last.path : null;
 }
 
+/** A page inside a page: what these name is read as a page of its own, from its top. A filter or an open row is not one. */
+const PAGE_INSIDE = ["finding", "investigation", "id"];
+export function placeOf(loc: { pathname: string; search: string }): string {
+  const q = new URLSearchParams(loc.search), inside = PAGE_INSIDE.filter((k) => q.get(k)).map((k) => `${k}=${q.get(k)}`);
+  return loc.pathname + (inside.length ? `?${inside.join("&")}` : "");
+}
+
 /** Remember this place and its scrolling; go back to the remembered line when the place is returned to. */
 export function usePlace(scroller: () => HTMLElement | null) {
   const loc = useLocation();
   const how = useNavigationType();
-  const key = loc.pathname + loc.search;
+  const key = loc.pathname + loc.search, place = placeOf(loc);
   useEffect(() => { write(localStorage, LAST, { path: key + loc.hash, at: Date.now() } satisfies Last); }, [key, loc.hash]);
   useLayoutEffect(() => {
     const el = scroller();
     if (!el) return;
     const kept = read<Record<string, number>>(localStorage, SCROLL) ?? {};
-    const want = how === "POP" ? kept[loc.pathname] ?? 0 : 0;
+    const want = how === "POP" ? kept[place] ?? 0 : 0;
     // the page draws its data a moment after it opens: keep trying until it is tall enough, or until the reader scrolls
     let live = true, tries = 0, timer: ReturnType<typeof setTimeout> | undefined;
     const stop = () => { live = false; };
@@ -48,8 +55,8 @@ export function usePlace(scroller: () => HTMLElement | null) {
     const keep = () => {
       if (line === null) return;
       const all = read<Record<string, number>>(localStorage, SCROLL) ?? {};
-      delete all[loc.pathname];
-      write(localStorage, SCROLL, Object.fromEntries(Object.entries({ ...all, [loc.pathname]: line }).slice(-KEEP_PLACES)));
+      delete all[place];
+      write(localStorage, SCROLL, Object.fromEntries(Object.entries({ ...all, [place]: line }).slice(-KEEP_PLACES)));
       line = null;
     };
     const moved = () => { if (live) return; line = Math.round(el.scrollTop); clearTimeout(saved); saved = setTimeout(keep, 150); };
@@ -61,6 +68,6 @@ export function usePlace(scroller: () => HTMLElement | null) {
       el.removeEventListener("scroll", moved); window.removeEventListener("pagehide", keep);
       for (const e of ["wheel", "keydown", "pointerdown"]) el.removeEventListener(e, stop);
     };
-    // a place is its path: changing a filter on it must not move the page
-  }, [loc.pathname]);
+    // changing a filter does not move the page
+  }, [place]);
 }

@@ -16,12 +16,12 @@ interface GNode { id: string; type: string; title: string; subtitle?: string; st
 interface Graph { nodes: GNode[]; edges: { id: string; source: string; target: string }[]; layout: { positions: Record<string, { x: number; y: number }>; collapsed: string[]; viewport: any } }
 
 const KIND: Record<string, { label: string; Icon: any; tone: string }> = {
-  question: { label: "Question", Icon: HelpCircle, tone: "#7a8496" }, plan: { label: "Research plan", Icon: ListChecks, tone: "#e8a33d" }, tested: { label: "Tested configurations", Icon: LayoutGrid, tone: "#7a8496" },
-  candidate: { label: "Selected hypothesis", Icon: Target, tone: "#e8a33d" }, study: { label: "Market study", Icon: Microscope, tone: "#4c8dff" }, backtest: { label: "Option backtest", Icon: BarChart3, tone: "#26a69a" },
+  question: { label: "Question", Icon: HelpCircle, tone: "#969085" }, plan: { label: "Research plan", Icon: ListChecks, tone: "#e8a33d" }, tested: { label: "Tested configurations", Icon: LayoutGrid, tone: "#969085" },
+  candidate: { label: "Selected hypothesis", Icon: Target, tone: "#e8a33d" }, study: { label: "Market study", Icon: Microscope, tone: "#4c8dff" }, backtest: { label: "Option backtest", Icon: BarChart3, tone: "#45b58f" },
   sweep: { label: "Parameter sweep", Icon: Layers, tone: "#c678dd" }, investigation: { label: "Related studies", Icon: Layers, tone: "#c678dd" }, structures: { label: "Option structures", Icon: FlaskConical, tone: "#56b6c2" },
   discovery: { label: "Exploration", Icon: Network, tone: "#c678dd" }, comparison: { label: "Comparison", Icon: GitCompareArrows, tone: "#d19a66" }, validation: { label: "Robustness", Icon: ListChecks, tone: "#98c379" },
-  analysis: { label: "Reasoning", Icon: Zap, tone: "#61afef" }, stress: { label: "Execution stress", Icon: Zap, tone: "#d19a66" }, challenge: { label: "Adversarial review", Icon: ShieldAlert, tone: "#ef5350" },
-  report: { label: "Report", Icon: FileText, tone: "#d6dce5" },
+  analysis: { label: "Reasoning", Icon: Zap, tone: "#61afef" }, stress: { label: "Execution stress", Icon: Zap, tone: "#d19a66" }, challenge: { label: "Adversarial review", Icon: ShieldAlert, tone: "#e8705b" },
+  report: { label: "Report", Icon: FileText, tone: "#ece8e0" },
   graph: { label: "Research graph", Icon: Network, tone: "#e8a33d" }, finding: { label: "Finding", Icon: Target, tone: "#98c379" }, strategy_draft: { label: "Drafted strategies", Icon: FlaskConical, tone: "#56b6c2" },
   forward: { label: "Forward validation", Icon: ListChecks, tone: "#4c8dff" },
 };
@@ -143,7 +143,7 @@ export function Canvas({ sid, stamp, onOpen, onBranch, onSelect, onAnalyse, busy
           onMoveEnd={(_, vp) => { if (Math.abs((layout.viewport?.x ?? 1e9) - vp.x) > 2 || Math.abs((layout.viewport?.zoom ?? 0) - vp.zoom) > 0.01 || Math.abs((layout.viewport?.y ?? 1e9) - vp.y) > 2) save({ ...layout, viewport: vp }); }}>
           <Background gap={22} size={1} color="#232b38" />
           <Controls showInteractive={false} position="bottom-left" />
-          <MiniMap pannable zoomable position="bottom-right" nodeColor={(n: any) => KIND[n.data?.n?.type]?.tone || "#7a8496"} maskColor="rgba(10,13,18,0.7)" style={{ background: "#11151c", border: "1px solid #232b38", width: 150, height: 96 }} />
+          <MiniMap pannable zoomable position="bottom-right" nodeColor={(n: any) => KIND[n.data?.n?.type]?.tone || "#969085"} maskColor="rgba(10,13,18,0.7)" style={{ background: "#11151c", border: "1px solid #232b38", width: 150, height: 96 }} />
           <Panel position="top-left">
             <div className="flex items-center gap-1.5 rounded-lg border border-line bg-bg-1/95 px-2 py-1.5 text-xs dim">
               <Network className="size-3.5 text-accent" /><span>{g.nodes.length} nodes</span>

@@ -9,7 +9,10 @@ const ok = (x: unknown): x is number => typeof x === "number" && Number.isFinite
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const MONTH_NAMES = MONTHS;
 
-const sep = (x: number, d: number) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sep = (x: number, d: number) => {
+  const [whole, part] = fixedLikeServer(x, d).split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (part ? `.${part}` : "");
+};
 
 /** Money as a total: two decimals below $10,000, none above. -$2,351.90, $12,480. */
 export function money(x: number | null | undefined): string {
@@ -58,19 +61,22 @@ const trim = (x: number, d: number) => {
 /** A percentage given in percent (50.9 means 50.9%): one decimal by default. */
 export function pct(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
-  const s = Math.abs(x).toFixed(d);
-  return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}%`;
+  return `${fixedLikeServer(x, d)}%`;
 }
 
 /** A percentage with a sign either way: +2.4%, -6.9%. */
 export function pctSigned(x: number | null | undefined, d = 1): string {
   if (!ok(x)) return DASH;
   const s = pct(x, d);
-  return x > 0 && Number(Math.abs(x).toFixed(d)) !== 0 ? `+${s}` : s;
+  return x > 0 && Number(fixedLikeServer(x, d)) !== 0 ? `+${s}` : s;
 }
 
 /** A difference in percentage points: "3.1 points". */
-export const points = (x: number | null | undefined, d = 1) => (ok(x) ? `${Math.abs(x).toFixed(d)} point${Math.abs(x).toFixed(d) === (1).toFixed(d) ? "" : "s"}` : DASH);
+export const points = (x: number | null | undefined, d = 1) => {
+  if (!ok(x)) return DASH;
+  const s = fixedLikeServer(Math.abs(x), d);
+  return `${s} point${s === (1).toFixed(d) ? "" : "s"}`;
+};
 
 /** A percentage on an axis: at most one decimal, none when it is round. 12%, 2.5%. */
 export const pctAxis = (x: number) => (ok(x) ? `${trim(x, 1)}%` : "");
@@ -243,12 +249,6 @@ export function fixedLikeServer(x: number, d = 1): string {
     s = d > 0 ? `${digits.slice(0, -d)}.${digits.slice(-d)}` : digits;
   }
   return `${x < 0 && Number(s) !== 0 ? "-" : ""}${s}`;
-}
-
-/** pct by the server's rounding (fixedLikeServer): "71.2%" where the server's sentence says 71.2%. */
-export function pctLikeServer(x: number | null | undefined, d = 1): string {
-  if (!ok(x)) return DASH;
-  return `${fixedLikeServer(x, d)}%`;
 }
 
 /** Final walk (contract C-C): `stale.level` has a third value, "data": no correction applies, but sessions were stored after the

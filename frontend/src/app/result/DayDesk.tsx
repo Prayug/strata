@@ -3,13 +3,13 @@
    prices with those moments marked. A study of several groups is read one group at a time: each may count something else. */
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useBars, useSessions, type BarsResponse, type MeasureView, type ResultView, type SessionsResponse } from "@/pages/v12/api";
 import { date as fmtDate, int, pct, pctSigned, price } from "@/pages/v12/format";
 import { laterSessions, nyUnix, planMoments, shortWording, valueIn } from "@/pages/v12/StudyView";
 import { DayChart, type DayMark, type DayPane } from "../charts/DayChart";
-import { chooseDays, patch, sortFrom, sortTo, type DayRow, type Said } from "./desk";
+import { useChoice, useRested, type Change } from "../choice";
+import { chooseDays, sortFrom, sortTo, type DayRow, type Said } from "./desk";
 import { List, Step, type Col } from "./List";
 import { weekday } from "./TradeDesk";
 
@@ -25,9 +25,8 @@ const YESNO = { hit: "Yes", miss: "No", unknown: "Not known" } as const;
 const tone = (x: number | null | undefined) => (!x ? undefined : x > 0 ? "up" : "down");
 
 export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked: string | null }) {
-  const [params, setParams] = useSearchParams();
-  const set = (c: Record<string, string | null | undefined>) => setParams(patch(params, c), { replace: true, state: history.state?.usr });
-  const choose = (c: Record<string, string | null | undefined>) => set({ day: null, ...c });   // another order or filter opens its first row
+  const { params, set, later, resting } = useChoice();
+  const choose = (c: Change) => set({ day: null, ...c });   // another order or filter opens its first row
   const moves = useMoves(v.id);
   const days = useSessions(v.id, { measure: 0, outcome: "all", limit: 20000 });
   const groups = moves.data?.groups ?? [];
@@ -66,7 +65,8 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
       cell: (r) => <span className={tone(r.moves[i])}>{r.moves[i] === null || r.moves[i] === undefined ? "—" : pctSigned(r.moves[i], 2)}</span>,
     })),
   ];
-  const go = (i: number) => rows[i] && set({ day: rows[i].date });
+  const go = (i: number) => rows[i] && later({ day: rows[i].date });
+  const shown = useRested(open, resting);   // a day's prices are read when the list comes to rest on it
   const reading = days.isLoading || moves.isLoading;
   const failed = days.isError ? days.error : null;
 
@@ -90,7 +90,7 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
             )}
           </div>
         )}
-        <input type="search" value={find} onChange={(e) => choose({ find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="days-search" />
+        <input type="search" value={find} onChange={(e) => later({ day: null, find: e.target.value })} placeholder="Find a date" aria-label="Find a date, such as 2025-04 or 9 Apr" data-testid="days-search" />
         <span className="desk-count" data-testid="sessions-count">{rows.length === all.length ? "" : `${int(rows.length)} of ${int(all.length)} shown`}</span>
       </div>
       {failed ? <p className="note warn" role="alert">{(failed as Error).message} <button className="lnk" onClick={() => days.refetch()}>Try again</button></p>
@@ -99,12 +99,12 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
             {moves.data?.why && <p className="note" data-testid="moves-why">{moves.data.why}</p>}
             {moves.isError && <p className="note warn">The size of each day's move could not be read, so only its outcome is listed. <button className="lnk" onClick={() => moves.refetch()}>Try again</button></p>}
             <div className="desk-two">
-              <List rows={rows} cols={cols} id={(r) => r.date} open={open} onOpen={(r) => set({ day: r.date })} sort={worst ? { key: `m${last}`, dir: "down" } : sort}
+              <List rows={rows} cols={cols} id={(r) => r.date} open={open} onOpen={(r) => later({ day: r.date })} sort={worst ? { key: `m${last}`, dir: "down" } : sort}
                 onSort={(s) => choose({ sort: sortTo(s) === "-date" ? null : sortTo(s) })} label="Days. Up and down open the next one." testid="session-list" rowTestid="session-row" height={496}
                 empty={<>No day matches. <button className="lnk" onClick={() => set({ show: null, find: null, sort: null })}>Show every day</button></>} />
               <div className="desk-open">
-                {open && <OpenDay v={v} m={m} day={open} row={all.find((r) => r.date === open)!} columns={columns} groups={groups} words={words} at={at} of={rows.length} go={go}
-                  next={laterDays(moves.data?.rows, open, laterSessions([v.plan?.measure, ...(v.plan?.groups ?? []).map((g: any) => g?.measure)]))} />}
+                {shown && all.some((r) => r.date === shown) && <OpenDay v={v} m={m} day={shown} moving={shown !== open} row={all.find((r) => r.date === shown)!} columns={columns} groups={groups} words={words} at={at} of={rows.length} go={go}
+                  next={laterDays(moves.data?.rows, shown, laterSessions([v.plan?.measure, ...(v.plan?.groups ?? []).map((g: any) => g?.measure)]))} />}
               </div>
             </div>
           </>
@@ -121,8 +121,8 @@ function laterDays(rows: Record<string, unknown> | undefined, day: string, n: nu
   return i >= 0 ? all[i + Math.min(n, 1)] ?? null : null;
 }
 
-function OpenDay({ v, m, day, row, columns, groups, words, at, of, go, next }: {
-  v: ResultView; m: MeasureView; day: string; row: DayRow; columns: string[]; groups: MovesGroup[]; words: typeof SAID | typeof YESNO; at: number; of: number; go: (i: number) => void; next: string | null;
+function OpenDay({ v, m, day, moving, row, columns, groups, words, at, of, go, next }: {
+  v: ResultView; m: MeasureView; day: string; moving: boolean; row: DayRow; columns: string[]; groups: MovesGroup[]; words: typeof SAID | typeof YESNO; at: number; of: number; go: (i: number) => void; next: string | null;
 }) {
   const symbol = String(v.symbol || v.plan?.symbol || "");
   const q = useBars(symbol, day);
@@ -139,7 +139,7 @@ function OpenDay({ v, m, day, row, columns, groups, words, at, of, go, next }: {
     empty: d ? `No one-minute prices are stored for this day. Its daily record: open ${price(d.open)}, high ${price(d.high)}, low ${price(d.low)}, close ${price(d.close)}.` : "No one-minute prices are stored for this day." };
   const said = groups.map((g) => ({ label: g.label, on: g.values ? (day in g.values ? valueIn(m.value_kind, g.values[day]) : null) : g.hit?.includes(day) ? "right" : g.miss?.includes(day) ? "wrong" : g.unknown?.includes(day) ? "not known" : null })).filter((x) => x.on !== null);
   return (
-    <article className="open" data-testid="open-day" data-day={day} aria-busy={!q.data || undefined}>
+    <article className="open" data-testid="open-day" data-day={day} aria-busy={!q.data || moving || undefined}>
       <header>
         <h3>{weekday(day)} {fmtDate(day)}{row.said && !said.length ? <span>{words[row.said].toLowerCase()}</span> : row.value !== null && !said.length ? <span>{valueIn(m.value_kind, row.value)}</span> : null}</h3>
         <Step at={at} of={of} onGo={go} one="day" />

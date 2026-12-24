@@ -4,13 +4,14 @@ import { CalendarComponent, GridComponent, LegendComponent, MarkLineComponent, T
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useRef } from "react";
+import { SERIES, T } from "@/pages/v12/theme";
 
 echarts.use([BarChart, LineChart, ScatterChart, HeatmapChart, CustomChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent,
   VisualMapComponent, MarkLineComponent, CalendarComponent, CanvasRenderer]);
 
 export const C = {
-  up: "#26a69a", down: "#ef5350", accent: "#e8a33d", info: "#4c8dff", muted: "#7a8496", faint: "#535d6e", line: "#1f2631", fg: "#d6dce5", synth: "#b980ff",
-  palette: ["#e8a33d", "#4c8dff", "#26a69a", "#c678dd", "#ef5350", "#56b6c2", "#d19a66", "#98c379", "#e06c75", "#61afef"],
+  up: T.gain, down: T.loss, accent: T.amber, info: SERIES[0], muted: T.mute, faint: T.faint, line: T.rule, fg: T.paper, synth: SERIES[6],
+  palette: [...SERIES],
 };
 
 const THEME = {
@@ -20,9 +21,9 @@ const THEME = {
   grid: { left: 52, right: 16, top: 26, bottom: 30, containLabel: false },
   title: { textStyle: { color: C.fg, fontSize: 12, fontWeight: 500 }, left: 4, top: 0 },
   legend: { textStyle: { color: C.muted, fontSize: 10.5 }, itemWidth: 10, itemHeight: 6, top: 0, right: 4, icon: "rect" },
-  tooltip: { backgroundColor: "#1a202b", borderColor: "#2b3442", textStyle: { color: C.fg, fontSize: 11 }, confine: true },
+  tooltip: { backgroundColor: T.ink2, borderColor: T.rule2, textStyle: { color: C.fg, fontSize: 11 }, confine: true },
   categoryAxis: { axisLine: { lineStyle: { color: C.line } }, axisTick: { show: false }, axisLabel: { color: C.muted, fontSize: 10, fontFamily: "JetBrains Mono" }, splitLine: { show: false } },
-  valueAxis: { axisLine: { show: false }, axisLabel: { color: C.muted, fontSize: 10, fontFamily: "JetBrains Mono" }, splitLine: { lineStyle: { color: "rgba(31,38,49,0.7)" } }, nameTextStyle: { color: C.faint, fontSize: 10 } },
+  valueAxis: { axisLine: { show: false }, axisLabel: { color: C.muted, fontSize: 10, fontFamily: "JetBrains Mono" }, splitLine: { lineStyle: { color: T.rule } }, nameTextStyle: { color: C.faint, fontSize: 10 } },
   timeAxis: { axisLine: { lineStyle: { color: C.line } }, axisLabel: { color: C.muted, fontSize: 10 }, splitLine: { show: false } },
 };
 echarts.registerTheme("strata", THEME);

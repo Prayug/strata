@@ -51,6 +51,16 @@ export function ErrorBox({ error, className }: { error: unknown; className?: str
   );
 }
 
+/** A list or a page that could not be read, which is not the same as an empty one: the reason, and one way to try again. */
+export function Failed({ what, error, again }: { what: string; error: unknown; again: () => void }) {
+  return (
+    <div className="flex h-full min-h-24 flex-col items-center justify-center gap-3 px-6 text-center" role="alert" data-testid="failed">
+      <p className="max-w-[56ch] text-sm text-fg">{what} {error instanceof Error ? error.message : String(error)}</p>
+      <button className="btn2" onClick={again}>Try again</button>
+    </div>
+  );
+}
+
 export function Loading({ label = "Loading", className }: { label?: string; className?: string }) {
   return (
     <div className={cn("flex h-full min-h-24 items-center justify-center gap-2 text-xs text-muted", className)}>
