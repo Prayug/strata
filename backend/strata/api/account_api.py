@@ -67,7 +67,12 @@ def _refuse(e: Exception, status: int = 422) -> HTTPException:
     if problems:
         what = "The trades cannot be read" if str(getattr(e, "message", "")).startswith("The trades") else "The rules cannot be read"
         return HTTPException(status, f"{what}: " + "; ".join(f"{_where(p.get('path', ''))}: {_words(p.get('message', ''))}" for p in problems) + ".")
-    return HTTPException(status, getattr(e, "message", None) or str(e))
+    return HTTPException(status, _no_tools(getattr(e, "message", None) or str(e)))
+
+
+def _no_tools(message: str) -> str:
+    """A refusal written for the assistant names the tool that says why; on the page the backtest's own page says it."""
+    return message.replace("get_research says why.", "Its own page says why.")
 
 
 def _words(message: str) -> str:
@@ -333,7 +338,7 @@ def pass_rate(body: PassRateBody) -> dict:
     out["example_accounts"] = picks
     rec = tk.results.load(body.result_id)
     out["backtest"] = {"result_id": body.result_id, "question": rec.get("question") or (rec.get("plan") or {}).get("question"),
-                       "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status")}
+                       "symbol": (rec.get("plan") or {}).get("symbol"), "status": rec.get("status"), "stale": src.get("stale")}
     return out
 
 

@@ -499,3 +499,55 @@ def test_the_page_and_the_tools_know_how_far_the_backtest_looked_after_its_last_
         tool = AT.account_pass_rate(Kept(**page.kept), MONTH, result_id=rid)
         assert tool["headline"]["failed"] == 8
         assert AT.account_simulate(Kept(**page.kept), MONTH, result_id=rid, start_day=FRIDAYS[-1])["rule"] == "max_calendar_days"
+
+
+# ----------------------------------------------------------------------------- results A2: figures made from an out-of-date backtest say so
+@pytest.fixture()
+def real(tmp_path):
+    """The application's own toolkit over a folder of stored results and an empty market store."""
+    import json
+
+    from strata.config import ENGINE_VERSION
+    from strata.data.store import MarketStore
+    from strata.plan.toolkit import Toolkit
+    (tmp_path / "plan_results").mkdir()
+    tk = Toolkit(store=MarketStore(tmp_path / "market"), results=tmp_path / "plan_results", runs_dir=tmp_path / "results")
+
+    def keep(rid: str, engine: str | None = None, **more) -> str:
+        plan = {"kind": "backtest", "symbol": "SPY", "exits": {"stop_loss": {"percent": 50}}, "costs": {"slippage_percent": 1}}
+        rec = stored([day_trade(d, x) for d, x in zip(weekdays_from("2024-01-01", 6), (900, -300, 700, -1200, 400, 800))], plan=plan, result_id=rid,
+                     engine_version=engine or ENGINE_VERSION, **more)
+        (tmp_path / "plan_results" / f"{rid}.json").write_text(json.dumps(rec))
+        return rid
+    tk.keep = keep
+    return tk
+
+
+RULES_1500 = {"starting_balance": S, "profit_target": 1500, "drawdown": static(1000)}
+
+
+def test_every_account_tool_says_that_its_backtest_is_out_of_date_and_the_answer_says_it_first(real):
+    # engine 7.2.2 with a stop and slippage: the correction of 7.2.3 (stops looked at recorded prices) applies to it, so its trades may change
+    from strata.account import tools as AT
+    old, new = real.keep("aaaaaaaaaaaa", "7.2.2"), real.keep("bbbbbbbbbbbb")
+    for out in (AT.account_simulate(real, RULES_1500, result_id=old), AT.account_pass_rate(real, RULES_1500, result_id=old), AT.account_monte_carlo(real, RULES_1500, result_id=old, n_sims=50)):
+        assert out["input"]["stale"]["level"] == "affected" and any("7.2.3" in r for r in out["input"]["stale"]["reasons"])
+    assert "a correction made since applies to the backtest" in AT.account_pass_rate(real, RULES_1500, result_id=old)["headline"]["say_first"]
+    assert "a correction made since applies to the backtest" in AT.account_monte_carlo(real, RULES_1500, result_id=old, n_sims=50)["answer"]
+    fresh = AT.account_pass_rate(real, RULES_1500, result_id=new)
+    assert "stale" not in fresh["input"] and "correction" not in fresh["headline"]["say_first"]
+
+
+def test_the_page_is_told_that_its_backtest_is_out_of_date(page, real, monkeypatch):
+    from strata.api import account_api as A
+    monkeypatch.setattr(A, "_toolkit", lambda: real)
+    ask = lambda rid: page.post("/api/account/pass-rate", json={"result_id": rid, "rules": RULES_1500}).json()["backtest"]
+    assert ask(real.keep("aaaaaaaaaaaa", "7.2.2"))["stale"]["level"] == "affected"
+    assert ask(real.keep("bbbbbbbbbbbb"))["stale"] is None
+
+
+def test_a_withheld_backtest_is_refused_on_the_page_in_words_that_name_no_tool(page, real, monkeypatch):
+    from strata.api import account_api as A
+    monkeypatch.setattr(A, "_toolkit", lambda: real)
+    r = page.post("/api/account/pass-rate", json={"result_id": real.keep("cccccccccccc", status="withheld"), "rules": RULES_1500})
+    assert r.status_code == 422 and "withheld" in r.json()["detail"] and "get_research" not in r.json()["detail"] and "deleted" not in r.json()["detail"]

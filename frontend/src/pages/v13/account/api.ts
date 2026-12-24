@@ -1,6 +1,7 @@
 // V13 /account: the account routes (backend/strata/api/account_api.py). Every figure is the server's (strata.account).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import type { Stale } from "@/pages/v12/api";
 
 export type Rules = Record<string, unknown>;
 
@@ -64,7 +65,7 @@ export interface PassRate {
   not_decided?: string; // one sentence for each reason some starts are not settled
   starts_by_day: StartRow[];
   example_accounts: ExampleAccount[];
-  backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null };
+  backtest: { result_id: string; question: string | null; symbol: string | null; status: string | null; stale: Stale | null }; // stale: the backtest is out of date
 }
 
 export interface McTally {

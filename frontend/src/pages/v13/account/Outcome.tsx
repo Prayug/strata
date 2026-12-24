@@ -1,12 +1,13 @@
 // V13 /account: the answer to "would this strategy have survived these rules?", answer first. Every number is the server's.
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Section, Prose, Table, Problem, Empty } from "@/pages/v12/ui";
 import { T } from "@/pages/v12/theme";
 import { date, dateRange, int, money, moneySigned, num, plural } from "@/pages/v12/format";
 import { Bars } from "@/pages/v12/charts/Bars";
 import { TimeSeries } from "@/pages/v12/charts/TimeSeries";
 import { useMonteCarlo, type MonteCarlo, type PassRate, type Rules, type StartRow } from "./api";
-import { cap, intervalText, lead, overlapText, rateHead, readingWords, ruleWord, share, survivalOf } from "./words";
+import { cap, intervalText, lead, overlapText, rateHead, readingWords, ruleWord, share, staleText, survivalOf } from "./words";
 
 // the server's sentences name its own fields in backticks; on the page they read as words
 const plain = (t: string | undefined) => (t ?? "").replace("by the measurements in `dependence`", "by the measurements below").replace("Use block_days.", "Use the block resampling instead.").replace(/`([a-z_]+)`/g, (_, w: string) => w.replace(/_/g, " "));
@@ -57,6 +58,7 @@ export function Outcome({ d, rules, size }: { d: PassRate; rules: Rules; size: n
   const who = survival ? "account" : "attempt"; // with no profit target nothing is attempted: an account survives or fails
   return (
     <div data-testid="account-outcome">
+      {d.backtest.stale && <Problem testid="account-stale" what={<><Link to={`/r/${d.backtest.result_id}`}>Its own page</Link> says what changed{d.backtest.stale.can_rerun ? " and can run it again" : ""}.</>}>{staleText(d)}</Problem>}
       <h1 className="v12r-lead" data-testid="account-lead">{lead(d)}</h1>
       {d.path.trading_days < 250 && (
         // users r1 #4: three months of history decided the rate, and the warning sat far below the headline

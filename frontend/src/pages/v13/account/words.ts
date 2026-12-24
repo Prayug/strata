@@ -1,5 +1,5 @@
 // The sentences of the Account rules page: text only, no markup. Every count is the server's.
-import { dateRange, int, num, pct } from "@/pages/v12/format";
+import { dateRange, int, num, pct, staleLevel3 } from "@/pages/v12/format";
 import type { PassRate, Rate, Survival } from "./api";
 
 // users r2 A4: the server says which kind of answer it gave. With no profit target it is "survival": no start can pass, so the page shows no
@@ -37,6 +37,14 @@ export function twoRates(d: PassRate): [string, string] | null {
   const both = d.conservative ? [d.conservative, d.optimistic].filter((r) => finished(r) > 0) : [];
   const [a, b] = both.sort((x, y) => x.passed * finished(y) - y.passed * finished(x)).map(rateOf);
   return b !== undefined && a !== b ? [a, b] : null;
+}
+
+/** The backtest the figures are made from is out of date: one line above them, or "" when it is not. */
+export function staleText(d: PassRate): string {
+  if (!d.backtest.stale) return "";
+  const why = { affected: "may change: a correction made since applies to it", data: "may change: days were added to the data after it was made",
+                older: "was made with an earlier engine; no known correction applies to it", unknown: "may be out of date" };
+  return `The backtest behind these figures ${why[staleLevel3(d.backtest.stale) ?? "unknown"]}.`;
 }
 
 /** The first and the last day an account was started. */

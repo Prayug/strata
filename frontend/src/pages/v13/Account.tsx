@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError } from "@/lib/api";
 import { Page, Prose, Section, Problem, Loading, Empty } from "@/pages/v12/ui";
-import { num } from "@/pages/v12/format";
-import { useEntries, type Entry } from "@/pages/v12/api";
+import { num, staleLine3 } from "@/pages/v12/format";
+import { useCard, useEntries, type Entry } from "@/pages/v12/api";
 import { usePassRate, useRuleSets, useSaveRuleSet, useDeleteRuleSet, type Rules } from "./account/api";
 import { EMPTY, RulesForm, fromRules, toRules, type Form } from "./account/RulesForm";
 import { Outcome } from "./account/Outcome";
@@ -64,6 +64,22 @@ const fieldWords = (names: string[]) => names.filter(Boolean).map((n) => n.repla
 // the library's server-written phrase saying what differs from the closest sibling result (plan/library.py subtitles); may be empty
 const subtitleOf = (e: Entry) => ((e as Entry & { subtitle?: string }).subtitle ?? "").trim();
 
+/** A backtest the list does not hold, named by a link: withheld, a study, not stored at all, or only older than the ones listed (then nothing is said).
+    Its own card says which: a withheld one used to be called deleted. */
+function Unlisted({ id, card }: { id: string; card: ReturnType<typeof useCard> }) {
+  const c = card.data;
+  const other = <>Choose one from the list, or open the <Link to="/library">Library</Link>.</>;
+  if (card.isLoading) return <small>Looking for this backtest…</small>;
+  if (c?.status === "withheld" && c.kind === "backtest") {
+    return <Problem testid="account-withheld-backtest" what={<><Link to={`/r/${id}`}>Its own page</Link> says why. Choose another one from the list.</>}>
+      This backtest is withheld: a check of it failed, so its trades are not an answer and no account is followed on them.</Problem>;
+  }
+  if (c && c.kind !== "backtest") return <Problem testid="account-unknown-backtest" what={other}>“{id}” is a study, not a backtest, so it has no trades to follow.</Problem>;
+  if (c) return null;
+  if (card.error instanceof ApiError && card.error.status !== 404) return <Problem error={card.error} what={other} />;
+  return <Problem testid="account-unknown-backtest" what={other}>There is no stored backtest called “{id}” in the library: it may have been deleted, or the link is mistyped.</Problem>;
+}
+
 export default function Account() {
   const [params, setParams] = useSearchParams();
   // the address names the backtest (?backtest=) and, once a question has been answered, its rules and size (?rules=, ?size=): opening
@@ -86,6 +102,8 @@ export default function Account() {
   const [sizeProblem, setSizeProblem] = useState<string | null>(null);
 
   const backtests = useMemo(() => (entries.data?.entries ?? []).filter((e) => e.ref.startsWith("result:") && e.status !== "withheld"), [entries.data]);
+  const unlisted = !!resultId && !!entries.data && !backtests.some((e) => e.ref === `result:${resultId}`);
+  const card = useCard(resultId, unlisted);
   const all = [...(sets.data?.saved ?? []), ...(sets.data?.examples ?? [])];
 
   // a link from the assistant: fill the form from its rules and size and run that exact question once (the rules object as the link
@@ -178,13 +196,13 @@ export default function Account() {
             <select id="acc-bt" className="acc-input" value={resultId} data-testid="account-backtest"
               onChange={(e) => { setParams(e.target.value ? { backtest: e.target.value } : {}); run.reset(); }}>
               <option value="">Choose a backtest…</option>
-              {resultId && entries.data && !backtests.some((e) => e.ref === `result:${resultId}`) && <option value={resultId}>{resultId}: not found among the stored backtests</option>}
+              {unlisted && <option value={resultId}>{card.data?.kind === "backtest" ? `${card.data.question || resultId}${card.data.status === "withheld" ? " · withheld" : ""} · ${resultId}` : resultId}</option>}
               {/* users r1 #21, #22: many entries share one title; the server's subtitle (what differs from the closest sibling), the date and the id tell them apart */}
-              {backtests.map((e) => <option key={e.ref} value={e.ref.slice(7)}>{e.title}{subtitleOf(e) ? ` — ${subtitleOf(e)}` : ""}{e.symbol ? ` · ${e.symbol}` : ""} · {e.created ? e.created.slice(0, 10) : ""} · {e.ref.slice(7)}</option>)}
+              {backtests.map((e) => <option key={e.ref} value={e.ref.slice(7)}>{e.title}{subtitleOf(e) ? `, ${subtitleOf(e)}` : ""}{e.symbol ? ` · ${e.symbol}` : ""} · {e.created ? e.created.slice(0, 10) : ""} · {e.ref.slice(7)}{e.stale ? ` · ${staleLine3(e.stale)}` : ""}</option>)}
             </select>
-            {resultId && entries.data && !backtests.some((e) => e.ref === `result:${resultId}`)
-              ? <Problem testid="account-unknown-backtest">There is no stored backtest called “{resultId}” in the library: it may have been deleted, or the link is mistyped. Choose one from the list, or open the <Link to="/library">Library</Link>.</Problem>
-              : resultId && <small><Link to={`/r/${resultId}`}>Open this backtest's own page: what it trades, its entry, exits and contracts</Link></small>}
+            {unlisted && <Unlisted id={resultId} card={card} />}
+            {resultId && entries.data && (!unlisted || (card.data?.kind === "backtest" && card.data.status !== "withheld"))
+              && <small><Link to={`/r/${resultId}`}>Open this backtest's own page: what it trades, its entry, exits and contracts</Link></small>}
             <small>
               To test your own strategy, describe it on the <Link to="/">Ask page</Link> (for example the entry, the stop, the target and the contracts); once its backtest
               has run it appears in this list.

@@ -78,6 +78,23 @@ def _data_end(rec: dict) -> dict:
         return {}
 
 
+OUT_OF_DATE = {"affected": "These figures may change: a correction made since applies to the backtest they are made from. Running it again and asking on the new result settles it.",
+               "data": "The backtest these figures are made from may change: days were added to the data after it was made."}
+
+
+def _stale(tk, rec: dict) -> dict:
+    """`stale` of the stored backtest, worked out now (plan/affected.py), with what to do about it; nothing when it is up to date."""
+    st = tk._stale(rec) if rec and hasattr(tk, "_stale") else None
+    return {} if not st else {"stale": st, "stale_next": ("The backtest these trades come from was calculated by an older engine or before data was added (`stale.reasons` says which "
+                                                          "and what may differ). Say so with the figures; running it again stores a new result, and asking on that one answers on up-to-date trades.")}
+
+
+def _say_stale(src: dict) -> str:
+    """One sentence for the answer itself, when the backtest's own trades may change (none for an engine that is only older)."""
+    said = OUT_OF_DATE.get((src.get("stale") or {}).get("level"))
+    return f" {said}" if said else ""
+
+
 def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[list[dict], dict]:
     if (trades is None) == (result_id is None):
         raise _err("invalid_arguments", f"Give either `{what}` (a trade path) or `result_id` (a stored backtest), not both and not neither.")
@@ -100,14 +117,14 @@ def _path_of(tk, trades: Any, result_id: Any, what: str = "trades") -> tuple[lis
                 t["entry_trade_date"] = src["entry_trade_date"]
         path = [t for t in full if t.get("entry_time") and t.get("exit_time") and t.get("pnl") is not None]
         days = len({t.get("trade_date") for t in path})
-        src = {"source": f"stored futures backtest {result_id}", "trades": len(path), **_data_end(rec), "level_of_detail": DETAIL_OF_FUTURES,
+        src = {"source": f"stored futures backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec), "level_of_detail": DETAIL_OF_FUTURES,
                **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
         if days < 250:  # the stored futures sample is about three months: every account figure on it rests on few days
             src["sample"] = (f"A short sample: these trades fall on {days} trade dates. Every figure below rests on that one short period; "
                              "report it as a short sample.")
         return path, src
     path = trades_from_stored(stored)
-    return path, {"source": f"stored backtest {result_id}", "trades": len(path), **_data_end(rec), "level_of_detail": DETAIL_OF_STORED,
+    return path, {"source": f"stored backtest {result_id}", "trades": len(path), **_data_end(rec), **_stale(tk, rec), "level_of_detail": DETAIL_OF_STORED,
                   **({"backtest_reading": rec.get("reading")} if rec.get("reading") else {})}
 
 
@@ -183,7 +200,7 @@ def account_pass_rate(tk, rules: Any, trades: Any = None, result_id: Any = None,
     _mark_subset(out)
     if head:
         # a short history (the futures sample: about three months) is said in the same breath as the rate, not further down (users r1 #4)
-        say = (out.get("answer") or head.get("say_first") or "") + (" " + src["sample"] if src.get("sample") else "")
+        say = (out.get("answer") or head.get("say_first") or "") + _say_stale(src) + (" " + src["sample"] if src.get("sample") else "")
         head = {"say_first": say, **{k: v for k, v in head.items() if k != "say_first"},
                 "rule": SURVIVAL_RULE if head.get("answer_kind") == "survival" else SUBSET_RULE}
     if isinstance(out.get("control"), dict):
@@ -281,11 +298,13 @@ def account_monte_carlo(tk, rules: Any, trades: Any = None, result_id: Any = Non
     if method != "parametric":
         path, src = _path_of(tk, trades, result_id)
     opt = lambda v, n, k=float: None if v is None else _num(v, n, k)
-    return {"input": src, **_guard(monte_carlo, rules, path, method=method, n_sims=_num(n_sims, "n_sims", int), horizon_days=_num(horizon_days, "horizon_days", int),
-                                   block_days=_num(block_days, "block_days", int), size=_num(size, "size"), trades_per_day=opt(trades_per_day, "trades_per_day", int),
-                                   win_rate=opt(win_rate, "win_rate"), avg_win=opt(avg_win, "avg_win"), avg_loss=opt(avg_loss, "avg_loss"),
-                                   payoff_sd=_num(payoff_sd, "payoff_sd"), seed=_num(seed, "seed", int),
-                                   allow_iid_with_dependence=bool(allow_iid_with_dependence))}
+    out = _guard(monte_carlo, rules, path, method=method, n_sims=_num(n_sims, "n_sims", int), horizon_days=_num(horizon_days, "horizon_days", int),
+                 block_days=_num(block_days, "block_days", int), size=_num(size, "size"), trades_per_day=opt(trades_per_day, "trades_per_day", int),
+                 win_rate=opt(win_rate, "win_rate"), avg_win=opt(avg_win, "avg_win"), avg_loss=opt(avg_loss, "avg_loss"),
+                 payoff_sd=_num(payoff_sd, "payoff_sd"), seed=_num(seed, "seed", int), allow_iid_with_dependence=bool(allow_iid_with_dependence))
+    if out.get("answer"):
+        out["answer"] += _say_stale(src)
+    return {"input": src, **out}
 
 
 _RULES = {"type": "object", "description": "The account's rules, the user's own numbers (plan_guide topic \"account\" lists every field). No firm's rules are built in."}
