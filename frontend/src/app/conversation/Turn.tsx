@@ -122,7 +122,7 @@ function Foot({ turn, last }: { turn: ShownTurn; last: boolean }) {
             <div data-testid="figures-where">
               <p>Where its figures stand:</p>
               <ul>{where.map((w) => <li key={w.id}><Named id={w.id} />: {w.figures.join(", ")}</li>)}</ul>
-              <p>The check looks for each figure in the results, with its sign and its unit. Whether the sentence around it is right, it cannot tell.</p>
+              <p>The check looks for each figure in the results, with its sign and its unit, and sees when it is said of the opposite: of what lost instead of what won. Whether the rest of the sentence is right, it cannot tell.</p>
             </div>
           )}
         </details>
