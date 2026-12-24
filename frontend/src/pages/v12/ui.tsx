@@ -15,7 +15,8 @@ import { Link } from "react-router-dom";
 import { X } from "lucide-react";
 import { trapTab } from "@/lib/focus";
 import type { Entry, Stale } from "./api";
-import { isSimulatedSymbol, KIND_WORD, staleLevel3, staleLine3, when } from "./format";
+import { levelOf, staleLine } from "@/app/stale";
+import { isSimulatedSymbol, KIND_WORD, when } from "./format";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -200,7 +201,7 @@ export function EntryRow({ e, fresh, check, testid }: { e: Entry; fresh?: boolea
       </span>
       <span className="m">
         {when(e.created)}<span className="k">{KIND_WORD[e.kind] ?? e.kind}</span>
-        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale" data-level={staleLevel3(e.stale) ?? ""}>{staleLine3(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span></span>}
+        {st && <span className="st" title={staleWords(st)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(st)}</span></span>}
         {isSimulatedSymbol(e.symbol) && <span className="k" data-testid="entry-simulated">SIMULATED market, not history</span>}
       </span>
     </>

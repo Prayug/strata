@@ -42,10 +42,10 @@ export interface Head {
     it can be calculated again (a new record is stored beside the old one; the old one is never rewritten). */
 export interface Stale { engine: string | null; current: string; reasons: string[]; can_rerun: boolean }
 
-export type EntryKind = "study" | "backtest" | "conversation" | "notebook" | "run";
+export type EntryKind = "study" | "backtest" | "practice" | "conversation" | "notebook" | "run";
 export type Source = "claude_code" | "website" | "command_line" | "not_recorded" | "older_notebook" | "older_run";
 export interface Entry {
-  ref: string;                 // "result:<id>" | "conversation:<sid>" | "notebook:<sid>" | "run:<run id>"
+  ref: string;                 // "result:<id>" | "practice:<id>" | "conversation:<sid>" | "notebook:<sid>" | "run:<run id>"
   kind: EntryKind;
   title: string;
   headline: string;

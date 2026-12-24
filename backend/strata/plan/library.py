@@ -44,10 +44,10 @@ NY = I.NY
 GROUP_GAP_SECONDS = 30 * 60
 MAX_SESSIONS_SHOWN = 10
 RECORDS_KEPT = 8
-GROUP_ID = re.compile(r"^[cstr][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from
+GROUP_ID = re.compile(r"^[cstrp][0-9A-Za-z_-]{1,64}$")  # r: results made from a page, under the result their chain starts from; p: a practice set
 SYMBOL = re.compile(r"^[A-Z][A-Z0-9.]{0,7}$")
 USES_LABEL = re.compile(r"of result ([0-9a-f]{12})\b")
-KINDS = ("study", "backtest", "conversation", "notebook", "run")
+KINDS = ("study", "backtest", "practice", "conversation", "notebook", "run")
 SOURCE_LABELS = {
     "claude_code": "Claude Code, through the MCP server",
     "website": "the website's own research assistant",
@@ -296,7 +296,7 @@ def _result_entry(h: dict) -> dict:
     again = (_ids([origin.get("run_again_from")]) or [None])[0] if origin is not None else None
     status = h.get("status") if h.get("status") in ("confirmed", "withheld", "empty") else "withheld"
     return {"ref": f"result:{rid}", "kind": "study" if h.get("kind") == "study" else "backtest", "stale": stale_of(rid),
-            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "",
+            "title": _title_of(rid, h), "question": asked, "changes": changes, "headline": public_head(h).get("headline") or "", "figure": _figure_of(rid),
             "symbol": h.get("symbol"), "status": status, "created": h.get("created") or "", "source": source, "source_label": label,
             "href": f"/r/{rid}", "group": "", "seq": seq if isinstance(seq, int) else None, "uses": uses, "consulted": consulted,
             "_reading": str(h.get("reading") or ""), "_id": rid, "_origin": origin, "_again": again if again != rid else None,
@@ -311,6 +311,12 @@ def _title_of(rid: str, h: dict) -> str:
     sig = _stat(p)
     f = _record_facts(p, sig) if sig is not None else None
     return (f or {}).get("title") or str(h.get("question") or h.get("reading") or rid)
+
+
+def _figure_of(rid: str) -> str:
+    p = results_dir() / f"{rid}.json"
+    sig = _stat(p)
+    return ((_record_facts(p, sig) if sig is not None else None) or {}).get("figure") or ""
 
 
 def _db():
@@ -459,6 +465,8 @@ def short_question(text: str, limit: int = 90) -> str:
 def _group_words(how: str, es: list[dict], source: str, started: str, ended: str) -> tuple[str, str]:
     """(title, note) of a group: a short title, and one quiet line saying how it was grouped and where it came from."""
     n = len(es)
+    if how == "practice":
+        return es[0]["title"], "Decided by you, in Practice."
     if how == "time":
         runs = es[0]["kind"] == "run"
         if runs:
@@ -506,6 +514,8 @@ def _group_all(items: list[dict]) -> list[dict]:
         o = e.get("_origin")
         if e["kind"] in ("conversation", "notebook"):
             put("c" + e["_id"], e, "conversation")
+        elif e["kind"] == "practice":
+            put("p" + e["_id"], e, "practice")
         elif e["kind"] in ("study", "backtest") and o and o.get("by") == "page":
             by_page.append(e)  # V13 fix9: grouped below by the result it was run again from, never by the browser's session
         elif o and o.get("conversation") and re.fullmatch(r"[0-9A-Za-z_-]{1,64}", str(o["conversation"])):
@@ -550,7 +560,9 @@ def _group_all(items: list[dict]) -> list[dict]:
         sources = {e["source"] for e in es}
         source = sources.pop() if len(sources) == 1 else "mixed"
         n = len(es)
-        if how[gid] == "time":
+        if how[gid] == "practice":
+            label = f"A practice set: {es[0]['title']}"
+        elif how[gid] == "time":
             what = "older runs" if es[0]["kind"] == "run" else "results"
             label = (f"Grouped by time: {n} {what if n != 1 else what[:-1]} made {_day_span(started, ended)}, each within 30 minutes of the one before"
                      + ("; where they came from was not recorded." if what == "results" else "."))
@@ -602,6 +614,23 @@ def _plan_key(plan: dict) -> str:
     return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
 
 
+def _lead_of(rec: dict) -> str:
+    """The sentence a result's page leads with, for the lists; "" when it has none (its headline is shown then)."""
+    if rec.get("status") != "confirmed":
+        return ""
+    try:
+        if rec.get("asset_class") == "future":
+            from strata.futures import tools as FT, words as FW
+            view = FT.library_view(rec)
+            said = FW.conclusion({**rec, **{k: view[k] for k in ("figures", "intervals") if view.get(k)}})
+        else:
+            study = rec.get("kind") == "study"
+            said = W.conclusion({"kind": rec.get("kind"), "status": "confirmed", **({"measures": I.study_measures(rec)} if study else {"figures": rec.get("figures")})})
+    except Exception:  # noqa: BLE001  (a record of another version is listed without it, never hidden)
+        said = None
+    return said["lead"] if said else ""
+
+
 def _record_facts(p: Path, sig) -> dict | None:
     hit = _facts_of_file.get(str(p))
     if hit is not None and hit[:2] == sig:
@@ -617,7 +646,7 @@ def _record_facts(p: Path, sig) -> dict | None:
              if isinstance(x, dict) and (x.get("path") or x.get("part")) and not str(x.get("path") or x.get("part")).startswith("assumptions")}
     plan = rec.get("plan") if isinstance(rec.get("plan"), dict) else {}
     f = {"id": str(rec.get("result_id") or p.stem), "kind": rec.get("kind"), "symbol": rec.get("symbol"), "asset_class": rec.get("asset_class"),
-         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
+         "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
          "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
@@ -755,9 +784,18 @@ def subtitles() -> dict[str, str]:
     return _beside_others()[0]
 
 
+def _practice_entries() -> list[dict]:
+    from strata.practice import library as PL, sets
+    try:
+        return PL.entries()
+    except Exception as e:  # noqa: BLE001  (a practice set that cannot be read must not empty the Library)
+        sets.fault(e)
+        return []
+
+
 def _all() -> tuple[list[dict], list[dict]]:
     _await_warm()  # V13 fix9: while the start-up's warm-up fills the memos, wait for it rather than do the same work beside it
-    items = [_result_entry(h) for h in heads()] + _db_entries()
+    items = [_result_entry(h) for h in heads()] + _db_entries() + _practice_entries()
     subs, newer = _beside_others()
     for e in items:
         result = e["kind"] in ("study", "backtest")

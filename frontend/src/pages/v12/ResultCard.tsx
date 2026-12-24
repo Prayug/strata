@@ -18,7 +18,8 @@ import Bars, { type BarItem } from "./charts/Bars";
 import { Histogram } from "./charts/Histogram";
 import { TimeSeries, type TSSeries } from "./charts/TimeSeries";
 import { T } from "./theme";
-import { isSimulatedSymbol, staleLevel3, staleLine3 } from "./format";
+import { levelOf, staleLine } from "@/app/stale";
+import { isSimulatedSymbol } from "./format";
 import { staleOf, staleWords } from "./ui";
 import "./library.css";
 
@@ -35,8 +36,8 @@ function CardMarks({ c }: { c: Card }) {
     <>
       {sim && <p><span className="card-sim" data-testid="card-simulated">SIMULATED market ({c.symbol}), not history</span></p>}
       {st && (
-        <p className={`card-stale ${staleLevel3(raw) ?? "unknown"}`} data-testid="card-stale" data-level={staleLevel3(raw) ?? ""}>
-          {staleLine3(raw)}.{" "}
+        <p className={`card-stale ${levelOf(raw)}`} data-testid="card-stale" data-level={levelOf(raw) ?? ""}>
+          {staleLine(raw)}.{" "}
           {words && <details data-testid="card-stale-why"><summary>What changed</summary><p>{words}</p></details>}
         </p>
       )}

@@ -5,13 +5,14 @@ import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { Link, useNavigate, useNavigationType } from "react-router-dom";
 import { Failed } from "@/components/common";
 import { refId, useEntries, useLibraryLive, type Entry, type EntryKind, type Group } from "@/pages/v12/api";
-import { int, isSimulatedSymbol, makerWords, plural, staleLevel3, staleLine3, whenRange, whenShort } from "@/pages/v12/format";
+import { int, isSimulatedSymbol, makerWords, plural, whenRange, whenShort } from "@/pages/v12/format";
 import { staleOf, staleWords } from "@/pages/v12/ui";
 import { useChoice } from "../choice";
+import { AGE, levelOf, staleLine, type Level } from "../stale";
 import "./library.css";
 
-const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["conversation", "Conversations", "conversations"]];
-export const KIND: Record<string, string> = { study: "Odds", backtest: "Backtest", conversation: "Conversation", notebook: "Notebook", run: "Older run" };
+const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["practice", "Practice", "practice"], ["conversation", "Conversations", "conversations"]];
+export const KIND: Record<string, string> = { study: "Odds", backtest: "Backtest", practice: "Practice", conversation: "Conversation", notebook: "Notebook", run: "Older run" };
 const MOST = 12;
 const ID = /^[0-9a-f]{12}$/;
 
@@ -19,8 +20,7 @@ const ID = /^[0-9a-f]{12}$/;
 export const comparable = (e: Entry) => e.kind === "backtest" && e.status === "confirmed" && e.ref.startsWith("result:");
 
 /** Why an entry may no longer say what a new run would; "current" when nothing is known against it. */
-const age = (e: Entry): string => (staleOf(e.stale) ? staleLevel3(e.stale) ?? "unknown" : "current");
-const AGE: Record<string, string> = { current: "up to date", affected: "may change: a correction applies", data: "may change: newer prices", older: "made by an older version", unknown: "may be out of date" };
+const age = (e: Entry) => levelOf(e.stale) ?? "current";
 
 /** The values a filter offers: those the list holds, the most frequent first. */
 function held(list: Entry[], of: (e: Entry) => string | null): string[] {
@@ -50,7 +50,7 @@ function Row({ e, fresh, ticked, tick, full }: { e: Entry; fresh: boolean; ticke
         {e.subtitle && <em data-testid="entry-subtitle">{e.subtitle}</em>}
         {line && <span className="lib-line">{line}</span>}
         {sim && <span className="lib-mark" data-testid="entry-simulated">Simulated market ({e.symbol}), not history</span>}
-        {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={staleLevel3(e.stale) ?? ""}>{staleLine3(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
+        {old && <span className="lib-mark" title={staleWords(old)} data-testid="entry-stale" data-level={levelOf(e.stale) ?? ""}>{staleLine(e.stale)}<span className="sr-only">. What changed: {staleWords(old)}</span></span>}
       </Link>
       <span className="lib-kind">{KIND[e.kind] ?? e.kind}<small data-testid="entry-maker">{makerWords(e.source).replace(/^made /, "")}</small></span>
       <time dateTime={e.created}>{fresh ? "new" : whenShort(e.created)}</time>
@@ -121,7 +121,7 @@ export default function Library() {
           {(ages.some((a) => a !== "current") || old) && (
             <select value={old} onChange={(e) => set({ state: e.target.value })} aria-label="Up to date or not" data-testid="filter-stale">
               <option value="">Up to date or not</option>
-              {(old && !ages.includes(old) ? [...ages, old] : ages).map((a) => <option key={a} value={a}>{(AGE[a] ?? a).replace(/^./, (c) => c.toUpperCase())}</option>)}
+              {(old && !ages.includes(old) ? [...ages, old] : ages).map((a) => <option key={a} value={a}>{(AGE[a as Level] ?? a).replace(/^./, (c) => c.toUpperCase())}</option>)}
             </select>
           )}
           {(narrowed || kind || asked) && <button className="lnk quiet" onClick={() => set({ q: "", kind: "", symbol: "", by: "", state: "" })} data-testid="filter-clear">Show everything</button>}
