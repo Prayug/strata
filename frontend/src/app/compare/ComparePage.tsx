@@ -160,7 +160,7 @@ function Body({ v, strats, toggle, scope, slippage }: { v: SideBySide; strats: S
         </div>
         <Costs v={v} strats={on} scope={scope} slippage={slippage} />
       </div>
-      {on.length >= 2 && <PairDesk v={v} strats={on} />}
+      {on.length >= 2 && <PairDesk v={v} strats={on} slippage={slippage} />}
       <div className="folds">
         <Fold q="Month by month" testid="cmp-months"><Months v={v} strats={on} scope={scope} /></Fold>
         <Fold q="How much single trades made or lost" testid="cmp-hist"><Spread v={v} strats={drawn} scope={scope} /></Fold>

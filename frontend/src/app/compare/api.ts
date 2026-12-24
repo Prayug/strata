@@ -3,6 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { qs, type CostSetting, type Pair, type Scope } from "@/pages/v12/api";
+import { moneyTrade } from "@/pages/v12/format";
 import type { WhatIfView } from "../result/WhatIf";
 
 export interface Everyone { id: string; letter: string; name: string; title: string; on: boolean; symbol: string; asset_class?: string | null; costs_setting: CostSetting; tested: Tested }
@@ -74,6 +75,12 @@ export function pairDays(d: Days, x: string, y: string, out: string[] = []): Pai
     days.push({ date, x: vx, y: vy, sx: a, sy: b, gap: known(a) && known(b) && !gone.has(date) ? Math.round(((vx ?? 0) - (vy ?? 0)) * 100) / 100 : null });
   });
   return days;
+}
+
+/** What a strategy's day comes to at the slippage that was chosen. It stands beside the trade, which is always written as it was run; null when that is the same. */
+export function atChosen(it: Pick<Item, "recosted" | "costs_setting"> | undefined, made: number | null, slippage: number | null, trades: number): string | null {
+  if (slippage === null || made === null || !it?.recosted || it.costs_setting.slippage_percent === slippage) return null;
+  return `That is as it was run. At ${slippage}% slippage ${trades > 1 ? `the ${trades} trades of that day` : "it"} ${made < 0 ? "lost" : "made"} ${moneyTrade(Math.abs(made))}${trades > 1 ? " together" : ""}.`;
 }
 
 /** The futures trades opened on a trade date: the day a comparison counts them on, also when they were held for days (`trade_date` is the exit's). */

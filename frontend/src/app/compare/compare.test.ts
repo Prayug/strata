@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
-import { colourOf, every, openedOn, pairDays, running, sameMoment, type Days } from "./api";
+import { atChosen, colourOf, every, openedOn, pairDays, running, sameMoment, type Days } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -23,6 +23,16 @@ test("a day whose state was not stored is not taken for a day without a trade", 
 test("money so far, flat while a rule waits, over all days or only the ones kept", () => {
   assert.deepEqual(running(D, "a", null).map((r) => r[1]), [100.1, 100.1, 50.1, 50.1]);
   assert.deepEqual(running(D, "a", new Set(["2025-04-09"])), [["2025-04-09", -50]]);
+});
+
+test("a trade is written as it was run, so what its day comes to at the chosen slippage is said beside it", () => {
+  const it = { recosted: true, costs_setting: { slippage_percent: 3 } } as any;
+  assert.equal(atChosen(it, 3956.4, 10, 1), "That is as it was run. At 10% slippage it made $3,956.40.");
+  assert.equal(atChosen(it, -161.1, 10, 1), "That is as it was run. At 10% slippage it lost $161.10.");
+  assert.equal(atChosen(it, 12.5, 0, 3), "That is as it was run. At 0% slippage the 3 trades of that day made $12.50 together.");
+  assert.equal(atChosen(it, 4281.83, 3, 1), null);                          // the slippage it was run with
+  assert.equal(atChosen(it, 4281.83, null, 1), null);                       // costs as run
+  assert.equal(atChosen({ ...it, recosted: false }, 4281.83, 10, 1), null); // shown at its own costs, which the page says above
 });
 
 test("switching a strategy off never repaints another", () => {
