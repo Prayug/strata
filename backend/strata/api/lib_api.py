@@ -90,8 +90,9 @@ def _cost(v: Optional[float], name: str) -> Optional[float]:
 
 
 @router.get("/api/lib/entries")
-def lib_entries(q: Optional[str] = None, kind: Optional[str] = None, limit: int = 200, offset: int = 0):
-    return _answer(lambda: L.entries(q, kind, limit, offset))
+def lib_entries(q: Optional[str] = None, kind: Optional[str] = None, limit: int = 200, offset: int = 0,
+                symbol: Optional[str] = None, by: Optional[str] = None, state: Optional[str] = None):
+    return _answer(lambda: L.entries(q, kind, limit, offset, symbol=symbol, by=by, state=state))
 
 
 @router.get("/api/lib/groups/{gid}")

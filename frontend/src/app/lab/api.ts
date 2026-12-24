@@ -6,11 +6,14 @@ export const CLASSES = ["Awaiting prospective validation", "Survived historical 
 export type LabClass = (typeof CLASSES)[number];
 
 export interface Limits { families: number; configurations: number; seconds: number; candidates_per_family: number }
+export interface Steps { development: [string, string]; validation: [string, string]; holdout: [string, string] }
 export interface Summary {
   families: number; configurations: number; candidates: number; validated: number; holdouts_spent: number; findings: number; investigations: number;
   by_class: Record<string, number>;
   /** the years each step of the test uses, first and last day */
-  years?: { development: [string, string]; validation: [string, string]; holdout: [string, string] };
+  years?: Steps;
+  /** the same for option ideas, which have periods of their own, and how many of the ideas are about options */
+  option_years?: Steps; option_ideas?: number;
   /** every family name in the record, and the ones not counted as hypothesis families (a superseded copy, a smoke or probe check) */
   families_recorded?: number; families_not_counted?: { family: string; reason: "superseded" | "no_finding"; rows?: number }[];
   rows?: number; candidates_recorded?: number;

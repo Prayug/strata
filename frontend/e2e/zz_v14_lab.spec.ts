@@ -73,6 +73,14 @@ test("an empty lab says so and offers to look into something", async ({ page }) 
   await expect(page.getByTestId("dv-ask")).toBeVisible();
 });
 
+test("option ideas are said to rest on the years they were tried on, which are not those of the share ideas", async ({ page }) => {
+  await stub(page, { option_years: { development: ["2024-01-18", "2024-12-31"], validation: ["2025-01-02", "2025-12-31"], holdout: ["2026-01-02", "2026-12-10"] }, option_ideas: 22, findings: 181 }, [row("f-good", "Promising but unvalidated", "Synthetic: a planted gap-down drift.")]);
+  await page.goto("/discover");
+  const said = page.getByTestId("dv-summary");
+  await expect(said).toContainText("An idea about shares was chosen on 2016 to 2021, and the best were tried once more on 2022 to 2024.");
+  await expect(said).toContainText("The 22 option ideas rest on less: chosen on 2024, tried once more on 2025.");
+});
+
 test("the conclusion comes first; an idea is found by verdict, by reason and by its everyday name; a failed one says why", async ({ page }) => {
   const pair = { ...row("cand-D-relvol-pair", "Inconclusive", "Synthetic: a pair."), name: "Relative volume pair", find: "cand d relvol pair relative volume pair" };
   await stub(page, {}, [row("f-good", "Promising but unvalidated", "Synthetic: a planted gap-down drift."), row("f-bad", "Rejected", "Synthetic: an idea that failed."), pair]);

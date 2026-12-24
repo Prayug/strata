@@ -67,7 +67,7 @@ function GroupOdds({ v, first, asked, base, own }: { v: ResultView; first: Measu
   return (
     <div className={years.length > 1 ? "two" : undefined}>
       <section>
-        <div className="pane-h"><h2>How often each was right</h2></div>
+        <div className="pane-h"><h2>{asked ? "How often each was right" : own ? "How often each happened" : "How often it happened in each group"}</h2></div>
         <Odds rows={rows} testid="rate-compare" note={rows.some((r) => r.range) ? "The line through each dot is its 95% range: where the true share could well lie, given this many days." : undefined} />
         <Rests v={v} m={first} grouped />
       </section>
@@ -75,7 +75,7 @@ function GroupOdds({ v, first, asked, base, own }: { v: ResultView; first: Measu
         <section>
           <div className="pane-h"><h2>Year by year</h2>{asked && <Key items={[{ label: shortWording(asked, 30), role: "asked" }, ...(base ? [{ label: shortWording(base, 30), role: "base" as const }] : [])]} />}</div>
           <YearOdds rows={years} asked={asked ?? "Share"} base={base} all={askedAll ? null : isFrequency(first.figure) ? first.figure.percent : null} />
-          {!asked && <p className="cap">All the groups together; the line is the share over all years.</p>}
+          {!asked && <p className="cap">Every day it could be judged on, in a group or not; the line is the share over all years.</p>}
         </section>
       )}
     </div>

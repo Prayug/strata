@@ -81,7 +81,8 @@ export interface Group {
   source: Source | string;
   how: "session" | "conversation" | "time";
 }
-export interface EntriesResponse { entries: Entry[]; total: number; groups: Group[] }
+/** `total` what the filters leave, `found` what the search found before them; `offers` the values each filter can take, the most frequent first. */
+export interface EntriesResponse { entries: Entry[]; total: number; found?: number; offers?: { symbols: string[]; makers: string[]; states: string[] }; groups: Group[] }
 export interface GroupResponse { group: Group; entries: Entry[] }
 
 /** What an investigation shows of one result (GET /api/lib/groups/{gid}/cards, /api/lib/results/{id}/card). */
@@ -400,10 +401,10 @@ export const qs = (o: Record<string, string | number | null | undefined>) => {
   return s ? `?${s}` : "";
 };
 
-export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number }
+export interface EntriesQuery { q?: string; kind?: EntryKind | ""; limit?: number; offset?: number; symbol?: string; by?: string; state?: string }
 /** The research library, newest first. Keeps the previous answer on screen while a new search loads. */
 export function useEntries(p: EntriesQuery = {}) {
-  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0 };
+  const params = { q: p.q?.trim() || "", kind: p.kind || "", limit: p.limit ?? 200, offset: p.offset ?? 0, symbol: p.symbol || "", by: p.by || "", state: p.state || "" };
   return useQuery({
     queryKey: ["v12", "entries", params],
     queryFn: () => api.get<EntriesResponse>(`/api/lib/entries${qs(params)}`),

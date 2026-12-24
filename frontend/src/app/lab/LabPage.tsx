@@ -31,7 +31,7 @@ export default function LabPage() {
 }
 
 const HELD = ["Awaiting prospective validation", "Survived historical validation"];
-const years = (r?: [string, string]) => (r ? `${r[0].slice(0, 4)} to ${r[1].slice(0, 4)}` : "");
+const years = (r: [string, string]) => (r[0].slice(0, 4) === r[1].slice(0, 4) ? r[0].slice(0, 4) : `${r[0].slice(0, 4)} to ${r[1].slice(0, 4)}`);
 
 /** The conclusion in a sentence, from the counts alone. */
 export function labLead(s: Summary): string {
@@ -47,8 +47,16 @@ export function labSecond(s: Summary): string {
   const ends = [n("Rejected") && `${int(n("Rejected"))} did not hold up`, n("Inconclusive") && `${int(n("Inconclusive"))} could not be decided`, n("Exploratory") && `${int(n("Exploratory"))} ${n("Exploratory") === 1 ? "is" : "are"} worth another look`,
     n("Promising but unvalidated") && `${int(n("Promising but unvalidated"))} made money on later years too without being proven`].filter(Boolean) as string[];
   const list = listed(ends);
-  const y = s.years;
-  return `The rules belong to ${plural(s.findings, "idea")}.${y ? ` Each idea was chosen on ${years(y.development)}, and the best were tried once more on ${years(y.validation)}.` : ""}${list ? ` ${list[0].toUpperCase()}${list.slice(1)}.` : ""}`;
+  return `The rules belong to ${plural(s.findings, "idea")}.${tested(s)}${list ? ` ${list[0].toUpperCase()}${list.slice(1)}.` : ""}`;
+}
+/** On which years the ideas were chosen and tried again. Those about options have periods of their own, shorter ones. */
+function tested(s: Summary): string {
+  const y = s.years, o = s.option_years, n = s.option_ideas ?? 0;
+  if (!y) return "";
+  const of = (x: NonNullable<Summary["years"]>) => `chosen on ${years(x.development)}, and the best were tried once more on ${years(x.validation)}`;
+  if (!o || !n) return ` Each idea was ${of(y)}.`;
+  if (n >= s.findings) return ` Each idea was ${of(o)}.`;
+  return ` An idea about shares was ${of(y)}. The ${plural(n, "option idea")} rest${n === 1 ? "s" : ""} on less: chosen on ${years(o.development)}, tried once more on ${years(o.validation)}.`;
 }
 
 function Overview() {

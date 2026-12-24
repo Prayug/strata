@@ -297,6 +297,38 @@ test("a view without group figures takes them from the stored record when its fi
   await expect(b.getByRole("columnheader")).toHaveText(["Group", "Sessions", "Share", "95% range"]);
 });
 
+test("a day whose prices cannot be read says so and shows no other day's chart or prices; trying again draws it", async ({ page }) => {
+  await serve(page, { "synthetic-w5grp": insightOnlyView("synthetic-w5grp") });
+  await page.route(/\/api\/lib\/results\/synthetic-w5grp\/moves/, (route) => route.fulfill({ json: { columns: ["Open to close"], why: null,
+    rows: { "2020-02-18": [0.4], "2020-02-19": [-0.7] },
+    groups: [{ label: "red open", hit: ["2020-02-18", "2020-02-19"], miss: [] }] } }));
+  let broken = true;
+  const at = (day: string, h: number, m: number) => Date.parse(`${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00-05:00`) / 1000;
+  await page.route(/\/api\/lib\/bars\?/, (route) => {
+    const day = new URL(route.request().url()).searchParams.get("date")!, p = day === "2020-02-19" ? 100 : 200;
+    if (day === "2020-02-18" && broken) return route.fulfill({ status: 500, json: { detail: "The file with this day's prices cannot be opened." } });
+    return route.fulfill({ json: { symbol: "XYZ", date: day, previous_close: p - 1, day: { open: p, high: p + 2, low: p - 2, close: p + 1 },
+      bars: Array.from({ length: 30 }, (_, i) => [at(day, 9, 30 + i), p, p + 0.5, p - 0.5, p + 0.1, 1000]) } });
+  });
+  await page.goto("/r/synthetic-w5grp");
+  const day = page.getByTestId("open-day");
+  await expect(day).toHaveAttribute("data-day", "2020-02-19");
+  await expect(day.getByTestId("session-day")).toContainText("Open $100.00");
+  await page.getByTestId("session-row").nth(1).click();
+  await expect(day).toHaveAttribute("data-day", "2020-02-18");
+  await expect(day.getByTestId("day-unread")).toContainText("The prices of this day could not be read: The file with this day's prices cannot be opened.");
+  // nothing of the other day is left under this date
+  await expect(day.getByTestId("session-candles")).toHaveCount(0);
+  await expect(day.getByTestId("session-day")).toHaveCount(0);
+  broken = false;
+  await day.getByRole("button", { name: "Try again" }).click();
+  await expect(day.getByTestId("session-day")).toContainText("Open $200.00");
+  await expect(day.getByTestId("session-candles")).toBeVisible();
+  // a day the study never counted: said, and another one is open
+  await page.goto("/r/synthetic-w5grp?day=2020-03-02");
+  await expect(page.getByTestId("day-not-here")).toHaveText("2 Mar 2020 is not among the days this counted, so another day is open.");
+});
+
 test("a study of groups is read one group at a time, and an open day says what it was in each, in the words of the question", async ({ page }) => {
   await serve(page, { "synthetic-w5grp": insightOnlyView("synthetic-w5grp") });
   // routes added later take precedence: what the server says of each day, group by group

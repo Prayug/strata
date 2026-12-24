@@ -83,10 +83,10 @@ export function YearOdds({ rows, asked, base, all }: { rows: YearOdd[]; asked: s
         </div>
       </div>
       <div className="yrs-x" aria-hidden>{ys.map((r) => <span key={r.year}>{ys.length > 8 ? `’${String(r.year).slice(2)}` : r.year}{r.asked.n < 30 && <em>{r.asked.n} days</em>}</span>)}</div>
-      <table className="sr-only">
+      <div className="sr-only"><table>
         <caption>Year by year</caption>
         <tbody>{ys.map((r) => <tr key={r.year}><th>{r.year}</th><td>{asked} {pct(of(r.asked))}</td>{r.base?.n ? <td>{base} {pct(of(r.base))}</td> : null}</tr>)}</tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

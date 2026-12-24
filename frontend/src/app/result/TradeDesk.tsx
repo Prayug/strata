@@ -101,6 +101,8 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
       {q.isError ? <p className="note warn" role="alert">{(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>
         : !q.data ? <p className="note" aria-busy>Reading the trades…</p>
         : (
+          <>
+          {asked > 0 && asked !== open && <p className="note" data-testid="trade-not-here">There is no trade {int(asked)} in this backtest, so another one is open.</p>}
           <div className={full ? "desk-full" : "desk-two"}>
             <List rows={rows} cols={full ? wide : cols} id={(r) => String(r.n)} open={open === null ? null : String(open)} onOpen={(r) => later({ trade: String(r.n) })}
               onEnter={full ? (r) => set({ trade: String(r.n), view: null }, true) : undefined}
@@ -113,6 +115,7 @@ export function TradeDesk({ v, bt }: { v: ResultView; bt: BV }) {
               </div>
             )}
           </div>
+          </>
         )}
     </section>
   );

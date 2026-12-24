@@ -805,15 +805,34 @@ def _all() -> tuple[list[dict], list[dict]]:
     return items, groups
 
 
-def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0) -> dict:
-    """GET /api/lib/entries: {"entries", "total", "groups"} newest first. `kind` is one of KINDS (or "result" for both kinds of
-    result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. The groups are those of the
-    entries found, each with its full count."""
+def _held(items: list[dict], of) -> list[str]:
+    """The values a filter offers: those the entries hold, the most frequent first."""
+    n: dict[str, int] = {}
+    for e in items:
+        k = of(e)
+        if k:
+            n[k] = n.get(k, 0) + 1
+    return sorted(n, key=lambda k: (-n[k], k))
+
+
+def _state(e: dict) -> str:
+    """How far an entry can still be believed (strata.plan.affected's levels), "current" when nothing is known against it."""
+    stale = e.get("stale")
+    return "current" if not stale else (stale.get("level") if isinstance(stale, dict) else None) or "unknown"
+
+
+def entries(q: str | None = None, kind: str | None = None, limit: int = 200, offset: int = 0, symbol: str | None = None, by: str | None = None,
+            state: str | None = None) -> dict:
+    """GET /api/lib/entries: {"entries", "total", "found", "offers", "groups"} newest first. `kind` is one of KINDS (or "result" for
+    both kinds of result); `q` is a case-insensitive substring of the title, headline, symbol, id or reading. `symbol`, `by` (who made
+    it) and `state` narrow what was found, over everything that is saved and not only the page asked for: `total` counts what is left,
+    `found` what there was before, and `offers` the values each of the three can take. The groups are those of the entries left, each
+    with its full count."""
     kind = (kind or "").strip().lower()
     if kind and kind not in KINDS + ("result", "all"):
         raise LibraryError("invalid", f"`kind` is one of {', '.join(KINDS)}, or result; {kind!r} was given.")
-    if not 1 <= int(limit) <= 1000 or int(offset) < 0:
-        raise LibraryError("invalid", "`limit` is 1 to 1,000 and `offset` is 0 or more.")
+    if not 1 <= int(limit) <= 10_000 or int(offset) < 0:
+        raise LibraryError("invalid", "`limit` is 1 to 10,000 and `offset` is 0 or more.")
     items, groups = _all()
     if kind == "result":
         items = [e for e in items if e["kind"] in ("study", "backtest")]
@@ -822,8 +841,12 @@ def entries(q: str | None = None, kind: str | None = None, limit: int = 200, off
     needle = (q or "").strip().lower()[:200]
     if needle:
         items = [e for e in items if any(needle in str(x or "").lower() for x in (e["title"], e.get("question"), *(e.get("changes") or ()), e["headline"], e["symbol"], e["_id"], e["_reading"]))]
+    offers = {"symbols": _held(items, lambda e: e["symbol"]), "makers": _held(items, lambda e: e["source"]), "states": _held(items, _state)}
+    found = len(items)
+    items = [e for e in items if (not symbol or e["symbol"] == symbol) and (not by or e["source"] == by) and (not state or _state(e) == state)]
     keep = {e["group"] for e in items}
-    return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "groups": [g for g in groups if g["id"] in keep]}
+    return {"entries": [_public(e) for e in items[offset:offset + limit]], "total": len(items), "found": found, "offers": offers,
+            "groups": [g for g in groups if g["id"] in keep]}
 
 
 def group(gid: str) -> dict:

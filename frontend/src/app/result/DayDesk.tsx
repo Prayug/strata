@@ -97,6 +97,7 @@ export function DayDesk({ v, m, asked }: { v: ResultView; m: MeasureView; asked:
         : reading ? <p className="note" aria-busy>Reading the days…</p> : (
           <>
             {moves.data?.why && <p className="note" data-testid="moves-why">{moves.data.why}</p>}
+            {wanted && wanted !== open && <p className="note" data-testid="day-not-here">{fmtDate(wanted)} is not among the days this counted, so another day is open.</p>}
             {moves.isError && <p className="note warn">The size of each day's move could not be read, so only its outcome is listed. <button className="lnk" onClick={() => moves.refetch()}>Try again</button></p>}
             <div className="desk-two">
               <List rows={rows} cols={cols} id={(r) => r.date} open={open} onOpen={(r) => later({ day: r.date })} sort={worst ? { key: `m${last}`, dir: "down" } : sort}
@@ -127,14 +128,16 @@ function OpenDay({ v, m, day, moving, row, columns, groups, words, at, of, go, n
   const symbol = String(v.symbol || v.plan?.symbol || "");
   const q = useBars(symbol, day);
   const then = useBars(next ? symbol : null, next);
+  // while a day's prices are read, the chart of the day before stays, dimmed; none of its figures is said under this date, and a day that
+  // cannot be read shows no other day's chart
   const last = useRef<BarsResponse | null>(null);
   if (q.data) last.current = q.data;
-  const b = q.data ?? last.current;
+  const b = q.data ?? (q.isError || !last.current?.bars.length ? null : last.current);
   const marks: DayMark[] = planMoments(v.plan).flatMap((mi) => { const t = nyUnix(day, mi); return t ? [{ t, label: `${String(Math.floor(mi / 60)).padStart(2, "0")}:${String(mi % 60).padStart(2, "0")}` }] : []; });
   const bars = [...(b?.bars ?? []), ...(next && then.data ? then.data.bars : [])];
   if (next && then.data?.bars.length) marks.push({ t: then.data.bars[0][0], label: `${weekday(next)} ${fmtDate(next)}` });
   const prev = b?.previous_close;
-  const d = (b as (BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null }) | null)?.day;
+  const d = (q.data as (BarsResponse & { day?: { open: number; high: number; low: number; close: number } | null }) | undefined)?.day;
   const pane: DayPane = { id: "u", name: symbol, bars: bars as DayPane["bars"], height: 300, lines: typeof prev === "number" ? [{ price: prev, label: "previous close" }] : [],
     empty: d ? `No one-minute prices are stored for this day. Its daily record: open ${price(d.open)}, high ${price(d.high)}, low ${price(d.low)}, close ${price(d.close)}.` : "No one-minute prices are stored for this day." };
   const said = groups.map((g) => ({ label: g.label, on: g.values ? (day in g.values ? valueIn(m.value_kind, g.values[day]) : null) : g.hit?.includes(day) ? words.hit.toLowerCase() : g.miss?.includes(day) ? words.miss.toLowerCase() : g.unknown?.includes(day) ? "not known" : null })).filter((x) => x.on !== null);
@@ -150,10 +153,11 @@ function OpenDay({ v, m, day, moving, row, columns, groups, words, at, of, go, n
           {said.map((s) => <div key={s.label}><dt title={s.label}>{shortWording(s.label, 34)}</dt><dd className={s.on === "wrong" ? "wrong" : undefined}>{s.on}</dd></div>)}
         </dl>
       )}
-      {q.isError && !b ? <p className="note warn" role="alert">{(q.error as Error).message}</p>
+      {q.isError ? <p className="note warn" role="alert" data-testid="day-unread">The prices of this day could not be read: {(q.error as Error).message} <button className="lnk" onClick={() => q.refetch()}>Try again</button></p>
         : !b ? <p className="note" aria-busy>Reading the day's prices…</p>
         : <DayChart panes={[pane]} marks={marks} view={`${v.id}:${day}:${next && then.data ? 2 : 1}`} testid="session-candles" step={5} caption={`${symbol}, New York time`} />}
       {d && <p className="note" data-testid="session-day">Open {price(d.open)}, high {price(d.high)}, low {price(d.low)}, close {price(d.close)}{typeof prev === "number" && prev > 0 ? <>: {pct(Math.abs(100 * (d.close / prev - 1)), 2)} {d.close >= prev ? "above" : "below"} the previous close.</> : "."}</p>}
+      {next && then.isError && <p className="note warn" role="alert">The prices of {weekday(next)} {fmtDate(next)} could not be read, so only the first day is drawn. <button className="lnk" onClick={() => then.refetch()}>Try again</button></p>}
     </article>
   );
 }

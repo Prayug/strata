@@ -505,6 +505,8 @@ def summary(lab: I.Lab) -> dict:
            "investigation_limits": {"defaults": dict(I.DEFAULTS), "hard_caps": dict(I.HARD_CAPS), "max_grid": I.MAX_GRID},
            # the years each step of the test uses: an idea is chosen on the first, tried once on the second; the third is kept for one final test
            "years": {name: [str(a), str(b)] for name, (a, b) in P.SPLITS["underlying"].items() if name in ("development", "validation", "holdout")},
+           # option ideas have periods of their own (one year to choose on, the year after it to try them on), and how many ideas those are
+           "option_years": {name: [str(a), str(b)] for name, (a, b) in P.SPLITS["options"].items() if name in ("development", "validation", "holdout")}, "option_ideas": 0,
            # why nothing can be added to this record (the page disables the question box and says so), or None
            "read_only": lab.read_only(),
            # contract C-B: what the owner can do about it, in plain words (None when the record can be added to)
@@ -529,6 +531,7 @@ def summary(lab: I.Lab) -> dict:
     fl = listing(lab, limit=1_000_000)  # the page's list: findings recording the same evaluations are one
     out["findings"] = fl["total"]
     out["findings_recorded"] = fl.get("total_recorded", fl["total"])
+    out["option_ideas"] = sum(1 for f in fl["findings"] if f.get("unit") == "usd")
     for f in fl["findings"]:
         out["by_class"][f["class"]] = out["by_class"].get(f["class"], 0) + 1
     return out

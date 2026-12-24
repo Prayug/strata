@@ -13,21 +13,14 @@ import "./library.css";
 
 const KINDS: [EntryKind | "", string, string][] = [["", "All", "all"], ["study", "Odds", "studies"], ["backtest", "Backtests", "backtests"], ["practice", "Practice", "practice"], ["conversation", "Conversations", "conversations"]];
 export const KIND: Record<string, string> = { study: "Odds", backtest: "Backtest", practice: "Practice", conversation: "Conversation", notebook: "Notebook", run: "Older run" };
-const MOST = 12;
+const MOST = 12, PAGE = 500;
 const ID = /^[0-9a-f]{12}$/;
 
 /** Only a confirmed backtest can stand in a comparison. */
 export const comparable = (e: Entry) => e.kind === "backtest" && e.status === "confirmed" && e.ref.startsWith("result:");
 
-/** Why an entry may no longer say what a new run would; "current" when nothing is known against it. */
-const age = (e: Entry) => levelOf(e.stale) ?? "current";
-
-/** The values a filter offers: those the list holds, the most frequent first. */
-function held(list: Entry[], of: (e: Entry) => string | null): string[] {
-  const n = new Map<string, number>();
-  for (const e of list) { const k = of(e); if (k) n.set(k, (n.get(k) ?? 0) + 1); }
-  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
-}
+/** What a filter offers, with the chosen value kept in it when nothing found has it. */
+const offered = (all: string[], chosen: string) => (chosen && !all.includes(chosen) ? [...all, chosen] : all);
 
 function Head({ g, shown }: { g: Group; shown: number }) {
   const many = shown < g.count ? `${int(shown)} of ${int(g.count)} shown` : plural(g.count, g.how === "conversation" ? "entry" : "result", g.how === "conversation" ? "entries" : undefined);
@@ -83,11 +76,12 @@ export default function Library() {
   const symbol = params.get("symbol") ?? "", maker = params.get("by") ?? "", old = params.get("state") ?? "";
   const picked = (params.get("pick") ?? "").split(",").filter((s) => ID.test(s));
   const pick = (ids: string[]) => set({ pick: ids.join(",") });
-  const entries = useEntries({ q, kind, limit: 500 });
+  // the filters are the server's: it looks through everything that is saved, not only through what is listed here
+  const pages = Math.min(20, Math.max(1, Number(params.get("pages")) || 1));
+  const entries = useEntries({ q, kind, symbol, by: maker, state: old, limit: PAGE * pages });
   const fresh = useLibraryLive();
-  const all = useMemo(() => entries.data?.entries ?? [], [entries.data]);
-  const list = useMemo(() => all.filter((e) => (!symbol || e.symbol === symbol) && (!maker || e.source === maker) && (!old || age(e) === old)), [all, symbol, maker, old]);
-  const symbols = useMemo(() => held(all, (e) => e.symbol), [all]), makers = useMemo(() => held(all, (e) => e.source), [all]), ages = useMemo(() => held(all, age), [all]);
+  const list = useMemo(() => entries.data?.entries ?? [], [entries.data]);
+  const symbols = entries.data?.offers?.symbols ?? [], makers = entries.data?.offers?.makers ?? [], ages = entries.data?.offers?.states ?? [];
   const groups = useMemo(() => {
     const by = new Map<string, Entry[]>();
     for (const e of list) by.set(e.group, [...(by.get(e.group) ?? []), e]);
@@ -95,47 +89,47 @@ export default function Library() {
     return [...by].map(([id, es]) => ({ id, g: of.get(id), es }));
   }, [list, entries.data]);
   // what tells two entries of the same title apart is said only where there are two
-  const named = useMemo(() => { const n = new Map<string, number>(); for (const e of all) n.set(e.title, (n.get(e.title) ?? 0) + 1); return n; }, [all]);
+  const named = useMemo(() => { const n = new Map<string, number>(); for (const e of list) n.set(e.title, (n.get(e.title) ?? 0) + 1); return n; }, [list]);
   const find = useRef<HTMLInputElement>(null), came = useNavigationType();
   useEffect(() => { if (came === "PUSH") find.current?.focus({ preventScroll: true }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- on arriving only; Back keeps its place
 
   const narrowed = !!(symbol || maker || old), asked = q.trim();
-  const total = entries.data?.total ?? 0;
+  const total = entries.data?.total ?? 0, found = entries.data?.found ?? total;
   return (
     <div className="pg lib" data-testid="library" onKeyDown={walk}>
       <h1 className="pg-h">Library</h1>
       <p className="pg-sub">Every answer saved on this Mac, yours and Claude’s. What the research lab tried by itself is kept apart, under <Link to="/discover">Lab findings</Link>.</p>
 
       <div className="find-bar">
-        <input ref={find} className="find-in" type="search" value={q} onChange={(e) => later({ q: e.target.value })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />
+        <input ref={find} className="find-in" type="search" value={q} onChange={(e) => later({ q: e.target.value, pages: null })} placeholder="Search by question, symbol, figure or result id" aria-label="Search the library" data-testid="library-search" />
         <div className="find-by" data-testid="library-filters">
           <div className="opts" role="group" aria-label="What to show">
-            {KINDS.map(([k, label, id]) => <button key={id} aria-pressed={kind === k} onClick={() => set({ kind: k })} data-testid={`filter-${id}`}>{label}</button>)}
+            {KINDS.map(([k, label, id]) => <button key={id} aria-pressed={kind === k} onClick={() => set({ kind: k, pages: null })} data-testid={`filter-${id}`}>{label}</button>)}
           </div>
           {(symbols.length > 1 || symbol) && (
-            <select value={symbol} onChange={(e) => set({ symbol: e.target.value })} aria-label="Symbol" data-testid="filter-symbol">
+            <select value={symbol} onChange={(e) => set({ symbol: e.target.value, pages: null })} aria-label="Symbol" data-testid="filter-symbol">
               <option value="">Any symbol</option>
-              {held(symbol && !symbols.includes(symbol) ? [...all, { symbol } as Entry] : all, (e) => e.symbol).map((s) => <option key={s} value={s}>{isSimulatedSymbol(s) ? `${s} (simulated)` : s}</option>)}
+              {offered(symbols, symbol).map((s) => <option key={s} value={s}>{isSimulatedSymbol(s) ? `${s} (simulated)` : s}</option>)}
             </select>
           )}
           {(makers.length > 1 || maker) && (
-            <select value={maker} onChange={(e) => set({ by: e.target.value })} aria-label="Who made it" data-testid="filter-maker">
+            <select value={maker} onChange={(e) => set({ by: e.target.value, pages: null })} aria-label="Who made it" data-testid="filter-maker">
               <option value="">Made by anyone</option>
-              {(maker && !makers.includes(maker) ? [...makers, maker] : makers).map((m) => <option key={m} value={m}>{makerWords(m).replace(/^./, (c) => c.toUpperCase())}</option>)}
+              {offered(makers, maker).map((m) => <option key={m} value={m}>{makerWords(m).replace(/^./, (c) => c.toUpperCase())}</option>)}
             </select>
           )}
           {(ages.some((a) => a !== "current") || old) && (
-            <select value={old} onChange={(e) => set({ state: e.target.value })} aria-label="Up to date or not" data-testid="filter-stale">
+            <select value={old} onChange={(e) => set({ state: e.target.value, pages: null })} aria-label="Up to date or not" data-testid="filter-stale">
               <option value="">Up to date or not</option>
-              {(old && !ages.includes(old) ? [...ages, old] : ages).map((a) => <option key={a} value={a}>{(AGE[a as Level] ?? a).replace(/^./, (c) => c.toUpperCase())}</option>)}
+              {offered(ages, old).map((a) => <option key={a} value={a}>{(AGE[a as Level] ?? a).replace(/^./, (c) => c.toUpperCase())}</option>)}
             </select>
           )}
-          {(narrowed || kind || asked) && <button className="lnk quiet" onClick={() => set({ q: "", kind: "", symbol: "", by: "", state: "" })} data-testid="filter-clear">Show everything</button>}
+          {(narrowed || kind || asked) && <button className="lnk quiet" onClick={() => set({ q: "", kind: "", symbol: "", by: "", state: "", pages: null })} data-testid="filter-clear">Show everything</button>}
           <span className="find-do">
             {picked.length > 0 ? <>
               <button className="lnk quiet" onClick={() => pick([])}>Clear {plural(picked.length, "tick")}</button>
               <button className="btn2 main" disabled={picked.length < 2 || picked.length > MOST} onClick={() => nav(`/compare?ids=${picked.join(",")}`)} data-testid="compare-picked">{picked.length < 2 ? "Tick one more to compare" : `Compare ${picked.length}`}</button>
-            </> : <span data-testid="library-count">{entries.isSuccess ? (list.length < total ? `${int(list.length)} of ${int(total)}` : plural(total, "entry", "entries")) : ""}</span>}
+            </> : <span data-testid="library-count">{entries.isSuccess ? (total < found ? `${int(total)} of ${int(found)}` : plural(total, "entry", "entries")) : ""}</span>}
           </span>
         </div>
       </div>
@@ -160,6 +154,7 @@ export default function Library() {
                 })}
               </section>;
             })}
+            {list.length < total && <p className="find-none" data-testid="library-more">The newest {int(list.length)} of {int(total)} are listed. <button className="lnk" onClick={() => set({ pages: String(pages + 1) })}>List {int(Math.min(PAGE, total - list.length))} more</button></p>}
           </div>
         )}
       {asked && entries.isSuccess && <p className="find-none"><Link to={`/discover?q=${encodeURIComponent(asked)}`} data-testid="search-lab">Look for “{asked}” in what the lab tried</Link></p>}
