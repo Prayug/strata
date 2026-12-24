@@ -3,8 +3,8 @@
 ## Strata 14 beside Strata 13
 
 `Strata 14.app` is an application of its own. Put it wherever you like (Applications, the Desktop, Downloads) and open it
-with a double click. If it was downloaded or sent to this Mac, macOS stops it the first time: Control-click it, choose
-Open, and Open again. (Newer versions of macOS: System Settings, Privacy & Security, Open Anyway.)
+with a double click. If it was downloaded or sent to this Mac, macOS stops it the first time. Since macOS 15: press Done, then
+System Settings, Privacy & Security, near the bottom Open Anyway. Before: Control-click it, choose Open, and Open again.
 
 **One at a time.** Both use the same library, and only one Strata can have it open. Quit Strata 13 before you open
 Strata 14, and Strata 14 before you open Strata 13: with **Quit and Stop Background Collection** in its menu when that is

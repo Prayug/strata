@@ -225,7 +225,8 @@ Python environment, the `.env` file and the data folder, and it never changes th
 - **The library is shared** with Strata 13. No table or column is changed, only new files are added, and Strata 13 still opens it. Run one of the two
   at a time: the second one says that the other is open.
 - **Back to Strata 13:** quit Strata 14, open the old application. **Removing it:** put it in the Trash.
-- **On the Mac with your data:** send the application over by AirDrop. macOS asks once, because it is not signed by a registered developer: Control-click it, then
-  *Open*. If the project folder is somewhere else, it asks for it.
+- **On the Mac with your data:** send the application over by AirDrop and drag it from Downloads to Applications. macOS stops it the first time, because it is not
+  signed by a registered developer: double-click it, press *Done*, then System Settings, *Privacy & Security*, near the bottom *Open Anyway*. (Before macOS 15:
+  Control-click it, then *Open*.) If the project folder is somewhere else, it asks for it. This step could not be tried here.
 - **Tried, on copies:** first start without data, a library of Strata 13, a second copy already open, a port taken, the engine killed, the Mac's sleep, a full disk, a
   missing data folder, an interrupted update, quitting while something runs. ‹lifecycle›
