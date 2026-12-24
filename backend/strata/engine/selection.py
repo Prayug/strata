@@ -601,7 +601,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                                   f"more than half the usual spacing ({_ladder_step(all_k):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
                                   "contract is taken in its place"), details
             atm = all_k[np.argmin(np.abs(all_k - spot))]
-            if selective and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):
+            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - atm))) + int(round(sm.value)) < all_k.size):  # in a whole chain too (V14): never the outermost
                 return beyond(f"the strike {sm.value:+g} strikes from the money")
             target = _offset(atm, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]
@@ -619,7 +619,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
             ref = chosen.get(sm.ref_leg)
             if ref is None or ref.row < 0:
                 return None, f"leg {leg.id}: reference leg {sm.ref_leg} unresolved", details
-            if selective and sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
+            if sm.unit == "strikes" and not (0 <= int(np.argmin(np.abs(all_k - ref.strike))) + int(round(sm.value)) < all_k.size):
                 return beyond(f"the strike {sm.value:+g} strikes from leg {sm.ref_leg}")
             target = _offset(ref.strike, sm.value, sm.unit, all_k)
             j = idx[np.argmin(np.abs(K - target))]

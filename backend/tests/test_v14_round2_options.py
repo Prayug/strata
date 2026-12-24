@@ -675,3 +675,21 @@ def test_the_check_finds_by_itself_that_a_silent_strike_can_be_nearer(tmp_path, 
                                                          exits={"time": "15:30"}), real_audit=True)
     assert [t["legs"][0]["strike"] for t in rec["_trades"]] == [510.0]
     assert [c["name"] for c in rec["check"]["checks"] if not c["ok"]] == ["strikes"]
+
+
+# ============================================================================ a count of strikes that goes past the last one quoted
+@pytest.mark.parametrize("legs, bought", [
+    ([leg({"type": "atm", "strikes": 2})], [510.0]), ([leg({"type": "atm", "strikes": 3})], None), ([leg({"type": "atm", "strikes": -3}, "put")], None),
+    ([leg(id="a"), leg({"type": "from_leg", "leg": "a", "strikes": 2}, side="sell", id="b")], [500.0, 510.0]),
+    ([leg(id="a"), leg({"type": "from_leg", "leg": "a", "strikes": 3}, side="sell", id="b")], None)], ids=["2 up", "3 up", "3 down", "2 from a leg", "3 from a leg"])
+def test_a_count_of_strikes_past_the_last_one_quoted_is_no_trade(tmp_path, legs, bought):
+    """End-of-day quotes of the 490, 495, 500, 505 and 510 strikes, the share at 500.11: two strikes up is 510, and there is no third. The 510 was taken for it, and the
+    check withheld the result."""
+    days = TO_JULY[:3]
+    quotes = [(d, FRIDAYS[1], k, r, round(9.0 - abs(k - 500) / 5, 2), round(9.1 - abs(k - 500) / 5, 2)) for d in days for k in (490, 495, 500, 505, 510) for r in "CP"]
+    dated = [{**x, "expiration": {"date": FRIDAYS[1].isoformat()}} for x in legs]
+    rec = fx.run(at_the_close(tmp_path, days, lambda d: 500.11, quotes), fx.plan(period={"start": days[0].isoformat(), "end": days[0].isoformat()}, prices="end_of_day", legs=dated,
+                 entry={"at": ["close"], "max_open": 1}, exits={"time": "close", "sessions_later": 1}), real_audit=True)
+    assert rec["status"] == ("empty" if bought is None else "confirmed"), [c for c in (rec.get("check") or {"checks": []})["checks"] if not c["ok"]]
+    assert [[l["strike"] for l in t["legs"]] for t in rec["_trades"]] == ([] if bought is None else [bought])
+    assert [x["reason"] for x in rec["entries"]["skipped"]] == ([B.STRIKE_NOT_STORED] if bought is None else [])
