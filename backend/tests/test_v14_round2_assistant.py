@@ -231,6 +231,18 @@ def test_two_counts_that_are_not_of_one_group_are_not_confirmed_as_one_of_the_ot
     assert said("It won 128 of its 474 trades: 224 calls and 250 puts, 346 of them lost.", "LOSS") == "found"
 
 
+def test_almost_a_written_share_is_close_to_it_and_almost_half_a_little_wider():
+    for text, verdict in (("Longs won almost 60% of the time.", "found"), ("Longs won nearly 65% of the time.", "not checked"), ("It won almost 57% of the time.", "not checked"), ("It won just over 55% of the time.", "found"), ("It won just over 50% of its trades.", "not checked")):
+        assert said(text, "SIDES") == verdict, (text, F.figures_check(text, pool(SIDES)))
+    assert said("SPY closed higher almost 50% of the time.", "DAYS") == said("SPY closed higher almost half of the time.", "DAYS") == said("Almost half of the trades lost.", "SIDES") == "found", "48.6% and 44.3%"
+    assert said("Almost half of the breaks turned back first.", "BREAK") != "found", "34.5%"
+
+
+def test_a_figure_in_a_bracket_is_said_of_what_stands_before_it():
+    assert said("Calls lost $4,409.59 (32.6% winners) and puts $9,565.33 (22.0% winners).", "LOSS") == "found"
+    assert said("Calls lost $4,409.59 (22.0% winners) and puts $9,565.33 (32.6% winners).", "LOSS") == "not checked"
+
+
 def test_the_end_of_a_likely_range_and_the_share_of_the_other_days_are_not_confirmed_as_the_result():
     """48.6% of the days closed higher, likely 41.9% to 55.3%, and 52.1% of the other days: "it closed higher 52.1% of the time" states a held number of the wrong days."""
     for result, wrong, right in (("DAYS", "SPY closed higher 52.1% of the time.", "On the other days it closed higher 52.1% of the time."), ("DAYS", "SPY closed higher on 312 of 599 days.", "On the other days it closed higher on 312 of 599 days."),

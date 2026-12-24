@@ -738,7 +738,7 @@ def _exact(f: Figure) -> float:
 def _window(f: Figure) -> tuple[float, float]:
     """The least and the greatest number that a figure, with "almost" or "just over" before it, can be."""
     if f.bound in ("almost", "past"):
-        room = min(6.0, 0.12 * f.value) if f.unit == "pct" else min(_step(f.value), 0.07 * f.value)
+        room = min(_step(f.value), 0.07 * f.value) if f.unit != "pct" else min(6.0, 0.12 * f.value) if f.spoken else 3.0 if f.value % 10 == 0 else 2.5 if f.value % 5 == 0 else 1.0  # "almost half" is said of 45%, "almost 55%" is not said of 52%
         return (f.value - room, f.value + _exact(f)) if f.bound == "almost" else (f.value - _exact(f), f.value + room)
     return f.value - f.tol, f.value + f.tol
 
@@ -1019,8 +1019,8 @@ def figures_check(text: str, tool_numbers: Any) -> dict:
             fit = {h.rid: "open" if fit[h.rid] == "yes" and not h.has(look, way or 1, kinds, True) else fit[h.rid] for h in places if h.rid in fit}
         if "yes" in fit.values() and not s.titles:  # "the puts did better than the calls, but both lost: -$4,542 against -$9,713": which of the two is which is not said
             here_said = {m.lastgroup for m in _SIDE.finditer(sentence)}
-            opened = re.search(r"[(\[]\s*$", s.earlier)  # "calls lost $4,409.59 (32.6% winners)": the figure in the bracket is of what stands before it
-            close_by = {m.lastgroup for m in _SIDE.finditer(_CUT.split(s.earlier[:opened.start()])[-1])} if opened else set()
+            opened = s.before if text[f.at[0]] in "([" else _CUT.split(s.earlier.rstrip(" ([*_"))[-1] if re.search(r"[(\[]\s*$", s.earlier) else ""
+            close_by = {m.lastgroup for m in _SIDE.finditer(opened)}  # "calls lost $4,409.59 (32.6% winners)": the figure in the bracket is of what stands before it
             for a_side, b_side in (pair for pair in _GROUPS if here_said.issuperset(pair) and not sides & set(pair)):
                 if len(own_side := close_by & {a_side, b_side}) == 1 and any(h.is_for(next(iter(own_side)), look) for h in places if h.rid in fit):
                     continue
