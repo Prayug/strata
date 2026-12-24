@@ -698,3 +698,30 @@ def test_a_study_of_thirteen_mondays_says_in_its_first_sentence_how_few_they_are
         mondays, every = ran(study(measure, weekdays=["mon"]), m), ran(study(measure), m)
         assert mondays["trade_dates"]["used"] == 13 and every["trade_dates"]["used"] > 60
         assert (words.conclusion(mondays)["lead"], words.conclusion(every)["lead"]) == (few, enough)
+
+
+# ----------------------------------------------------------------------------- bars of two sizes in one file
+def test_bars_of_two_sizes_in_one_file_are_said_at_the_import(tmp_path):
+    import random
+    ds, r = days("2026-11-02", "2026-11-13"), random.Random(8)
+    minute = drawn(ds, minutes=1)
+    clock = pl.col("ts").dt.convert_time_zone("America/New_York")
+    day, fifth = (clock.dt.hour().cast(pl.Int32) * 60 + clock.dt.minute()).is_between(570, 959), pl.col("ts").dt.minute() % 5 == 0
+
+    def found(name: str, df: pl.DataFrame) -> dict[str, str]:
+        from strata.futures import importers
+        path = tmp_path / f"{name}.csv"
+        df.select(pl.col("ts").dt.strftime("%Y-%m-%dT%H:%M:%SZ").alias("Timestamp"), "open", "high", "low", "close", "volume").write_csv(path)
+        got = importers.import_file(FuturesStore(MarketStore(tmp_path / name)), str(path), "NQ", "contract", contract="NQZ2026")
+        assert "/1m/" in got["dataset"]
+        return {x["kind"]: x["words"] for x in got["quality"]["findings"]}
+
+    night = found("night", minute.filter(day | fifth))      # by the minute from 09:30 to 16:00, else every fifth minute
+    # on ten days 16 whole hours of 12 bars: 18:00 to 09:00 and 16:00 to 17:00
+    assert night["two_sizes"] == ("1,920 of the 5,880 bars start only every 5 minutes, such as those from 18:00 New York time on 2026-11-01: they look like 5-minute bars among "
+                                  "1-minute ones, and are read as 1-minute bars. Export the file in one bar size to be sure")
+    assert "minutes without a trade" not in night["missing_bars"]
+    later = found("later", minute.filter((pl.col("ts") < datetime(2026, 11, 9, tzinfo=UTC)) | fifth))
+    assert "bars start only every 5 minutes, such as those from 19:00 New York time on 2026-11-08" in later["two_sizes"]
+    quiet = found("quiet", minute.filter(pl.Series([r.random() < .2 for _ in range(minute.height)])))   # a market with a trade in one minute of five
+    assert "two_sizes" not in quiet and "two_sizes" not in found("whole", minute)

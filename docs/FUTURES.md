@@ -31,7 +31,8 @@ reference) and gives figures only when the two agree. The language is in `plan_g
   most: bars that belong to another instrument, to another contract month than the one chosen, or to a history joined from months when one
   month was chosen (told from the names in the rows, such as `NQH27` or `NQ1!`, or else from the file's own name; V14), a clock that is read
   hours early or late (told from where the bars stop at 17:00 and begin again at 18:00 New York time), prices far from those of a series
-  stored for the same instrument.
+  stored for the same instrument. Bars of two sizes in one file, such as one minute by day and five minutes by night, are stored as the
+  smaller size, and that is said (V14).
 - A second file of a series that is already imported (the same contract month, or `ES.c.import` again, at the same bar size) is
   merged into it: where both have a bar at the same time the file's bar replaces the stored one, and the series is then described
   as coming from the newer file. The page's preview says that the series is already stored, how many stored bars the file would
