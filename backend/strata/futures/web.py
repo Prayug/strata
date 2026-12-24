@@ -129,10 +129,17 @@ def series_with_quality(fs) -> list[dict]:
     return rows
 
 
+_reads: dict[str, tuple[str, list[dict]]] = {}  # store -> (its mark, what plans read): choosing for every contract and bar size takes a tenth of a second
+
+
 def plans_read(fs) -> list[dict]:
     """For every futures contract that a study or backtest can be asked about, the series it reads when the plan names none, with the bar sizes
     it reads it for and its trade dates: what the page offers is then what a plan gets. More than one row where another bar size reads another series."""
     from strata.futures.plan import BAR_MINUTES
+    from strata.futures.tools import mark
+    now, hit = mark(fs), _reads.get(str(fs.m.root))
+    if hit is not None and hit[0] == now:
+        return hit[1]
     held: dict[str, set[int]] = {}
     for k in fs.keys():
         p = specs.parse_series(k.symbol)
@@ -150,6 +157,7 @@ def plans_read(fs) -> list[dict]:
                     "bar_minutes": [], "trade_dates": len(got["dates"]), "first": str(got["dates"][0]), "last": str(got["dates"][-1]), "why": got["why"], "left_out": got["left_out"]})
                 row["bar_minutes"].append(n)
         out += found.values()
+    _reads[str(fs.m.root)] = (now, out)
     return out
 
 
