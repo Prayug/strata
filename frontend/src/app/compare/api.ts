@@ -22,6 +22,8 @@ export interface Every {
   days: number; total_difference: number; mean_difference: number | null; interval_95: [number, number] | null; p_value: number | null; p_adjusted?: number;
   /** Days on which one of the two could not trade, and the ones a trade opened on such a day ended on. `lag`: for how many days a trade can stay open. */
   left_out: number; left_out_dates?: string[]; lag?: number; a_only: number; b_only: number; both: number; neither: number; same_trades?: boolean;
+  /** Why nothing is said about chance of this gap: too few days, or a rare large loss or win that decides it has hardly come. */
+  luck?: string | null;
   largest: { date: string; difference: number; without: number } | null; words: string | null; day_words: string | null;
 }
 export interface Days { dates: string[]; pnl: Record<string, (number | null)[]>; state: Record<string, string> }
@@ -122,6 +124,16 @@ export function sameMoment(acts: { t: number; who: string; what: string; clock: 
 export function every(pairs: SideBySide["pairs"], x: string, y: string): { e: Every | null; flip: boolean; pair: SideBySide["pairs"][number] | null } {
   const p = pairs.find((q) => (q.a === x && q.b === y) || (q.a === y && q.b === x)) ?? null;
   return { e: p?.every ?? null, flip: !!p && p.a !== x, pair: p };
+}
+
+/** What a pair's gap says about chance, in the words of its tooltip; nothing where too little is known to say anything. */
+export function chanceOf(e: Every | null, limit = 0.05): { clear: boolean; words: string } {
+  if (!e) return { clear: false, words: "not compared day by day" };
+  if (e.same_trades) return { clear: false, words: "the same trades at different costs: the gap is certain" };
+  if (e.luck) return { clear: false, words: e.luck.charAt(0).toLowerCase() + e.luck.slice(1).replace(/\.$/, "") };
+  if (typeof e.p_adjusted !== "number") return { clear: false, words: "how often chance alone gives this gap cannot be said" };
+  const clear = e.p_adjusted < limit;
+  return { clear, words: clear ? "more than chance alone often gives" : "chance alone often gives a gap this size" };
 }
 
 /** Money made or lost so far on each day of the list, carried over days without a trade: a line that is flat while a rule waits. */

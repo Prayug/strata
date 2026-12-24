@@ -26,7 +26,7 @@ from datetime import datetime
 from itertools import combinations
 
 from strata.plan import stats
-from strata.plan.insight import SETTLED, confirmed, day_words, drawdown_dollars, histogram, money, pct, times_in_100, trade_slippage
+from strata.plan.insight import RANGE_FROM, SETTLED, confirmed, day_words, drawdown_dollars, gap_luck, histogram, money, only_bought, pct, times_in_100, trade_slippage
 
 GRID_SLIPPAGE = [0, 1, 2, 3, 5]
 GRID_COMMISSION = [0, 0.35, 0.7, 1.0]
@@ -378,8 +378,9 @@ def pair_lag(trades_a: list[dict], trades_b: list[dict]) -> int:
 
 
 def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str = "b", a_label: str | None = None, b_label: str | None = None,
-           lag: int = 0) -> dict:
-    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used.
+           lag: int = 0, first: tuple | None = None, second: tuple | None = None) -> dict:
+    """Pair (CONTRACT C): `a` and `b` are {date: net profit} (see `per_session`); only the sessions both traded are used. `first`, `second`: (what each
+    trade of that side made on them, the most one can lose, only bought), for `insight.gap_luck`: `luck` says why nothing is said about chance.
     `lag` (see `pair_lag`): when positions stay open across later shared sessions, neighbouring differences are not independent
     and the test is the Hansen-Hodrick one of `stats.session_mean_interval` (none with too few non-overlapping stretches); the
     sign test, which needs independent sessions, is then not given."""
@@ -418,6 +419,8 @@ def paired(a: dict[str, float], b: dict[str, float], a_id: str = "a", b_id: str 
                      "b": {"sessions": len(set(b) - set(a)), "net": round(sum(b[d] for d in set(b) - set(a)), 2) + 0.0}}}
     if withheld:
         out["withheld"] = withheld
+    if not fixed and any(rounded):
+        out["luck"] = gap_luck(diffs, (na, *(first or ([], 0.0, False))), (nb, *(second or ([], 0.0, False))), "session")
     out["verdict"] = _pair_verdict(out, na, nb)
     return out
 
@@ -445,6 +448,10 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
     if pr.get("same_every_session"):
         return (f"Over the {n:,} sessions both traded, {na} made exactly {money(abs(m))} a session {'more' if m >= 0 else 'less'} than "
                 f"{nb} on every one: a fixed difference (such as a cost), not a matter of chance, so no test is made.")
+    if pr.get("luck") and m is not None:
+        seen = f"{n:,} sessions" if n != 1 else "one session"
+        gap = f"{na} made {money(abs(m))} a session {'more' if m >= 0 else 'less'} than {nb} on average" if round(m, 2) else f"{na} and {nb} made the same on average"
+        return f"Over the {seen} both traded, {gap}{f' (its 95% range is {money(iv[0])} to {money(iv[1])} a session)' if iv and n >= RANGE_FROM else ''}. {pr['luck']}"
     if iv is None and pr.get("withheld") and m is not None:
         return (f"Over the {n:,} session{'s' if n != 1 else ''} both traded, {na} made {money(abs(m))} a session "
                 f"{'more' if m >= 0 else 'less'} than {nb} on average. No range or chance figure is given: {pr['withheld']}.")
@@ -472,8 +479,6 @@ def _pair_verdict(pr: dict, na: str, nb: str, p_adjusted: float | None = None, t
         p = p_adjusted if tests > 1 and p_adjusted is not None else pr.get("p_value")
         verdict = (f"{lead} That is unlikely to be chance alone: with no real difference, one this large would come up "
                    f"{times_in_100(p)}" + (f" allowing for the {tests} pairs compared" if tests > 1 else "") + f" ({rng}, does not include zero).")
-    if n < 30:
-        verdict += " Fewer than 30 sessions are too few to say much."
     return verdict
 
 
@@ -795,7 +800,14 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
                      "account day by day.")
     ps = {i: per_session(rs) for i, rs in rows.items()}
     trades = {r["result_id"]: _trades(r) for r in recs}  # recalculated costs keep the same trades, so the same overlap
-    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b])) for a, b in combinations(ids, 2)]
+    limits = {r["result_id"]: _num((r.get("figures") or {}).get("largest_max_loss")) for r in recs}
+
+    def side(i: str, other: str) -> tuple:   # its trades on the sessions the other traded too
+        return ([float(x["pnl"] or 0) for x in rows[i] if str(x["date"]) in ps[other]], limits[i], only_bought(trades[i]))
+    pairs = [paired(ps[a], ps[b], a, b, names[a], names[b], lag=pair_lag(trades[a], trades[b]), first=side(a, b), second=side(b, a)) for a, b in combinations(ids, 2)]
+    for p in pairs:
+        if p.get("luck"):   # no chance figure stands where nothing is said about chance, and no range over a few sessions
+            p.update(p_value=None, t=None, sign_p_value=None, **({"interval_95": None} if p["n"] < RANGE_FROM else {}))
     tested = [p for p in pairs if p["p_value"] is not None]
     if len(tested) > 1:  # several pairs on one page: each chance figure allows for all of them (Holm)
         for p, adj in zip(tested, holm([p["p_value"] for p in tested])):

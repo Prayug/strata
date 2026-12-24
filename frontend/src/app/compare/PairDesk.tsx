@@ -11,11 +11,9 @@ import { dateMatches, sortFrom, sortTo } from "../result/desk";
 import { List, Step, type Col } from "../result/List";
 import { contractPanes, marksOf, underlyingPane } from "../result/tradeChart";
 import { weekday } from "../result/TradeDesk";
-import { atChosen, every, pairDays, type PairDay, type PairShow, type SideBySide, type State } from "./api";
+import { atChosen, chanceOf, every, pairDays, type PairDay, type PairShow, type SideBySide, type State } from "./api";
 import { short, Tag, tone, type Strat } from "./ComparePage";
 import { FuturesDay } from "./FuturesDay";
-
-const CLEAR = 0.05;
 
 export function PairDesk({ v, strats, slippage }: { v: SideBySide; strats: Strat[]; slippage: number | null }) {
   const { params, set, later, resting } = useChoice();
@@ -59,17 +57,17 @@ function Grid({ v, strats, x, y, choose }: { v: SideBySide; strats: Strat[]; x: 
             {strats.map((b) => {
               if (a.id === b.id) return <td key={b.id} />;
               const { e, flip } = every(v.pairs, a.id, b.id), m = e?.mean_difference;
-              const gap = typeof m === "number" ? (flip ? -m : m) : null, clear = (e?.p_adjusted ?? 1) < CLEAR;
+              const gap = typeof m === "number" ? (flip ? -m : m) : null, { clear, words } = chanceOf(e);
               return (
                 <td key={b.id}><button aria-pressed={(a.id === x && b.id === y)} data-clear={clear || undefined} onClick={() => choose(a.id, b.id)} data-testid="pair-cell"
-                  title={`${a.letter} against ${b.letter}: ${clear ? "more than chance alone often gives" : "chance alone often gives a gap this size"}`}>
+                  title={`${a.letter} against ${b.letter}: ${words}`}>
                   {gap === null ? "—" : moneySigned(gap)}</button></td>
               );
             })}
           </tr>
         ))}
       </tbody>
-      <tfoot><tr><td colSpan={strats.length + 1}>Bright: more than chance alone often gives.</td></tr></tfoot>
+      {v.pairs.some((p) => chanceOf(p.every).clear) && <tfoot><tr><td colSpan={strats.length + 1}>Bright: more than chance alone often gives.</td></tr></tfoot>}
     </table>
   );
 }

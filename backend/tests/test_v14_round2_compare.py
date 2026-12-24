@@ -235,7 +235,9 @@ def test_a_range_allows_for_trades_that_stay_open_for_days_or_is_not_given():
     """A's trades cover three more days each, so ten days are only a few separate stretches: no chance is given, and it is said."""
     e = pair(holding("a", WEEKLY, [why(POSITION, BUSY)]), run_("b", DAILY))
     assert e["interval_95"] is None and e["p_value"] is None
-    assert e["words"] == "Over all 10 days both were tested on, A ended $9.40 a day ahead of B on average. Trades stay open for up to 3 more days here, which leaves too few separate stretches to say how often chance alone gives this."
+    assert e["words"] == "Over all 10 days both were tested on, A ended $9.40 a day ahead of B on average. That is too few days to tell the gap from luck."
+    long = {**e, "days": 40, "luck": None}
+    assert S._pair_words(long, "A", "B").endswith("on average. Trades stay open for up to 3 more days here, which leaves too few separate stretches to say how often chance alone gives this.")
 
 
 def test_an_entry_time_that_an_early_close_took_away_is_a_day_it_could_not_trade():

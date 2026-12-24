@@ -4,7 +4,7 @@ import { refId } from "@/pages/v12/api";
 import { moneyWhole } from "@/pages/v12/format";
 import { opened } from "../run";
 import { offered } from "./Picker";
-import { atChosen, colourOf, every, openedOn, pairDays, running, sameMoment, type Days, studyRows, type StudyShow, type Together } from "./api";
+import { atChosen, chanceOf, colourOf, every, openedOn, pairDays, running, sameMoment, type Days, studyRows, type StudyShow, type Together } from "./api";
 
 const D: Days = { dates: ["2025-04-07", "2025-04-08", "2025-04-09", "2025-04-10"], pnl: { a: [100.1, null, -50, null], e: [40, null, null, null] }, state: { a: "tntx", e: "tnnn" } };
 
@@ -55,6 +55,16 @@ test("the days on which two questions part", () => {
   const rows: Together["rows"] = [["2024-01-05", 1, 1], ["2024-01-04", 1, 0], ["2024-01-03", 0, 1], ["2024-01-02", 0, 0]];
   const days = (show: StudyShow) => studyRows(rows, show).map((r) => r[0].slice(8));
   assert.deepEqual([days("all"), days("part"), days("first"), days("second")], [["05", "04", "03", "02"], ["04", "03"], ["04"], ["03"]]);
+});
+
+test("a gap says something about chance only where the server says it can be told", () => {
+  const e = (more: object) => ({ days: 60, mean_difference: 4, p_value: null, interval_95: null, ...more }) as any;
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.01 })), { clear: true, words: "more than chance alone often gives" });
+  assert.deepEqual(chanceOf(e({ p_adjusted: 0.4 })), { clear: false, words: "chance alone often gives a gap this size" });
+  assert.deepEqual(chanceOf(e({ luck: "That is too few days to tell the gap from luck." })), { clear: false, words: "that is too few days to tell the gap from luck" });
+  assert.deepEqual(chanceOf(e({ same_trades: true })), { clear: false, words: "the same trades at different costs: the gap is certain" });
+  assert.equal(chanceOf(e({ lag: 3 })).words, "how often chance alone gives this gap cannot be said");
+  assert.equal(chanceOf(null).clear, false);
 });
 
 test("switching a strategy off never repaints another", () => {

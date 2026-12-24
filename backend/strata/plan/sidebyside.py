@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from strata.core import calendar as cal
 from strata.plan import compare as CP
+from strata.plan import insight as I
 from strata.plan import stats, whatif
 from strata.plan import words as W
 from strata.plan.insight import day_words
@@ -424,7 +425,9 @@ def every_day(ka: dict, kb: dict, a: dict[str, float], b: dict[str, float], days
     total = sum(diffs)
     top = max(union, key=lambda d: (abs(a.get(d, 0.0) - b.get(d, 0.0)), d), default=None)
     t = _interval(diffs, at, lag)
-    return {"days": n, "total_difference": total, **t, "lag": lag, "left_out": len(out), "left_out_dates": sorted(out), "a_only": len(set(a) & union - set(b)), "b_only": len(set(b) & union - set(a)), "both": len(set(a) & set(b) & union),
+    if n < I.RANGE_FROM:
+        t["interval_95"] = None
+    return {"gaps": diffs, "days": n, "total_difference": total, **t, "lag": lag, "left_out": len(out), "left_out_dates": sorted(out), "a_only": len(set(a) & union - set(b)), "b_only": len(set(b) & union - set(a)), "both": len(set(a) & set(b) & union),
             "neither": n - len(union), "largest": None if top is None else {"date": top, "difference": a.get(top, 0.0) - b.get(top, 0.0), "without": total - (a.get(top, 0.0) - b.get(top, 0.0))}}
 
 
@@ -448,6 +451,15 @@ def _bare(trades: list[dict]) -> list[tuple]:
     return sorted((str(t.get("entry_date")), int(t.get("entry_ts") or 0), round(float(t.get("pnl") or 0) + float(t.get("commissions") or 0) + float(t.get("slippage") or 0), 2)) for t in trades)
 
 
+def _made(rows: list[dict], rec: dict, days: set[str] | None, gone: set[str]) -> tuple[list[float], float | None, bool]:
+    """What each trade opened on the compared days made, the most one can lose, and whether its options were all bought."""
+    inside = lambda d: d not in gone and (days is None or d in days)  # noqa: E731
+    on = [t for t in CP._trades(rec) if inside(str(t.get("entry_date")))]
+    lose = [CP._num(t.get("max_loss")) for t in on]
+    whole = CP._num((rec.get("figures") or {}).get("largest_max_loss"))
+    return [float(r["pnl"] or 0) for r in rows if inside(str(r["date"]))], whole if whole is not None else max(lose) if lose and None not in lose else None, I.only_bought(on)
+
+
 def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
     if not e or e["mean_difference"] is None:
         return None
@@ -464,6 +476,8 @@ def _pair_words(e: dict | None, na: str, nb: str) -> str | None:
     if iv:
         lo, hi = sorted(x if mean >= 0 else -x for x in iv)
         s += f" (likely range {_money(lo, True)} to {_money(hi, True)})"
+    if e.get("luck"):
+        return f"{s}. {e['luck']}"
     if p is not None:
         s += ". Chance alone often gives a gap this size" if p >= ENOUGH else ". Chance alone rarely gives a gap this size"
     elif e["lag"]:
@@ -519,24 +533,7 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     else:
         lead = f"{'All' if len(won) == n else W._cap(_count(len(won))) + ' of the'} {of} made money{after}. {full(best)} made most: {_money(best['net'])} on {trades(best)}."
 
-    told = [p for p in pairs if (p.get("every") or {}).get("p_adjusted") is not None]
-    clear = [p for p in told if p["every"]["p_adjusted"] < ENOUGH]
-    ahead = lambda p: (p["a"], p["b"]) if p["every"]["mean_difference"] >= 0 else (p["b"], p["a"])  # noqa: E731
-    second = None
-    if n == 2 and pairs and pairs[0].get("every"):
-        second = pairs[0]["every"]["words"]
-    elif told and not clear:
-        second = f"Day by day, none is ahead of another by more than chance alone often gives ({len(told)} pairs compared)."
-    elif clear:
-        over = [ahead(p) for p in clear]
-        beaten = [name[b] for a, b in over if a == best["id"]]
-        if len(beaten) == n - 1:
-            second = f"Day by day, {name[best['id']]} is ahead of every other by more than chance alone often gives."
-        elif beaten:
-            second = f"Day by day, {name[best['id']]} is ahead of {_list(beaten)} by more than chance alone often gives, and not clearly ahead of {_list([name[i['id']] for i in ranked if i['id'] != best['id'] and name[i['id']] not in beaten])}."
-        else:
-            a, b = over[0]
-            second = f"Day by day, {name[a]} is ahead of {name[b]} by more than chance alone often gives" + (f"; so are {_count(len(over) - 1)} more of the {len(told)} pairs." if len(over) > 1 else f"; the other {len(told) - 1} pairs are not that far apart." if len(told) > 1 else ".")
+    second = pairs[0]["every"]["words"] if n == 2 and pairs and pairs[0].get("every") else _gaps(pairs, best["id"], name) if n > 2 else None
 
     why = [none] if none else []
     short = [i for i in items if i.get("unpaid")]
@@ -553,6 +550,44 @@ def conclusion(items: list[dict], pairs: list[dict], common: dict, days: int | N
     if not after:
         why.append(f"No commission and no slippage were counted for {'any of them' if n > 1 else 'it'}, so real accounts would have done worse.")
     return {"lead": lead, "second": second, "why": " ".join(why) or None}
+
+
+def _gaps(pairs: list[dict], best: str, name: dict[str, str]) -> str | None:
+    """Of three or more: which gaps are larger than chance alone often gives, which are not, and which cannot be told from luck, each pair by
+    name. The same trades at two costs are left out: what parts them is a price and no draw."""
+    every = [p for p in pairs if (p.get("every") or {}).get("mean_difference") is not None]
+    draws = [p for p in every if not p["every"].get("same_trades")]
+    told = [p for p in draws if p["every"].get("p_adjusted") is not None]
+    clear = [p for p in told if p["every"]["p_adjusted"] < ENOUGH]
+    close, thin = [p for p in told if p not in clear], [p for p in draws if p not in told]
+    between = lambda ps: f"the {'gap' if len(ps) == 1 else 'gaps'} {_list([f'between {name[p['a']]} and {name[p['b']]}' for p in ps])}"  # noqa: E731
+    if every and not draws:
+        return "They make the same trades at different costs, so the gaps between them are certain: they are cost, not luck."
+    if not draws:
+        return None
+    if not told:
+        few = {p["every"]["days"] for p in draws if p["every"]["days"] < I.SMALL_SAMPLE}
+        if len(few) == 1 and all(p["every"]["days"] in few for p in draws):
+            k = few.pop()
+            return f"Day by day, {_days(k)} {'is' if k == 1 else 'are'} too few to tell {'any of the gaps' if len(draws) > 1 else between(draws)} from luck."
+        return f"Day by day, there is too little to tell {'any of the gaps' if len(draws) > 1 else between(draws)} from luck; each pair below says why."
+    rest = f" There is too little to tell {between(thin) if len(thin) <= 3 else f'the other {len(thin)} gaps'} from luck." if thin else ""
+    if not clear:
+        if len(told) == len(pairs):
+            return "Day by day, none is ahead of another by more than chance alone often gives."
+        return f"Day by day, {between(close) if len(close) <= 3 else f'the {len(close)} gaps that can be judged'} {'is' if len(close) == 1 else 'are'} no larger than chance alone often gives." + rest
+    over = [(p["a"], p["b"]) if p["every"]["mean_difference"] >= 0 else (p["b"], p["a"]) for p in clear]
+    beaten, others = [name[b] for a, b in over if a == best], [i for i in name if i != best and any(best in (p["a"], p["b"]) and i in (p["a"], p["b"]) for p in pairs)]
+    if beaten and len(beaten) == len(others):
+        return f"Day by day, {name[best]} is ahead of every other by more than chance alone often gives."
+    if beaten:
+        level = [name[p["b"] if p["a"] == best else p["a"]] for p in close if best in (p["a"], p["b"])]
+        thin = [p for p in thin if best in (p["a"], p["b"])]
+        return (f"Day by day, {name[best]} is ahead of {_list(beaten)} by more than chance alone often gives" + (f", and not clearly ahead of {_list(level)}." if level else ".")
+                + (f" There is too little to tell {between(thin)} from luck." if thin else ""))
+    who = _list([f"{name[a]} is ahead of {name[b]}" for a, b in over[:3]])
+    return (f"Day by day, {who} by more than chance alone often gives" + (f", and so {'is one more gap' if len(over) == 4 else f'are {len(over) - 3} more gaps'}" if len(over) > 3 else "")
+            + (f"; {between(close) if len(close) <= 3 else f'the {len(close)} other gaps that can be judged'} {'is' if len(close) == 1 else 'are'} not that large." if close else ".") + rest)
 
 
 def _totals(acting: list[dict], ranked: list[dict], name: dict[str, str], common: dict, days: int | None, same: bool, others: bool) -> list[str]:
@@ -645,7 +680,8 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
                 v["scopes"][scope]["items"][i] = {**CP.scope_figures([]), "drawdown_basis": "entry_date"}
     v["items"], v["all"] = [have[i] for i in ids], everyone
     v["pairs"] = [p for p in v["pairs"] if p["a"] in act and p["b"] in act]
-    pnl = {i: CP.per_session(CP.rows_of(by[i], costs)[0]) for i in ids}
+    rows = {i: CP.rows_of(by[i], costs)[0] for i in ids}
+    pnl = {i: CP.per_session(rows[i]) for i in ids}
     trades = {i: CP._trades(by[i]) for i in ids}
     kept = {i: kept_out(whole[i]) for i in ids}
     for p in v["pairs"]:
@@ -655,6 +691,12 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
         p["no_every"] = None if p["every"] else _no_every(kept[a], kept[b], count, called[a], called[b])
         if p["every"] and CP._strategy_key(by[a]) == CP._strategy_key(by[b]) and _bare(trades[a]) == _bare(trades[b]):  # one rule at two costs: the gap is a price, not a draw
             p["every"].update({"same_trades": True, "p_value": None, "interval_95": None})
+        if p["every"]:
+            gaps, gone = p["every"].pop("gaps"), drop | set(p["every"]["left_out_dates"])
+            on = lambda i: (called[i], *_made(rows[i], by[i], None if days is None else set(days), gone))  # noqa: E731
+            p["every"]["luck"] = None if p["every"].get("same_trades") else I.gap_luck(gaps, on(a), on(b))
+            if p["every"]["luck"]:
+                p["every"]["p_value"] = None
     told = [p["every"] for p in v["pairs"] if p["every"] and p["every"]["p_value"] is not None]
     for e, adjusted in zip(told, CP.holm([e["p_value"] for e in told])):
         e["p_adjusted"] = adjusted
@@ -692,7 +734,7 @@ def page(records: list[dict], costs: dict | None = None, without: list[str] | No
 def _notes(v: dict, told: int) -> list[str]:
     out = ["On a day a rule chose not to trade, or its own limits kept it out, it made $0. Days on which one of the two could not trade, for want of a price or an open market, are left out."] if any(p["every"] for p in v["pairs"]) else []
     out += list(dict.fromkeys(p["no_every"] for p in v["pairs"] if p["no_every"]))[:3]
-    if told:
+    if any(p["every"] and p["every"]["interval_95"] for p in v["pairs"]):
         out.append("A likely range is the wider of two: one takes the days one by one, the other allows for quiet and wild days coming in runs.")
     if told > 1:
         out.append(f"{told} pairs are looked at here. The more pairs, the more often one stands out by luck, so the chances given allow for that (Holm's adjustment).")

@@ -98,12 +98,12 @@ def test_the_paired_test_on_known_differences():
     half = 3.182446305284263 * 6.25  # Student's t at 97.5% with 3 degrees of freedom
     assert p["interval_95"] == [pytest.approx(3.75 - half), pytest.approx(3.75 + half)]
     assert (p["a_better"], p["b_better"], p["ties"]) == (2, 1, 1) and p["sign_p_value"] == pytest.approx(1.0)
-    assert "could well be chance" in p["verdict"] and "within what chance alone gives" in p["verdict"] and "too few" in p["verdict"]
+    assert p["verdict"] == "Over the 4 sessions both traded, a made $3.75 a session more than b on average. That is too few sessions to tell the gap from luck."
     assert p["top_sessions"][0] == {"date": "2024-01-04", "a": 30.0, "b": 10.0, "difference": 20.0}
 
 
 def test_a_clear_difference_is_said_to_be_unlikely_to_be_chance_and_an_identical_pair_has_nothing_to_test():
-    a = {f"2024-02-{d:02d}": 10.0 + d % 3 for d in range(1, 29)}
+    a = {f"2024-{m:02d}-{d:02d}": 10.0 + d % 3 for m in (2, 3) for d in range(1, 29)}
     # (V13: the differences vary around $8.00; exactly $8.00 on every session is a fixed amount, not a test: see test_v13_fix_b_compare.py)
     b = {d: v - 8.0 + (0.5 if int(d[-2:]) % 2 else -0.5) for d, v in a.items()}
     p = C.paired(a, b, "a", "b", "Strategy A", "Strategy B")

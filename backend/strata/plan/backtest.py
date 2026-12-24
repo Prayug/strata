@@ -60,6 +60,7 @@ MAX_UNITS = 1_000_000  # the engine's own cap (100 by default) must never decide
 MAX_ENTRIES_PER_DAY = 10_000
 MAX_AGE = 300  # seconds: "no recorded price within five minutes"
 SMALL_SAMPLE = 30
+RANGE_FROM = 10  # no 95% range of the average from fewer trades than this
 EXAMPLES = 5
 SETTLED = ("expired_worthless", "cash_settled", "exercised", "assigned")
 # V12: how many times the engine is run again after the moments at which the expiration the plan asks for had not traded by
@@ -1336,7 +1337,8 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
     cash_in, cash_out = per_unit_cash(trades)
     underlying = underlying or {}
     wins, losses = [p for p in pnl if p > 0], [p for p in pnl if p < 0]
-    mi = stats.trade_mean_interval(trades)  # trades that overlap are tested on their per-session sums (plan/stats.py)
+    # trades that overlap are tested on their per-session sums (plan/stats.py); fewer than ten say nothing about how far the average may be off
+    mi = stats.trade_mean_interval(trades) if len(trades) >= RANGE_FROM else None
     comm = sum(float(t.get("commissions") or 0) for t in trades)
     slip = sum(_leg_slippage(l) for t in trades for l in t.get("legs") or [])
     dd, ddp = _drawdown(equity, plan.account.capital)
@@ -2202,7 +2204,7 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
     out: list[str] = []
     n = len(trades)
     if 0 < n < SMALL_SAMPLE:
-        out.append(f"Only {n} trade{'s' if n != 1 else ''}: too few for the average to say much; the 95% interval of the average shows how wide the uncertainty is.")
+        out.append(f"Only {n} trade{'s' if n != 1 else ''}: too few for the average to say much" + ("." if n < RANGE_FROM else ", and too few to tell the result from luck."))
     if cov["mode"] == "modeled":
         out.append("The option prices are THEORETICAL (the engine's default model: American options priced from a volatility taken from the VIX), not recorded "
                    "prices: every figure is an estimate.")

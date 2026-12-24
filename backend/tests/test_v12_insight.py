@@ -111,10 +111,10 @@ def test_years_samples_drift_and_chance_are_said_with_their_numbers():
     f = {x["id"]: x for x in ins["findings"]}
     assert [(y["year"], y["pnl"], y["trades"], y["wins"]) for y in ins["by_year"]] == [(2024, 50.0, 2, 1), (2025, 290.0, 2, 1)]
     assert "Every year went the same way as the whole." in f["years"]["text"]
-    assert "Fewer than 30 trades are too few to say much." in f["sample"]["text"] and f["sample"]["numbers"]["contains_zero"] is True
+    assert "Fewer than 30 trades are too few to say much." in f["sample"]["text"] and f["sample"]["numbers"]["contains_zero"] is None  # no range from four trades
     assert "SPY rose 12.5% over the tested period. It rose during 4 of 4 holding periods (100.0%)." in f["drift"]["text"]
     assert "only buys calls, so a rising market alone helps it" in f["drift"]["text"]
-    assert f["chance"]["text"].endswith("would come up about 40 times in 100 by chance.")
+    assert "chance" not in f                                     # nothing is said about chance from four trades
     assert ins["findings"][-1]["id"] == "not_an_edge"
 
 
