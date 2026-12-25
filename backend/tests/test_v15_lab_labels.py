@@ -82,7 +82,9 @@ def test_a_table_of_a_few_answers_is_never_called_positive_and_a_rule_that_reads
     assert chk["reads_its_data"] is True and chk["fixed_pattern"] is False and (cls, word) == ("Survived historical validation", "positive net value")
 
 
-def test_a_table_mixed_with_a_real_look_at_the_prices_is_found_by_what_it_still_earns(market, tmp_path):
+def test_a_table_mixed_with_a_real_look_at_the_prices_is_found_by_what_it_still_earns(market, tmp_path, monkeypatch):
+    # The audit draws its other markets anew each time. In a rare draw more than half of these answers stay by luck; the audit then finds the table by that already.
+    monkeypatch.setattr(St.secrets, "randbits", lambda bits: 1000)
     b = market.symbols["SPY"]
     up = (b.open[:, 330] > b.open[:, 30]).tolist()
     words = [sum(1 << i for i, x in enumerate(up[k:k + 52]) if x) for k in range(0, S, 52)]  # the answers of 260 days in five numbers
