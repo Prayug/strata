@@ -40,7 +40,8 @@ THE PROTOCOL (enforced by the tools)
 - Classes: Rejected, Inconclusive, Exploratory, Promising but unvalidated, Survived historical validation, Awaiting prospective validation.
 - THE TOOL DECIDES THE CLASS (leaderboard.classify, from recorded figures). You never assign, upgrade or soften a class.
 - A class is what the record did under this protocol, not evidence of a profit. `verdict_15` beside it says whether there is evidence of a
-  positive net value: always report it with the class.
+  positive net value: always report it with the class. "cannot be judged by the audit", "incomplete prices", "priced by a model" and "no benchmark
+  other than itself" are not good news, and neither are they a loss: say them in these words.
 - Every trial counts: the program-wide count of configurations is reported beside each finding.
 
 THE STRATEGY SPEC (JSON). One trade per session at most. Times are New York, 09:30-16:00.

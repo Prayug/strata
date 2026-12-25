@@ -186,7 +186,7 @@ def run_plan(plan: dict, split: str, *, registry, team: str, family: str, role: 
         vec = session_vector(rec, days)
         m = {"status": brief.get("status"), "figures": brief.get("figures"), "headline": brief.get("headline"), "result_id": rid, "calculation": rec.get("engine_version"), "trades": int(len(rec.get("_trades") or rec.get("trades") or [])),
              "sessions_entered": int(np.isfinite(vec).sum()), "net_usd": float(np.nansum(vec)), "session_states": session_states(rec, days, stored_sessions(toolkit, p)), "trade_table": trade_table(rec),
-             "unresolved": unresolved(rec), "benchmark": None, "seconds": round(time.perf_counter() - t0, 3)}
+             "unresolved": unresolved(rec), "prices": rec.get("prices") if isinstance(rec.get("prices"), dict) else None, "benchmark": None, "seconds": round(time.perf_counter() - t0, 3)}
         base["data_fingerprint"] = (rec.get("data") or {}).get("fingerprint") if isinstance(rec.get("data"), dict) else None
         status = "ok" if brief.get("status") == "confirmed" else str(brief.get("status"))
         row = registry.record([{**base, "status": status, "metrics": m}], np.stack([vec, np.full(len(days), np.nan)])[None], dates=days)[0]

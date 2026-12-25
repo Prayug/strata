@@ -51,8 +51,10 @@ from __future__ import annotations
 
 import collections
 import copy
+import dis
 import functools
 import hashlib
+import importlib
 import itertools
 import json
 import math
@@ -71,7 +73,7 @@ from typing import Callable
 import numpy as np
 
 from strata.lab import protocol as P
-from strata.lab.data import HOLE_TOLERANCE, MINUTES, LabData, Replay, content_key, missing_before, seal, tape
+from strata.lab.data import HOLE_TOLERANCE, MINUTES, LabData, Replay, SymbolBars, content_key, missing_before, seal, tape
 
 try:  # numba makes the per-bar walk a few milliseconds over the whole history; the pure-numpy path gives the same numbers
     from numba import njit
@@ -464,20 +466,29 @@ def vwap(data: LabData, sym: str) -> np.ndarray:
 CUSTOM: dict[str, Callable] = {}
 OUTSIDE: dict[str, str] = {}  # what a signal is said to know besides the history it is given (register_signal(..., outside=...))
 CARRIED_MAX = 64  # values a signal may carry (params, constants, tables its code reads) without saying what they are
+CALENDAR: dict[str, str] = {}  # the calendar a signal is said to go by (register_signal(..., calendar=...))
+CALENDAR_MAX = 16  # values a rule that is said to go by the calendar may carry
+CALENDAR_MOVES = (10_227, 146_097)  # 28 and 400 years in days: the same weekdays, days of the month and leap years, so a calendar answers the same there; a table of single years or days does not
+KNOWS_T = 2.5  # what a signal answered on two markets with other prices earns on the real one: from this t on, both times, it knows the days and not the prices
+FIXED_AGREEMENT = 0.5  # beyond chance (Cohen's kappa): from here on the answers of a signal on a market with other prices are the same ones, not other ones
 
 
-def register_signal(name: str, outside: str | None = None):
+def register_signal(name: str, outside: str | None = None, calendar: str | None = None):
     """Register a custom signal: fn(data: LabData, symbol: str, params: dict) -> (entry_minute[S] int, direction[S] +1/-1/0).
     Entry minute -1 = no trade, and so is direction 0. It is a function of what it is given and of nothing else: it is asked on private copies, each time from
     the state it has now (`Signal`), on histories cut short or changed after a moment, before any figure of it counts (`audit_signal`).
     `outside`: what it knows besides the history, and when that was known ("FOMC dates, published a year ahead"). A signal that carries a table of more than
     CARRIED_MAX values (in its params, its constants or the names its code reads) must say so: the answers for single days can be written into a table, and no
-    replay can tell. The statement is recorded with every evaluation; nothing checks it."""
+    replay can tell. The statement is recorded with every evaluation; nothing checks it, so such a rule is at best called one that cannot be judged by the
+    audit (`evidence15.CARRIED`), and so is one whose answers stay the same when every price is replaced.
+    `calendar`: the dates it goes by when these come from the calendar and not from the prices ("long in the last three sessions of a month"). This is checked
+    (`_a_calendar`): few values, and the same answers 28 and 400 years later. The verdict of such a rule stands, and says that its dates come from the program."""
     def deco(fn):
         CUSTOM[name] = fn
-        OUTSIDE.pop(name, None)
-        if str(outside or "").strip():
-            OUTSIDE[name] = str(outside).strip()
+        for kept, said in ((OUTSIDE, outside), (CALENDAR, calendar)):
+            kept.pop(name, None)
+            if str(said or "").strip():
+                kept[name] = str(said).strip()
         return fn
     return deco
 
@@ -485,14 +496,50 @@ def register_signal(name: str, outside: str | None = None):
 _LIBRARY = tuple({os.path.realpath(p) + os.sep for p in (sys.prefix, sys.base_prefix, *(sysconfig.get_paths().get(k) for k in ("stdlib", "platstdlib", "purelib", "platlib"))) if p})
 _ATOMS = (bool, int, float, complex, str, bytes, np.generic, date, type(None), type(...), range, slice)
 _LRU = type(functools.lru_cache(lambda: None))
+_HOME = os.path.realpath(os.path.join(os.path.dirname(__file__), os.pardir)) + os.sep  # Strata's own files
+_TABLES = (dict, list, tuple, set, frozenset, collections.deque, np.ndarray, str, bytes, int, float)
+_REACH = frozenset(("globals", "vars", "locals", "eval", "exec", "__globals__", "__dict__", "__import__", "import_module", "modules"))  # with one of these a name can be put together at run time
+_BY_NAME = frozenset(("getattr", "attrgetter", "__getattribute__"))  # and with one of these a table is reached by a name written as text
+_FRAMES = frozenset(("_current_frames", "_getframe", "currentframe", "f_back", "f_locals", "f_globals", "tb_frame", "get_objects", "get_referrers", "settrace", "setprofile"))
 
 
 def _own(g: dict) -> bool:
-    """Whether a module (by its namespace) is the researcher's: not the standard library, an installed package or Strata."""
+    """Whether a module (by its namespace) is the researcher's: not the standard library, an installed package or Strata. What a namespace calls itself says
+    nothing: it is the library's or Strata's only when it is the very module of that name and its file lies there."""
     name, file = str(g.get("__name__") or ""), g.get("__file__")
-    if name.split(".")[0] in ("strata", "builtins"):
-        return False
-    return name == "__main__" or (not os.path.realpath(file).startswith(_LIBRARY) if file else name.split(".")[0] not in sys.stdlib_module_names and name not in sys.modules)
+    m = sys.modules.get(name)
+    if name == "__main__" or m is None or getattr(m, "__dict__", None) is not g:
+        return True
+    top = name.split(".")[0]
+    if not file:
+        return top not in sys.stdlib_module_names
+    return not os.path.realpath(file).startswith(_HOME if top == "strata" else _LIBRARY)
+
+
+def _weight(v) -> int:
+    """How many single values a plain value can hold: a number is one, and a long whole number, bytes or a long word can be a table written as one."""
+    if type(v) is int:
+        return 1 if v.bit_length() <= 64 else v.bit_length()
+    if isinstance(v, bytes):
+        return 1 if len(v) <= 8 else 8 * len(v)
+    if isinstance(v, str):
+        return max(1, len(v) // 16) + sum(6 * len(w) for w in v.split() if len(w) > 40)
+    return 1
+
+
+@functools.lru_cache(maxsize=4096)
+def _reads(c: types.CodeType) -> tuple[frozenset, frozenset]:
+    """(the names a piece of code reads from its module, the modules it imports while it runs). `x.size` is an attribute of x and not the module's `size`."""
+    ops = [(i.opname, i.argval) for i in dis.get_instructions(c)]
+    return frozenset(n for op, n in ops if op == "LOAD_NAME" or "GLOBAL" in op), frozenset(n for op, n in ops if op == "IMPORT_NAME")
+
+
+def _module(name: str):
+    """The module of this name, imported now if it is not yet: the code that names it imports it anyway. None when there is none."""
+    try:
+        return importlib.import_module(name)
+    except Exception:  # noqa: BLE001 - a relative or a missing import is the signal's own error, when it is asked
+        return None
 
 
 def _codes(c: types.CodeType):
@@ -513,6 +560,7 @@ class Signal:
 
     def __init__(self, fn: Callable):
         self.fn, self.names, before = fn, set(), -1
+        self.reaches = False  # its code can put a name together while it runs: then everything its module holds is counted
         while before != len(self.names):  # a function found late may mention names of a module visited early
             before = len(self.names)
             self._visit(fn, {})
@@ -524,9 +572,16 @@ class Signal:
                 return []
             out = [(n, c.cell_contents) for n, c in zip(v.__code__.co_freevars, v.__closure__ or ()) if _filled(c)]
             out += [(f"default {i}", x) for i, x in enumerate(v.__defaults__ or ())] + list((v.__kwdefaults__ or {}).items()) + list(vars(v).items())
-            return out + [(n, v.__globals__[n]) for n in sorted(self.names) if n in v.__globals__]
+            codes = [_reads(c) for c in _codes(v.__code__)]
+            read = {k for k in v.__globals__ if not k.startswith("__")} if self.reaches else set().union(*(g for g, _ in codes))
+            out += [(n, v.__globals__[n]) for n in sorted(read) if n in v.__globals__]
+            return out + [(n, m) for n in sorted(set().union(*(i for _, i in codes))) if (m := _module(n)) is not None]
         if isinstance(v, types.ModuleType):
-            return [(n, vars(v)[n]) for n in sorted(self.names) if n in vars(v)] if _own(vars(v)) else []
+            named = [(n, vars(v)[n]) for n in sorted(self.names) if n in vars(v)]
+            if _own(vars(v)):
+                return named
+            # of the library's and Strata's modules only the tables the code names, and what somebody put there that is not theirs
+            return [(n, x) for n, x in named if not n.startswith("__") and (isinstance(x, (*_TABLES, types.ModuleType)) or isinstance(x, types.FunctionType) and _own(x.__globals__))]
         if isinstance(v, functools.partial):
             return [("function", v.func), *((f"argument {i}", x) for i, x in enumerate(v.args)), *v.keywords.items()]
         if isinstance(v, types.MethodType):
@@ -549,8 +604,11 @@ class Signal:
             return []
         if isinstance(v, (np.random.Generator, np.random.RandomState)):
             return []
+        if isinstance(getattr(v, "py_func", None), types.FunctionType):  # compiled by numba: what it carries is what the function it was made of carries
+            return [("function", v.py_func)]
         slots = [(k, getattr(v, k)) for c in type(v).__mro__ for k in getattr(c, "__slots__", ()) or () if isinstance(k, str) and hasattr(v, k)]
-        return [("class", type(v)), *slots, *sorted(getattr(v, "__dict__", {}).items())]
+        inside = getattr(v, "__dict__", None)
+        return [("class", type(v)), *slots, *(sorted(inside.items()) if isinstance(inside, dict) else [])]
 
     def _visit(self, v, seen: dict) -> None:
         if isinstance(v, (*_ATOMS, np.ndarray)) or id(v) in seen:
@@ -559,6 +617,9 @@ class Signal:
         if isinstance(v, types.FunctionType) and _own(v.__globals__):
             for c in _codes(v.__code__):
                 self.names.update(c.co_names)
+                if _BY_NAME.intersection(c.co_names):
+                    self.names.update(x for k in c.co_consts for x in (k if isinstance(k, (tuple, frozenset)) else (k,)) if isinstance(x, str) and x.isidentifier())
+                self.reaches = self.reaches or bool(_REACH.intersection(c.co_names))
         for _, x in self._parts(v):
             self._visit(x, seen)
 
@@ -567,7 +628,7 @@ class Signal:
         """Put a value into a hash; returns how many single values it holds."""
         if isinstance(v, _ATOMS):
             h.update(f"{type(v).__name__} {v!r};".encode())
-            return max(1, v.bit_length() // 64) if type(v) is int else max(1, len(v) // 16) if isinstance(v, (str, bytes)) else 1
+            return _weight(v)
         if id(v) in seen:
             h.update(b"again;")
             return 0
@@ -587,6 +648,8 @@ class Signal:
                         m = self._feed(x, h, {})
                         n += m if len(x) > 8 or not all(isinstance(y, str) for y in x) else 0
                 n += max(0, sum(not isinstance(x, (types.CodeType, tuple, frozenset)) for x in c.co_consts) - CARRIED_MAX // 2)  # a long {day: answer} is compiled to single constants
+                words = c.co_consts[0] if c.co_consts and isinstance(c.co_consts[0], str) and not c.co_name.startswith("<") and "__doc__" not in c.co_names else None  # its description
+                n += sum(w for x in c.co_consts if x is not words and not isinstance(x, (types.CodeType, tuple, frozenset)) and (w := _weight(x)) > CARRIED_MAX // 2)  # one constant that is a table
         parts = self._parts(v)
         h.update(f"{type(v).__module__}.{type(v).__qualname__} {getattr(v, '__module__', '')}.{getattr(v, '__qualname__', '')} {len(parts)};".encode() if not isinstance(v, types.FunctionType) or not parts
                  else f"function {len(parts)};".encode())
@@ -656,6 +719,8 @@ class Signal:
             return keep(functools.lru_cache(**v.cache_parameters())(self._copy(v.__wrapped__, memo)))
         if isinstance(v, types.MethodType):
             return keep(types.MethodType(self._copy(v.__func__, memo), self._copy(v.__self__, memo)))
+        if isinstance(getattr(v, "py_func", None), types.FunctionType):  # compiled: its tables were fixed when it was
+            return keep(v)
         if type(v) is tuple:
             return keep(tuple(self._copy(x, memo) for x in v))
         if isinstance(v, np.ndarray) and v.dtype != object:
@@ -1125,7 +1190,21 @@ def _differs(e0, d0, e1, d1, cut):
     return (f0 != f1) | (f0 & f1 & ((e0 != e1) | (d0 != d1)))
 
 
-def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, grouped: bool, only: np.ndarray | None = None) -> dict:
+def _alike(e0, d0, e, d) -> float:
+    """How far two answers agree beyond chance (Cohen's kappa), in the reading in which they agree most: which sessions have an entry and on which side; where both have one, on
+    which side; and at which minute. 0 where a reading always has the same value: that carries nothing."""
+    a, b = np.where(e0 >= 0, d0, 0), np.where(e >= 0, d, 0)
+    both, best = (e0 >= 0) & (e >= 0), 0.0
+    for x, y in ((a, b), (a[both], b[both]), (e0[both], e[both])):
+        if x.size < 30:
+            continue
+        chance = float(sum(np.mean(x == v) * np.mean(y == v) for v in np.unique(x)))
+        if chance < 1 - 1e-6:
+            best = max(best, (float(np.mean(x == y)) - chance) / (1 - chance))
+    return best
+
+
+def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, grouped: bool, only: np.ndarray | None = None, elsewhere: bool = False) -> dict:
     """Replay a decision rule on histories whose future was taken away or replaced, and compare what it had decided by then.
 
     ask(history) -> (entry minutes, directions), always on a private copy (data.Replay). Its answer on the whole history, asked the same way, is what the
@@ -1137,7 +1216,9 @@ def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, group
          answers otherwise when yesterday was changed.
       3. every suspicion again, with the same future and fewer and fewer sessions changed with it, until it is gone or stands with nothing before it changed.
          Only the latter is a failure, and none is left open.
-    `passed` is True only when all of this was done. The seed is new each time and recorded: a rule cannot be tried until it slips through one fixed draw."""
+    `passed` is True only when all of this was done. The seed is new each time and recorded: a rule cannot be tried until it slips through one fixed draw.
+    `elsewhere`: it is also asked, twice, on a market of which only the dates and the lengths of the sessions are left. `same_every_day`: it does the same in every
+    session, which carries nothing. `fixed_pattern`: it does not, and its answers there are the same ones: they do not come from the prices."""
     t0 = time.perf_counter()
     seed = secrets.randbits(32) if seed is None else int(seed)
     S, nm, rng, rep = len(data), data.n_minutes.astype(np.int64), np.random.default_rng(seed), Replay(data, seed)
@@ -1267,8 +1348,51 @@ def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, group
                 out["note"] = "Its entries did not react to any change of the bars it is given: it is a calendar rule, or it takes them from what it carries."
         except SpecError:
             out["reads_its_data"] = None
+    if ok and elsewhere and fired.size:
+        body = np.flatnonzero((nm == MINUTES) & (np.arange(S) >= min(60, S // 10)))
+        out["same_every_day"] = bool(body.size >= 30 and (e0[body] == e0[body[0]]).all() and (d0[body] == d0[body[0]]).all() and e0[body[0]] >= 0)
+        found, other = [], []
+        for k in range(2):
+            then = rep.asof([(s, 0, int(h), rounds + 1 + k) for s, h in enumerate(rng.choice([1, -1], S))], 0, None)
+            rep.vix[:] = rng.permutation(rep.vix)
+            try:
+                e, d = ask(then)
+                found.append(_alike(e0[body], d0[body], e[body], d[body]))
+                other.append((e, d))
+                out["reads_its_data"] = bool(out.get("reads_its_data") or (e != e0).any() or (d != d0).any())
+            except Exception:  # noqa: BLE001 - it cannot take such a market: nothing is known, and `reads_its_data` stands
+                break
+            finally:
+                rep.restore()
+        if len(found) == 2:
+            out.update(agreement_on_other_prices=round(min(found), 3), fixed_pattern=min(found) >= FIXED_AGREEMENT and not out["same_every_day"], _other=other)
     out["seconds"] = round(time.perf_counter() - t0, 3)
     return out
+
+
+def _a_calendar(ask, data: LabData, a: dict, carried: int) -> dict:
+    """Whether the dates a signal is said to go by are a calendar and not a table of single days: {holds, why}. It may carry CALENDAR_MAX values, and must answer
+    the same when the same history lies CALENDAR_MOVES days later and, if it reads no price, when the history starts later. (Up to 3 in 100 of its entries may
+    differ: a holiday that was introduced or moved.)"""
+    if carried > CALENDAR_MAX:
+        return {"holds": False, "why": f"it carries {carried} values, and a calendar needs at most {CALENDAR_MAX}"}
+    e0, d0 = a["_e"], a["_d"]
+
+    def differs(e, d, k: int = 0, skip: int = 0) -> bool:
+        x, y, u, w = e0[k + skip:], d0[k + skip:], e[skip:], d[skip:]
+        either = (x >= 0) | (u >= 0)
+        return bool((((x != u) | (y != w)) & either).sum() > 0.03 * max(1, either.sum()))
+    try:
+        for days in CALENDAR_MOVES:
+            if differs(*ask(LabData(data.dates.astype("datetime64[D]") + np.timedelta64(days, "D"), data.n_minutes, data.vix_prev, data.symbols, data.fingerprint, data.source))):
+                return {"holds": False, "why": f"on the same history {days // 365} years later its answers are others: it goes by single years or days"}
+        k = min(40, len(data) // 4)
+        tail = {s: SymbolBars(s, b.bars[:, k:], b.last_bar[k:], b.first_bar[k:], b.dividend[k:], b.split[k:], b.prev_close_adj[k:], b.daily[:, k:], b.adjustment) for s, b in data.symbols.items()}
+        if a.get("reads_its_data") is not True and differs(*ask(LabData(data.dates[k:], data.n_minutes[k:], data.vix_prev[k:], tail, data.fingerprint, data.source)), k, 25):
+            return {"holds": False, "why": "its answers depend on the day the history starts"}
+    except Exception as err:  # noqa: BLE001 - a table has no answer for a year it does not hold
+        return {"holds": False, "why": f"it has no answer when the same history lies some years later ({type(err).__name__}: {err})"[:200]}
+    return {"holds": True}
 
 
 def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int = AUDIT_ROUNDS, sample: int = AUDIT_SAMPLE, seed: int | None = None) -> dict:
@@ -1276,17 +1400,23 @@ def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int =
     and data. `_e` and `_d` are its answers: the evaluation trades these, so what is evaluated is what was audited. `signal` is that identity."""
     sig = Signal(CUSTOM[name])
     who, own = sig.describe(), Signal._feed(_NAMELESS, params or {}, hashlib.sha256(), {})
-    who = {"name": name, **who, "in_params": own, **({"outside": OUTSIDE[name]} if name in OUTSIDE else {})}
-    key = ("signal", who["sha"], json.dumps(params, sort_keys=True, default=str), sym, content_key(data), rounds, sample, OUTSIDE.get(name), seed)  # a seed asked for is a new audit; without one the first result stands
+    who = {"name": name, **who, "in_params": own, **({"outside": OUTSIDE[name]} if name in OUTSIDE else {}), **({"calendar": CALENDAR[name]} if name in CALENDAR else {})}
+    key = ("signal", who["sha"], json.dumps(params, sort_keys=True, default=str), sym, content_key(data), rounds, sample, OUTSIDE.get(name), CALENDAR.get(name), seed)  # a seed asked for is a new audit; without one the first result stands
     kept = _audits.get(key)
     if kept is not None:
         return {**kept, "kept": True}
     total = who["values"] + own
+    if (looks := sorted(sig.names & _FRAMES)):
+        return {"kind": "replay", "audited": False, "passed": False, "signal": who,
+                "reason": f"its code names {', '.join(looks)}: a program that looks into the calls around it reads the future, because they hold the whole history, and no replay shows it"}
     if total > CARRIED_MAX and name not in OUTSIDE:
         where = sorted([("its params", own), *((k, n) for k, (n, _) in who["carries"].items())], key=lambda x: -x[1])[0]
         return {"kind": "replay", "audited": False, "passed": False, "signal": who, "reason": f"it carries {total} values besides the history ({where[1]} of them in {where[0]}). The answers for single days can be "
                 f"written into a table, and no replay can tell. Say what it is and when it was known: register_signal({name!r}, outside=\"...\"); up to {CARRIED_MAX} values need no statement"}
-    a = {**_audit(lambda d: custom_entries(sig.ask(d, sym, params), d, name), data, rounds, sample, seed, grouped=True), "signal": who}
+    ask = lambda d: custom_entries(sig.ask(d, sym, params), d, name)
+    a = {**_audit(ask, data, rounds, sample, seed, grouped=True, elsewhere=True), "signal": who}
+    if name in CALENDAR and a["passed"]:
+        a["calendar"] = {"stated": CALENDAR[name], **_a_calendar(lambda d: ask(seal(d)), data, a, total)}
     if Signal(CUSTOM[name]).describe()["sha"] != who["sha"]:
         a.update(passed=False, reason="it changed something it carries while it was asked, so its answers depend on the calls before")
     if total > CARRIED_MAX:
@@ -1376,7 +1506,20 @@ def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, s
         out["inputs"] = audit_inputs(spec, data, ent)
         if not out["inputs"]["passed"]:
             out.update(passed=False, reason=f"a filter or an exit reads a figure not known at the entry: {', '.join(out['inputs']['changed'][:3])}")
+    if out["passed"] and mask is not None and a.get("_other") and not out.get("same_every_day"):
+        out["knows_the_days"] = _knows_the_days(spec, data, mask, a["_other"])
     return out
+
+
+def _knows_the_days(spec: dict, data: LabData, mask: np.ndarray, others: list) -> bool:
+    """Whether what a signal answered on markets with other prices still earns on the real one, over the average session between the same minutes: a rule that reads the
+    day from its prices knows nothing about these days there, and one that carries the days, in a table mixed with a real look at the prices, does. No figure is kept."""
+    for e, d in others:
+        x = run(spec, data, mask, _via=_EVALUATOR, entries=(e, d))["excess"][mask]
+        x = x[np.isfinite(x)]
+        if x.size < 30 or not x.std() > 0 or x.mean() / (x.std(ddof=1) / math.sqrt(x.size)) < KNOWS_T:
+            return False
+    return True
 
 
 def _refusal(name: str, chk: dict) -> str:
@@ -1476,6 +1619,7 @@ def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
                           seen. All are in the mean, at prices that were printed; `mean_bp_without` is it without them
     missing_minutes       how many of the minutes held have no bar, over all trades
     unresolved            no usable exit price: in no mean. How many, why, when, and the mean with them at the last price, at worst and at best (`_bounds`)
+    impossible_bars       bars of the split whose open or close lies outside their low and high: left out as if they were missing (`data.tape`)
     no_fill               signals at a minute after which the tape has no bar before the exit: no trade was made of them
     inputs_unknown        signals whose filter or exit figure was not known by then"""
     ex, net, mask, tol = r["ex"], r["net"][1.0], r["mask"], HOLE_TOLERANCE
@@ -1499,6 +1643,8 @@ def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
         out["no_fill"] = {"signals": int(none.sum()), "dates": when(none)}
     if r["inputs_unknown"].any():
         out["inputs_unknown"] = int(r["inputs_unknown"].sum())
+    if (odd := tape(data, spec["symbol"])["impossible"][mask]).any():
+        out["impossible_bars"] = {"bars": int(odd.sum()), "sessions": int((odd > 0).sum())}
     if open_.any():
         rows = np.flatnonzero(open_)
         b = _bounds(spec, data, r, rows)
@@ -1512,6 +1658,17 @@ def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
                                  rule=("In no mean. At the last price: closed at the last bar before the due exit. Worst and best: that price moved by the most adverse and most favourable "
                                        "move any whole session of the split made over the same minutes, stopped at the rule's own stop or target when nearer."))
     return out
+
+
+def same_every_session(r: dict, data: LabData) -> float | None:
+    """The share of the split's full-length sessions traded between the same two minutes and on the same side, at the commonest of these: near 1 the rule is the average
+    session itself, and a benchmark made of average sessions says nothing about it (`evidence15.is_its_benchmark`). None when nothing was traded."""
+    ex, use = r["ex"], r["mask"] & (data.n_minutes == MINUTES)
+    got = use & (ex["entry_min"] >= 0)
+    if not got.any():
+        return None
+    _, n = np.unique(np.stack([ex["entry_min"][got], ex["exit_min"][0][got], ex["direction"][got]]), axis=1, return_counts=True)
+    return round(float(n.max() / use.sum()), 4)
 
 
 def quick_metrics(net: np.ndarray, net2: np.ndarray, net4: np.ndarray, opt: np.ndarray, excess: np.ndarray, reasons: np.ndarray, dates: np.ndarray, trailing: np.ndarray | None = None) -> dict:
@@ -1637,6 +1794,7 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
         net, exc, exct = r["net"][1.0][mask], r["excess"][mask], r["excess_trailing"][mask]
         m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, exct)
         m["tape"] = tape_report(s, v, r, detail=50)
+        m["same_every_session"] = same_every_session(r, v)
         if full and m["trades"] > 1:
             from strata.lab import controls
             pi = LS.placebo_inputs(v, s, r, mask)
@@ -1714,6 +1872,7 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
             net, exc, exct = r["net"][1.0][mask], r["excess"][mask], r["excess_trailing"][mask]
             m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, exct)
             m["tape"] = tape_report(s, v, r)
+            m["same_every_session"] = same_every_session(r, v)
         except Exception as err:  # one configuration that fails is a failed trial, not a lost grid
             rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "failed", "error": f"{type(err).__name__}: {err}"[:300], **it})
             vecs.append(np.full((3, int(mask.sum())), np.nan))

@@ -12,7 +12,8 @@ promises profit.
 **Two answers are given about every rule since version 15.** The *class* ("Survived historical validation" and the others) keeps the name and the
 meaning it had in the protocol of 2026-12-11: what the record did under those rules. It is historic and is not evidence of a positive net value: a holdout
 of 0.01 bp with a range from -3 to +4 bp has the best class. The *verdict* of evidence version 15 (below) answers the other question: whether there is evidence that the rule
-makes money after costs, and more than its benchmark. The two stand side by side wherever a class is shown.
+makes money after costs, and more than its benchmark. The two stand side by side wherever a class is shown, and they do not contradict each other: what the class rejects
+gets no good word from the verdict, and what the verdict says cannot be judged (fixed values, missing prices, a model's prices) is at best "Inconclusive".
 
 ## Files
 
@@ -92,6 +93,14 @@ counted as tolerated; an exit due during a longer halt is made at the first pric
 `unresolved`: it is in NO mean, and stands beside it with its date, its last price and the worst and best it could have made. Until version 15 such a trade was closed at the last bar and
 called an end-of-day exit. A class and a verdict that rest on a result with unresolved trades hold only if the mean stays above zero with each of them at its worst.
 
+When more than 2% of the trades (and at least 3) were filled or closed at the first price after a longer hole, or held through one while a stop, a target or a trailing stop was to be watched, the
+verdict is "incomplete prices", with the number and the share in words; so is that of a pair which on more than 2% of its sessions had the prices of one leg only. A rule with a clock exit is not
+touched by what is missing in between, and the four halts of the whole market in March 2020 count as nobody's hole. In the stored years 2016 to 2021 at most 6 of 1,511 sessions of a symbol have a
+hole of more than 5 minutes (four of them the halts), so the limit costs no rule on that tape its verdict.
+
+A bar whose open or close lies outside its own low and high was never a price: it is left out as if it were missing, and counted (`metrics.tape.impossible_bars`). The tolerance is a millionth of the
+price, for rounding. None of the 1,761,072 stored bars of SPY, QQQ and IWM from 2016 to 2021 is one.
+
 Returns are in basis points of the entry notional; net dollars per $10,000 traded = the same number (1 bp of $10,000 = $1).
 
 ## Look-ahead guards
@@ -114,9 +123,17 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
 8. A check that is not recorded is never a pass. `leaderboard.lookahead_of` reads the replay audit only: the check before version 15 looked at the sessions a signal traded and at none it stayed out
    of, and such a pass reads as "not audited". A signal's identity is a hash of its code and of all it carries (`signal_sha`); a check made of one version says nothing about another, a changed
    signal is another trial, and a candidate whose signal was changed is not evaluated on a later split.
-9. What the audit cannot see: a signal that reads files, the network or installed packages for its answers; a table of more than 64 values must be declared with `register_signal(name, outside="...")`,
-   and the declaration is recorded and not checked; a look at the future on a few sessions in several hundred is caught with a probability, not for certain (one session in 400: 6 of 8 audits).
-10. Tests: `tests/test_v15_appendix_a.py` (the owner's own diagnostic, claim by claim), `tests/test_v15_lab_time.py` (signals that must be refused and signals that must pass, built-in rules of every kind),
+9. No replay can tell a table of answers from knowledge of the day. So a signal is also asked, twice, on a market of which only the dates and the lengths of the sessions are left. If its answers there are
+   the same ones (agreement beyond chance, Cohen's kappa, of 0.5 or more on both: `fixed_pattern`), if they never react to a price (`reads_its_data`), if what it answered there still earns on the real
+   prices, over the average session (t of 2.5 or more both times: `knows_the_days`, which finds a table mixed with a real look at the prices), or if it reads a table declared with
+   `register_signal(name, outside="...")`, its verdict is at best "cannot be judged by the audit: the program carries fixed values" and its class "Inconclusive". More than 64 values must be declared to be
+   evaluated at all. Counted are numbers, long whole numbers bit by bit, long words, tables in the code, in params, and in any module the code names, whatever that module is called; with `globals()` and its
+   like everything the module holds. A program that looks into the calls around it is refused.
+   **A calendar rule has its own way through**: `register_signal(name, calendar="long in the last three sessions of a month")`. It may carry 16 values and must answer the same on the same history 28 and 400
+   years later and when the history starts later (`lookahead_check.calendar`). Its verdict then says it in the word itself: "positive net value, on dates the program sets".
+10. What the audit cannot see: a signal that reads files, the network or installed packages for its answers; a look at the future on a few sessions in several hundred is caught with a probability, not for
+   certain (one session in 400: 6 of 8 audits). See also the known limits below.
+11. Tests: `tests/test_v15_lab_labels.py` (no good word for what is not the rule's, each with an honest rule beside it), `tests/test_v15_appendix_a.py` (the owner's own diagnostic, claim by claim), `tests/test_v15_lab_time.py` (signals that must be refused and signals that must pass, built-in rules of every kind),
    `tests/test_v15_lab_join.py`.
 
 ## The protocol as enforced
@@ -207,6 +224,13 @@ net value" needs all of it on validation AND on the holdout. A range that holds 
   version 15 has the average of its whole split only, later sessions included; its verdict says so (`benchmark_basis`). The class reads the whole-split figure in every row, as when it was written.
 - Trades without an exit price are put at the worst the tape allows, each on its own day, and the result is judged again (`with_unresolved_at_their_worst`); if it does not hold, the verdict is "insufficient evidence".
 - A missing audit is "not audited", never a pass. A missing benchmark, a correction that cannot be worked out, and a result that repeats itself under the name of an excess are said as such.
+- Words that are never good news, whatever the figures: "cannot be judged by the audit: the program carries fixed values" (look-ahead guard 9), "incomplete prices" (Execution), and for an options plan
+  "priced by a model, not by trades" (`prices: "modeled"`: its class is at best "Inconclusive").
+- A rule that trades 90% of the sessions or more at the same minutes on the same side IS the average session (`metrics.same_every_session`), so no benchmark made of average sessions says anything about it:
+  "above zero; no benchmark other than itself", class "Inconclusive". It is neither refused nor praised, and its holdout is not spent.
+- The verdict reads what the class reads. A good word gives way to "insufficient evidence" when the protocol rejects the rule (not positive or not distinguishable from zero on development, validation or a
+  holdout of at least 30 trades of the opposite sign), and the reason names it. A losing holdout rejects before every other answer of `classify`. A finding is classified from the registry's figures only:
+  of an `Evidence` handed to `build`, `stable` alone is taken.
 
 ### Merging team registries into one program record
 
@@ -432,7 +456,14 @@ reproduced every figure and the per-session vector exactly, and was itself recor
   for SPY, QQQ and IWM in this store); a dividend-adjusted store would be double-counted.
 - The placebo makes the real trades' entry minutes and sides on random sessions and replays the rule's own stop, target, trail and clock exits there (version 15; before, the exit minutes of the real days were
   moved with the entries, and a stop looked like an edge). A pair's placebo has clock exits only, as pairs do.
-- The look-ahead audit sees what a custom signal does with the history it is given, not what it reads elsewhere (look-ahead guard 9).
+- The look-ahead audit sees what a custom signal does with the history it is given, not what it reads elsewhere (look-ahead guards 9 and 10). Known ways past the labels, left open:
+  - a table that decides only a few of its days (up to 64 values need no statement), too few to show in what its answers on other prices still earn, or one that is keyed by the bars themselves;
+  - a file, a database or a web page read while the signal runs is neither seen nor counted; its answers are found only as those of a table are (guard 9);
+  - a calendar chosen by trying many: the calendar check says that a rule goes by the calendar, not that it was the only one tried (each registered try counts as a trial, one tried outside does not);
+  - the best of a scan, moved by a few minutes and registered under another family name, is not always recognised as the same search (3 of 8 made-up markets of noise; one of them still reads "positive, not better than the benchmark");
+  - a matched control handed to the verdict by hand (`verdict(..., matched=...)`) and `stable` are taken as given, and so is a finding written by hand and not through `build` (a file edited after it was saved is noticed by `verify`);
+  - rows written before this repair carry no `same_every_session` and no answer of the second market: a clock rule of theirs is compared with the average session as before, a custom signal reads "cannot be judged"
+    until it is evaluated again. The identity of a signal is counted anew, so a candidate with a custom signal is developed again before its next split.
 - Trades filled after a halt stay in the mean, flagged with their dates and with the mean without them (`metrics.tape`). A feed that repeats its last price with a made-up volume is not told from a real one.
 - Options: the per-session vector is the net dollars of trades entered each session, empty (not 0) on a session without a trade; the protocol's list of incomplete
   option sessions is left to the plan engine's coverage rules; the embargo uses the exchange calendar.

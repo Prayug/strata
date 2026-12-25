@@ -61,9 +61,102 @@ OPTIONS: dict[str, Any] = {
     "benchmark": "none is recorded for an options plan: its result is compared with zero only, and never called drift-adjusted"}
 
 # from the weakest to the strongest
+CARRIED = "cannot be judged by the audit: the program carries fixed values"
+INCOMPLETE = "incomplete prices"
+MODELED = "priced by a model, not by trades"
+ITSELF = "above zero; no benchmark other than itself"
+ON_ITS_DATES = ", on dates the program sets"  # put behind the word of a rule whose dates are declared to be a calendar (`strategy.register_signal(..., calendar=...)`)
 VERDICTS = ("failed a look-ahead check", "not audited", "negative", "no gain of a meaningful size", "insufficient evidence", "not distinguishable from zero",
-            "positive, not better than the benchmark", "positive, smaller than a meaningful size", "positive against zero; no benchmark recorded",
+            CARRIED, INCOMPLETE, MODELED, ITSELF, "positive, not better than the benchmark", "positive, smaller than a meaningful size", "positive against zero; no benchmark recorded",
             "positive on development only", "positive on validation; holdout not evaluated", "positive net value")
+
+
+INCOMPLETE_SHARE, INCOMPLETE_MIN = 0.02, 3  # more trades than this (and at least three) at prices the tape does not hold: the mean is not that of the rule
+HALTS = ("2020-03-09", "2020-03-12", "2020-03-16", "2020-03-18")  # the whole market stopped for fifteen minutes: nobody had a price, and none is missing
+OWN_SHARE = 0.9  # of the sessions traded at the same minutes on the same side: from here on a rule is its own benchmark
+
+
+def is_its_benchmark(row: dict) -> bool:
+    """Whether a recorded share evaluation traded nearly every session at the same minutes and on the same side (`strategy.same_every_session`): the average
+    session, which every benchmark of the lab is made of, is then the rule itself. An evaluation made before this was recorded says nothing about it."""
+    s = _f((row.get("metrics") or {}).get("same_every_session"))
+    return s is not None and s >= OWN_SHARE
+
+
+def incomplete(row: dict) -> tuple[int, int, str] | None:
+    """(how many, of how many, in words) of the trades of a share evaluation rest on prices the tape does not hold, when they are more than a small share: filled or
+    closed at the first price after a hole, held through one while a stop, a target or a trailing stop was to be watched, or, of a pair, traded on one leg
+    only. None: hardly any, or the row does not say. A clock exit is what it is whatever is missing in between."""
+    m, spec = row.get("metrics") or {}, row.get("spec") or {}
+    if spec.get("kind") == "options_plan":
+        return None
+    n, t = int(m.get("trades") or 0), m.get("tape") or {}
+    apart = int((m.get("pair") or {}).get("not_together") or 0)
+    if apart and apart >= INCOMPLETE_MIN and apart > INCOMPLETE_SHARE * (n + apart):
+        return apart, n + apart, f"on {apart} of the {n + apart} sessions ({_share(apart, n + apart)}) on which the pair was to trade only one leg had its prices, and none of them is in the mean"
+    watched = any(k in (spec.get("exit") or {}) for k in ("stop", "target", "trail"))
+    held = 0
+    for k in ("late_fill", "delayed_exit", *(("held_through_hole", "thin") if watched else ())):
+        x = t.get(k) if isinstance(t.get(k), dict) else {}
+        held += max(0, int(x.get("trades") or 0) - sum(d in HALTS for d in x.get("dates") or []))
+    if held < INCOMPLETE_MIN or held <= INCOMPLETE_SHARE * n:
+        return None
+    return held, n, f"{held} of its {n} trades ({_share(held, n)}) were filled, held or closed through a hole in the prices" + (", in which a stop or a target cannot be seen" if watched else "")
+
+
+def _share(k: int, n: int) -> str:
+    return f"{100 * k / n:.0f}%" if 100 * k >= n else f"{100 * k / n:.1f}%"
+
+
+def _checks(registry, row: dict) -> list[dict]:
+    """The look-ahead checks that speak for a row: its own, or, where it has none, those of the same rules and the same program (`leaderboard.lookahead_of`)."""
+    from strata.lab.leaderboard import _audit_of
+    if _audit_of(row.get("lookahead_check")) is not None or registry is None:
+        return [row.get("lookahead_check") or {}]
+    return [r["lookahead_check"] for r in registry.rows(spec=row.get("spec_hash")) if _audit_of(r.get("lookahead_check")) and r.get("signal_sha") == row.get("signal_sha")]
+
+
+def carried(registry, row: dict) -> str:
+    """Why the answers of a recorded custom signal may be fixed values it carries, or "". No replay can tell a table of answers from knowledge of the day, so
+    only a signal that was seen to answer otherwise on other prices is judged by its figures. A rule that goes by the calendar declares it
+    (`strategy.register_signal(..., calendar=...)`), and the verdict then says that its dates come from the program (`calendar_of`)."""
+    if ((row.get("spec") or {}).get("entry") or {}).get("type") != "custom":
+        return ""
+    for chk in _checks(registry, row):
+        who, cal = chk.get("signal") or {}, chk.get("calendar") or {}
+        if who.get("outside"):
+            return f"it reads a table from outside the history, stated to be {who['outside']!r}, and nothing checked that"
+        if cal and not cal.get("holds"):
+            return f"its dates are declared to be a calendar ({cal.get('stated')}), and they are not one: {cal.get('why')}"
+        if cal or chk.get("same_every_day"):
+            continue
+        if chk.get("fixed_pattern"):
+            return "its answers were nearly the same when every price of the history was replaced: they come from the dates or from values it carries, not from the market"
+        if chk.get("knows_the_days"):
+            return "what it answered when every price of the history was replaced still earns on the real prices: it knows the days, from the dates or from values it carries"
+        if chk.get("reads_its_data") is not True:
+            return "nothing shows that its entries react to the prices it is given: they come from the dates or from values it carries"
+    return ""
+
+
+def calendar_of(registry, row: dict) -> str:
+    """What a rule's declared calendar is said to be, when it held (`strategy.audit_signal`), or ""."""
+    if ((row.get("spec") or {}).get("entry") or {}).get("type") != "custom":
+        return ""
+    return next((c["calendar"]["stated"] for c in _checks(registry, row) if (c.get("calendar") or {}).get("holds")), "")
+
+
+def in_the_way(registry, rows: list[tuple[str, dict]]) -> list[str]:
+    """Why nothing good may be said of a share rule whatever its figures are, over the evaluations [(split, row)] its class reads. No figure of the holdout is in
+    a reason: the assistant reads them."""
+    out = []
+    fixed = next((w for _, r in rows if (w := carried(registry, r))), "")
+    if fixed:
+        out.append(f"{CARRIED}: {fixed}")
+    for split, r in rows:
+        if (gap := incomplete(r)):
+            out.append(f"{INCOMPLETE} on {split}: " + ("more than a small share of its trades rest on prices the tape does not hold" if split == "holdout" else gap[2]))
+    return out
 
 
 def _f(x: Any) -> float | None:
@@ -99,10 +192,13 @@ def compare(x, *, boot: dict | None = None, seed: int = 7, meaningful: float | N
 
 
 def judge(split: str, net, excess, *, unit: str, meaningful: float | None, audited: bool | None, min_trades: int, boots: dict | None = None, p_adjusted: float | None = None,
-          p_benchmark: float | None = None, benchmark: str = "", benchmark_missing: str = "", extra_reasons: list[str] | None = None) -> dict:
+          p_benchmark: float | None = None, benchmark: str = "", benchmark_missing: str = "", extra_reasons: list[str] | None = None,
+          barred: tuple[str, str] | None = None, itself: bool = False) -> dict:
     """One split's verdict and every figure it rests on. `net`, `excess`: per-session values, NaN where no trade; `excess` None when no benchmark is
     recorded (`benchmark_missing` says why). `p_adjusted`, `p_benchmark`: the p against zero and against the benchmark after the split's correction.
-    `extra_reasons`: what stands in the way of a positive verdict (a correction that is due and could not be worked out, too few half-years, ...)."""
+    `extra_reasons`: what stands in the way of a positive verdict (a correction that is due and could not be worked out, too few half-years, ...).
+    `barred`: (verdict, reason) of a result that is above zero for a reason that is not the rule's (fixed values, missing prices, a model's prices): it takes the
+    place of every positive word. `itself`: the benchmark is the rule itself."""
     boots = boots or {}
     zero = compare(net, boot=boots.get("net"), meaningful=meaningful, p_adjusted=p_adjusted)
     bench = None if excess is None else compare(excess, boot=boots.get("excess"), seed=8, meaningful=meaningful, p_adjusted=p_benchmark)
@@ -130,10 +226,14 @@ def judge(split: str, net, excess, *, unit: str, meaningful: float | None, audit
     if zero["reading"] == "not distinguishable from zero":
         p = zero.get("p_adjusted", zero["p_one_sided"])
         return {**out, "verdict": "not distinguishable from zero", "reasons": [f"{say}; one-sided p {_p(p)}", *why]}
+    if barred:
+        return {**out, "verdict": barred[0], "reasons": [barred[1], f"its figures stand as they are and say nothing about the rule: {say}", *why]}
     if why:
         return {**out, "verdict": "insufficient evidence", "reasons": why}
     if not size["estimate_reaches_it"]:
         return {**out, "verdict": "positive, smaller than a meaningful size", "reasons": [f"{say}: above zero, but below {_say(meaningful, unit)}"]}
+    if itself:
+        return {**out, "verdict": ITSELF, "reasons": [f"{say}; it trades nearly every session at the same minutes and on the same side, so the average session it would be compared with is the rule itself"]}
     if bench is None:
         return {**out, "verdict": "positive against zero; no benchmark recorded", "reasons": [f"{say}; {benchmark_missing}"]}
     if bench["reading"] != "above zero":
@@ -295,6 +395,8 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
         out["protocol"] = f"shares-{VERSION}"
         m, why = _meaningful(dev.get("spec") or {})
         out["meaningful_size"] = {"bp": m, "why": why}
+        found = [(s, r) for s in ("development", "validation", "holdout") if (r := _first(registry, dev, s)) is not None]
+        fixed, dates = next((w for _, r in found if (w := carried(registry, r))), ""), next((w for _, r in found if (w := calendar_of(registry, r))), "")
         for s in ("development", "validation", "holdout"):
             row = _first(registry, dev, s)
             if row is None:
@@ -311,6 +413,7 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
                     raise ValueError(f"the matched control's excess on {s} compares the rule with nothing: {no}")
                 boots.pop("excess", None)
                 seed, basis = LS.EXCESS_SEED, "matched control"
+            gap = incomplete(row)
             boots["net"] = boots.get("net") or LS.bootstrap_mean(net)
             p_bench = None
             if exc is not None:
@@ -323,9 +426,11 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
                 p_adj = None if boots["net"].get("p_one_sided") is None else min(1.0, boots["net"]["p_one_sided"] * n)
                 p_bench = None if p_bench is None else min(1.0, p_bench * n)
             up = lambda adj, k: adj / p if adj is not None and (p := (boots.get(k) or {}).get("p_one_sided")) else 1.0
-            left, in_the_way = _with_open_trades(registry, row, net, exc, m, (up(p_adj, "net"), up(p_bench, "excess")))
+            left, left_open = _with_open_trades(registry, row, net, exc, m, (up(p_adj, "net"), up(p_bench, "excess")))
             r = judge(s, net, exc, unit="bp of the amount traded", meaningful=m, audited=audited, min_trades=MIN_TRADES[s], boots=boots, p_adjusted=p_adj, p_benchmark=p_bench,
-                      benchmark=bench if exc is not None else "", benchmark_missing=missing, extra_reasons=[x for x in (undone, in_the_way) if x] or None)
+                      benchmark=bench if exc is not None else "", benchmark_missing=missing, extra_reasons=[x for x in (undone, left_open) if x] or None,
+                      barred=(CARRIED, fixed) if fixed else (INCOMPLETE, gap[2]) if gap else None, itself=is_its_benchmark(row) and basis != "matched control")
+            r["prices_the_tape_does_not_hold"] = None if gap is None else {"trades": gap[0], "of": gap[1], "share": round(gap[0] / gap[1], 4)}
             r.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, p_benchmark_adjusted=p_bench, benchmark_basis=basis if exc is not None else None,
                      with_unresolved_at_their_worst=left, trades_without_an_exit_price=(left or {}).get("trades", 0) if "tape" in (row.get("metrics") or {}) else
                      "not said: the evaluation was made before they were told apart from trades that ended at a real price")
@@ -348,6 +453,10 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
         elif val != "positive net value":
             out["verdict"] = "insufficient evidence"
             out["reasons"] = [*out["reasons"], f"but validation says {val or 'nothing: it was not evaluated'}: one split of the two is not enough"]
+    elif best == "holdout" and good(out["verdict"]) and not good(val := (out["splits"].get("validation") or {}).get("verdict") or ""):
+        out["verdict"], out["reasons"] = "insufficient evidence", [*out["reasons"], f"but validation says {val or 'nothing: it was not evaluated'}: one split of the two is not enough"]
+    if good(out["verdict"]):
+        _not_against_the_class(registry, dev, out)
     if best in ("holdout", "validation") and "development" in out["splits"]:
         d = out["splits"]["development"]["against_zero"]["mean"]
         x = out["splits"][best]["against_zero"]["mean"]
@@ -359,7 +468,34 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
         out["reasons"] = [*out["reasons"], f"its holdout is spent and is not read as evidence ({out['splits']['holdout']['verdict']} there): {spent}"]
     if out["corrections_over"]["alone"] and out["verdict"].startswith("positive"):
         out["reasons"] = [*out["reasons"], f"its corrections count {out['corrections_over']['words']}"]
+    if unit_of(dev) != "usd" and dates:  # the reader sees in the word itself where its dates come from
+        out["calendar"] = dates
+        for r in (*out["splits"].values(), out):
+            if good(r["verdict"]):
+                r["verdict"], r["reasons"] = r["verdict"] + ON_ITS_DATES, [*r["reasons"], f"its dates come from the program, declared to be a calendar: {dates}"]
     return out
+
+
+def good(verdict: str) -> bool:
+    """Whether a word of `VERDICTS` says something good."""
+    return verdict.startswith(("positive", "above zero"))
+
+
+def _not_against_the_class(registry, dev: dict, out: dict) -> None:
+    """A good word gives way when another split's prices are incomplete, or when the protocol rejects the same rule: the class and the verdict of one record do
+    not contradict each other. A rule that is rejected for being no better than the market may be called just that."""
+    from strata.lab import leaderboard as LB
+    for s, r in out["splits"].items():
+        if r["verdict"] == INCOMPLETE:
+            out["verdict"], out["reasons"] = INCOMPLETE, [f"on {s} {r['reasons'][0]}", *out["reasons"]]
+            return
+    if registry.unit_of(dev) == "usd":
+        lost = [s for s, r in out["splits"].items() if (r["against_zero"]["mean"] or 0) <= 0 and r["trades"] >= OPTIONS["min_trades"][s]]
+        no = [f"it is not above zero on {s}" for s in lost]
+    else:
+        no = [w for kind, w in LB.refusals(LB.figures(registry, dev["family"], dev["id"])) if kind == "net" or out["verdict"] != "positive, not better than the benchmark"]
+    if no:
+        out["verdict"], out["reasons"] = "insufficient evidence", [*out["reasons"], f"but the protocol rejects it: {'; '.join(no)}"]
 
 
 def _meaningful(spec: dict) -> tuple[float, str]:
@@ -463,6 +599,9 @@ def options_class(e) -> tuple[str, list[str]]:
     s = v.get("splits") or {}
     dev, val = s.get("development"), s.get("validation")
     by = f"judged in dollars per one-lot by {OPTIONS['version']}"
+    ho = s.get("holdout")
+    if ho is not None and ho["against_zero"]["mean"] is not None and ho["against_zero"]["mean"] <= 0 and ho["trades"] >= OPTIONS["min_trades"]["holdout"]:
+        return "Rejected", ["holdout has the opposite sign", by]
     if dev is None:
         return "Inconclusive", ["no development evaluation with figures is recorded", by]
     z = dev["against_zero"]
@@ -470,8 +609,8 @@ def options_class(e) -> tuple[str, list[str]]:
         return "Rejected", [f"not positive on development after costs ({_say(z['mean'], 'dollars')} per one-lot)", by]
     if dev["verdict"] == "not audited":
         return "Inconclusive", [*dev["reasons"], by]
-    if dev["verdict"] == "insufficient evidence":
-        return "Inconclusive", [*dev["reasons"], by]
+    if dev["verdict"] in ("insufficient evidence", MODELED):
+        return "Inconclusive", [*([dev["verdict"]] if dev["verdict"] == MODELED else []), *dev["reasons"], by]
     if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:  # before the readings that follow: they carry the same correction (`_adjusted`)
         return "Inconclusive", [f"not significant after the family-wise correction (this configuration's max-statistic adjusted p = {e.family_p})", by]
     if not _positive(dev["verdict"]):
@@ -493,10 +632,13 @@ def options_class(e) -> tuple[str, list[str]]:
     if val["against_zero"]["mean"] is not None and val["against_zero"]["mean"] <= 0:
         return "Rejected", ["validation has the opposite sign", by]
     ok, why_not = options_validation(v)
-    ho = s.get("holdout")
-    if ho is not None and ho["against_zero"]["mean"] is not None and ho["against_zero"]["mean"] <= 0 and ho["trades"] >= OPTIONS["min_trades"]["holdout"]:
-        return "Rejected", ["holdout has the opposite sign", by]
     return "Promising but unvalidated", [*(why_not or ["passed validation against zero; nothing compares an options plan with a benchmark, so it has no higher class"]), by]
+
+
+def modeled(row: dict) -> bool:
+    """Whether an options evaluation was priced by a model: the plan asks for it, or the engine says that it did (`run_plan` keeps what it used)."""
+    said = (row.get("metrics") or {}).get("prices")
+    return "modeled" in (((row.get("spec") or {}).get("plan") or {}).get("prices"), said.get("used") if isinstance(said, dict) else said)
 
 
 def _options_split(registry, dev: dict, split: str, audited: bool | None) -> dict | None:
@@ -574,7 +716,9 @@ def _options_split(registry, dev: dict, split: str, audited: bool | None) -> dic
                 reasons.append(f"{un['count']} position{s_} never got an exit price; had each lost all it could, the mean would be {_say(booked['mean'], 'dollars')} "
                                f"({_say(lo, 'dollars')} to {_say(hi, 'dollars')})")
     out = judge(split, net, None, unit="dollars per one-lot", meaningful=meaningful, audited=audited, min_trades=need, p_adjusted=p_adj,
-                benchmark_missing=OPTIONS["benchmark"], extra_reasons=reasons)
+                benchmark_missing=OPTIONS["benchmark"], extra_reasons=reasons,
+                barred=(MODELED, "the plan's option prices are theoretical, worked out by a model from the underlying's price: nobody traded or quoted them, so its result is no result on real prices")
+                if modeled(row) else None)
     stress = registry.stress_of({"family": dev["family"], "split": split, "spec_hash": dev["spec_hash"]})
     out.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, half_years=table, sessions=len(days), sessions_entered=entered, positions=trades,
                capital_at_risk_percent={"mean": float(np.mean(pct)), "trades": len(pct)} if pct else {"mean": None, "why": "the record gives no largest loss of a unit for its trades"},
@@ -669,6 +813,7 @@ def evaluate_pair(leg_a: dict, leg_b: dict, data, split: str = "development", *,
         m["tape"] = _pair_tape(s["legs"], v, runs, open_, stuck, nets[1.0])
         m["pair"] = {"legs": [f"{l['symbol']} {l['direction']}" for l in s["legs"]], "not_together": int(apart.sum()), "not_together_dates": [str(d) for d in v.dates[apart][:20]],
                      "basis": s["basis"]}
+        m["same_every_session"] = round(m["trades"] / max(1, int(mask.sum())), 4)  # both legs always trade between the same two minutes
         if full and m["trades"] > 1:
             m["report"] = LS.report(nets[1.0], exc, sess)
             m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, seed=LS.TRAILING_SEED), "basis": "against the average paths of earlier sessions only; `excess` uses the whole split, later sessions included"}
