@@ -22,9 +22,10 @@ class RunReq(BaseModel):
 
 def _futures() -> list[dict]:
     from strata.futures import web
+    store = web._fs()  # not inside: until V15 a name that does not exist was asked for here, and the error was read as "no bars"
     try:
-        return web._store().series()
-    except Exception:  # noqa: BLE001  (no futures bars, or bars that cannot be read: the question says what it needs)
+        return store.series()
+    except Exception:  # noqa: BLE001  (bars that cannot be read: the question says what it needs)
         return []
 
 
