@@ -369,6 +369,36 @@ def test_a_clean_signal_passes_alone_and_in_a_grid_and_says_what_was_replayed(ma
     assert all(r["status"] == "ok" and r["lookahead_check"]["passed"] is True for r in rows) and rows[1]["metrics"]["mean_bp"] == out["metrics"]["mean_bp"]
 
 
+def test_harmless_holes_a_late_start_and_a_short_tape_raise_no_false_alarm():
+    """A real tape lacks a minute here and there. Clean rules must still pass on it: nothing that is missing is something that came later."""
+    S = 150
+    rng = np.random.default_rng(12)
+    bars = {k: walk(S, i) for i, k in enumerate(("SPY", "QQQ", "IWM"))}
+    for b in bars.values():
+        b[:, rng.random((S, M)) < 0.005] = np.nan
+        b[:, 60, 200:] = np.nan
+        b[:, 80, :25] = np.nan
+        b[:, 100] = np.nan
+    d = D.from_arrays(days(S), bars, vix_prev=15 + 5 * rng.random(S))
+    for x in SPECS:
+        out = St.audit_spec(St.normalise(x["spec"]), d, sample=10, grouped=True)
+        assert out["passed"], (x["spec"], out)
+    for name in CLEAN:
+        s = St.normalise(custom(f"v15_{name}", exit={"at": "14:00", "stop": {"kind": "atr", "value": 1, "days": 5}}, filters=[{"feature": "gap_bp", "min": -1000}]))
+        out = St.check_custom(s, d, *St.decide(s, d))
+        assert out["passed"] is True, (name, out)
+
+
+def test_a_custom_rule_that_fails_before_its_audit_says_that_it_was_not_audited(market, tmp_path):
+    St.register_signal("v15_broken")(lambda d, s, p: 1 / 0)
+    reg = Registry(tmp_path)
+    with pytest.raises(ZeroDivisionError):
+        St.evaluate(custom("v15_broken"), market, registry=reg, team="t", family="f")
+    St.evaluate_grid(custom("v15_broken"), {"exit.at": ["11:00"]}, market, registry=reg, team="t", family="f")
+    for r in reg.rows():
+        assert r["status"] == "failed" and r["lookahead_check"]["audited"] is False and r["lookahead_check"]["passed"] is False and "not audited" in r["lookahead_check"]["reason"]
+
+
 def test_a_grid_over_exits_audits_its_signal_once(market, tmp_path):
     calls = []
 

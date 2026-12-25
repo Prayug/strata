@@ -779,6 +779,7 @@ def excess_bp(spec: dict, data: LabData, ex: dict, net: np.ndarray, mask: np.nda
 
 
 # ----------------------------------------------------------------------------- the look-ahead audit
+NOT_AUDITED = "not audited: the evaluation failed before the audit"
 AUDIT_GROUPS = 30  # sessions changed in one replay are this many apart, so that windows of up to 24 earlier sessions stay as they were
 AUDIT_AHEAD = 4  # sessions after each audited one that are changed with it
 AUDIT_SAMPLE = 12  # sessions replayed on a history that ends with them, whatever the grouped replays say
@@ -1183,9 +1184,10 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
     sess = v.dates[mask]
     base = {"team": team, "family": family, "role": role, "split": split, "asset": "underlying", "spec": s, "spec_hash": h, "candidate": (cand or {}).get("candidate"),
             "data_fingerprint": data.fingerprint, "protocol": P.fingerprint(), "code": code_fingerprint(), "note": note, "kind": "single"}
+    # what the row says if nothing below replaces it. A built-in figure is masked until the minute it is known, and replayed on full evaluations only
+    base["lookahead_check"] = {"kind": "built-in", "audited": False} if s["entry"]["type"] != "custom" else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
     try:
         r = run(s, v, mask, _via=_EVALUATOR)
-        base["lookahead_check"] = {"kind": "built-in", "audited": False}  # a figure is masked until the minute it is known; replayed on full evaluations
         if s["entry"]["type"] == "custom":
             chk = base["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"])
             if chk.get("passed") is not True:
@@ -1266,7 +1268,7 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
         chk = {"kind": "built-in", "audited": False}
         try:
             if s["entry"]["type"] == "custom":
-                chk = {"kind": "replay", "audited": False, "passed": False, "reason": "not audited: the evaluation failed before the audit"}
+                chk = {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
             r = run(s, v, mask, _via=_EVALUATOR)
             if s["entry"]["type"] == "custom":  # every row with a custom signal is audited; the replays are kept per signal, params and data
                 chk = {**chk, "reason": "not audited: the audit itself failed"}
