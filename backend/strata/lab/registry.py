@@ -789,6 +789,10 @@ class Registry:
         """`trials` over this record and every older one it follows: a configuration in two of them is one."""
         return count_configurations(r for reg in (self, *self.older()) for r in reg.rows())
 
+    def program_count(self) -> int:
+        """`count` over this record and every older one it follows."""
+        return sum(reg.count() for reg in (self, *self.older()))
+
     def tried(self, split: str) -> set[str]:
         """Spec hashes whose evaluation on this split was begun: with figures, failed, or allowed and never finished. A look that ended without figures was a
         look: a signal that fails when it does not like what it reads would otherwise take itself out of every count."""

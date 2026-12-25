@@ -423,7 +423,7 @@ def finding_full(lab: I.Lab, fid: str) -> dict:
     splits = [x for x in (_split_figures(lab, rows[s]) for s in ("development", "validation", "holdout")) if x]
     # the counts as the registry holds them now, beside the ones the finding recorded when it was written (a page showed 2,903 on a
     # finding and 2,960 on the headline: both true, at different times, and nothing said so)
-    search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": OL.counting(whole).trials(),
+    search = {"family_now": reg.trials(d.get("family")) if d.get("family") else None, "program_now": OL.counting(whole).program_trials(),
               "family_when_written": d.get("configurations_tested_family"), "program_when_written": d.get("configurations_tested_program"),
               "family_wise_now": _family_wise_now(lab, d, rows["development"])}
     unit = unit_of(d)
@@ -674,7 +674,7 @@ def listing(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 200) -
     if len(parts) == 1:
         return {**parts[0], "findings": parts[0]["findings"][:limit]}
     mine, closed = parts
-    trials, count = OL.counting(lab).trials(), OL.counting(lab).count()
+    trials, count = OL.counting(lab).program_trials(), OL.counting(lab).program_count()
     rows = [{**f, "own": own, "trials_program": trials} for part, own in ((mine, True), (closed, False)) for f in part["findings"]]
     rows.sort(key=_place)
     recorded = sum(p.get("total_recorded", p["total"]) for p in parts)

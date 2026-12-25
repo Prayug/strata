@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
             res = evaluate_grid(g["base"], g["axes"], data(), registry=reg, team=a.team, family=need_family(), role=a.role)
             ok = sorted((r for r in res["rows"] if r["status"] == "ok"), key=lambda r: -(r["metrics"].get("mean_bp") or -1e9))
             _out({"configurations": len(res["rows"]), "seconds": res["seconds"], "grid": res["grid"]["seq"], "best_5": [_short(r) for r in ok[:5]],
-                  "positive_after_costs": sum(1 for r in ok if (r["metrics"].get("mean_bp") or 0) > 0), "trials_in_family": reg.trials(a.family), "trials_in_program": reg.trials(), "rows_in_program": reg.count()})
+                  "positive_after_costs": sum(1 for r in ok if (r["metrics"].get("mean_bp") or 0) > 0), "trials_in_family": reg.trials(a.family), "trials_in_program": reg.program_trials(), "rows_in_program": reg.program_count()})
         elif cmd == "list":
             _out([_short(r) for r in reg.rows(family=a.family, split=a.split if "--split" in (argv or sys.argv) else None)])
         elif cmd == "candidates":
@@ -143,8 +143,8 @@ def main(argv: list[str] | None = None) -> int:
             st = stability(reg, row["family"], row["spec"])
             e = LB.evidence_from(reg, row["family"], row["id"], st)
             cls, why = LB.classify(e)
-            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "class_is": LB.CLASS_IS, "verdict_15": e.verdict_15, "evidence": asdict(e), "trials_family": reg.trials(row["family"]), "trials_program": reg.trials(),
-                  "rows_program": reg.count()})
+            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "class_is": LB.CLASS_IS, "verdict_15": e.verdict_15, "evidence": asdict(e), "trials_family": reg.trials(row["family"]), "trials_program": reg.program_trials(),
+                  "rows_program": reg.program_count()})
         elif cmd == "write-finding":
             from strata.lab.robust import cost_stress, stability
             w = json.loads(Path(a.arg[0]).read_text())

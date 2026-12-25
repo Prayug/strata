@@ -45,8 +45,10 @@ MIN_TRADES = {"development": P.MIN_TRADES, "validation": P.MIN_TRADES_VALIDATION
 OPTIONS: dict[str, Any] = {
     "version": "options-15.2", "fixed": "2026-12-24",
     "amended": "2026-12-24, after a review on made-up trades and before any recorded options result was judged by it: `rare_loss`, `costs`, and positions without a result booked at "
-               "their largest loss. 15.2, the same day and still before any: the bound on rare losses is asked for until 20 of them were seen, not 5 (on 1,000 made-up plans without an "
-               "edge a line, 5.7% of those that lose all once in 20 trades were called positive, and 3.5% now; a plan that earns loses nothing by it)",
+               "their largest loss. Its author reports having seen by accident, before these numbers were written, the 2025 result of one recorded options plan, and not having used it. "
+               "15.2, the same day, from made-up plans only: the bound on rare losses is asked for until 20 of them were seen, not 5. Five limits (5, 10, 15, 20, 30) were compared on a "
+               "validation year of 1,000 plans without an edge for each of seven shapes of loss: 2.8% to 5.7% of them were called positive with 5, 2.8% to 4.7% with 20 (each rate is "
+               "known to about 0.7 points). It has a price: of eleven kinds of plan that do earn, up to 5 in 100 fewer are found",
     "units": "net dollars per one-lot of the plan (one unit of its legs) for each session it entered, and percent of the capital at risk (the most one unit can lose)",
     "min_trades": {"development": 100, "validation": 50, "holdout": 30},
     "half_year_min_trades": 15, "half_years_positive": 2,

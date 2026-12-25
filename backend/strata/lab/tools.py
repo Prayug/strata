@@ -140,8 +140,8 @@ def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 
     # trials are distinct configurations (spec hashes); rows are every recorded evaluation (one configuration on two splits is two
     # rows). Reporting rows as trials overstated the number of things tried (V13 fix4, as the API summary was corrected)
     have = (lab.root / "registry.jsonl").exists()
-    return {"findings": out[:limit], "total": len(out), "trials_program": lab.registry.trials() if have else 0,
-            "rows_program": lab.registry.count() if have else 0}
+    return {"findings": out[:limit], "total": len(out), "trials_program": lab.registry.program_trials() if have else 0,
+            "rows_program": lab.registry.program_count() if have else 0}
 
 
 # No holdout figure is in the assistant's row (V13 fix7, review2 R2-6): once the user has spent a holdout, its figures would let the

@@ -290,6 +290,31 @@ def test_a_finding_without_a_verdict_says_so_and_one_without_the_holdout_gives_i
     assert T.lab_finding(lab, f.id)["verdict_15"] == {"verdict": "negative", "basis": "validation", "reasons": e15["reasons"]}
 
 
+def test_every_number_called_the_program_s_counts_the_older_records_it_follows(market, tmp_path):
+    from strata.api import lab_api as A
+    from strata.lab import investigate as I
+    old = Registry(tmp_path / "old")
+    for i in range(3):
+        put(old, f"o{i}", spec(10 + i), exact(1), exact(1, seed=2))
+    for name, archives in (("follows", [old.path]), ("alone", [])):  # the second is the control: nothing is added where nothing is followed
+        more = 3 * len(archives)
+        put(Registry(tmp_path / name, archives=archives), "new", spec(0), exact(1), exact(1, seed=2))
+        lab = I.Lab(tmp_path / name, data=market)  # opened by its folder alone: which records it follows is kept there
+        put(lab.registry, "new", spec(0), exact(1), exact(1, seed=2), split="validation")
+        (lab.root / "findings").mkdir(exist_ok=True)
+        told, page = T.findings_list(lab), A.listing(lab)
+        assert (lab.registry.trials(), lab.registry.count()) == (1, 2)
+        assert (told["trials_program"], told["rows_program"]) == (1 + more, 2 + more) == (page["trials_program"], page["rows_program"])
+        inv = T.call(lab, "lab_start", {"question": "Does it drift up later in the day?", "title": "made up"})["investigation"]
+        out = T.call(lab, "lab_run_family", {"investigation": inv, "name": "later", "hypothesis": "a made-up rule for this test only", "mechanism": "none: the bars are made up",
+                                             "refutation": "it does not matter here", "base": {"symbol": "SPY", "entry": {"type": "time", "at": 60}, "direction": "long", "exit": {"at": "15:00"}},
+                                             "grid": {"entry.at": [60, 90]}})
+        rows, distinct = lab.registry.count(), lab.registry.trials()
+        assert out["trials"]["program"] == rows + more and out["trials"]["different_configurations"]["program"] == distinct + more == 3 + more
+        ended = T.call(lab, "lab_conclude", {"investigation": inv})
+        assert ended["trials"]["program"] == rows + more and f"({rows + more} in the whole program)" in ended["summary"]
+
+
 def test_a_region_says_how_many_different_rules_it_holds():
     """An axis that changes nothing makes every rule of a region several times; the size alone would show it as several times as wide."""
     from strata.lab.investigate import regions

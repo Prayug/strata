@@ -138,7 +138,8 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
 - Trials: `registry.trials(family)` and `registry.trials()`, the number of distinct configurations evaluated on any split, failed or not, are what a finding reports; `registry.count()` (rows) is
   reported beside them in `adjustment`. A configuration is a spec hash and, for a custom signal, the program it was (`signal_sha`): one rewritten under its name is another. A cost stress of a plan is none.
 - A new registry that goes on from older ones follows them: `Registry(path, archives=[...])`, kept in `follows.json`. Its corrections then count their configurations, candidates and holdouts too, without
-  writing to them. A registry that follows nothing says so in every verdict; the search it does not know is not corrected for. The limit of three candidates counts the candidates of the registry itself.
+  writing to them. A registry that follows nothing says so in every verdict; the search it does not know is not corrected for. The limit of three candidates counts the candidates of the registry itself. `program_trials()` and `program_count()` are `trials()` and `count()` over all of them: every number called the
+  program's is one of these two.
 - What is recorded is plain values: a value that cannot be written out in full (an object, a function) is refused, and arrays are written whole.
 
 Settled where the protocol text leaves a number or case open (cautious side): the family-wise level is 5%; a candidate whose

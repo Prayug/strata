@@ -530,7 +530,7 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
             "stable_regions": reg_out, "stable_configurations": ev["stable_configurations"], "regions_total": ev["regions_total"],
             "centre": {"which": which, "parameters": ev["centre"]["parameters"] if centre else None, "spec": centre["spec"] if centre else None,
                        **(_brief_eval(centre) if centre else {})},
-            "trials": {"family": lab.registry.count(fam), "program": lab.registry.count(), "different_configurations": {"family": lab.registry.trials(fam), "program": lab.registry.trials()}}, "seconds": round(seconds, 2), "budget": budget(st),
+            "trials": {"family": lab.registry.count(fam), "program": lab.registry.program_count(), "different_configurations": {"family": lab.registry.trials(fam), "program": lab.registry.program_trials()}}, "seconds": round(seconds, 2), "budget": budget(st),
             "note": "Development only (2016-2021). Classes are decided by lab_conclude, not here."}
 
 
@@ -689,7 +689,7 @@ def conclude(lab: Lab, investigation: Any) -> dict:
         remain = [p for p in per_family if _class_rank(p["class"]) >= _class_rank("Exploratory")]
         b = budget(st)
         head = (f"Investigation {inv}: {st['title']}. {len(st['families'])} hypothesis families, {st['configurations_used']} configurations evaluated by this investigation "
-                f"({reg.count()} in the whole program), {len(st['candidates'])} candidates taken to validation, {b['seconds_used']} s of calculation."
+                f"({reg.program_count()} in the whole program), {len(st['candidates'])} candidates taken to validation, {b['seconds_used']} s of calculation."
                 + (" The data was SYNTHETIC: none of these figures describe a market." if st["synthetic"] else ""))
         if remain:
             tail = ("What remains: " + "; ".join(f"{p['family']} ({p['class']})" for p in remain) + ". This is what the recorded history did under the protocol's costs and rules; "
@@ -700,7 +700,7 @@ def conclude(lab: Lab, investigation: Any) -> dict:
         lab.append(inv, {"event": "conclusion", "findings": findings, "classes": classes, "summary": summary})
     _write_state(lab, inv)
     return {"investigation": inv, "summary": summary, "families": per_family, "findings": findings,
-            "trials": {"investigation": st["configurations_used"], "program": reg.count(), "different_configurations": {"program": reg.trials()}}, "holdout": "not offered to the assistant; the user spends it from the findings page"}
+            "trials": {"investigation": st["configurations_used"], "program": reg.program_count(), "different_configurations": {"program": reg.program_trials()}}, "holdout": "not offered to the assistant; the user spends it from the findings page"}
 
 
 def save_finding(reg: Registry, f: LB.Finding, extra: dict) -> str:
