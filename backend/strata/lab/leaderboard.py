@@ -57,10 +57,15 @@ class Evidence:
     holdout_worst_bp: float | None = None
     options: dict | None = None  # an options plan's evidence, in dollars, by its own protocol (evidence15.verdict): no field above holds dollars
     verdict_15: dict | None = None  # evidence version 15 in short (basis, verdict, reasons): the class alone does not say whether there is a positive net value
+    # why nothing good may be said of it whatever its figures are: fixed values its program carries, prices that are not there (`evidence15.in_the_way`)
+    barred: list | None = None
+    own_benchmark: bool = False  # it trades nearly every session, at the same minutes and on the same side: the average session it would be compared with is the rule itself
 
 
 NOT_COMPARED = "not compared with the market's drift: no result in excess of it is recorded, and a missing comparison is not a pass"
 NOT_AUDITED = "not audited: no look-ahead check of its signal is recorded, and a missing check is not a pass"
+OWN_BENCHMARK = ("no benchmark other than itself: it trades nearly every session, at the same minutes and on the same side, so the average session it would be compared with is the "
+                 "rule itself. That neither speaks for it nor against it")
 
 
 def unresolved_of(row: dict | None) -> tuple[int, float | None]:
@@ -88,13 +93,16 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
     The class keeps the meaning it had when the protocol was written, so that old records read as they were written: "Survived
     historical validation" says that the holdout had the validation's sign and an interval that holds its estimate, which a holdout
     of 0.01 bp with an interval from -3 to +4 bp does. Whether there is evidence of positive net value is another question, answered
-    by `evidence15.verdict` (a finding's `evidence_15`)."""
+    by `evidence15.verdict` (a finding's `evidence_15`). The two never contradict each other: what is rejected here is called positive there by no
+    word (`refusals`), and what rests on fixed values or on prices that are not there is at best "Inconclusive" here (`barred`)."""
     why: list[str] = []
     if e.lookahead_ok is False:
         return "Rejected", ["failed a look-ahead check"]
     if e.options is not None:
         from strata.lab.evidence15 import options_class
         return options_class(e)
+    if _lost(e):  # before every other answer: a rule that lost on the holdout is refuted, whatever kept it from being called more until then
+        return "Rejected", ["holdout has the opposite sign"]
     if e.dev_mean_bp is None and e.dev_unresolved:
         return "Inconclusive", [f"none of its {e.dev_unresolved} trades on development got a usable exit price"]
     if e.dev_mean_bp is None or e.dev_mean_bp <= 0:
@@ -103,11 +111,13 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         return "Inconclusive", [f"{e.dev_trades} trades on development (fewer than {P.MIN_TRADES})"]
     if e.dev_p is None or e.dev_p >= 0.05:
         return "Rejected", [f"indistinguishable from zero on development (one-sided p = {e.dev_p})"]
+    if e.own_benchmark:  # compared with itself it can neither pass nor fail
+        return "Inconclusive", [*(e.barred or []), OWN_BENCHMARK]
     if e.dev_excess_p is not None and e.dev_excess_p >= 0.05:
         return "Rejected", [f"indistinguishable from the market's drift on development (p = {e.dev_excess_p})"]
     if e.placebo_p is not None and e.placebo_p >= P.PLACEBO_LEVEL:
         return "Rejected", [f"no better than matched random entries (placebo p = {e.placebo_p})"]
-    undone = []
+    undone = list(e.barred or [])
     if e.placebo_p is None:  # a grid row has no placebo; the protocol rejects on a failed placebo, so an unrun one cannot pass
         undone.append("the matched random-entry placebo was not run (a grid or quick evaluation): evaluate this configuration with its full report")
     if e.dev_excess_p is None:  # the same for the comparison with drift
@@ -140,8 +150,6 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         return "Promising but unvalidated", ["passed validation; holdout not evaluated yet"]
     if (e.holdout_trades or 0) < P.MIN_TRADES_HOLDOUT:
         return "Promising but unvalidated", [f"{e.holdout_trades or 0} trades in the holdout (fewer than {P.MIN_TRADES_HOLDOUT}): too few to confirm or refute validation"]
-    if e.holdout_mean_bp <= 0:
-        return "Rejected", ["holdout has the opposite sign"]
     if (open_ := _left_open(e.holdout_unresolved, e.holdout_worst_bp, "holdout")):
         return "Promising but unvalidated", open_
     lo, hi = (e.holdout_ci or [None, None])[:2]
@@ -152,6 +160,31 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
     return "Survived historical validation", ["development, validation and the single holdout evaluation agree"]
 
 
+def _lost(e: Evidence) -> bool:
+    """A losing holdout with enough trades to say so."""
+    return e.holdout_mean_bp is not None and e.holdout_mean_bp <= 0 and (e.holdout_trades or 0) >= P.MIN_TRADES_HOLDOUT
+
+
+def refusals(e: Evidence) -> list[tuple[str, str]]:
+    """Every reason for which the protocol rejects a share rule, whichever of them `classify` reaches first: [("net" or "benchmark", words)]. The verdict of
+    evidence version 15 reads it, so that nothing rejected is called positive."""
+    out = []
+    if _lost(e):
+        out.append(("net", "the holdout has the opposite sign"))
+    if e.dev_mean_bp is None or e.dev_mean_bp <= 0:
+        out.append(("net", "it is not positive on development after costs"))
+    elif e.dev_p is None or e.dev_p >= 0.05:
+        out.append(("net", f"it is indistinguishable from zero on development (one-sided p = {e.dev_p})"))
+    if e.val_mean_bp is not None and e.val_mean_bp <= 0:
+        out.append(("net", "validation has the opposite sign"))
+    if not e.own_benchmark:
+        if e.dev_excess_p is not None and e.dev_excess_p >= 0.05:
+            out.append(("benchmark", f"it is indistinguishable from the market's drift on development (p = {e.dev_excess_p})"))
+        if e.placebo_p is not None and e.placebo_p >= P.PLACEBO_LEVEL:
+            out.append(("benchmark", f"it is no better than matched random entries on development (placebo p = {e.placebo_p})"))
+    return out
+
+
 def validation_passed(e: Evidence) -> tuple[bool, list[str]]:
     """The validation half of the protocol, from figures: a positive mean on at least MIN_TRADES_VALIDATION trades, a
     Benjamini-Hochberg-adjusted one-sided p below VALIDATION_P, and VALIDATION_YEARS_POSITIVE positive years (each with at
@@ -160,9 +193,9 @@ def validation_passed(e: Evidence) -> tuple[bool, list[str]]:
     if e.options is not None:
         from strata.lab.evidence15 import options_validation
         return options_validation(e.options)
-    why = []
+    why = [*(e.barred or []), *([OWN_BENCHMARK] if e.own_benchmark else [])]  # nothing the holdout could say would be read: it is not spent on such a rule
     if e.val_mean_bp is None:
-        return False, ["not taken to validation"]
+        return False, [*why, "not taken to validation"]
     if e.val_mean_bp <= 0:
         why.append("validation has the opposite sign")
     if (e.val_trades or 0) < P.MIN_TRADES_VALIDATION:
@@ -213,8 +246,10 @@ def _slug(s: str) -> str:
 def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, evidence: Evidence, development_id: str, validation_id: str | None = None,
           holdout_id: str | None = None, sensitivity: dict | None = None, failure_modes: list[str] | None = None, reviewer_assessment: str = "", fid: str | None = None) -> Finding:
     """A finding around recorded evaluations: the figures are copied from the registry rows, the trial counts are the
-    registry's (with the older records it follows), and the class is `classify(evidence)`. The three evaluations are of one configuration of one family,
-    each on its own split: anything else is refused, because the finding would show another rule's figures as its own."""
+    registry's (with the older records it follows), and the class is `classify` of the evidence read again from the registry (`evidence_from`): of the
+    `evidence` handed in only `stable` is taken, which the neighbourhood rule worked out (robust.stability), so that no figure written by hand gets a class.
+    The three evaluations are of one configuration of one family, each on its own split: anything else is refused, because the finding would show another
+    rule's figures as its own."""
     dev = _of(registry, development_id, "development", family)
     for i, split in ((validation_id, "validation"), (holdout_id, "holdout")):
         if i:
@@ -222,6 +257,7 @@ def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, 
     pick = lambda r: None if r is None else {"id": r["id"], "split": r["split"], "metrics": r.get("metrics"), "time": r["time"]}
     val = registry.get(validation_id) if validation_id else None
     ho = registry.get(holdout_id) if holdout_id else None
+    evidence = evidence_from(registry, family, development_id, {"stable": evidence.stable})
     cls, why = classify(evidence)
     rep = (dev.get("metrics") or {}).get("report") or {}
     adjustment = program_adjustment(registry, dev)
@@ -404,12 +440,20 @@ def evidence_from(registry, family: str, development_id: str, stability: dict | 
 
 
 def _evidence_from(registry, family: str, development_id: str, stability: dict | None) -> Evidence:
+    e = figures(registry, family, development_id, stability)
+    if e.verdict_15 is None:
+        e.verdict_15 = _short(evidence_15(registry, registry.get(development_id)))
+    return e
+
+
+def figures(registry, family: str, development_id: str, stability: dict | None = None) -> Evidence:
     """The Evidence of a configuration, read from the registry: its development evaluation (a full one carries the
     bootstrap and placebo; otherwise the bootstrap is computed from the stored vector and the placebo is left unknown), its own
     family-wise p (the largest of it under every family name it was tried under), and, when it is a candidate, its FIRST validation and holdout
     evaluations with figures: a later one is a rerun and replaces nothing. An options plan is read in dollars by its own protocol (`Evidence.options`)."""
     import numpy as np
 
+    from strata.lab import evidence15 as E15
     from strata.lab import stats as LS
     dev = _of(registry, development_id, "development", family)
     m = dev.get("metrics") or {}
@@ -417,7 +461,6 @@ def _evidence_from(registry, family: str, development_id: str, stability: dict |
     family_p, _ = LS.searched_family_p(registry, family, dev)
     audited, _ = lookahead_of(registry, dev)
     if registry.unit_of(dev) == "usd" and "mean_bp" not in m:
-        from strata.lab import evidence15 as E15
         c = registry.candidate_of(family, dev["spec_hash"]) or {}
         v = E15.verdict(registry, development_id)
         return Evidence(dev_trades=int(m.get("trades") or 0), lookahead_ok=audited, family_p=family_p, stable=(stability or {}).get("stable"),
@@ -429,11 +472,14 @@ def _evidence_from(registry, family: str, development_id: str, stability: dict |
     e = Evidence(dev_mean_bp=m.get("mean_bp"), dev_trades=int(m.get("trades") or 0), dev_p=net.get("p_one_sided"), dev_excess_p=exc.get("p_one_sided"),
                  placebo_p=(rep.get("placebo") or {}).get("p"), lookahead_ok=audited, family_p=family_p, stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
     e.dev_unresolved, e.dev_worst_bp = unresolved_of(dev)
+    e.own_benchmark = E15.is_its_benchmark(dev)
+    rows = [("development", dev)]
     c = registry.candidate_of(family, dev["spec_hash"])
     if c:
         e.holdout_spent, e.frozen, e.prospective = bool(c.get("holdout_spent")), bool(c.get("frozen")), bool(c.get("prospective"))
         val = [r for r in registry.rows(family=family, split="validation", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if val:
+            rows.append(("validation", val[0]))
             vm = val[0]["metrics"]
             e.val_mean_bp = vm.get("mean_bp")
             e.val_trades = int(vm.get("trades") or 0)
@@ -443,10 +489,11 @@ def _evidence_from(registry, family: str, development_id: str, stability: dict |
             e.val_unresolved, e.val_worst_bp = unresolved_of(val[0])
         ho = [r for r in registry.rows(family=family, split="holdout", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if ho:
+            rows.append(("holdout", ho[0]))
             hb = LS.bootstrap_mean(np.asarray(registry.vector(ho[0])[0], float))
             e.holdout_mean_bp, e.holdout_ci, e.holdout_trades = hb["mean"], hb["ci"], int(hb["trades"])
             e.holdout_unresolved, e.holdout_worst_bp = unresolved_of(ho[0])
-    e.verdict_15 = _short(evidence_15(registry, dev))
+    e.barred = E15.in_the_way(registry, rows) or None
     return e
 
 

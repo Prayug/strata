@@ -269,10 +269,12 @@ def test_a_finding_carries_the_registry_counts_and_is_stored_beside_it(data, tmp
     f = LB.build(reg, hypothesis="h", mechanism="m", family="f", team="A", evidence=LB.Evidence(dev_mean_bp=-1.0), development_id=dev["id"])
     # 3 rows, but SPEC (exit 15:00) is also the grid's second configuration: one configuration evaluated twice is one trial
     assert reg.count() == 3 and reg.trials() == 2
-    assert f.configurations_tested_family == 2 and f.configurations_tested_program == 2 and f.classification == "Rejected"
+    assert f.configurations_tested_family == 2 and f.configurations_tested_program == 2
+    # V15: the class is read from the registry; the figures handed in (-1 bp, "Rejected") are nobody's
+    assert f.classification == LB.classify(LB.evidence_from(reg, "f", dev["id"]))[0] and f.evidence["dev_mean_bp"] == dev["metrics"]["mean_bp"]
     assert f.adjustment["rows_program"] == 3 and f.adjustment["trials_program"] == 2 and f.adjustment["scope"] == "this registry only"
     LB.save(reg, f)
-    assert LB.load(reg, f.id)["rules"] == dev["spec"] and LB.listing(reg)[0]["class"] == "Rejected"
+    assert LB.load(reg, f.id)["rules"] == dev["spec"] and LB.listing(reg)[0]["class"] == f.classification
 
 
 def test_options_plans_run_on_the_split_period_after_the_embargo_and_are_recorded(tmp_path):

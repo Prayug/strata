@@ -167,7 +167,7 @@ def bars():
     return D.from_arrays(dates, {"SPY": np.stack([o, np.maximum(o, c) * 1.0003, np.minimum(o, c) * 0.9997, c, np.full_like(c, 1000.0)])}, label="SYNTHETIC v15 eng b")
 
 
-REPLAY = {"kind": "replay", "audited": True, "passed": True}  # what the audit writes that also looks at the sessions a signal stays out of
+REPLAY = {"kind": "replay", "audited": True, "passed": True, "reads_its_data": True}  # what the audit writes that also looks at the sessions a signal stays out of
 
 
 def test_a_missing_check_never_passes_and_a_recorded_one_does(bars, tmp_path):

@@ -20,7 +20,7 @@ from strata.lab import strategy as St
 from strata.lab import tools as T
 from strata.lab.registry import Registry, spec_hash
 
-REPLAY = {"kind": "replay", "audited": True, "passed": True}
+REPLAY = {"kind": "replay", "audited": True, "passed": True, "reads_its_data": True}
 PASS = {"placebo": {"p": 0.001}}
 
 

@@ -133,12 +133,16 @@ def _repeats(b: SymbolBars, V: np.ndarray) -> np.ndarray:
     return flat
 
 
+IMPOSSIBLE = 1e-6  # how far, as a share of the price, an open or a close may lie outside its bar's low and high: rounding only
+
+
 def tape(data: LabData, sym: str) -> dict:
     """How complete each session of a symbol is, from its bars: `valid` [S, 390] (a price was made: see the module text), `first` and `last` valid minute (-1:
     none), `missing` scheduled minutes without a valid bar, `longest_hole` between the first and the last, and three yes/no answers per session:
     `open_ok` (the first bar is at most HOLE_TOLERANCE minutes after 09:30), `close_ok` (the last one reaches the scheduled close, 13:00 on a shortened
     session, within HOLE_TOLERANCE) and `prev_ok` (the row before is the previous exchange session and its tape reached its close). These describe the
-    stored tape after the fact. `open_ok` is known a few minutes into the session, `prev_ok` before it; `close_ok` only after its close."""
+    stored tape after the fact. A bar whose open or close lies outside its low and high is no price either: it is not `valid`, and `impossible` counts them
+    per session (none of the owner's 1.76 million bars of 2016 to 2021 is one). `open_ok` is known a few minutes into the session, `prev_ok` before it; `close_ok` only after its close."""
     key = ("tape", sym)
     if key not in data.features:
         b, nm, S = data.symbols[sym], data.n_minutes.astype(np.int64), len(data)
@@ -147,6 +151,10 @@ def tape(data: LabData, sym: str) -> dict:
             for i in range(4):
                 V = V & (b.bars[i] > 0) & (b.bars[i] < np.inf)
             V = V & (b.high >= b.low)
+            slack = IMPOSSIBLE * np.abs(b.high)
+            possible = (b.open <= b.high + slack) & (b.open >= b.low - slack) & (b.close <= b.high + slack) & (b.close >= b.low - slack)
+            impossible = V & ~possible  # an open or a close outside low..high was never made in that minute: the bar is left out, and counted
+            V = V & possible
             V = V & ~_repeats(b, V)
         some = V.any(axis=1) if S else np.zeros(0, bool)
         first = np.where(some, np.argmax(V, axis=1), -1).astype(np.int64)
@@ -159,7 +167,8 @@ def tape(data: LabData, sym: str) -> dict:
         open_ok, close_ok = some & (first <= HOLE_TOLERANCE), some & (nm - 1 - last <= HOLE_TOLERANCE)
         prev_ok = np.ones(S, bool)
         prev_ok[1:] = close_ok[:-1] & (missing_before(data)[1:] == 0)
-        data.features[key] = {"valid": V, "first": first, "last": last, "missing": missing, "longest_hole": longest, "open_ok": open_ok, "close_ok": close_ok, "prev_ok": prev_ok}
+        data.features[key] = {"valid": V, "first": first, "last": last, "missing": missing, "longest_hole": longest, "open_ok": open_ok, "close_ok": close_ok, "prev_ok": prev_ok,
+                              "impossible": impossible.sum(axis=1)}
     return data.features[key]
 
 
