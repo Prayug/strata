@@ -5,9 +5,10 @@ One folder holds everything a research program did:
   registry.jsonl      one line per evaluation of a configuration on a split (team, family, exact configuration, split,
                       counts, metrics, fingerprints, time). Lines are chained: each carries the hash of the line before
                       it, so a removed or edited line is found by `verify()`. Nothing here is ever rewritten.
-  vectors/*.npy       the per-session vectors of those evaluations ([2, sessions] float32: net return, and net return in
-                      excess of the unconditional drift; an options plan's are dollars of the trades entered, and its second row
-                      is NaN: no benchmark is recorded for it), which the family-wise bootstrap needs
+  vectors/*.npy       the per-session vectors of those evaluations (float32: net return, net return in excess of the split's
+                      average path, and since evidence version 15 a third row, in excess of the average path of EARLIER sessions;
+                      an options plan's are dollars of the trades entered, and its second row is NaN: no benchmark is recorded
+                      for it), which the family-wise bootstrap needs
   vectors/dates-*.json  the session dates a vector's values belong to (evidence version 15), named by the row (`vector.dates`)
   candidates.jsonl    candidates put forward for validation (at most 3 per family), and their freezing
   access.jsonl        every request to evaluate validation or holdout, allowed or refused
@@ -30,7 +31,8 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from datetime import time as clock_time
 from pathlib import Path
 
 import numpy as np
@@ -44,8 +46,40 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+class Unwritable(ValueError):
+    """A value whose text would not say what it is."""
+
+
+def _written(v):
+    """What JSON has no form for, written out in full, or refused. Its text was taken before: a long array prints as "[0 1 2 ... 97 98 99]" and an object as the name
+    of its class, so two different ones had one hash and the record held a picture of what was evaluated (the review's a10 and a26)."""
+    if isinstance(v, np.generic) and v.dtype.kind in "biuf":
+        return v.item()
+    if isinstance(v, np.ndarray) and v.dtype.kind in "biufUM":
+        return v.astype(str).tolist() if v.dtype.kind == "M" else v.tolist()
+    if isinstance(v, (date, clock_time, np.datetime64, os.PathLike)):
+        return str(v)
+    raise Unwritable(f"a {type(v).__module__}.{type(v).__name__} cannot be written out in full: what is recorded, and known again by its hash, is plain values only "
+                     "(numbers, text, dates, true/false, lists, tables and arrays of them)")
+
+
 def canonical(obj) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)
+    """The one text of a value: what is hashed and what is written. A value that has none is refused (`Unwritable`), never shortened."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=_written)
+
+
+def recordable(v):
+    """A spec that could not be laid out, as the record can hold it: what has no text of its own is named by its type. Only for a row that says it is invalid."""
+    try:
+        canonical(v)
+        return v
+    except (TypeError, ValueError):
+        pass
+    if isinstance(v, dict):
+        return {str(k): recordable(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [recordable(x) for x in v]
+    return f"<{type(v).__module__}.{type(v).__name__}: not a plain value>"
 
 
 def spec_hash(spec: dict) -> str:
@@ -151,58 +185,14 @@ def instruments(spec) -> tuple:
 
 
 def program_sha(fn) -> str | None:
-    """A hash of the program a registered signal is: its code, its constants, its default and enclosed values, and the functions of its own module that it
-    calls. A signal rewritten under the same name is another program. What a program reads from outside (a list it changes, a file) is not seen here."""
-    parts: list[bytes] = []
-    seen: set[int] = set()
-    home = getattr(fn, "__module__", None)
-
-    def code(c, names: set) -> None:
-        parts.append(c.co_code)
-        names.update(c.co_names)
-        for k in c.co_consts:
-            code(k, names) if hasattr(k, "co_code") else parts.append(repr(k).encode())
-
-    def value(v) -> None:
-        if hasattr(v, "__code__") and getattr(v, "__module__", None) == home:
-            function(v)
-        elif isinstance(v, np.ndarray):
-            parts.append(hashlib.sha256(np.ascontiguousarray(v).tobytes()).digest() if v.dtype != object else b"array")
-        elif isinstance(v, (int, float, complex, str, bytes, tuple, frozenset, np.generic, type(None))):
-            parts.append(repr(v).encode())
-        else:
-            parts.append(f"{type(v).__name__}:{getattr(v, '__qualname__', '')}".encode())
-
-    def function(f) -> None:
-        if id(f) in seen:
-            return
-        seen.add(id(f))
-        names: set = set()
-        code(f.__code__, names)
-        for v in f.__defaults__ or ():
-            value(v)
-        for k, v in sorted((f.__kwdefaults__ or {}).items()):
-            parts.append(k.encode())
-            value(v)
-        for cell in f.__closure__ or ():
-            try:
-                value(cell.cell_contents)
-            except ValueError:  # an empty cell
-                parts.append(b"empty")
-        for k in sorted(n for n in names if n in f.__globals__):
-            parts.append(k.encode())
-            value(f.__globals__[k])
-    while hasattr(fn, "func") and hasattr(fn, "args"):  # functools.partial
-        value(tuple(fn.args))
-        parts.append(repr(sorted((fn.keywords or {}).items(), key=str)).encode())
-        fn = fn.func
-        home = getattr(fn, "__module__", None)
-    f = fn if hasattr(fn, "__code__") else getattr(type(fn), "__call__", None)
-    if not hasattr(f, "__code__"):
+    """The identity of the program a registered signal is (`strategy.Signal.describe`): its code and everything it carries: enclosed and default values, the names of
+    its own module that its code reads, tables and lists included. A signal rewritten under the same name, or given another table, is another program. The
+    look-ahead audit, the candidate and the count of the search all read this one hash. None for a callable nothing can be said about."""
+    from strata.lab.strategy import Signal
+    try:
+        return Signal(fn).describe()["sha"]
+    except Exception:  # noqa: BLE001 - without an identity no check recorded for another evaluation covers it, and none is taken from it
         return None
-    home = getattr(f, "__module__", None)
-    function(f)
-    return hashlib.sha256(b"\x00".join(parts)).hexdigest()[:16]
 
 
 def signal_of(spec) -> str | None:
@@ -288,7 +278,7 @@ def normal_spec(spec: dict) -> dict:
 
 
 def vector_sha(block: np.ndarray) -> str:
-    """The hash of one stored [2, sessions] float32 vector block (its bytes, C order)."""
+    """The hash of one stored float32 vector block, all its rows (its bytes, C order)."""
     return hashlib.sha256(np.ascontiguousarray(block, dtype=np.float32).tobytes()).hexdigest()[:16]
 
 
@@ -658,12 +648,13 @@ class Registry:
 
     # ------------------------------------------------------------------ evaluations
     def record(self, rows: list[dict], vectors: np.ndarray, label: str = "", dates: list[str] | None = None) -> list[dict]:
-        """Write evaluations: `vectors` is [len(rows), 2, sessions]. Returns the rows as stored (with their ids). `dates`: the session each
+        """Write evaluations: `vectors` is [len(rows), 2, sessions] (net, excess over the split's average path) or [len(rows), 3, sessions] (and the excess over the
+        average path of the sessions before each trade, `trailing`). Returns the rows as stored (with their ids). `dates`: the session each
         column belongs to, kept beside the vectors and named by the rows, so that two evaluations can be laid side by side day by day
         (stats.align). Without it the dates the caller of the registry knows (`self.dates`, set by the lab) are used, or none are recorded."""
         vectors = np.asarray(vectors, dtype=np.float32)
-        if vectors.ndim != 3 or vectors.shape[0] != len(rows):
-            raise ValueError("one [2, sessions] vector block per row is required")
+        if vectors.ndim != 3 or vectors.shape[0] != len(rows) or vectors.shape[1] not in (2, 3):
+            raise ValueError("one [2, sessions] vector block per row is required, or one of [3, sessions]")
         ran: dict = {}  # which program each custom signal is, not only its name; worked out once a call
         for r in rows:
             e = (r.get("spec") or {}).get("entry") if isinstance(r.get("spec"), dict) else None
@@ -702,7 +693,8 @@ class Registry:
                     os.replace(tmp, f)
             stamp = _now()
             stored = self._append("registry.jsonl", [{"id": f"e{seq + 1 + i:07d}", "time": stamp, **r, "vector": {"file": name, "index": i, "sessions": int(vectors.shape[2]),
-                                                                                                                  "sha256": vector_sha(vectors[i]), **named}} for i, r in enumerate(rows)])
+                                                                                                                  "sha256": vector_sha(vectors[i]), **named, **({"holds": ["net", "excess", "excess_trailing"]} if vectors.shape[1] == 3 else {})}}
+                                                 for i, r in enumerate(rows)])
         self._rows_cache = None
         return stored
 
@@ -721,10 +713,17 @@ class Registry:
         raise KeyError(f"no evaluation {eval_id} in {self.path}")
 
     def vector(self, row: dict | str) -> np.ndarray:
-        """[2, sessions]: net return per session, and net return in excess of drift."""
+        """[2, sessions]: net return per session, and net return in excess of drift (the split's average path, later sessions included)."""
         row = self.get(row) if isinstance(row, str) else row
         v = row["vector"]
-        return np.load(self.path / "vectors" / v["file"], mmap_mode="r")[v["index"]]
+        return np.load(self.path / "vectors" / v["file"], mmap_mode="r")[v["index"]][:2]
+
+    def trailing(self, row: dict | str) -> np.ndarray | None:
+        """[sessions]: net return in excess of what the symbol's average path over the sessions BEFORE each trade earned between the same two minutes, NaN without a
+        trade or with too few sessions before it. None for a row that was written without it."""
+        row = self.get(row) if isinstance(row, str) else row
+        b = np.load(self._vector_folder(row) / Path(row["vector"]["file"]).name, mmap_mode="r")[row["vector"]["index"]]
+        return np.asarray(b[2], float) if b.shape[0] > 2 else None
 
     def _vector_folder(self, row: dict) -> Path:
         return (self.path / "vectors" / row["vector"]["file"]).parent
@@ -991,11 +990,12 @@ class Registry:
     def _log_access(self, **row) -> dict:
         return self._append("access.jsonl", [{"time": _now(), "pid": os.getpid(), **row}])[0]
 
-    def authorize(self, split: str, role: str, family: str, shash: str, team: str, token: str | None = None, variant: str | None = None) -> dict | None:
+    def authorize(self, split: str, role: str, family: str, shash: str, team: str, token: str | None = None, variant: str | None = None, objection: str | None = None) -> dict | None:
         """Decide whether this evaluation may run, and write the decision down. Development: always. Validation: only a
         registered candidate. Holdout: never for a research role; for the evaluation officer once per frozen candidate
         whose holdout is not spent. Raises ProtocolError when refused (the refusal is recorded too). `variant`: a diagnostic of the
-        configuration `shash` (its cost stress), allowed as the configuration is and logged as what it is."""
+        configuration `shash` (its cost stress), allowed as the configuration is and logged as what it is. `objection`: why the caller must not run it although the
+        candidate may be evaluated (its signal is another program now): refused with that reason. Nothing was looked at, so it is no attempt."""
         if role not in P.ROLES:
             raise ValueError(f"unknown role {role!r}: one of {', '.join(P.ROLES)}")
         if split == "development":
@@ -1052,6 +1052,7 @@ class Registry:
                 elif twin:
                     why = (f"This candidate's development trades are identical to those of {twin}, or nearly, whose holdout was already evaluated: it is the same strategy "
                            "spelled differently, and its holdout is spent.")
+            why = why or objection
             extra = {**(note if split == "validation" and c is not None else {}), **({"variant": variant} if variant else {})}
             self._log_access(split=split, role=role, team=team, family=family, spec_hash=shash, candidate=(c or {}).get("candidate"), outcome="refused" if why else "allowed", reason=why, **extra)
         if why:

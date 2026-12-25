@@ -39,6 +39,8 @@ THE PROTOCOL (enforced by the tools)
 - Stable = positive, at least 60% of one-step neighbours positive, and at most 2x their median. Must stay positive at 2x costs.
 - Classes: Rejected, Inconclusive, Exploratory, Promising but unvalidated, Survived historical validation, Awaiting prospective validation.
 - THE TOOL DECIDES THE CLASS (leaderboard.classify, from recorded figures). You never assign, upgrade or soften a class.
+- A class is what the record did under this protocol, not evidence of a profit. `verdict_15` beside it says whether there is evidence of a
+  positive net value: always report it with the class.
 - Every trial counts: the program-wide count of configurations is reported beside each finding.
 
 THE STRATEGY SPEC (JSON). One trade per session at most. Times are New York, 09:30-16:00.
@@ -65,7 +67,7 @@ THE GRID: {{"dotted.path": [values], ...}} applied to the base, every combinatio
   spec is recorded as invalid.
 
 WHAT TO TELL THE USER
-What was tried (each family's hypothesis and grid size), what was rejected and why, what remains with its class and interval,
+What was tried (each family's hypothesis and grid size), what was rejected and why, what remains with its class, verdict and interval,
 how many configurations the program has evaluated in all, and whether the holdout has been evaluated (only the user spends it, on
 the findings page; its figures are never given to you, so never state one). Never call a result an edge,
 a sure thing, or profitable in the future.

@@ -33,7 +33,19 @@ def _short(r: dict) -> dict:
     m = r.get("metrics") or {}
     return {"id": r["id"], "family": r.get("family"), "team": r.get("team"), "split": r.get("split"), "status": r.get("status"), "spec_hash": r.get("spec_hash"),
             "trades": m.get("trades"), "mean_bp": None if m.get("mean_bp") is None else round(m["mean_bp"], 3),
-            "mean_bp_2x": None if m.get("mean_bp_2x") is None else round(m["mean_bp_2x"], 3), "error": r.get("error")}
+            "mean_bp_2x": None if m.get("mean_bp_2x") is None else round(m["mean_bp_2x"], 3), "look_ahead": _look_ahead(r), **_left_open(r), "error": r.get("error")}
+
+
+def _look_ahead(r: dict) -> str:
+    from strata.lab.leaderboard import look_ahead_word
+    return look_ahead_word(r)
+
+
+def _left_open(r: dict) -> dict:
+    """The trades without an exit price, named only when there are any."""
+    from strata.lab.leaderboard import unresolved_of
+    n, worst = unresolved_of(r)
+    return {"unresolved_trades": n, "mean_bp_with_them_at_worst": None if worst is None else round(worst, 3)} if n else {}
 
 
 def _compact(r: dict) -> dict:
@@ -44,9 +56,10 @@ def _compact(r: dict) -> dict:
     out = {k: r.get(k) for k in ("id", "family", "split", "status", "spec_hash", "data_fingerprint", "candidate", "error")}
     out["metrics"] = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in m.items()}
     out["years"] = {y: v["mean_bp"] for y, v in years.items()}
+    out["look_ahead"] = _look_ahead(r)
     if rep:
         rd = lambda d: {k: ([round(x, 3) for x in v] if isinstance(v, list) else round(v, 4) if isinstance(v, float) else v) for k, v in (d or {}).items()}
-        out["report"] = {"net": rd(rep.get("net")), "excess_over_drift": rd(rep.get("excess")), "placebo": rd(rep.get("placebo")),
+        out["report"] = {"net": rd(rep.get("net")), "excess_over_drift": rd(rep.get("excess")), "excess_over_earlier_sessions": rd(rep.get("excess_trailing")), "placebo": rd(rep.get("placebo")),
                          "top_5_days_removed_bp": rep.get("top_days_removed_bp"), "years_positive": rep.get("years_positive")}
     return out
 
@@ -130,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             st = stability(reg, row["family"], row["spec"])
             e = LB.evidence_from(reg, row["family"], row["id"], st)
             cls, why = LB.classify(e)
-            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "evidence": asdict(e), "trials_family": reg.trials(row["family"]), "trials_program": reg.trials(),
+            _out({"evaluation": row["id"], "family": row["family"], "class": cls, "reasons": why, "class_is": LB.CLASS_IS, "verdict_15": e.verdict_15, "evidence": asdict(e), "trials_family": reg.trials(row["family"]), "trials_program": reg.trials(),
                   "rows_program": reg.count()})
         elif cmd == "write-finding":
             from strata.lab.robust import cost_stress, stability
@@ -143,7 +156,8 @@ def main(argv: list[str] | None = None) -> int:
                          development_id=dev["id"], validation_id=w.get("validation_id"), holdout_id=w.get("holdout_id"),
                          sensitivity={"stability": st, "cost_stress": cost_stress(dev), **w.get("sensitivity", {})}, failure_modes=w.get("failure_modes", []),
                          reviewer_assessment=w.get("reviewer_assessment", ""), fid=w.get("id"))
-            _out({"saved": LB.save(reg, f), "id": f.id, "class": f.classification, "reasons": f.classification_reasons})
+            _out({"saved": LB.save(reg, f), "id": f.id, "class": f.classification, "reasons": f.classification_reasons, "class_is": LB.CLASS_IS,
+                  "verdict_15": {k: f.evidence_15.get(k) for k in ("basis", "verdict", "reasons")}})
         elif cmd == "finding":
             _out(LB.load(reg, a.arg[0]))
         elif cmd == "findings":

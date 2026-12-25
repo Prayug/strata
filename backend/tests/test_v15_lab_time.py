@@ -851,10 +851,11 @@ def test_a_candidate_is_its_function_and_not_its_name(tmp_path):
         define(**change)
         with pytest.raises(P.ProtocolError, match=f"not the function this candidate was developed with \\({what}"):
             ev("validation")
-        assert reg.rows()[-1]["status"] == "failed" and reg.accesses()[-1]["outcome"] == "aborted"
+        assert reg.accesses()[-1]["outcome"] == "refused" and what in reg.accesses()[-1]["reason"] and reg.count() == 1  # refused before anything was looked at ...
     define(lines=7)  # the same function on another line of the file
     val = ev("validation")
     assert val["status"] == "ok" and val["signal"]["sha"] == dev["signal"]["sha"]
+    assert not reg.accesses()[-1].get("attempts_without_figures")  # ... which is no attempt at the validation, so two slips of the hand do not cost it
 
 
 UNREAD = [{"filter": [{"feature": "gap_bp", "min": 20}]}, {"exit": {"at": "eod", "stoploss": {"kind": "pct", "value": 0.5}}}, {"entry": {"type": "time", "at": 60}, "filters": [{"feature": "first_n_bp", "minute": 5, "min": 0}]},

@@ -3,6 +3,7 @@ Every rule has a positive control beside it: what should be found, lined up or a
 from __future__ import annotations
 
 import json
+import os
 
 import numpy as np
 import pytest
@@ -132,15 +133,17 @@ def test_a_renamed_family_is_found_and_keeps_the_search_it_came_from(tmp_path, r
 
 
 # ----------------------------------------------------------------------------- validation: once, and not until it passes
+# A program that behaves otherwise from one call to the next without being another program: it reads its mood outside itself, where its identity (its code and all it
+# carries, `strategy.Signal`) does not reach. A signal whose code or tables were changed is not the candidate any more and is refused before it is asked.
+MOOD = "STRATA_TEST_V15_MOOD"
+
+
 @St.register_signal("v15_eng_b_moody")
 def _moody(d, sym, params):
-    if STATE["fail"]:
+    if os.environ.get(MOOD) == "fail":
         raise RuntimeError("not today")
     b = d.symbols[sym]
-    return np.where(b.close[:, 28] > b.open[:, 0], 30, -1), np.full(len(d), STATE["sign"])
-
-
-STATE = {"fail": False, "sign": 1}
+    return np.where(b.close[:, 28] > b.open[:, 0], 30, -1), np.full(len(d), -1 if os.environ.get(MOOD) == "short" else 1)
 
 
 @pytest.fixture(scope="module")
@@ -153,24 +156,25 @@ def bars():
 
 
 @pytest.fixture()
-def moody(bars, tmp_path):
-    STATE.update(fail=False, sign=1)
+def moody(bars, tmp_path, monkeypatch):
+    monkeypatch.setenv(MOOD, "")
+    St._audits.clear()
     reg = Registry(tmp_path / "lab")
     s = {"symbol": "SPY", "entry": {"type": "custom", "name": "v15_eng_b_moody"}, "direction": "long", "exit": {"at": "15:00"}}
     St.evaluate(s, bars, registry=reg, team="T", family="f", full=False)
     c = reg.register_candidate("f", s, "T")
 
-    def validate(**state):
-        STATE.update(**state)
+    def validate(mood=""):
+        monkeypatch.setenv(MOOD, mood)
+        St._audits.clear()  # as another process would, which has no audit of it yet
         return St.evaluate(s, bars, "validation", registry=reg, team="T", family="f", full=False)
-    yield reg, c, validate
-    STATE.update(fail=False, sign=1)
+    return reg, c, validate
 
 
 def test_the_first_validation_with_figures_is_the_one_that_counts(moody):
     reg, c, validate = moody
     first = validate()
-    second = validate(sign=-1)  # the signal was changed under its name, and validated again
+    second = validate("short")  # the same program answered otherwise, and was validated again
     assert first["metrics"]["mean_bp"] != second["metrics"]["mean_bp"]
     bh = LS.validation_bh(reg)[c["candidate"]]
     assert bh["evaluation"] == first["id"] and bh["evaluations"] == 2
@@ -182,9 +186,9 @@ def test_a_validation_that_fails_is_not_tried_until_it_passes(moody):
     reg, c, validate = moody
     for _ in range(MAX_FAILED_VALIDATIONS):
         with pytest.raises(RuntimeError):
-            validate(fail=True)
+            validate("fail")
     with pytest.raises(P.ProtocolError, match="failed or was interrupted 2 times"):
-        validate(fail=False)
+        validate()
     assert [a["outcome"] for a in reg.accesses()] == ["allowed", "aborted", "allowed", "aborted", "refused"]
     assert LS.validation_bh(reg)[c["candidate"]]["p"] is None
 
@@ -192,8 +196,8 @@ def test_a_validation_that_fails_is_not_tried_until_it_passes(moody):
 def test_one_failure_is_forgiven(moody):  # positive control
     reg, c, validate = moody
     with pytest.raises(RuntimeError):
-        validate(fail=True)
-    assert validate(fail=False)["status"] == "ok" and reg.accesses()[-1]["attempts_without_figures"] == 1
+        validate("fail")
+    assert validate()["status"] == "ok" and reg.accesses()[-1]["attempts_without_figures"] == 1
 
 
 def test_an_interrupted_validation_counts_as_an_attempt(moody):
@@ -321,7 +325,7 @@ def test_a_validation_that_failed_is_in_the_correction_and_two_teams_share_the_l
     put(reg, "good", spec(5), x, split="validation")
     alone = LS.validation_bh(reg)[f"c-{spec_hash(spec(5))}"]
     with pytest.raises(RuntimeError):
-        validate(fail=True)
+        validate("fail")
     bh = LS.validation_bh(reg)
     both = bh[f"c-{spec_hash(spec(5))}"]
     assert (alone["candidates_in_adjustment"], both["candidates_in_adjustment"]) == (1, 2) and both["p_bh"] == pytest.approx(2 * alone["p_bh"]) and bh[c["candidate"]]["p_bh"] is None
@@ -380,9 +384,15 @@ def test_a_holdout_that_was_seen_is_seen_for_nearly_the_same_trades(tmp_path, ch
     first.register_candidate("f", spec(0), "T")
     put(first, "f", spec(0), x, split="holdout", role="evaluation_officer")
     reg = first if where == "here" else Registry(tmp_path / "new", archives=[first.path])
-    s = St.normalise({**spec(0), **change})
-    put(reg, "another name", s, x + np.random.default_rng(5).normal(0, 1, 600))
-    assert reg.register_candidate("another name", s, "T")["holdout_spent"] is True
+    s = St.normalise({**spec(0), **change}, require_registered="idea" not in change)
+    again = put(reg, "another name", s, x + np.random.default_rng(5).normal(0, 1, 600))
+    if "idea" in change:  # an older record can hold such a row; it is found by its trades, and it cannot be evaluated or put forward any more
+        for ask in (lambda: St.normalise(s), lambda: reg.register_candidate("another name", s, "T")):
+            with pytest.raises(St.SpecError, match="nothing reads 'idea'"):
+                ask()
+        assert [t["twin"] for t in reg.twins(again)] == ["nearly the same trades"] or where != "here"
+    else:
+        assert reg.register_candidate("another name", s, "T")["holdout_spent"] is True
     fresh = St.normalise({**spec(0), "direction": "short", "filters": [{"feature": "gap_bp", "max": 0.0}]})
     put(reg, "another rule", fresh, np.random.default_rng(6).normal(1, 10, 600))
     assert reg.register_candidate("another rule", fresh, "T")["holdout_spent"] is False  # positive control
@@ -391,7 +401,9 @@ def test_a_holdout_that_was_seen_is_seen_for_nearly_the_same_trades(tmp_path, ch
 def test_the_limit_of_candidates_is_not_escaped_by_a_key_nothing_reads_or_times_in_words(tmp_path):
     reg = Registry(tmp_path / "lab")
     plan = lambda i: {"kind": "options_plan", "plan": {"kind": "backtest", "symbol": "SPY", "entry": {"at": [f"10:{i:02d}"]}, "exits": {"time": "15:00"}, "assumptions": [f"idea {i}"]}}
-    for name, make in (("share", lambda i: {**spec(i), "idea": f"i{i}"}), ("options", plan)):
+    with pytest.raises(St.SpecError, match="nothing reads 'idea'"):  # a share rule cannot carry a key nothing reads any more
+        St.normalise({**spec(0), "idea": "i0"})
+    for name, make in (("share", spec), ("options", plan)):
         for i in range(P.MAX_CANDIDATES_PER_FAMILY + 1):
             s = make(i)
             k = {"asset": "options", "unit": "usd", "vector_rule": "usd15"} if name == "options" else {}

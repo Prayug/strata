@@ -408,9 +408,12 @@ def _brief_eval(row: dict) -> dict:
     """The figures of one full evaluation the model needs, small."""
     m = row.get("metrics") or {}
     rep = m.get("report") or {}
-    net, exc, pl = rep.get("net") or {}, rep.get("excess") or {}, rep.get("placebo") or {}
+    net, exc, pl, trail = rep.get("net") or {}, rep.get("excess") or {}, rep.get("placebo") or {}, rep.get("excess_trailing") or {}
+    n_open, worst = LB.unresolved_of(row)
     return {"id": row["id"], "split": row["split"], "trades": m.get("trades"), "mean_bp": _r(m.get("mean_bp")), "ci_95_bp": _r(net.get("ci")), "p_one_sided": _r(net.get("p_one_sided"), 4),
             "excess_over_drift_bp": _r(exc.get("mean")), "excess_p": _r(exc.get("p_one_sided"), 4),
+            **({"excess_over_earlier_sessions_bp": _r(trail.get("mean")), "excess_over_earlier_sessions_p": _r(trail.get("p_one_sided"), 4)} if trail else {}),
+            **({"trades_without_an_exit_price": n_open, "mean_bp_with_them_at_worst": _r(worst)} if n_open else {}),
             "placebo": {"p": _r(pl.get("p"), 4), "placebo_mean_bp": _r(pl.get("placebo_mean_bp"))} if pl else None,
             "cost_stress_bp": {"1x": _r(m.get("mean_bp")), "2x": _r(m.get("mean_bp_2x")), "4x": _r(m.get("mean_bp_4x")), "optimistic_same_bar": _r(m.get("mean_bp_optimistic"))},
             "win_rate": _r(m.get("win_rate")), "sharpe_annual": _r(m.get("sharpe_annual")), "max_drawdown_bp": _r(m.get("max_drawdown_bp"), 1),

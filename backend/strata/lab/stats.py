@@ -25,6 +25,7 @@ CHUNK = 4_000_000  # resampled values held at once
 # tests gave k / n, which is exactly 0 when no draw reaches the estimate: no finite resampling can show that.
 P_RULE = "(1+k)/(1+n)"
 P_RULE_VERSION = 15
+EXCESS_SEED, TRAILING_SEED = 8, 9  # of the bootstrap of a result in excess of the split's average path, and of that of earlier sessions
 
 
 def _boot_means(x: np.ndarray, draws: int, mean_block: float, seed: int) -> np.ndarray:
@@ -379,6 +380,21 @@ def program_deflated(registry, eval_id: str) -> dict:
     return {**out, "trials": trials, "rows": registry.count(), **({"trials_counted_over": [*(str(reg.path) for reg in older), str(registry.path)]} if older else {})}
 
 
+def benchmark_of(registry, row: dict) -> dict:
+    """What the verdict of version 15 compares a share evaluation with: {"excess": [sessions] or None, "boot": its stored bootstrap or None, "seed", "basis", "words"}.
+    The average path of the sessions BEFORE each trade when the row holds it (`Registry.trailing`): the comparison then knows nothing that was not known at the time. A row
+    written without it has the average path of its whole split only, later sessions included; the class reads that one in every row, as it did when it was written."""
+    rep = (row.get("metrics") or {}).get("report") or {}
+    x = registry.trailing(row)
+    if x is not None and np.isfinite(x).any():
+        return {"excess": x, "boot": rep.get("excess_trailing"), "seed": TRAILING_SEED, "basis": "earlier sessions",
+                "words": "the symbol's average move between the same two minutes over the sessions before each trade, times the direction"}
+    v = np.asarray(registry.vector(row), float)
+    x = v[1] if v.shape[0] > 1 and np.isfinite(v[1]).any() else None
+    return {"excess": x, "boot": rep.get("excess"), "seed": EXCESS_SEED, "basis": "whole split",
+            "words": "the symbol's average move between the same two minutes over the split's sessions, later ones included, times the direction"}
+
+
 def validation_bh(registry) -> dict[str, dict]:
     return _memo(registry, ("validation_bh",), lambda: _validation_bh(registry))
 
@@ -404,9 +420,10 @@ def _validation_ps(registry) -> tuple[dict[str, dict], dict[str, float], dict[st
                 p = (rep.get("net") or {}).get("p_one_sided") if enough else None
                 if p is None and enough:
                     p = bootstrap_mean(reg.trade_vector(rows[0]), draws=P.BOOT_DRAWS)["p_one_sided"]
-                q = (rep.get("excess") or {}).get("p_one_sided") if enough else None
-                if q is None and enough and np.isfinite(x := np.asarray(reg.vector(rows[0])[1], float)).any():
-                    q = bootstrap_mean(x, draws=P.BOOT_DRAWS, seed=8)["p_one_sided"]
+                bm = benchmark_of(reg, rows[0]) if enough and (c.get("spec") or {}).get("kind") != "options_plan" else {}
+                q = (bm.get("boot") or {}).get("p_one_sided")
+                if q is None and bm.get("excess") is not None:
+                    q = bootstrap_mean(bm["excess"], draws=P.BOOT_DRAWS, seed=bm["seed"])["p_one_sided"]
             if rows or h in tried:
                 enter(zero, h, p)
                 if not (c.get("spec") or {}).get("kind") == "options_plan":  # nothing compares an options plan with a benchmark

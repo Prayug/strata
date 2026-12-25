@@ -133,7 +133,8 @@ def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 
         out.append({"id": d["id"], "class": d.get("classification"), "title": short_title(d.get("hypothesis"), 160), "family": d.get("family"), "team": d.get("team"),
                     "investigation": d.get("investigation"), "trials_family": d.get("configurations_tested_family"), "trials_program": d.get("configurations_tested_program"),
                     "synthetic_data": bool(d.get("synthetic_data") or str((d.get("development") or {}).get("data_fingerprint", "")).startswith("synthetic:")),
-                    "holdout": "evaluated" if d.get("holdout") else "not evaluated", "page": _page_of(d["id"]), **_headline(d)})
+                    "holdout": "evaluated" if d.get("holdout") else "not evaluated", "page": _page_of(d["id"]), "verdict_15": (d.get("evidence_15") or {}).get("verdict") or LB.NO_VERDICT,
+                    "verdict_basis": (d.get("evidence_15") or {}).get("basis"), "look_ahead": LB.look_ahead_of_finding(d), **_headline(d)})
     order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
     out.sort(key=lambda x: (order.get(x["class"], 99), -(x["dev_mean_bp"] or -1e9)))
     # trials are distinct configurations (spec hashes); rows are every recorded evaluation (one configuration on two splits is two
@@ -146,7 +147,7 @@ def findings_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int = 
 # No holdout figure is in the assistant's row (V13 fix7, review2 R2-6): once the user has spent a holdout, its figures would let the
 # assistant shape a later investigation on them, and the tool promises that the holdout is not available to it. `holdout` (evaluated
 # or not) stays; the Discover page still shows the user the figures (lab_api.listing keeps them).
-ASSISTANT_ROW = ("id", "class", "title", "family", "team", "investigation", "trials_family", "trials_program", "synthetic_data", "holdout", "page",
+ASSISTANT_ROW = ("id", "class", "verdict_15", "verdict_basis", "look_ahead", "title", "family", "team", "investigation", "trials_family", "trials_program", "synthetic_data", "holdout", "page",
                  "dev_trades", "dev_mean_bp", "dev_ci_bp", "val_trades", "val_mean_bp", "reversed_in_validation", "one_leg",
                  "also_recorded_as")
 
@@ -176,7 +177,19 @@ def assistant_list(lab: I.Lab, cls: Any = None, search: Any = None, limit: int =
     from strata.api.lab_api import listing  # imported here: lab_api imports this module
     out = listing(lab, cls, search, limit)
     out["findings"] = [{k: f.get(k) for k in ASSISTANT_ROW if k in f} for f in out.get("findings") or []]
+    if out["findings"]:
+        out["class_is"] = LB.CLASS_IS
     return out
+
+
+def _verdict_brief(d: dict) -> dict:
+    """The verdict of evidence version 15 as the assistant reads it, beside the class: its word and the split it rests on, and its reasons unless the holdout is in it (a
+    reason quotes the figures it rests on)."""
+    v = d.get("evidence_15") or {}
+    if not v.get("verdict"):
+        return {"verdict": LB.NO_VERDICT}
+    seen = bool(d.get("holdout") or (v.get("splits") or {}).get("holdout") or v.get("basis") == "holdout")
+    return {"verdict": v["verdict"], "basis": v.get("basis"), "reasons": "the holdout is in it: its reasons are shown to the user only" if seen else v.get("reasons")}
 
 
 def lab_findings(lab: I.Lab, **kw) -> dict:
@@ -193,6 +206,7 @@ def finding_brief(lab: I.Lab, finding_id: Any) -> dict:
     # no figure of the holdout (V13 fix7, review2 R2-6, as ASSISTANT_ROW): whether it was evaluated is `holdout_status`; the class it
     # decided stays (it is the protocol's verdict), its trades, mean and interval are the user's to read on the Discover page
     return {"id": d["id"], "page": _page_of(d["id"]), "class": d.get("classification"), "reasons": _reasons_without_holdout_figures(d.get("classification_reasons")),
+            "class_is": LB.CLASS_IS, "verdict_15": _verdict_brief(d), "look_ahead": LB.look_ahead_of_finding(d),
             "hypothesis": d.get("hypothesis"), "mechanism": d.get("mechanism"),
             "rules": d.get("rules"), "family": d.get("family"), "investigation": d.get("investigation"), "trials": {"family": d.get("configurations_tested_family"),
                                                                                                                    "program": d.get("configurations_tested_program")},
@@ -247,10 +261,11 @@ LAB_TOOLS: list[dict] = [
                     "leaderboard (rejected ones too), and return the summary to report to the user: what was tried, what was rejected and why, what remains and how strong the evidence is.",
      "parameters": {"type": "object", "properties": {"investigation": _INV}, "required": ["investigation"]}},
     {"name": "lab_findings",
-     "description": "The research leaderboard: findings with their class, title, trial counts and development and validation headline figures (no holdout figure), best class first. `class` filters by class; `search` by words.",
+     "description": "The research leaderboard: findings with their class (what the record did under the protocol of 2026-12-11), beside it `verdict_15` (whether there is evidence of a positive net value: "
+                    "report this one), title, trial counts and development and validation headline figures (no holdout figure), best class first. `class` filters by class; `search` by words.",
      "parameters": {"type": "object", "properties": {"class": {"type": "string", "enum": list(P.CLASSES)}, "search": {"type": "string"}}}},
     {"name": "lab_finding",
-     "description": "One finding in full: hypothesis, exact rules, class and reasons, development and validation figures, whether its holdout was evaluated (never its "
+     "description": "One finding in full: hypothesis, exact rules, class and reasons, the verdict of evidence version 15 beside them, development and validation figures, whether its holdout was evaluated (never its "
                     "figures: only the user sees them), uncertainty, sensitivity, failure modes, the lab's assessment, execution assumptions and how to reproduce it.",
      "parameters": {"type": "object", "properties": {"id": {"type": "string", "description": "The finding id from lab_findings or lab_conclude."}}, "required": ["id"]}},
 ]

@@ -9,15 +9,23 @@ evaluate, the protocol's execution rules and costs, and its statistics and class
 Nothing here can place an order. Every figure is a simulation on recorded history under the assumptions below. No class
 promises profit.
 
+**Two answers are given about every rule since version 15.** The *class* ("Survived historical validation" and the others) keeps the name and the
+meaning it had in the protocol of 2026-12-11: what the record did under those rules. It is historic and is not evidence of a positive net value: a holdout
+of 0.01 bp with a range from -3 to +4 bp has the best class. The *verdict* of evidence version 15 (below) answers the other question: whether there is evidence that the rule
+makes money after costs, and more than its benchmark. The two stand side by side wherever a class is shown.
+
 ## Files
 
 | file | what it does |
 |---|---|
 | `data.py` | one-minute bars of SPY/QQQ/IWM as dense arrays `[sessions x 390]` (NaN where a minute has no bar; a shortened session has 210 minutes and says so in `n_minutes`), the daily record, yesterday's VIX, dividends and splits. Cached on disk under `<data folder>/cache/lab/<fingerprint>/`; the fingerprint hashes every store file the loader reads (name, size, mtime) and each dataset's HEAD, so a data revision invalidates it. |
 | `protocol.py` | the protocol's numbers: splits, embargo, costs, bootstrap settings, levels, classes. `view(data, split, role)` gives a caller the history truncated after its split and the mask of the sessions it may trade. |
-| `strategy.py` | the JSON strategy spec, its signals and filters, the execution kernel (numba), `evaluate` (one spec, one split) and `evaluate_grid` (a search on development). Both write to the registry themselves. |
-| `registry.py` | the append-only registry: `registry.jsonl` (one chained line per evaluation), `vectors/*.npy` (per-session net and excess returns), `candidates.jsonl`, `access.jsonl` (every request for validation / holdout / prospective, allowed or refused), `grids.jsonl`. `verify()` checks the hash chain. |
+| `strategy.py` | the JSON strategy spec, its signals and filters, the execution kernel (numba), the look-ahead audit by replay (`Signal`, `audit_signal`, `check_custom`), the report of what the tape did to the trades (`tape_report`), `evaluate` (one spec, one split) and `evaluate_grid` (a search on development). Both write to the registry themselves. |
+| `registry.py` | the append-only registry: `registry.jsonl` (one chained line per evaluation), `vectors/*.npy` (per session: the net return, its excess over the split's average path and, since version 15, its excess over the average path of earlier sessions) with `dates-*.json` (the sessions they belong to), `follows.json` (the older records it follows), `candidates.jsonl`, `access.jsonl` (every request for validation / holdout / prospective, allowed or refused), `grids.jsonl`. `verify()` checks the hash chain. |
 | `stats.py` | session-clustered stationary bootstrap (mean block 5, 10,000 draws), drift-adjusted excess, matched random-entry placebo (1,000 draws), White's reality check and Hansen's SPA over a family, Benjamini-Hochberg, deflated Sharpe ratio, by-year table, top-5-days removed. |
+| `controls.py` | what the same entries, the same exits or the same side make without the rule's timing: matched entries, a random side, always long, always short, each with the rule's own exits replayed on the drawn session. |
+| `evidence15.py` | the verdict of evidence version 15 (`verdict`), the options protocol in dollars (`options-15.1`), two symbols as one portfolio (`evaluate_pair`). |
+| `merge.py` | several registries into one program record, and `reclassify`. |
 | `robust.py` | the neighbourhood rule (>= 60% of immediate neighbours positive after costs and own result <= 2x their median), cost stress (1x/2x/4x and the optimistic same-bar bound), cross-symbol transfer, heat-map data. |
 | `leaderboard.py` | the finding record (every field of section 20 of the brief), `classify(Evidence)` (the protocol's classes as one function), storage of findings beside the registry, `register_prospective`. |
 | `options.py` | `run_plan(plan, split, ...)`: an options plan backtest through `strata.plan.toolkit`, restricted to a split of the options calendar, recorded in the same registry. |
@@ -53,7 +61,7 @@ works on one folder at a time (`--registry`).
 ```
 
 - `entry.type`: `time` (`at`), `or_break` (close beyond the high/low of the first `minutes` bars), `prev_day_break` (close
-  beyond yesterday's high/low), `vwap_dev` (close more than `bp` from the running VWAP), `custom` (a registered function).
+  beyond yesterday's high/low), `vwap_dev` (close more than `bp` from the running VWAP), `custom` (a registered function, which gives its own side).
   Events take `side` (up/down/both), `from`, `until` (first and last fill minute). One trade per session at most.
 - `direction`: `long`, `short`, `follow`, `fade`. For a clock entry, follow/fade need `signal`: `gap`, `first_n`
   (`signal_minutes`), `rel_strength` (vs `other`, default QQQ), `prev_return`.
@@ -65,6 +73,8 @@ works on one folder at a time (`--registry`).
   the previous `days` sessions). A stop may be `{"kind": "or_edge", "minutes": n}`: the range's low for a long, its high for a short (a fill already through it exits at the fill bar's open).
 - A grid is `{"base": spec, "axes": {"dotted.path": [values]}}`, e.g. `"exit.stop.value": [0.5, 1, 2]` or
   `"filters.0.max": [-10, -20]`. A combination that is not a valid spec is recorded as `invalid`.
+- A length is from 1 to 389 minutes (0 was read from the end of the session until version 15, and won every trade), and a key nothing reads is refused: the rule
+  evaluated would not be the rule written.
 
 ## Execution (exactly the protocol's)
 
@@ -77,6 +87,11 @@ sessions; a time exit after an early close becomes that close). No overnight pos
 version). Costs per side of notional: SPY 0.5 bp, QQQ 0.5 bp, IWM 1.0 bp, plus 0.5 bp on a stop fill, the exit side on the
 exit notional; every evaluation also records 2x and 4x.
 
+When the tape has holes (`metrics.tape`, version 15; the tolerance is 5 minutes): a fill or an exit that meets a hole of at most 5 minutes is made at the next price and
+counted as tolerated; an exit due during a longer halt is made at the first price after it, in the mean and flagged (`delayed_exit`); one with no later price at all is
+`unresolved`: it is in NO mean, and stands beside it with its date, its last price and the worst and best it could have made. Until version 15 such a trade was closed at the last bar and
+called an end-of-day exit. A class and a verdict that rest on a result with unresolved trades hold only if the mean stays above zero with each of them at its worst.
+
 Returns are in basis points of the entry notional; net dollars per $10,000 traded = the same number (1 bp of $10,000 = $1).
 
 ## Look-ahead guards
@@ -84,25 +99,33 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
 1. A research caller holds `data.upto(end of its split)`: later sessions do not exist in what the evaluator receives.
 2. Every built-in feature declares `known_at`, the first fill minute at which it is known from closed bars (gap: 1; first-n
    return, relative strength, opening range: n; trailing features: 0). A clock entry before that is a `SpecError`; for event
-   entries those minutes are masked.
+   entries those minutes are masked, and an entry of a custom signal before its filters are known makes no trade (counted in `metrics.tape.inputs_unknown`).
 3. Trailing windows (realised volatility, ATR, streaks, yesterday's high/low/return) read previous sessions only; the VIX is
    yesterday's close (today's close is never loaded).
 4. `run` / `execute` called directly refuse the stored history (synthetic data only, development only): every figure of the stored history is recorded. Trade lists: `evaluate(..., trades=True)`.
 5. The execution kernel walks bars forward from the fill; a stop/target level is fixed at the fill, a trailing level uses
    bars already closed.
 6. An overnight gap is measured against the previous close less a dividend going ex that day (`prev_close_adj`).
-7. Custom signals are run again on perturbed histories (bars after each entry replaced by a random walk; the history cut
-   after random sessions); any changed entry refuses the evaluation and the refusal is recorded. Not caught: a decision NOT
-   to trade that depends on later bars of the same session.
-8. Tests: `test_changing_bars_after_the_decision_never_changes_an_entry_or_a_fill_decided_before_them` (four specs covering
-   every built-in entry type, a signal and most filters; custom signals are covered by the perturbation check).
+7. A custom signal is a program, so it is audited before any figure of it counts, alone and in a grid alike (`audit_signal`, version 15). It is asked again on private copies
+   of the history, each time from the same state, with what came after a moment of a session replaced by another course or taken away: every session is cut at its entry (one without an
+   entry where an entry would be) and once more elsewhere, and forty of them alone on a history that ends there. The daily record, the VIX, dividends and every derived figure of the copy are
+   rebuilt from what is left. An answer that changes refuses the evaluation, also when the changed answer is to stay out; the refusal is recorded (`lookahead_check`: `kind` "replay", `audited`,
+   `passed`, what was replayed, the seed). An audit that could not be finished (300 seconds) is not passed.
+8. A check that is not recorded is never a pass. `leaderboard.lookahead_of` reads the replay audit only: the check before version 15 looked at the sessions a signal traded and at none it stayed out
+   of, and such a pass reads as "not audited". A signal's identity is a hash of its code and of all it carries (`signal_sha`); a check made of one version says nothing about another, a changed
+   signal is another trial, and a candidate whose signal was changed is not evaluated on a later split.
+9. What the audit cannot see: a signal that reads files, the network or installed packages for its answers; a table of more than 64 values must be declared with `register_signal(name, outside="...")`,
+   and the declaration is recorded and not checked; a look at the future on a few sessions in several hundred is caught with a probability, not for certain (one session in 400: 6 of 8 audits).
+10. Tests: `tests/test_v15_appendix_a.py` (the owner's own diagnostic, claim by claim), `tests/test_v15_lab_time.py` (signals that must be refused and signals that must pass, built-in rules of every kind),
+   `tests/test_v15_lab_join.py`.
 
 ## The protocol as enforced
 
 - `evaluate` asks the registry first (`authorize`), which writes the request to `access.jsonl` whether allowed or refused.
 - Development: any role. A grid is development only.
 - Validation: only a registered candidate (`register` needs a recorded development evaluation of exactly that spec; at most 3
-  per family). Every validation evaluation is a trial row.
+  per family). Every validation evaluation is a row; the FIRST one with figures is the one the evidence reads, a later one is a rerun and replaces nothing. A validation that ended twice without
+  figures (failed or interrupted) is not attempted again; a request refused before anything was looked at is no attempt.
 - Holdout: refused for the research role; for `evaluation_officer` only for a frozen candidate (frozen after a validation
   evaluation and with a reference to the skeptics' review), once. A registry may be given an officer token
   (`set_officer_token`), after which the token is also needed. A candidate registered after a holdout of its family was seen
@@ -111,9 +134,12 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
 - Candidates differing only in parameter values are one family under any name: at most 3, and a holdout seen for one spends the holdout of later ones. A configuration whose placebo was never run is at most Inconclusive.
 - Prospective: a frozen candidate registered with `leaderboard.register_prospective` may be evaluated on split
   `prospective` (sessions from 2026-12-11), recorded like the others.
-- A failed evaluation is recorded with `status: failed` (an aborted holdout is marked so that a crash does not spend it).
-- Trials: `registry.trials(family)` and `registry.trials()`, the number of distinct configurations (spec hashes) evaluated on
-  any split, failed or not, are what a finding reports; `registry.count()` (rows) is reported beside them in `adjustment`.
+- A failed evaluation is recorded with `status: failed` (an aborted holdout is marked so that a crash does not spend it; after two it is not attempted again).
+- Trials: `registry.trials(family)` and `registry.trials()`, the number of distinct configurations evaluated on any split, failed or not, are what a finding reports; `registry.count()` (rows) is
+  reported beside them in `adjustment`. A configuration is a spec hash and, for a custom signal, the program it was (`signal_sha`): one rewritten under its name is another. A cost stress of a plan is none.
+- A new registry that goes on from older ones follows them: `Registry(path, archives=[...])`, kept in `follows.json`. Its corrections then count their configurations, candidates and holdouts too, without
+  writing to them. A registry that follows nothing says so in every verdict; the search it does not know is not corrected for. The limit of three candidates counts the candidates of the registry itself.
+- What is recorded is plain values: a value that cannot be written out in full (an object, a function) is refused, and arrays are written whole.
 
 Settled where the protocol text leaves a number or case open (cautious side): the family-wise level is 5%; a candidate whose
 validation or holdout has the opposite sign is Rejected; "survived" needs the Benjamini-Hochberg-adjusted validation p < 0.05
@@ -129,21 +155,24 @@ Minimum evidence for a class above Exploratory (protocol.py; the protocol text n
 | trades in validation | 50 (`MIN_TRADES_VALIDATION`) | at most "Promising but unvalidated", reason "N trades in validation (fewer than 50)"; the holdout is not offered |
 | trades in the holdout | 30 (`MIN_TRADES_HOLDOUT`) | at most "Promising but unvalidated", reason "N trades in the holdout (fewer than 30)" |
 | trades in a validation year for it to count as a positive year | 10 (`MIN_TRADES_YEAR`) | the year is not counted (2 positive years of 3 are still needed) |
-| trades for any bootstrap p-value or interval | 20 (`MIN_TRADES_FOR_P`) | p and interval are None (a validation p of None does not enter Benjamini-Hochberg and cannot pass) |
+| trades for any bootstrap p-value or interval | 20 (`MIN_TRADES_FOR_P`) | p and interval are None (since version 15 such a validation enters Benjamini-Hochberg with a p of 1, as a look that showed nothing, and cannot pass) |
 | recorded neighbours for the neighbourhood rule | 2 (`STABILITY_MIN_NEIGHBOURS`) | not stable |
 
+- Resampled p-values are (1 + draws at or beyond) / (1 + draws) since version 15 and are never 0. The family-wise p counts the family's rules that ended without figures as tried.
 - Family-wise p (H4): each configuration is judged on its OWN max-statistic adjusted p, the share of the family's resampled
   SPA maxima at or above its own studentised statistic (`stats.reality_check(...)["adjusted_p"]`, `family_test(...)["adjusted_p"]`
   by evaluation id). For the family's best configuration this equals the SPA p; every other member gets a larger one. Before,
   every member inherited the best's SPA p.
-- Neighbourhood rule (L3): stable needs, besides the 60% / 2x conditions, a positive own mean and at least 2 recorded neighbours.
+- Neighbourhood rule (L3): stable needs, besides the 60% / 2x conditions, a positive own mean and at least 2 recorded neighbours. A neighbour that made the same trades (an axis that changes
+  nothing) is not one (version 15).
   (`investigate.regions`, which draws the grid's stable regions for the page, still skips zero-trade neighbours where
   `robust.stability` counts them as losses.)
 - Holdout spent (H1): a holdout is spent when an evaluation of the same spec hash with figures (`status: ok`) is recorded on the
   holdout split in ANY family, or when an allowed holdout request has no later `aborted` line. An `aborted` line therefore re-arms
   only a holdout that produced no figures (a crash). Before allowing a holdout, the candidate's development vector is compared with
   those of every candidate whose holdout was seen: identical trades (same trade sessions, values within 1e-6 bp) mean the same
-  strategy spelled differently, and its holdout is spent. A holdout is refused while `registry.jsonl` or `access.jsonl` no longer
+  strategy spelled differently, and its holdout is spent; so do, since version 15, nearly identical trades (on at least 80% of the sessions either traded, moving together at 0.95 or more), also
+  those of a record this registry follows. A holdout is refused while `registry.jsonl` or `access.jsonl` no longer
   ends at the line its head file names.
 - One configuration is one candidate (L4): registering a spec that is already a candidate of another family is refused (the
   candidate id is `c-<spec hash>`; before, the second family's entry overwrote the first's).
@@ -162,8 +191,21 @@ Minimum evidence for a class above Exploratory (protocol.py; the protocol text n
   In Benjamini-Hochberg a configuration put forward by two teams (same spec hash) is one hypothesis. A finding now stores
   `adjustment`: its scope (one registry, or a merged program record and its sources), the trials and rows of the program, the
   candidates in the Benjamini-Hochberg step and the deflated Sharpe ratio of its development evaluation with that trial count.
-- Not changed tonight (M1): an options plan's registry row has no per-trade mean or years, so `classify` cannot read an options
-  finding from the record; `reclassify` leaves such findings at the class their team wrote and says so.
+- Options (M1, changed in version 15): an options plan is judged in dollars per one-lot by a protocol of its own (`evidence15.OPTIONS`, `options-15.1`): its validation is one calendar year, so both
+  of its half-years must be positive where a share rule needs two years; a session without a trade is not a result of 0; positions that never got an exit price are judged at the most they could lose;
+  a loss of everything that has hardly been seen yet bounds the result; nothing compares it with a benchmark, which it says. `reclassify` adds this verdict (`evidence_15`) beside the class the team wrote.
+
+### Evidence version 15: the verdict
+
+`evidence15.verdict(registry, development_id)` reads each split an evaluation was made on and gives one word for the most independent of them. For a share rule it asks four things: whether the 95%
+range of the net result per trade is above zero after the split's correction (family-wise on development, Benjamini-Hochberg over every candidate looked at on validation, Bonferroni over every
+holdout looked at); whether the result is above its benchmark after the same correction; whether it reaches a meaningful size (one more round trip of the costs); and whether its look-ahead audit passed. "Positive
+net value" needs all of it on validation AND on the holdout. A range that holds a loss and a gain of that size or more is "insufficient evidence", whatever its centre.
+
+- The benchmark is the symbol's average move between the same two minutes over the sessions BEFORE each trade (`excess_trailing`, at least 60 of them): a comparison that was possible at the time. A row written before
+  version 15 has the average of its whole split only, later sessions included; its verdict says so (`benchmark_basis`). The class reads the whole-split figure in every row, as when it was written.
+- Trades without an exit price are put at the worst the tape allows, each on its own day, and the result is judged again (`with_unresolved_at_their_worst`); if it does not hold, the verdict is "insufficient evidence".
+- A missing audit is "not audited", never a pass. A missing benchmark, a correction that cannot be worked out, and a result that repeats itself under the name of an excess are said as such.
 
 ### Merging team registries into one program record
 
@@ -196,6 +238,7 @@ python -m strata.lab classify EVAL_ID | write-finding finding.json | finding ID 
 python -m strata.lab merge REGISTRY_DIR... --into DIR | reclassify --registry MERGED_DIR
 ```
 
+`list`, `findings`, `classify` and `write-finding` show the look-ahead state and the verdict of version 15 beside the class.
 `classify` reads the Evidence of a development evaluation from the registry (`leaderboard.evidence_from`: its bootstrap and
 placebo, its own family-wise adjusted p-value, the neighbourhood rule, and for a candidate its validation p after Benjamini-Hochberg
 across all candidates, its validation years and its holdout interval) and applies `leaderboard.classify`. `write-finding`
@@ -203,6 +246,9 @@ takes `{"development_id", "hypothesis", "mechanism", "failure_modes", "reviewer_
 and stores the leaderboard record under `<registry>/findings/`. Spec times are stored as minute indices (`"at": 30` is 10:00).
 
 ## Three worked examples (run on a sandbox copy of the real store, 2026-12-11)
+
+These are outputs of the lab as it was on that day, kept as they were printed. Version 15 prints more (`look_ahead`, `tape`, `controls`, `excess_over_earlier_sessions`, `class_is`, `verdict_15`), gives p-values that
+are never 0, and replays a rule's exits in the placebo; the trades and net figures of a rule on complete sessions are the same.
 
 The sandbox was made with `mk_sandbox.sh lab-build`; data fingerprint `006073c4ed9624c4`, 2,751 sessions 2016-01-04 to
 2026-12-10 (22 shortened). The registry was a scratch folder (`--registry`). Output below is pasted as printed; only the
@@ -383,17 +429,20 @@ reproduced every figure and the per-session vector exactly, and was itself recor
 - The drift baseline of a trade that exits on a stop or target uses the open of its exit minute, not the intrabar fill price.
 - The loader subtracts dividends from the previous close assuming the store's prices are split-adjusted only (it is "split"
   for SPY, QQQ and IWM in this store); a dividend-adjusted store would be double-counted.
-- The placebo moves the real trades' (entry minute, exit minute, direction) to random sessions with time exits at the
-  trade's actual exit minute; it does not replay stops on the placebo sessions.
-- Custom-signal perturbation cannot catch a no-trade decision that depends on later bars of the same session.
-- The perturbation check assumes a custom signal reads only the data it is given; one that reads the store itself is not caught.
-- Options: the per-session vector is the net dollars of trades entered each session; the protocol's list of incomplete
+- The placebo makes the real trades' entry minutes and sides on random sessions and replays the rule's own stop, target, trail and clock exits there (version 15; before, the exit minutes of the real days were
+  moved with the entries, and a stop looked like an edge). A pair's placebo has clock exits only, as pairs do.
+- The look-ahead audit sees what a custom signal does with the history it is given, not what it reads elsewhere (look-ahead guard 9).
+- Trades filled after a halt stay in the mean, flagged with their dates and with the mean without them (`metrics.tape`). A feed that repeats its last price with a made-up volume is not told from a real one.
+- Options: the per-session vector is the net dollars of trades entered each session, empty (not 0) on a session without a trade; the protocol's list of incomplete
   option sessions is left to the plan engine's coverage rules; the embargo uses the exchange calendar.
 - The prospective hand-off records the frozen candidate in the lab registry and evaluates it on stored sessions after
   2026-12-10; it does not create a `research.forward` experiment (that module freezes engine strategy configurations, not
   lab specs).
 
 ## In the application
+
+The assistant's `lab_findings` and `lab_finding` give `verdict_15`, `look_ahead` and `class_is` (that the class is the old protocol's) beside each class; the reasons of a verdict that rests on the holdout are shown to
+the user only.
 
 The lab is reachable from the assistant inside Strata (and any assistant connected through the MCP server) as seven tools,
 and from a page as routes under `/api/lab`. A request such as "Find potentially profitable intraday strategies for SPY,
@@ -562,8 +611,7 @@ the run). No holdout of the stored history was evaluated: the holdout route was 
 
 ### Not done / limits
 
-- The tools are not yet registered in `plan/toolkit.py`, `mcp_server.py` and `api/app.py` (shared files): the patches are with the
-  lead engineer. No page draws these routes yet.
+- The Discover page draws these routes. It shows the class and does not yet show the verdict of version 15, which the routes, the assistant's tools and the command line carry (`verdict_15`).
 - A lab calculation runs in the process that calls the tool (the MCP server or the application), not in the toolkit's worker pool:
   the investigation's seconds limit is checked before each call and charged after it, but a running call is not stopped and has
   no memory limit (measured: a 75-configuration grid with its centre and family test, 1.2 s).

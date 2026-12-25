@@ -21,6 +21,11 @@ EXECUTION = ("Signals from closed one-minute bars; fill at the next bar's open. 
              "notional SPY 0.5 bp, QQQ 0.5 bp, IWM 1.0 bp, plus 0.5 bp on a stop fill; stressed at 2x and 4x. No overnight position.")
 
 
+# what the class is, said wherever it is shown: it keeps its name and its meaning from the protocol it was written under
+CLASS_IS = ("the class of the protocol of 2026-12-11, kept as it was: what the recorded history did under its rules. It is not evidence of a positive net value; "
+            "whether there is any is the verdict of evidence version 15")
+
+
 @dataclass
 class Evidence:
     """The figures `classify` reads. None = not known / not done."""
@@ -43,12 +48,36 @@ class Evidence:
     holdout_spent: bool = False  # registered after a holdout of its family was seen
     frozen: bool = False
     prospective: bool = False
+    # trades that never got a usable exit price (the tape stopped before it): in no mean above. How many, and the mean with each at the worst the tape allows
+    dev_unresolved: int = 0
+    dev_worst_bp: float | None = None
+    val_unresolved: int = 0
+    val_worst_bp: float | None = None
+    holdout_unresolved: int = 0
+    holdout_worst_bp: float | None = None
     options: dict | None = None  # an options plan's evidence, in dollars, by its own protocol (evidence15.verdict): no field above holds dollars
     verdict_15: dict | None = None  # evidence version 15 in short (basis, verdict, reasons): the class alone does not say whether there is a positive net value
 
 
 NOT_COMPARED = "not compared with the market's drift: no result in excess of it is recorded, and a missing comparison is not a pass"
 NOT_AUDITED = "not audited: no look-ahead check of its signal is recorded, and a missing check is not a pass"
+
+
+def unresolved_of(row: dict | None) -> tuple[int, float | None]:
+    """How many trades of a recorded evaluation never got a usable exit price, and the mean with each of them at the worst the tape allows (`strategy.tape_report`). None
+    are reported by an evaluation made before they were told apart (its end-of-day exits on a tape that had stopped are in its mean as real ones)."""
+    un = (((row or {}).get("metrics") or {}).get("tape") or {}).get("unresolved") or {}
+    return int(un.get("trades") or 0), un.get("mean_bp_worst")
+
+
+def _left_open(n: int, worst: float | None, split: str) -> list[str]:
+    """Why trades without an exit price keep a result from counting: nothing says that they were not its losses. Nothing when the mean is above zero with each at its worst."""
+    if not n or (worst is not None and worst > 0):
+        return []
+    if split == "holdout":  # no figure of the holdout is in a reason (the assistant reads the reasons)
+        return ["trades of the holdout never got a usable exit price and are in no mean, and " + ("how bad they were is not known" if worst is None else "with each at its worst the mean is not above zero")]
+    return [f"{n} trade{'s' if n != 1 else ''} on {split} never got a usable exit price and {'are' if n != 1 else 'is'} in no mean; "
+            + ("how bad they could have been is not known" if worst is None else f"with each at its worst the mean is {worst:.2f} bp")]
 
 
 def classify(e: Evidence) -> tuple[str, list[str]]:
@@ -66,6 +95,8 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
     if e.options is not None:
         from strata.lab.evidence15 import options_class
         return options_class(e)
+    if e.dev_mean_bp is None and e.dev_unresolved:
+        return "Inconclusive", [f"none of its {e.dev_unresolved} trades on development got a usable exit price"]
     if e.dev_mean_bp is None or e.dev_mean_bp <= 0:
         return "Rejected", ["not positive on development after costs"]
     if e.dev_trades < P.MIN_TRADES:
@@ -83,6 +114,7 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         undone.append(NOT_COMPARED)
     if e.lookahead_ok is None:  # and for the look-ahead check
         undone.append(NOT_AUDITED)
+    undone += _left_open(e.dev_unresolved, e.dev_worst_bp, "development")
     if undone:
         return "Inconclusive", undone
     if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:
@@ -110,6 +142,8 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         return "Promising but unvalidated", [f"{e.holdout_trades or 0} trades in the holdout (fewer than {P.MIN_TRADES_HOLDOUT}): too few to confirm or refute validation"]
     if e.holdout_mean_bp <= 0:
         return "Rejected", ["holdout has the opposite sign"]
+    if (open_ := _left_open(e.holdout_unresolved, e.holdout_worst_bp, "holdout")):
+        return "Promising but unvalidated", open_
     lo, hi = (e.holdout_ci or [None, None])[:2]
     if lo is None or not (lo <= e.val_mean_bp <= hi):
         return "Promising but unvalidated", ["holdout the same sign but its interval excludes the validation estimate"]
@@ -137,6 +171,7 @@ def validation_passed(e: Evidence) -> tuple[bool, list[str]]:
         why.append(f"validation not significant after Benjamini-Hochberg across the program's candidates (p = {e.val_p_bh}, level {P.VALIDATION_P})")
     if (e.val_years_positive or 0) < P.VALIDATION_YEARS_POSITIVE:
         why.append(f"positive in {e.val_years_positive or 0} validation years with at least {P.MIN_TRADES_YEAR} trades (needs {P.VALIDATION_YEARS_POSITIVE})")
+    why += _left_open(e.val_unresolved, e.val_worst_bp, "validation")
     return not why, why
 
 
@@ -162,6 +197,7 @@ class Finding:
     evidence: dict = field(default_factory=dict)
     classification: str = ""
     classification_reasons: list[str] = field(default_factory=list)
+    classification_is: str = CLASS_IS
     reproduce: str = ""
     adjustment: dict = field(default_factory=dict)  # what the program-wide figures were computed over (registries, candidates, trials) and the deflated Sharpe
     evidence_15: dict = field(default_factory=dict)  # evidence version 15: positive net value or not, against zero and against the benchmark (evidence15.verdict)
@@ -257,14 +293,38 @@ def load(registry, fid: str) -> dict:
     return json.loads((registry.path / "findings" / f"{fid}.json").read_text())
 
 
+NO_VERDICT = "not worked out: the finding was written before evidence version 15"
+
+
+def look_ahead_word(row: dict) -> str:
+    """What an evaluation's own row says about look-ahead, in words: "passed", "failed" or "not audited". A row without a recorded pass never reads as one."""
+    ok = _audit_of(row.get("lookahead_check"))
+    if ok is None and ((row.get("spec") or {}).get("entry") or {}).get("type") not in (None, "custom"):
+        return "not needed: one of the lab's own entries"
+    return {True: "passed", False: "failed"}.get(ok, "not audited")
+
+
+def look_ahead_of_finding(d: dict) -> str:
+    """The same of a finding. One written before version 15 holds the answer of a check that looked at a part of the sessions: its pass is not read as a pass."""
+    la = (d.get("evidence_15") or {}).get("look_ahead")
+    rules = d.get("rules") or {}
+    if isinstance(la, dict):
+        ok = la.get("passed")
+    elif (d.get("evidence") or {}).get("lookahead_ok") is False:
+        ok = False
+    else:
+        ok = None if rules.get("kind") == "pair" or (rules.get("entry") or {}).get("type") in (None, "custom") and rules.get("kind") != "options_plan" else True
+    return {True: "passed", False: "failed"}.get(ok, "not audited")
+
+
 def listing(registry) -> list[dict]:
     folder = registry.path / "findings"
     out = []
     for p in sorted(folder.glob("*.json")) if folder.exists() else []:
         d = json.loads(p.read_text())
         e15 = d.get("evidence_15") or {}
-        out.append({"id": d["id"], "hypothesis": d["hypothesis"], "class": d["classification"], "verdict_15": e15.get("verdict") or "not worked out: the finding was written before evidence version 15",
-                    "verdict_basis": e15.get("basis"), "family": d["family"], "trials_family": d["configurations_tested_family"],
+        out.append({"id": d["id"], "hypothesis": d["hypothesis"], "class": d["classification"], "class_is": CLASS_IS, "verdict_15": e15.get("verdict") or NO_VERDICT,
+                    "verdict_basis": e15.get("basis"), "look_ahead": look_ahead_of_finding(d), "family": d["family"], "trials_family": d["configurations_tested_family"],
                     "trials_program": d["configurations_tested_program"]})
     order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
     return sorted(out, key=lambda d: order.get(d["class"], 99))
@@ -368,6 +428,7 @@ def _evidence_from(registry, family: str, development_id: str, stability: dict |
     exc = rep.get("excess") or LS.bootstrap_mean(vec[1], seed=8)
     e = Evidence(dev_mean_bp=m.get("mean_bp"), dev_trades=int(m.get("trades") or 0), dev_p=net.get("p_one_sided"), dev_excess_p=exc.get("p_one_sided"),
                  placebo_p=(rep.get("placebo") or {}).get("p"), lookahead_ok=audited, family_p=family_p, stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
+    e.dev_unresolved, e.dev_worst_bp = unresolved_of(dev)
     c = registry.candidate_of(family, dev["spec_hash"])
     if c:
         e.holdout_spent, e.frozen, e.prospective = bool(c.get("holdout_spent")), bool(c.get("frozen")), bool(c.get("prospective"))
@@ -379,10 +440,12 @@ def _evidence_from(registry, family: str, development_id: str, stability: dict |
             # a year counts only with enough trades to say anything: one winning trade is not a positive year
             e.val_years_positive = sum(1 for y in (vm.get("by_year") or {}).values() if y["mean_bp"] > 0 and int(y.get("trades") or 0) >= P.MIN_TRADES_YEAR)
             e.val_p_bh = LS.validation_bh(registry).get(c["candidate"], {}).get("p_bh")
+            e.val_unresolved, e.val_worst_bp = unresolved_of(val[0])
         ho = [r for r in registry.rows(family=family, split="holdout", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if ho:
             hb = LS.bootstrap_mean(np.asarray(registry.vector(ho[0])[0], float))
             e.holdout_mean_bp, e.holdout_ci, e.holdout_trades = hb["mean"], hb["ci"], int(hb["trades"])
+            e.holdout_unresolved, e.holdout_worst_bp = unresolved_of(ho[0])
     e.verdict_15 = _short(evidence_15(registry, dev))
     return e
 

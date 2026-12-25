@@ -1503,7 +1503,8 @@ def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
         b = _bounds(spec, data, r, rows)
         total, n = float(net[done].sum()), int(done.sum())
         mean = lambda k: None if any(t[k] is None for t in b) else (total + sum(t[k] for t in b)) / (n + len(b))
-        out["unresolved"].update(reasons={k: sum(t["reason"] == k for t in b) for k in REASONS[UNRESOLVED:] if any(t["reason"] == k for t in b)}, dates=when(open_),
+        out["unresolved"].update(at_worst=[[t["date"], None if t["bp_worst"] is None else round(t["bp_worst"], 3)] for t in b],  # each of them, for the verdict to judge the rule with them in it
+                                 reasons={k: sum(t["reason"] == k for t in b) for k in REASONS[UNRESOLVED:] if any(t["reason"] == k for t in b)}, dates=when(open_),
                                  mean_bp_at_last_price=mean("bp_at_last_price"), mean_bp_worst=mean("bp_worst"), mean_bp_best=mean("bp_best"), detail=b[:detail],
                                  rule=("In no mean. At the last price: closed at the last bar before the due exit. Worst and best: that price moved by the most adverse and most favourable "
                                        "move any whole session of the split made over the same minutes, stopped at the rule's own stop or target when nearer."))
@@ -1561,27 +1562,36 @@ def trade_list(spec: dict, data: LabData, r: dict, mask: np.ndarray) -> list[dic
     return out
 
 
-def _same_signal(registry, candidate: dict | None, who: dict) -> None:
+def _another_signal(registry, candidate: dict | None, who: dict | None) -> str | None:
     """A candidate is a function, not a name: after development it is evaluated only with the code, and everything the code carries, that its development
-    evaluation had. (A row recorded before signals had an identity says nothing about it; then there is nothing to compare.)"""
+    evaluation had. Returns why this one is not it, or None. (A row recorded before signals had an identity says nothing about it; then there is nothing to
+    compare.)"""
+    if who is None:
+        return None
     dev = registry.get(candidate["development_evaluation"]) if candidate and candidate.get("development_evaluation") else {}
     was = dev.get("signal")
     if was and was.get("sha") != who["sha"]:
         a, b = was.get("carries") or {}, who["carries"]
         odd = [k for k in sorted({*a, *b}) if (a.get(k) or [0, None])[1] != (b.get(k) or [0, None])[1]] + (["its code"] if was.get("code") != who["code"] else [])
-        raise P.ProtocolError(f"The custom signal {who['name']!r} is not the function this candidate was developed with ({', '.join(odd)} changed since {dev['id']}): "
-                              "evaluate it on development and put it forward as a candidate of its own.")
+        return (f"The custom signal {who['name']!r} is not the function this candidate was developed with ({', '.join(odd)} changed since {dev['id']}): "
+                "evaluate it on development and put it forward as a candidate of its own.")
+    return None
 
 
-def _entries(s: dict, v: LabData, row: dict, before=None) -> tuple | None:
+def _who(s: dict) -> dict | None:
+    """The identity of a custom spec's signal, None for a built-in entry."""
+    e = s["entry"]
+    return {"name": e["name"], **Signal(CUSTOM[e["name"]]).describe()} if e["type"] == "custom" else None
+
+
+def _entries(s: dict, v: LabData, row: dict) -> tuple | None:
     """The audited answers of a custom signal (None for a built-in entry). `row` gets the signal's identity and the audit; one that does not pass raises, so
     no figure of it is ever computed."""
     e = s["entry"]
     if e["type"] != "custom":
         return None
-    row["signal"] = {"name": e["name"], **Signal(CUSTOM[e["name"]]).describe()}
-    if before is not None:
-        before(row["signal"])
+    row["signal"] = row.get("signal") or _who(s)
+    row["signal_sha"] = row["signal"]["sha"]  # the hash the registry counts programs and matches look-ahead checks by
     a = audit_signal(e["name"], e.get("params", {}), s["symbol"], v)
     row["lookahead_check"] = {k: x for k, x in a.items() if not k.startswith("_")}
     if a.get("passed") is not True:
@@ -1599,15 +1609,20 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
     t0 = time.perf_counter()
     s = normalise(spec)
     h = spec_hash(s)
-    cand = registry.authorize(split, role, family, h, team, token)  # records the request, allowed or refused, before anything runs
+    who = _who(s)
+    other = None if split == "development" else _another_signal(registry, registry.candidate_of(family, h), who)
+    cand = registry.authorize(split, role, family, h, team, token, objection=other)  # records the request, allowed or refused, before anything runs
     v, mask = _view(data, split, role)
     sess = v.dates[mask]
+    days = [str(x) for x in sess]  # kept beside the vectors, so that two evaluations can be laid side by side day by day
     base = {"team": team, "family": family, "role": role, "split": split, "asset": "underlying", "spec": s, "spec_hash": h, "candidate": (cand or {}).get("candidate"),
             "data_fingerprint": data.fingerprint, "protocol": P.fingerprint(), "code": code_fingerprint(), "note": note, "kind": "single"}
     # what the row says if nothing below replaces it. A built-in figure is masked until the minute it is known, and replayed on full evaluations only
-    base["lookahead_check"] = {"kind": "built-in", "audited": False} if s["entry"]["type"] != "custom" else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
+    base["lookahead_check"] = {"kind": "built-in", "audited": False} if who is None else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
+    if who is not None:
+        base.update(signal=who, signal_sha=who["sha"])
     try:
-        r = run(s, v, mask, _via=_EVALUATOR, entries=_entries(s, v, base, lambda who: _same_signal(registry, cand, who)))
+        r = run(s, v, mask, _via=_EVALUATOR, entries=_entries(s, v, base))
         if s["entry"]["type"] == "custom":
             chk = base["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"], mask=mask)
             if chk.get("passed") is not True:
@@ -1624,15 +1639,15 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
             pi = LS.placebo_inputs(v, s, r, mask)
             m["report"] = LS.report(net, exc, sess, placebo_in=pi)
             m["controls"] = controls.policy_controls(pi["table"])
-            m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, draws=2_000, seed=9), "basis": f"against the average path of earlier sessions only (at least {BASELINE_MIN_SESSIONS}); `excess` uses the whole split, later sessions included"}
+            m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, seed=LS.TRAILING_SEED), "basis": f"against the average path of earlier sessions only (at least {BASELINE_MIN_SESSIONS}); `excess` uses the whole split, later sessions included"}
         m["seconds"] = round(time.perf_counter() - t0, 4)
-        row = registry.record([{**base, "status": "ok", "metrics": m}], np.stack([net, exc])[None])[0]
+        row = registry.record([{**base, "status": "ok", "metrics": m}], np.stack([net, exc, exct])[None], dates=days)[0]
     except Exception as err:
-        registry.record([{**base, "status": "failed", "error": f"{type(err).__name__}: {err}"[:500]}], np.full((1, 2, int(mask.sum())), np.nan))
+        registry.record([{**base, "status": "failed", "error": f"{type(err).__name__}: {err}"[:500]}], np.full((1, 2, int(mask.sum())), np.nan), dates=days)
         if split != "development":
             registry.aborted(split, role, family, h, team, (cand or {}).get("candidate"), str(err))
         raise
-    out = {**row, "sessions": [str(x) for x in sess]}
+    out = {**row, "sessions": days}
     if trades:
         out["trades"] = trade_list(s, v, r, mask)
     return out
@@ -1668,7 +1683,7 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
                   note: str = "") -> dict:
     """Evaluate every combination on development (a grid is a search: only development allows it) and record every one,
     including those that fail to normalise. Returns the rows as stored and the grid record."""
-    from strata.lab.registry import code_fingerprint, spec_hash
+    from strata.lab.registry import code_fingerprint, recordable, spec_hash
     if split != "development":
         raise P.ProtocolError("A grid is a search and runs on development only. Validation is evaluated per registered candidate.")
     P.check_role(split, role)
@@ -1682,8 +1697,9 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
         try:
             s = normalise(raw)
         except (ValueError, TypeError, KeyError, AttributeError) as err:  # a malformed combination is an invalid row, never the end of the grid
+            raw = recordable(raw)  # an object among its values has no text of its own: the row names its type
             rows.append({**common, "spec": raw, "spec_hash": spec_hash(raw), "status": "invalid", "error": str(err)[:300]})
-            vecs.append(np.full((2, int(mask.sum())), np.nan))
+            vecs.append(np.full((3, int(mask.sum())), np.nan))
             continue
         it = {"lookahead_check": {"kind": "built-in", "audited": False} if s["entry"]["type"] != "custom" else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}}
         try:
@@ -1692,15 +1708,15 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
                 chk = it["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"], mask=mask)
                 if chk.get("passed") is not True:
                     raise P.ProtocolError(_refusal(s["entry"]["name"], chk))
-            net, exc = r["net"][1.0][mask], r["excess"][mask]
-            m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, r["excess_trailing"][mask])
+            net, exc, exct = r["net"][1.0][mask], r["excess"][mask], r["excess_trailing"][mask]
+            m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, exct)
             m["tape"] = tape_report(s, v, r)
         except Exception as err:  # one configuration that fails is a failed trial, not a lost grid
             rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "failed", "error": f"{type(err).__name__}: {err}"[:300], **it})
-            vecs.append(np.full((2, int(mask.sum())), np.nan))
+            vecs.append(np.full((3, int(mask.sum())), np.nan))
             continue
         rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "ok", **it, "metrics": m})
-        vecs.append(np.stack([net, exc]))
-    stored = registry.record(rows, np.stack(vecs) if vecs else np.zeros((0, 2, int(mask.sum()))))
-    g = registry.record_grid(family, team, split, base, axes, [r["id"] for r in stored])
+        vecs.append(np.stack([net, exc, exct]))
+    stored = registry.record(rows, np.stack(vecs) if vecs else np.zeros((0, 3, int(mask.sum()))), dates=[str(x) for x in sess])
+    g = registry.record_grid(family, team, split, recordable(base), recordable(axes), [r["id"] for r in stored])
     return {"rows": stored, "grid": g, "seconds": round(time.perf_counter() - t0, 3)}

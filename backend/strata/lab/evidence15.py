@@ -225,9 +225,44 @@ def not_a_benchmark(net, second, cost: float) -> str:
     return ""
 
 
-def _boots(row: dict) -> dict:
+def _boots(row: dict, benchmark: dict) -> dict:
+    """The bootstraps stored with a row: of its net result, and of its excess over the benchmark the verdict reads (`stats.benchmark_of`)."""
     rep = (row.get("metrics") or {}).get("report") or {}
-    return {k: rep[k] for k in ("net", "excess") if isinstance(rep.get(k), dict)}
+    return {k: b for k, b in (("net", rep.get("net")), ("excess", benchmark.get("boot"))) if isinstance(b, dict)}
+
+
+def _with_open_trades(registry, row: dict, net: np.ndarray, exc: np.ndarray | None, m: float | None, ups: tuple[float, float]) -> tuple[dict | None, str]:
+    """The trades of a share evaluation that never got a usable exit price (`metrics.tape.unresolved`) are in no mean: a rule whose losses fall on the days on which the tape
+    stopped would look good without them. It is judged again with each of them on its own day at the worst the tape allows (`strategy._bounds`), against zero and against
+    its benchmark, as an options plan is with the largest loss of a position left open. Returns the figures, and why they stand in the way of a positive verdict or "".
+    `ups`: how much its correction raises the p against zero and the p against the benchmark."""
+    un = ((row.get("metrics") or {}).get("tape") or {}).get("unresolved") or {}
+    n = int(un.get("trades") or 0)
+    if not n:
+        return None, ""
+    said = f"{n} trade{'s' if n != 1 else ''} never got a usable exit price and {'are' if n != 1 else 'is'} in no mean; "
+    at, day = un.get("at_worst") or [], {d: i for i, d in enumerate(registry.sessions_of(row) or [])}
+    if len(at) != n or any(_f(w) is None for _, w in at):
+        return {"trades": n}, said + "how bad they could have been is not known"
+    if any(str(d) not in day for d, _ in at):
+        return {"trades": n}, said + "the record does not say which of its sessions they belong to, so the rule cannot be judged with them in it"
+    x, y = net.copy(), None if exc is None else exc.copy()
+    drift = 0.0 if exc is None or not np.isfinite(exc).any() else float(np.nanmean(net - exc))
+    for d, w in at:
+        x[day[str(d)]] = float(w)
+        if y is not None:
+            y[day[str(d)]] = float(w) - drift  # its own benchmark is not recorded: the average one of the trades that have an exit stands for it
+    out: dict[str, Any] = {"trades": n}
+    for name, v, up, seed in (("against_zero", x, ups[0], 7), ("against_benchmark", y, ups[1], 8)):
+        if v is None:
+            continue
+        b = LS.bootstrap_mean(v, seed=seed)
+        out[name] = compare(v, boot=b, meaningful=m, p_adjusted=None if b["p_one_sided"] is None else min(1.0, b["p_one_sided"] * up))
+    for name, what in (("against_zero", "the mean would be"), ("against_benchmark", "its excess over the benchmark would be")):
+        if name in out and out[name]["reading"] != "above zero":
+            r, u = out[name], "bp of the amount traded"
+            return out, said + f"with each at the worst the tape allows, {what} {_say(r['mean'], u)} ({_say(r['ci_95'][0], u)} to {_say(r['ci_95'][1], u)})"
+    return out, ""
 
 
 def verdict(registry, dev_id: str, matched: dict | None = None) -> dict:
@@ -260,9 +295,9 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
             if row is None:
                 continue
             p_adj, over, undone = _adjusted(registry, dev, s)
-            net = registry.trade_vector(row)
-            exc, missing = _excess(registry, row, net, m)
-            boots, bench = _boots(row), "the symbol's average move between the same two minutes over the split's sessions, times the direction"
+            net, bm = registry.trade_vector(row), LS.benchmark_of(registry, row)
+            exc, missing = _excess(bm["excess"], net, m)
+            boots, bench, seed, basis = _boots(row, bm), bm["words"], bm["seed"], bm["basis"]
             if s in ((matched or {}).get("excess") or {}):
                 exc, bench = np.asarray(matched["excess"][s], float), str(matched.get("name") or "a matched control")
                 if exc.shape != net.shape or not np.array_equal(np.isfinite(exc), np.isfinite(net)):
@@ -270,10 +305,11 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
                 if (no := not_a_benchmark(net, exc, m)):
                     raise ValueError(f"the matched control's excess on {s} compares the rule with nothing: {no}")
                 boots.pop("excess", None)
+                seed, basis = LS.EXCESS_SEED, "matched control"
             boots["net"] = boots.get("net") or LS.bootstrap_mean(net)
             p_bench = None
             if exc is not None:
-                boots["excess"] = boots.get("excess") or LS.bootstrap_mean(exc, seed=8)
+                boots["excess"] = boots.get("excess") or LS.bootstrap_mean(exc, seed=seed)
                 p_bench = boots["excess"].get("p_one_sided")
             if s == "validation":  # chosen among candidates, and compared with the benchmark among them too
                 p_bench = LS.benchmark_bh(registry, dev["spec_hash"], p_bench)
@@ -281,9 +317,13 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
                 n = len(registry.program_holdouts() | {dev["spec_hash"]})
                 p_adj = None if boots["net"].get("p_one_sided") is None else min(1.0, boots["net"]["p_one_sided"] * n)
                 p_bench = None if p_bench is None else min(1.0, p_bench * n)
+            up = lambda adj, k: adj / p if adj is not None and (p := (boots.get(k) or {}).get("p_one_sided")) else 1.0
+            left, in_the_way = _with_open_trades(registry, row, net, exc, m, (up(p_adj, "net"), up(p_bench, "excess")))
             r = judge(s, net, exc, unit="bp of the amount traded", meaningful=m, audited=audited, min_trades=MIN_TRADES[s], boots=boots, p_adjusted=p_adj, p_benchmark=p_bench,
-                      benchmark=bench if exc is not None else "", benchmark_missing=missing, extra_reasons=[undone] if undone else None)
-            r.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, p_benchmark_adjusted=p_bench)
+                      benchmark=bench if exc is not None else "", benchmark_missing=missing, extra_reasons=[x for x in (undone, in_the_way) if x] or None)
+            r.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, p_benchmark_adjusted=p_bench, benchmark_basis=basis if exc is not None else None,
+                     with_unresolved_at_their_worst=left, trades_without_an_exit_price=(left or {}).get("trades", 0) if "tape" in (row.get("metrics") or {}) else
+                     "not said: the evaluation was made before they were told apart from trades that ended at a real price")
             out["splits"][s] = r
     spent = _spent(registry, dev) if "holdout" in out["splits"] else ""
     if spent:  # its figures stand, and it is not read as what no one had seen
@@ -319,15 +359,13 @@ def _meaningful(spec: dict) -> tuple[float, str]:
     return MEANINGFUL_BP.get(sym, 2.0), f"one more round trip of the protocol's costs of {sym}"
 
 
-def _excess(registry, row: dict, net: np.ndarray, cost: float) -> tuple[np.ndarray | None, str]:
-    """The paired excess over the benchmark of a share row, or why there is none (`not_a_benchmark`)."""
-    v = np.asarray(registry.vector(row), float)
-    if v.shape[0] < 2 or not np.isfinite(v[1]).any():
+def _excess(second: np.ndarray | None, net: np.ndarray, cost: float) -> tuple[np.ndarray | None, str]:
+    """The paired excess over the benchmark of a share row (`stats.benchmark_of`), or why there is none (`not_a_benchmark`)."""
+    if second is None or not np.isfinite(second).any():
         return None, "no comparison with a benchmark is recorded for it"
-    t = np.isfinite(net)
-    if (no := not_a_benchmark(net, v[1], cost)):
+    if (no := not_a_benchmark(net, second, cost)):
         return None, f"its second vector is no comparison with a benchmark: {no}"
-    return np.where(t, v[1], np.nan), ""
+    return np.where(np.isfinite(net), second, np.nan), ""
 
 
 # ----------------------------------------------------------------------------- options plans
@@ -609,27 +647,50 @@ def evaluate_pair(leg_a: dict, leg_b: dict, data, split: str = "development", *,
         if (both & ~opposite & mask).any():
             raise ValueError(f"the legs take the same side on {int((both & ~opposite & mask).sum())} sessions: that is a basket, not a pair")
         together = both & (ex[0]["entry_min"] == ex[1]["entry_min"]) & (ex[0]["exit_min"][0] == ex[1]["exit_min"][0]) & (ex[0]["reason"][0] == ex[1]["reason"][0])
-        apart = (took[0] | took[1]) & ~together & mask
+        stuck = [r["ex"]["reason"][0] >= St.UNRESOLVED for r in runs]
+        open_ = (took[0] | stuck[0]) & (took[1] | stuck[1]) & (stuck[0] | stuck[1]) & mask  # both legs entered, and one of them at least never got an exit price
+        apart = (took[0] | took[1]) & ~together & ~open_ & mask
         half = lambda x, y: np.where(together, 0.5 * (x + y), np.nan)
         nets = {k: half(runs[0]["net"][k], runs[1]["net"][k])[mask] for k in P.COST_STRESS}
         exc = half(runs[0]["excess"], runs[1]["excess"])[mask]
-        m = St.quick_metrics(nets[1.0], nets[2.0], nets[4.0], nets[1.0], exc, ex[0]["reason"][0][mask], sess)
+        exct = half(runs[0]["excess_trailing"], runs[1]["excess_trailing"])[mask]
+        m = St.quick_metrics(nets[1.0], nets[2.0], nets[4.0], nets[1.0], exc, ex[0]["reason"][0][mask], sess, exct)
+        m["tape"] = _pair_tape(s["legs"], v, runs, open_, stuck, nets[1.0])
         m["pair"] = {"legs": [f"{l['symbol']} {l['direction']}" for l in s["legs"]], "not_together": int(apart.sum()), "not_together_dates": [str(d) for d in v.dates[apart][:20]],
                      "basis": s["basis"]}
         if full and m["trades"] > 1:
             m["report"] = LS.report(nets[1.0], exc, sess)
+            m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, seed=LS.TRAILING_SEED), "basis": "against the average paths of earlier sessions only; `excess` uses the whole split, later sessions included"}
             t = np.isfinite(nets[1.0])
             em = ex[0]["entry_min"][mask][t]
             xm = np.where(ex[0]["reason"][0] == 4, MINUTES, ex[0]["exit_min"][0])[mask][t]
             m["report"]["placebo"] = pair_placebo([_px(v, l["symbol"])[mask] for l in s["legs"]], em, xm, [ex[i]["direction"][mask][t] for i in range(2)],
                                                   [P.COST_BP[l["symbol"]] for l in s["legs"]], float(np.nanmean(nets[1.0])), P.PLACEBO_DRAWS)
-        row = registry.record([{**base, "status": "ok", "metrics": m}], np.stack([nets[1.0], exc])[None], dates=[str(d) for d in sess])[0]
+        row = registry.record([{**base, "status": "ok", "metrics": m}], np.stack([nets[1.0], exc, exct])[None], dates=[str(d) for d in sess])[0]
     except Exception as err:
-        registry.record([{**base, "status": "failed", "error": f"{type(err).__name__}: {err}"[:500]}], np.full((1, 2, int(mask.sum())), np.nan))
+        registry.record([{**base, "status": "failed", "error": f"{type(err).__name__}: {err}"[:500]}], np.full((1, 2, int(mask.sum())), np.nan), dates=[str(d) for d in sess])
         if split != "development":
             registry.aborted(split, role, family, h, team, (cand or {}).get("candidate"), str(err))
         raise
     return {**row, "sessions": [str(d) for d in sess]}
+
+
+def _pair_tape(legs: list[dict], v, runs: list[dict], open_: np.ndarray, stuck: list[np.ndarray], net: np.ndarray) -> dict:
+    """What the tape did to a pair: each leg's own report (`strategy.tape_report`), and the sessions on which both legs were entered and one never got a usable exit price. They
+    are in no mean; at worst each such leg made the worst its own tape allows, both on the same day."""
+    from strata.lab import strategy as St
+    out: dict[str, Any] = {"unresolved": {"trades": int(open_.sum())}, "legs": [St.tape_report(l, v, r) for l, r in zip(legs, runs)]}
+    if open_.any():
+        worst = [{b["date"]: b["bp_worst"] for b in St._bounds(l, v, r, np.flatnonzero(open_ & k))} for l, r, k in zip(legs, runs, stuck)]
+        at = []
+        for i in np.flatnonzero(open_):
+            d = str(v.dates[i])
+            parts = [w.get(d) if k[i] else float(r["net"][1.0][i]) for w, k, r in zip(worst, stuck, runs)]
+            at.append([d, None if any(p is None for p in parts) else round(0.5 * sum(parts), 3)])
+        done = net[np.isfinite(net)]
+        known = not any(w is None for _, w in at)
+        out["unresolved"].update(at_worst=at, dates=[d for d, _ in at][:50], mean_bp_worst=(float(done.sum()) + sum(w for _, w in at)) / (done.size + len(at)) if known else None)
+    return out
 
 
 def pair_with(spec: dict, path: str, value) -> dict:
@@ -679,8 +740,9 @@ def pair_of_legs(registry, id_a: str, id_b: str) -> dict:
     both = np.isfinite(na) & np.isfinite(nb)
     net, exc = (np.where(both, 0.5 * (x + y), np.nan) for x, y in ((na, nb), (va, vb)))
     m = sum(P.COST_BP.get((r.get("spec") or {}).get("symbol"), 1.0) for r in (a, b))
-    r = judge(str(a.get("split")), net, exc if np.isfinite(exc).any() else None, unit="bp of the gross amount traded", meaningful=m, audited=None if any(
-        (x.get("spec") or {}).get("entry", {}).get("type") == "custom" and not (x.get("lookahead_check") or {}).get("passed") for x in (a, b)) else True,
+    from strata.lab.leaderboard import lookahead_of
+    legs = [lookahead_of(registry, x)[0] for x in (a, b)]  # a leg without a recorded pass is not audited, and one that failed fails the pair
+    r = judge(str(a.get("split")), net, exc if np.isfinite(exc).any() else None, unit="bp of the gross amount traded", meaningful=m, audited=False if False in legs else None if None in legs else True,
               min_trades=MIN_TRADES.get(str(a.get("split")), P.MIN_TRADES), benchmark="the pair's average move between the same minutes over the split's sessions", benchmark_missing="no excess is recorded")
     if _positive(r["verdict"]):
         r.update(verdict="insufficient evidence", reasons=[*r["reasons"], "read from two recorded legs, with no correction for the other pairs that could be read this way: a reading, not evidence"])
