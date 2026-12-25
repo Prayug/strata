@@ -9,11 +9,12 @@ from pathlib import Path
 #        hole in the stored strikes only where one can be: the provider's list of contracts, on which two neighbouring strikes stood side by side,
 #        shows that nothing is listed between them. Before, a half dollar anywhere in the expiration made the rule ask for strikes that did
 #        not exist, and 570 of its 573 refusals at the money were wrong, mostly on Fridays; so was the example the rule was made for (7.2.2:
-#        SPY 2025-03-31, where 547 and 550 were the strikes there were). The other way round, an entry is left out where the list names a nearer
-#        strike that is not stored, or the strikes beside it lie closer together than the rest. The engine and its check now ask one implementation (core/ladder.py):
-#        their two copies had judged one ladder differently, and an answer was withheld for it. A position closed for more than it can ever
-#        be worth (its legs' last trades, not made at one moment) brings in no more than that; before, the rest was a gain. A report says how
-#        many fills had less than a cent of slippage and what the trades make with a cent on each; costs.slippage_at_least makes that the rule.
+#        SPY 2025-03-31, where 547 and 550 were the strikes there were). The other way round, an entry is left out where the list names a
+#        nearer strike that is not stored, or the strikes beside it lie closer together than the rest. The engine and its check now ask one
+#        implementation (core/ladder.py): their two copies had judged one ladder differently, and an answer was withheld for it. A position
+#        closed for more than it can ever be worth (its legs' last trades, not made at one moment) brings in no more than that; before, the
+#        rest was a gain. A report says how many fills had less than a cent of slippage and what the trades make with a cent on each;
+#        costs.slippage_at_least makes that the rule.
 # 7.3.0: V14. Every correction of V14 that can change a stored figure carries this number, whatever part it is in (options, futures,
 #        studies, account rules); plan/affected.py names each one and tells the stored results it applies to. Statistics (review2 E2-7):
 #        the 95% range of a study whose outcome spans several sessions is 3 to 6% wider, because sessions on either side of a block's

@@ -274,10 +274,15 @@ def _atomic_parquet(df, p: Path, **kw) -> None:
 def _side_file(p: Path, schema: dict[str, pl.DataType]) -> pl.DataFrame:
     """One of the files beside an index (asked.parquet, listed.parquet) in the columns known here. One that cannot be read, or has not these columns,
     counts as not there, as in a library that an older Strata filled: the prices can be used without it, and the next download writes it anew.
-    Read in one go: another process may put a new file in its place meanwhile, and half of each would look like a damaged one."""
+    An error of the disk stays an error, because that download would write over a file that is whole. Read in one go: another process may put a
+    new file in its place meanwhile, and half of each would look like a damaged one."""
     try:
-        return pl.read_parquet(io.BytesIO(p.read_bytes()), columns=list(schema)).cast(schema)
-    except (OSError, pl.exceptions.PolarsError, pl.exceptions.PanicException):
+        held = io.BytesIO(p.read_bytes())
+    except FileNotFoundError:
+        return pl.DataFrame(schema=schema)
+    try:
+        return pl.read_parquet(held, columns=list(schema)).cast(schema)
+    except (OSError, pl.exceptions.PolarsError, pl.exceptions.PanicException):  # of the format: the bytes are here
         return pl.DataFrame(schema=schema)
 
 

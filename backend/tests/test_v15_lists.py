@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -275,6 +276,32 @@ def test_a_file_that_a_later_version_wrote_is_read(tmp_path, monkeypatch, file, 
     w.question([("P", 0, 0)], [(D, "13:00")])
     w.band()
     assert w.take() == ("confirmed", [549])
+
+
+def test_an_error_of_the_disk_is_not_taken_for_a_damaged_file(tmp_path, monkeypatch):
+    """Too many files open, say. Were the file taken for damaged then, the next note would write it anew with nothing else in it."""
+    w = World(tmp_path, monkeypatch, lambda d, i: 548.69)
+    w.question([("P", 0, 0)], [(D, "10:00")])
+    ds, read = w.store.option_dataset("SPY", "trade"), Path.read_bytes
+    occ = w.store.option_bar_index("SPY")["occ"][0]
+    notes = {"listed.parquet": lambda: w.store.note_listed(ds, [SRC.Contract(occ, "SPY", D, 548.0, "P", source=LIST, below=1.0, above=999.0, listed_at=evening(D))]),
+             "asked.parquet": lambda: w.store.note_asked(ds, {(D, occ): fx.et_epoch(D, "09:50")})}
+    for file, note in notes.items():
+        path = w.store.dataset_dir(ds) / file
+        held = pl.read_parquet(path)
+
+        def refuses(p, file=file):
+            if p.name == file:
+                raise OSError(24, "Too many open files")
+            return read(p)
+        with monkeypatch.context() as m:
+            m.setattr(Path, "read_bytes", refuses)
+            with pytest.raises(OSError, match="Too many"):
+                note()
+        assert pl.read_parquet(path).equals(held)
+        note()
+        now = pl.read_parquet(path)
+        assert now.height == held.height + (file == "listed.parquet") and not now.equals(held), "and with the disk well again"
 
 
 def test_damaged_prices_are_still_an_error(tmp_path, monkeypatch):
