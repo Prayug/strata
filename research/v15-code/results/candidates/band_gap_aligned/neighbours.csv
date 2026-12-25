@@ -1,0 +1,7 @@
+parameter,value,net,excess,chosen,id
+the rule itself,,9.1559,9.1433,1,dev-1c7ff56c31a2c80f-c7d63ad3
+"Any gap the same way, however small",,7.3106,7.288,0,dev-6f0421c0e0053988-9deea073
+Gap of at least 0.15%,,8.4544,8.4134,0,dev-f8f4d5bd32d13585-7df5a2da
+Gap of at least 0.40%,,9.5744,9.5848,0,dev-e2fb83df9236502d-03bb1e46
+Gap of at least 0.3 of a usual daily move,,7.9298,7.9071,0,dev-fb87024865b29fe1-e3f42129
+All other breaks (the control),,0.243,0.1967,0,dev-33be2005466ba6d0-dc857ddf

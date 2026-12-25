@@ -1,0 +1,36 @@
+One control on real development data: V13's locked QQQ noise band (spec c7f9d75b62ea20f4) through the joined lab, commit cbedc31. 2016-2021 only: no later year was opened.
+The program of its signal was not in the record, so it was written again from its description. V13 recorded 1,050 trades and +4.23 bp a trade; this gives 1,048 and +4.12.
+Session by session it is not only those two trades: of the 1,048 sessions traded in both, 1,029 are equal to 0.001 bp and 19 are not, one of them by 119 bp (last lines below).
+The V15 changes are not the cause: the lab as it was at c2aad19 gives exactly the same for this signal. Whether it is the signal written again or the stored prices was not established.
+It is a development result, looked at many times before: no evidence of a profit to come.
+
+sessions in the file: 1511 from 2016-01-04 to 2021-12-31
+spec accepted; hash c7f9d75b62ea20f4 (recorded: c7f9d75b62ea20f4)
+seconds 3.2
+trades 1048 | mean 4.124 bp | 2x costs 2.784 | win rate 0.301 | sessions 1511
+excess over the split's average path 4.023 | over earlier sessions only 3.579 on 1024 trades
+by year {'2016': (174, 1.449), '2017': (185, 3.87), '2018': (171, 13.429), '2019': (169, -0.2), '2020': (172, 3.226), '2021': (177, 3.03)}
+look-ahead {'kind': 'replay', 'audited': True, 'passed': True, 'sessions': 1511, 'seed': 759388996, 'sessions_checked': 1511, 'with_entry': 1048, 'without_entry': 463, 'perturbed_sessions': 1511, 'replays': 100, 'suspicions': 0, 'suspicions_replayed_alone': 0, 'changed_after_noise': [], 'changed_after_cut': [], 'reads_its_data': True, 'seconds': 1.734, 'kept': True, 'inputs': {'passed': True, 'inputs': ['atr:14'], 'sessions_checked': 6}}
+signal {'name': 'a2_band', 'sha': 'bc8c0c70a6a09862', 'code': '100f519c0ff3e7b9', 'carries': {}, 'values': 0} signal_sha bc8c0c70a6a09862
+tape {'tolerance_minutes': 5, 'clean': 1046, 'tolerated': 0, 'unresolved': {'trades': 0}, 'early_close': 4, 'thin': {'trades': 0, 'dates': []}, 'held_through_hole': {'trades': 2, 'dates': ['2016-02-02', '2016-02-22']}, 'delayed_exit': {'trades': 0, 'dates': []}, 'late_fill': {'trades': 0, 'dates': []}, 'mean_bp_without': 3.992154529755568, 'missing_minutes': {'missing': 59, 'of': 145175}}
+net {'mean': 4.1238635279741445, 'ci': [1.157512808201733, 7.1343243616875425], 'p_one_sided': 0.0037996200379962005}
+excess {'mean': 4.023291520742485, 'ci': [1.0774926847451365, 7.096235153818539], 'p_one_sided': 0.005599440055994401} | trailing {'mean': 3.57863467851358, 'ci': [0.6131569462474586, 6.701719285394921], 'p_one_sided': 0.010998900109989001}
+placebo 0.000999000999000999 -0.9678335185164175
+controls {'trades': 1048, 'rule_mean_bp': 4.1238635279741445, 'eligible_sessions': 1497, 'split_sessions': 1511, 'block_sessions': 5.0, 'matched_entries': {'p': 0.002, 'mean_bp': -0.94, 'draws': 1000}, 'random_direction': {'p': 0.001, 'mean_bp': 0.292, 'draws': 1000}, 'always_long': {'mean_bp': 0.479, 'sessions': 1497, 'same_entries_mean_bp': 3.535, 'rule_minus_mean_bp': 3.644, 'p': 0.009}, 'always_short': {'mean_bp': -2.682, 'sessions': 1497, 'same_entries_mean_bp': -2.942, 'rule_minus_mean_bp': 6.806, 'p': 0.001}}
+vector (1, 3, 1511) ['net', 'excess', 'excess_trailing'] dates kept: 1511 2016-01-04 2021-12-31
+verify True
+class ('Exploratory', ['stability not established', 'not taken to validation'])
+verdict positive on development only development ['4.12 bp per trade on development, 95% interval 1.16 bp to 7.13 bp, family-wise p 0.0040: it was chosen on these sessions, which is not independent evidence', 'its corrections count this registry only: it follows no older record, and nothing tried elsewhere is counted']
+  benchmark earlier sessions 3.57863467851358 [0.6131569462474586, 6.701719285394921] | without an exit price: 0
+
+The same signal and the same file through the lab as it was at c2aad19:
+sessions in the file: 1511 from 2016-01-04 to 2021-12-31
+code ['<lab>/backend/strata']
+trades 1048 mean 4.1238635279741445 2x 2.7835412144382508 excess 4.023291520742485
+net vectors of old and joined lab identical: True | largest difference 0.0 | excess: largest difference 0.0
+exit 0
+
+Against V13's own record, session by session:
+V13 e0001347: 1050 trades, +4.233 bp | written again: 1048 trades, +4.124 bp | traded in both 1048, of them equal to 0.001 bp 1029, largest difference 119.2275 bp
+   only in V13: [('2018-04-18', -35.54), ('2019-04-22', -12.68)] | only now: []
+   unequal: [('2016-10-20', -15.16, -15.12), ('2016-12-29', -14.61, -14.6), ('2017-01-31', -12.48, -12.47), ('2017-02-10', -6.49, -11.67), ('2017-07-05', 32.56, 20.13), ('2017-07-18', 14.39, 6.69), ('2017-08-07', 22.59, 17.72), ('2017-11-03', 36.66, 22.27), ('2018-05-10', -28.05, -28.09), ('2018-05-14', -26.06, -26.09), ('2018-07-27', 102.06, -17.16), ('2018-10-08', -21.03, -20.89)]

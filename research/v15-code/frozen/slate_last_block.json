@@ -1,0 +1,235 @@
+{
+ "frozen": "2026-12-25T03:08:39+00:00",
+ "kit": "d3bc3d5035257fc1e27afdead6c23db0c5bc364dd128a2457d4925aee7666ab9",
+ "evaluator": "847de530da60fe03de6988b32729d1b305c08000eafd1b6dde56f6d6936b479c",
+ "opening": "85e5006835ba64cb567353b23525185150812e6c1af5db44a212aa5bac5eb733",
+ "second": "fca79d8585686c6cd5e375cdae7bffd9c54e37aca55ad9741ef05c8e8be4311e",
+ "primary": {},
+ "rules": [
+  {
+   "family": "bf_month_end_duration",
+   "kind": "series",
+   "spec": {
+    "rule": "month_end_long",
+    "instrument": "UST10",
+    "enter": 3,
+    "exit": 0,
+    "months": "all"
+   },
+   "file": "@V15_WORK@/frozen/bf_month_end_duration__c5b1cddd/lead_bf_month_end_duration.py",
+   "sha": {
+    "a_diag.py": "e00605f4b49f7b06dfe06b3bb7cb8c7e55f108e47e4d96fac20fa300ea3197a3",
+    "a_register.py": "c0fab7e20189a5fef2a66a630d7b03f5af823fb1ede89a2e6d5043de6ab09587",
+    "a_run.py": "a78991e3d97256ae0d40a88c4bfe32bdab4d9a179f83e6bf06d147b20d7a3ad8",
+    "b_diag.py": "7f155a6fd239a5e46c9efac7b3f434d091e52d9c2c1095615f128d5d8e66b958",
+    "b_register.py": "4688951be3777fdd45e729d0c981f0bb15db93de0cf76aa35ed11fafd0daf758",
+    "b_run.py": "3dd7a8fdb23d95e9f91c514b7c09556ed7b48f376342cd70d797933817f5bf9b",
+    "bf.py": "0f65fa9cae60a0fbfc588af3d2c31923b6601185a7eab2d664358c27fcca08b4",
+    "build_auctions.py": "5039b4dd2122cb7f2f240cab01736e46f12d32130a23fe5282f5172ad3438572",
+    "build_calendar.py": "54ec5834340617a079e73c5f73409a91c4f3a0896c5f76927e283b24f6394562",
+    "c_register.py": "188663a55e96c16735e8f83af0b95ea28d5493d3d83292d81cebe1910a6c2951",
+    "c_run.py": "8fb1f45b325afeff50fc7e44879058a4e229834213e98d723a69517358826c2c",
+    "check_data.py": "a916a9b77ed8a01ce7f9b2a9250cfcbd1d3a08e2217647cd6c8b59bcb6d20698",
+    "check_leads.py": "23ca0fabe262590fa934a66b8a927da1e1a77e2814072e84a3192ed97f46bf52",
+    "e_run.py": "58d10525ac0405c41e99d036d301a86baac0e70b0d8e0944919c44af7e0f7fdf",
+    "job1.py": "4a7e33e144202be32bcbf7dfb96cf1541d5eb00aea7a6ba00a72365707bc7537",
+    "job2.py": "d203c848cf3728ceff59e439f32a1aa4e0e82b8374d0acebb1a4d4fb8e5e9ddf",
+    "job3.py": "f4d87b2937da2475741ba89931628d49ea94200901a60ce9e94c2274c249dde5",
+    "job4.py": "2ee0747767432365138131148ab857904e4c1c443dddc6b8560bbe8e3fee58c4",
+    "job5.py": "6c16277d99d53aac1c82b99c698b2cf800c2ece19febdc4742da1ca08585aa9e",
+    "job6.py": "5e3f3b2111670a394d9f5f07c4cdf606196675571dfd63b4f5b10285f716682e",
+    "job7.py": "5a9fc4e90aa23254cfe6ef52aece929db6e50b5ed2ebc00d027ec4f253dc5927",
+    "job8.py": "5dd2b509cced7b369552a97ba461c9267feb31755286df2befeccb5870063750",
+    "job9.py": "3c7fa82a4122bbf76fad2ec6a6549fda405e03faf16bcdfe14749d492ec7c590",
+    "lead_bf_auction_cycle_bond.py": "452c654227660da5ed6460bf54584acd8c867b77f987a4aa2aef6fd9442cb497",
+    "lead_bf_duration_flow_calendar.py": "0ff857a081e3d962f4110248094837f8adcd20203a432632c2ebed9fc3f3d44f",
+    "lead_bf_duration_flow_calendar_long_only.py": "19bb0901062c79fab785177ce948d77db09499d673241df103c694eb5f0b7195",
+    "lead_bf_month_end_duration.py": "270687eeb2d45db7ee8cf49b9d41ef59c21f37fb0d0791ca6cf73c7b35b9c82e",
+    "lead_bf_month_end_duration_long_bond.py": "735cbd84ef647d6d5973960bd9adfa0d993c1676fa62df85bb00988200e85e0f",
+    "look_auctions.py": "e26dbfeeecfdafbd784a6daf94cf4e088aa420434dd419f88c9f8bb306dff3d4"
+   },
+   "says": "Own Treasury duration into the month-end index mark. On the third session before the last session of every month buy the ten-year Treasury (IEF, or the ten-year future) at the close; sell\nit at the close of the month's last session. Three sessions a month, no other condition, no price input. Bond index funds, insurers and liability-matched accounts are measured at that mark\nand must own the longer basket by then. Return over bills, 1.5 bp a side; control = the same bond spread evenly over the other sessions of the same month (three position-days, no cost).\nHere the ten-year is a par bond rebuilt every day from the Federal Reserve's H.15 yield: a proxy for the fund, not a traded price."
+  },
+  {
+   "family": "yen_settlement_with_interest",
+   "kind": "series",
+   "spec": {
+    "rule": "tokyo_fix",
+    "pair": "USDJPY",
+    "days": "settlement",
+    "legs": [
+     [
+      "03:00",
+      "09:55",
+      1
+     ]
+    ],
+    "cost_side": 0.6,
+    "lag": 0,
+    "bench": "same weekday, 4 before and 4 after",
+    "interest": "US less Japanese policy rate for each New York roll"
+   },
+   "file": "@V15_WORK@/frozen/yen_settlement_with_interest__a38e1ca3/lead_yen_settlement_with_interest.py",
+   "sha": {
+    "lead_yen_settlement.py": "5b30a69a3e59437cba8eb3395ceaf966a9ff29f652e23178b94496355edea43e",
+    "lead_yen_settlement_with_interest.py": "0767022c78c2137a3c7ff7c9464ffd43f936725f50abdf24f5b1311819036401",
+    "overnight.py": "5679a7b7ee894df745d009d2b704c335ef0e0dc56e249e706f1e28274f582294"
+   },
+   "says": "The rule of lead_yen_settlement.py unchanged, same trades and costs; the night's interest is counted. The position spans 17:00 New York, when spot quotes move to the next value date and fall by one night's difference between US and Japanese interest (three nights on Wednesdays); the holder of dollars is paid that difference, and a yen future shows no such fall. Added at the official policy rates of the day before, to the rule and to its yardstick alike, so the excess stays as it was."
+  },
+  {
+   "family": "crypto_eth_btc_relmom",
+   "kind": "series",
+   "spec": {
+    "pair": "ETH/BTC",
+    "signal": "beta_adjusted",
+    "days": [
+     7,
+     14,
+     21,
+     28
+    ],
+    "beta_days": 60,
+    "neutral": "beta",
+    "vol_target": 0.2,
+    "every": "day",
+    "cost_bp": 10
+   },
+   "file": "@V15_WORK@/frozen/crypto_eth_btc_relmom__cc76b81f/lead_crypto_eth_btc_relmom.py",
+   "sha": {
+    "00_look.py": "4e4f83bddee7724787a796acce1fb6e6c4936ace08e6a13eaa88e35638d592d3",
+    "01_quality.py": "5b0bd5c0b818751a7355013859371f4921db6a3f1c311bef1b7084718dc39493",
+    "02_prints.py": "bd7f36664dc4fd6f779fc610c95882cb17ec44b5e52130bab478fd3f5439a511",
+    "10_prereg.py": "f5625abe56723e7e385c4d15948ad58e4f0fe432f5082ccdc5ec78be9587bc4e",
+    "20_trend.py": "77dd209ca15a2d075f94d9be49ca74d06e5cdcdd5ff0876b42e621e59a780693",
+    "30_clock.py": "418a8ef013e4eedbb995d25b3e5544ed77cbdaa6987a40d1672d03ad632ca484",
+    "40_weekend.py": "6a10516fd062eed62fec59761840551d0dc06cb20543428c6bdd80fd58a863cb",
+    "50_relmom.py": "fecc9567e742fa41953fd73622292271be0605ef34809b38653f1c3d4913ac1a",
+    "60_attack.py": "10ad8722ffc7dd3ace051d6dfe562af33c1bd4c73d69ea747b202835f8618bb9",
+    "61_attack2.py": "fa85a9610c5c0191c4103dd64f9043541c0b2b31e6684db72aaba8f6db0faab4",
+    "62_shuffle.py": "5944b7f6e88d8a1ced5125fade463a1ac3f65ff61daeb73708c77409951a2386",
+    "63_late.py": "74098401e26c43bcaeadcad147f24e1839ca20f82dc6ddb1e8acc6a328c50ec5",
+    "70_audit.py": "1fecc86a3ca98613b5767ee18da61b040edc6435c3c1d1e08246bf6c993b5e45",
+    "71_ties.py": "eb9e2bc9b48ad07036fc693e8d6732567125e6ee41ba781587f31cb8398a4eeb",
+    "72_leadtest.py": "d1cf832f105cdfb855eb4a59d8fa9e7dbd1a15cec1496519ad03dcc163620916",
+    "80_tables.py": "6bc805d948c7ccc446ac877d94d972f36be283def22f41a7510541398230c66d",
+    "81_ids.py": "6f3c66789cabb857fdcdafc3ffbc7d950ec51dfe784341dfc5bc3b22f123c5cd",
+    "cryptodir_lib.py": "8efc8212bfb9ecfd2db4bb615f1b015c39705a46a20be306b16e35e9406c9017",
+    "cryptodir_specs.py": "591f45d923ba1b1ed54fb2b7fabd005e0e10eee9bb2b24ef4018805e11216cb4",
+    "lead_crypto_clock.py": "9bb9a61451e093495a0cf32ab3165c609b6aa5fe25105964fc4e4ab253f2ef18",
+    "lead_crypto_eth_btc_relmom.py": "adc53ac3f6cd1d6a037aca368d2bd4e62cbcd2ab6cf939cf93d0cf7b3d3a8d9c",
+    "lead_crypto_eth_btc_relmom_primary.py": "0da9ec0ba5d1b4527f6d98087d81720951baa68ed5f2f54e883e95cc6e37d8f2",
+    "lead_crypto_trend_ensemble.py": "b6178512f9848a7f033c394ceccfae4d6513223b686d7c35d12af76953f0f741",
+    "lead_crypto_trend_ensemble_eth.py": "a6113b5b1b664b01c2f7e42fb4bc2bc535e707a35be40a0caf0f29edbd2311bd"
+   },
+   "says": "ETH against BTC, relative momentum over one to four weeks, beta-neutral, scaled to 20% volatility.\nEvery day at 00:00 UTC take the last traded prices of ETH/USD and BTC/USD at this and all earlier midnights. beta = slope of ETH's daily log return on BTC's over the last 60 days (kept within 0.2 and 3).\nFor 7, 14, 21 and 28 days: +1 if ETH rose by more than beta times BTC, -1 if by less; s = mean of the four. Scale s by min(1, 20% / the pair's own yearly volatility over the last 30 days).\nHold s/(1+beta) of the capital in ETH and -s*beta/(1+beta) in BTC (gross never above 1); trade the difference at the first price from 01:00 UTC, every day, 10 bp of each traded amount.\nBenchmark: the same pair held all the time at the rule's own average signed size in the counted window, free of cost. In `trades` one row is one leg for one day: size is the share of capital, cost and net are in bp of capit"
+  },
+  {
+   "family": "bitcoin_trend_over_cash",
+   "kind": "series",
+   "spec": {
+    "coin": "BTC",
+    "signal": "ma",
+    "days": [
+     5,
+     10,
+     20,
+     50,
+     100
+    ],
+    "vol_target": 0.4,
+    "vol_days": 30,
+    "cap": 1.0,
+    "short": false,
+    "band": 0.0,
+    "every": "day",
+    "delay_h": 1,
+    "early": "close",
+    "cost_bp": 10,
+    "interest": "less one night of the US policy rate for every night held"
+   },
+   "file": "@V15_WORK@/frozen/bitcoin_trend_over_cash__1ddeaea3/lead_bitcoin_trend_over_cash.py",
+   "sha": {
+    "lead_bitcoin_trend_over_cash.py": "bba62b2d4bbb5e5d5b022c26b28bcd2520a540185bc30d094bb7a91ca277a52a",
+    "lead_crypto_trend_ensemble.py": "b6178512f9848a7f033c394ceccfae4d6513223b686d7c35d12af76953f0f741",
+    "overnight.py": "5679a7b7ee894df745d009d2b704c335ef0e0dc56e249e706f1e28274f582294"
+   },
+   "says": "The rule of lead_crypto_trend_ensemble.py unchanged, same trades and costs; its result counted over cash: for every calendar night the money sits in the position, one night of the US policy rate is taken off (a short position gets it). The yardstick holds the same money on average and is treated alike, so the excess stays as it was."
+  },
+  {
+   "family": "coin_rotation_over_cash",
+   "kind": "series",
+   "spec": {
+    "rule": "rising share times rotation",
+    "venue": "kraken",
+    "days": [
+     7,
+     14,
+     21,
+     28
+    ],
+    "signal": "beta_adjusted",
+    "beta_days": 60,
+    "beta_range": [
+     0.2,
+     3.0
+    ],
+    "size": "steps",
+    "every": "day",
+    "threshold": 0.25,
+    "holding": "actual share",
+    "cash": "part of the rule",
+    "cost_bp": 40,
+    "start": "2016-01-01",
+    "decide_utc": "00:00",
+    "trade_hour_utc": 1,
+    "interest": "less one night of the US policy rate for every night held"
+   },
+   "file": "@V15_WORK@/frozen/coin_rotation_over_cash__708fd5ff/lead_coin_rotation_over_cash.py",
+   "sha": {
+    "lead_coin_rotation_over_cash.py": "af4bbacc6e264df2c463e352c96e40c5d4c8883650b441cd64cd159a179c96f8",
+    "lead_crypto_rotation_defensive.py": "b76c03b9c723eccabd053a2ac83e93eeae9202d0c7df4a2a34b388eb63b49157",
+    "overnight.py": "5679a7b7ee894df745d009d2b704c335ef0e0dc56e249e706f1e28274f582294"
+   },
+   "says": "The rule of lead_crypto_rotation_defensive.py unchanged, same trades and costs; its result counted over cash: for every calendar night the money sits in the position, one night of the US policy rate is taken off (a short position gets it). The yardstick is treated alike with the share of coins it really holds."
+  },
+  {
+   "family": "coins_relative_strength",
+   "kind": "series",
+   "spec": {
+    "rule": "strength",
+    "n": 15,
+    "every": "week",
+    "hold": "positive",
+    "signal": "beta",
+    "weights": "equal",
+    "size": "switch",
+    "neutral": false,
+    "days": [
+     7,
+     14,
+     21,
+     28
+    ],
+    "beta_days": 60,
+    "beta_range": [
+     0.2,
+     3.0
+    ],
+    "history": 90,
+    "list_lag": 7,
+    "min_coins": 5,
+    "delay": 1,
+    "cost_coin": 60,
+    "cost_btc": 40,
+    "cost_perp": 10,
+    "start": "2016-01-03"
+   },
+   "file": "@V15_WORK@/frozen/coins_relative_strength__da4c702a/lead_coins_relative_strength.py",
+   "sha": {
+    "lead_coins_relative_strength.py": "26399c8d17e10b139faa1577b96edfdb428484fbc7d7f5c3600e739813d85bb5"
+   },
+   "says": "Relative strength of coins as a class.\nList: every Monday 00:00 UTC the 15 largest coins without bitcoin by the market value (all coins issued) of 7 days before, with at least 90 days of prices; left out from their first day: whatever its issuer promises to\nkeep equal to a currency, gold, a share or another coin; two rows whose last 60 daily returns correlate above .99 count once (the larger).\nStrength of a coin: for 7, 14, 21 and 28 days its log return less beta times bitcoin's; beta is the slope of its last 60 daily log returns on bitcoin's, kept between 0.2 and 3.\nRule: each listed coin has one slot (1/15 of the money, or 1/number listed if fewer). It gets its slot when the average sign of its four strengths is above zero (three or four of four positive); empty slots are held in bitcoin.\nTrade: one full day after the decision, at the 00:00 UTC reference price of Tuesday; everything is"
+  }
+ ]
+}

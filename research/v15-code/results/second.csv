@@ -1,0 +1,18 @@
+family,folder,name,split,net_first,net_second,excess_first,excess_second,p_excess_first,p_excess_second,correlation,days,days_held_first,days_held_second,verdict
+band_gap_aligned,band_gap_aligned,"The noise band, only when the break goes the way of the opening gap",validation,3.9763,3.895,3.9629,3.8816,0.0015,0.0022,0.997,748,258,256,the same
+bf_month_end_duration,bf_month_end_duration,Own ten-year Treasuries for the last days of the month,validation,0.7281,0.7261,1.4083,1.4085,0.0372,0.0372,0.9997,744,108,108,the same
+yen_settlement_with_interest,yen_settlement_with_interest,"Own the dollar against the yen before the Tokyo fixing on settlement days, interest counted",validation,0.5524,0.5525,0.1269,0.1269,0.4216,0.4216,1.0,777,181,181,the same
+weak_close_over_cash,weak_close_over_cash,"Buy a weak close, only when the VIX is at 20 or more, interest counted",validation,2.6785,2.6785,2.3058,2.3085,0.1055,0.1052,1.0,748,114,114,the same
+news_nights_over_cash,news_nights_over_cash,"Own the index in the night before scheduled news, interest counted",validation,0.3888,0.3888,0.5548,0.4756,0.2759,0.2882,1.0,748,102,102,the same
+clock_book_over_cash,clock_book_over_cash,"The month-end rule and the quarterly expiry rule together in SPY, interest counted",validation,0.7545,0.7283,0.7829,0.7566,0.3497,0.3569,1.0,748,296,296,the same
+bitcoin_trend_over_cash,bitcoin_trend_over_cash,"Own bitcoin while it stands above its averages of 5 to 100 days, interest counted",validation,5.6326,5.6325,1.4089,1.4088,0.3132,0.3132,1.0,1087,861,861,the same
+crypto_eth_btc_relmom,crypto_eth_btc_relmom,"Own ether against bitcoin after ether was the stronger one, and the reverse",validation,-2.1162,-2.1002,-2.3772,-2.3602,0.8855,0.884,0.9998,1087,942,942,the same
+coins_relative_strength,coins_relative_strength,"Own the coins that beat bitcoin over the last one to four weeks, from a list of the largest",validation,4.9748,4.9748,-3.0641,-3.0641,0.9428,0.9428,1.0,1087,975,975,the same
+coin_rotation_over_cash,coin_rotation_over_cash,"Hold what did best in the last weeks: ether, bitcoin or dollars, interest counted",validation,1.2038,1.2098,-3.387,-3.3811,0.805,0.805,1.0,1086,1086,1086,the same
+band_gap_rest,,The control: all other breaks of the noise band,validation,0.1381,0.3855,0.1325,0.3799,0.4534,0.3874,0.9786,748,286,291,not close enough: daily correlation 0.9786
+bf_month_end_duration,bf_month_end_duration,Own ten-year Treasuries for the last days of the month,final,0.0786,0.076,0.1173,0.1176,0.4374,0.4381,0.9994,487,69,69,the same
+yen_settlement_with_interest,yen_settlement_with_interest,"Own the dollar against the yen before the Tokyo fixing on settlement days, interest counted",final,0.4589,0.459,0.1622,0.1622,0.4026,0.4026,1.0,471,121,121,the same
+bitcoin_trend_over_cash,bitcoin_trend_over_cash,"Own bitcoin while it stands above its averages of 5 to 100 days, interest counted",final,0.6643,0.6615,0.7869,0.784,0.3284,0.3289,1.0,629,477,477,the same
+crypto_eth_btc_relmom,crypto_eth_btc_relmom,"Own ether against bitcoin after ether was the stronger one, and the reverse",final,0.8381,0.8491,0.9053,0.9154,0.3924,0.3917,0.9999,629,541,541,the same
+coins_relative_strength,coins_relative_strength,"Own the coins that beat bitcoin over the last one to four weeks, from a list of the largest",final,-8.1808,-8.1808,-0.7446,-0.7446,0.6338,0.6338,1.0,713,713,713,the same
+coin_rotation_over_cash,coin_rotation_over_cash,"Hold what did best in the last weeks: ether, bitcoin or dollars, interest counted",final,5.1093,5.1169,4.4808,4.4884,0.1505,0.1502,1.0,628,628,628,the same

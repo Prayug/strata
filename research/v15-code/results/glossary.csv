@@ -1,0 +1,45 @@
+word,meaning
+After costs,"After commission, slippage and the spread between bid and ask."
+"Baseline, benchmark",What you would have earned by doing the obvious thing. A rule has to beat it.
+Basket,"Several rules traded side by side, each with the same risk, and judged as one."
+Calculation 7.3.0 and 7.4.0,Version numbers of the part of Strata that works out trades. 7.3.0 is in Strata 14. 7.4.0 is tonight's repair and is not installed.
+Change number,"The short code under which a change to the program is stored, for example 0b2ca91."
+Coin flip,A trade with a random direction. It shows what stop and target alone do.
+"Configuration, exact rule",One idea with one exact set of settings.
+Credit spread,Selling one option and buying a cheaper one as protection. The most it can lose is the width minus the money received.
+"Demo prices, made-up data",Prices written by a program to test arithmetic. They prove nothing about a market.
+Drift,What a market earns by itself when you simply hold it.
+Evaluation account,"A test account of a funding firm. You pass when you reach the profit target before you break a loss rule. The rules used here are the ones you named, not a firm's."
+Excess,Result of the rule minus result of its baseline.
+Fill,The price a trade really gets.
+"Final years, sealed",The latest years. They stay shut until everything is decided.
+Fixing,"A price set once a day at a fixed minute, for example for currencies in London at 16:00 or in Tokyo at 9:55."
+Hedge,A second trade that takes away a risk of the first one.
+Hypothetical,Worked out on past prices. No order was ever sent.
+Idea family,One idea with all its variations. The variations count as tries.
+Interest counted,"For every night a rule holds something, the interest that the same money would have earned is taken off. A rule in dollars against yen gets the difference between American and Japanese interest added."
+"Iron fly, iron condor",A sold call and a sold put with a bought option further out on each side.
+Lab,The part of Strata that tests many rules at once and keeps count of the tries.
+Leveraged fund,"A fund that promises two or three times the move of one day, up or down. It has to trade near every close to keep that promise."
+"Look-ahead, peeking",Using a price that was not known yet at the moment of the trade.
+Luck figure,"The same as ""Luck, p"" above."
+"Luck, all ideas counted",A mild way of counting all 253 ideas: it limits how many of the ideas that pass are lucky ones. The strict way asks how often the best of all 253 ideas looks this good by luck. For the gap rule that is about 1 in 10.
+"Micro contract, MNQ",One tenth of NQ. One point is worth $2 instead of $20.
+No-edge rule,The same rule with some of its winning trades taken away until it earns nothing before costs. It shows how often luck alone passes.
+Noise band,"V13's trend rule on QQQ. It follows a move once the price leaves the range that is usual for that time of day, and gets out at the close."
+Overlapping starts,"The evaluation is started anew on every trading day, so neighbouring tries share most of their days. 2,738 starts are far fewer than 2,738 separate accounts."
+Overnight range,Highest and lowest price from 18:00 to 9:30 New York.
+"Pass, gate",One of the tests a rule must get through. Missing a single one is a fail.
+"Perpetual, funding payment","A crypto future without an end date. At fixed hours one side pays the other a small amount, the funding, to keep its price near the coin."
+Placebo,"A test that must find nothing, for example the same rule on random days."
+Range (95%),"The span in which the true value probably lies. When it includes zero, the result may be nothing."
+Rebuilt,"A second worker wrote the rule again from its description only, without seeing the first program."
+"Refused, withheld",Strata gives no answer because something it needs is missing or in doubt.
+"Same-day option, 0DTE",An option that expires on the day it is bought.
+Settlement,How an option that is held to the end is paid out.
+Slippage,How much worse a fill is than the price you saw.
+Straddle,"A call and a put with the same strike, bought together."
+Sweep,Price goes beyond an old high or low and comes back inside.
+Tick,"Smallest step of a price. For NQ 0.25 points, worth $5."
+Trailing loss line,A loss limit that follows your highest balance upwards.
+"V13, Strata 14, V15",V13 is the version with the old big search. Strata 14 is the current version. V15 is tonight's work.

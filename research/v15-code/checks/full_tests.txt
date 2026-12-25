@@ -1,0 +1,53 @@
+The complete backend test suite on the joined version (branch v15-final: the repaired lab and the repaired options calculation 7.4.0)
+24 Dec 2026, on a Mac with 8 GB, offline, one process, everything in every test file (python -m pytest in backend). Times are Pacific.
+
+run                                                                    files  tests  passed  failed  skipped  minutes
+the last one, commit 5b264a6, 20:39 to 20:56                             306   8486    8188       0      298       18
+with all repairs, commit 3966d7c, 20:13 to 20:31                         306   8486    8187       1      298       18
+before the second review's repairs, commit f938f55, 18:52 to 19:10       304   8442    8144       0      298       18
+the join before any repair, commit b62b9e0, 18:18 to 18:38               304   8430    8131       1      298       20
+
+Nothing failed in the last run.
+The one failure of the first run was tests/test_v12_owner_watch.py, "a parent that is not Claude is left alone": its stand-in had the test's own folder on
+its command line, that run's temporary folder had "claude" in its path, and so the stand-in was taken for Claude. The test hands the folder over another way now;
+it passes whatever the folder is called.
+The one failure at 20:13 was tests/test_v15_lab_labels.py, "a table mixed with a real look at the prices". The check it tries draws made-up prices anew each time. In a rare
+draw it finds the cheating rule by its other sign, and the test had asked for the first. 1,000 draws measured one by one put that at 1 run in about 1,700. The rule is refused
+either way. The test uses a fixed draw now (commit 45ffd53); the program was not changed.
+
+Skipped, and what each would need
+   259  the stored history of SPY, QQQ and IWM, asked for by hand (STRATA_REGRESSION)
+    21  the owner's stored results
+     5  the real market data
+    12  a live provider, asked for by hand (STRATA_LIVE)
+     1  Linux
+The first three, 285 together, were not run: this checkout holds no market data and no results. Version 14 skipped as many, for the same reasons.
+
+files            number  passed  failed  skipped  seconds
+all others           10      77       0       12        9
+test_v2_*             1      56       0        0        2
+test_v3_*             4      92       0        0        6
+test_v4_*             3      62       0        0       13
+test_v5_*             5      80       0        0        9
+test_v6_*            13     116       0        0       51
+test_v7_*            13     129       0        0       15
+test_v8_*             1      23       0        1        3
+test_v9_*             2      21       0        0        1
+test_v10_*            2      42       0        0       13
+test_v11_*           36    2425       0      264      142
+test_v12_*           13     327       0       21       85
+test_v121_*           3     247       0        0       39
+test_v13_*          139    1253       0        0      130
+test_v14_*           48    2817       0        0      350
+test_v15_*           13     421       0        0      184
+
+New in this branch since the join, each failing on the code before its repair:
+  a plan with a least slippage could not be run in the lab at all, and a cost stress did not double it          commit 360f20e, tests/test_v15_lab_options_vectors.py
+  "Check the numbers" could ask its three futures questions on no library                                       commit b8975de, tests/test_v15_known_answers.py
+  the updater could not tell without lsof whether a git still holds its lock (see linux_tests.txt)               commit 80afcbb, tests/test_v13_mac_app.py, test_v14_candidate.py
+  the caution about fills under a cent named a button that no page has                                           commit 34f167e, tests/test_v15_fills.py
+  the lab's row of an options plan did not name the calculation that made its figures                            commit 9868eff, tests/test_v15_lab_options_vectors.py
+  five kinds of results that are not the rule's own still got a good word from the lab                           commits 615c0da, 93dbb13, tests/test_v15_lab_labels.py
+  five special cases of the rule for strikes and of the stored lists of contracts                                commits de945da to 833aa42, 3966d7c, tests/test_v15_lists.py
+
+After the last run only the folder research/v15-code was refreshed; no code of the application and no test changed.

@@ -1,0 +1,92 @@
+{
+ "what": "One frozen rule, followed on paper. follow_gap_rule.py reads this file. The part 'frozen' must never change: the program refuses to run if it does. The part 'terms' was fixed on 24 December 2026, before the first session that counts. If it is changed later, the page says so.",
+ "frozen": {
+  "name": "The gap rule on QQQ",
+  "family": "band_gap_aligned",
+  "frozen_at": "2026-12-24 19:08:39 Pacific",
+  "program": {
+   "file": "band_gap_aligned__f0a50226/lead_band_gap_aligned.py",
+   "sha256": "d6df97d611c843b978e282657ce639ba1398005f280320fa6ad58ddfc2cf6387"
+  },
+  "first_session": "2026-12-28",
+  "parameters": {
+   "symbol": "QQQ",
+   "band_days": 20,
+   "band_width": 1.0,
+   "first_check_minute": 30,
+   "last_check_minute": 360,
+   "check_every_minutes": 15,
+   "smallest_gap_bp": 25.0,
+   "range_days": 14,
+   "stop_share_of_range": 0.15,
+   "open_looked_for_in_minutes": 5,
+   "wait_for_a_price_minutes": 5
+  },
+  "costs": {
+   "bp_a_side": 0.5,
+   "bp_more_on_a_stop": 0.5
+  },
+  "prices": {
+   "minutes": "alpaca",
+   "daily_prices_and_dividends": "yahoo",
+   "why": "The sources the rule was tested with. Another source is never put in their place."
+  },
+  "benchmark": {
+   "control": "Every other first break of the same band: the gap is smaller than 25 bp, or points the other way. The claim is that the rule's days are better than these.",
+   "zero": "No trade at all."
+  }
+ },
+ "words": [
+  "Shares of QQQ in the regular session, 6:30 am to 1:00 pm Pacific. One trade a day at most, in and out on the same day.",
+  "The normal move is how far QQQ went from its open to its close on average, up or down, in the 20 sessions before.",
+  "A band is laid around today's open and the close before (less a dividend of that day). It is narrow in the morning and grows with the square root of the time since the open, up to one normal move.",
+  "Every 15 minutes from 7:00 am to 12:30 pm Pacific the last price is compared with the band. The first time it is outside decides the day: above means up, below means down.",
+  "The rule trades only if the day also opened at least 0.25% away from the close before, in the same direction. Then it goes with the break, at the opening price of the next minute. If not, there is no trade that day, later breaks included.",
+  "The stop lies 15% of an average day's range (14 sessions) away from the price it went in at. If the stop is not touched, it goes out at the last price of the session.",
+  "Costs: 0.5 bp going in, 0.5 bp going out, 0.5 bp more if the stop is hit."
+ ],
+ "terms": {
+  "expectation": "In past years, after costs: +9.2 bp a trade in 2011 to 2015, +10.5 in 2016 to 2021 (the years the rule was found in) and +11.5 in 2022 to 2024 (258 trades, opened once). From now on expect about +5 bp a trade, and perhaps nothing: the size of the gain needs the best clock and a fill within a minute. 1 bp is 0.01%. After 160 trades the rule can fail, but it cannot pass: 44 of 100 worthless rules are still alive then. An even chance of an answer takes about 420 trades, five years.",
+  "minimum_trades": 160,
+  "review_dates": [
+   "2027-06-30",
+   "2027-12-31",
+   "2028-12-31",
+   "2030-12-31"
+  ],
+  "stopping": [
+   {
+    "words": "The running sum after costs falls below the line. The line stands at -950 bp after 40 trades, -700 after 80, -200 after 160, +300 after 240 and +800 after 320. Together with the next rule it ends a worthless rule within 160 trades in 56 of 100 cases, and one that truly makes 5 bp a trade in 17 of 100.",
+    "measure": "sum",
+    "when": "each",
+    "from": 40,
+    "below": {
+     "fixed": -1200,
+     "per_trade": 6.25,
+     "per_root_trade": 0
+    },
+    "then": "stop"
+   },
+   {
+    "words": "After 160 trades, about two years, the average trade after costs is zero or less.",
+    "measure": "mean",
+    "when": "minimum_trades",
+    "at_most": 0,
+    "then": "stop"
+   },
+   {
+    "words": "More than one session in five is missing.",
+    "measure": "missing_share",
+    "when": "each",
+    "from": 20,
+    "above": 0.2,
+    "then": "void"
+   }
+  ]
+ },
+ "calendar": {
+  "what": "The program knows New York's holidays and 1:00 pm closes. A day on which the exchange was shut or closed early without a plan can be added here, like 2027-03-05.",
+  "extra_closed_days": [],
+  "extra_early_closes": []
+ }
+}

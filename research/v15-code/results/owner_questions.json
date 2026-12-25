@@ -1,0 +1,406 @@
+[
+ {
+  "question": "Does a 20-point stop with a 40-point target on NQ have an edge at my entry times?",
+  "short_answer": "No. It must win 34.8% of the time to pay its costs. From 2016 to 2021 (worked out from QQQ) it won 32.2% at your three New York times, a loss of about $31 a trade with one NQ. The 8:00 London entry won 40.2% on 66 days this autumn, but not five minutes earlier or later, and with four entry times luck alone gives one such result about one time in seven.",
+  "table": {
+   "columns": [
+    "Entry time (New York, unless named)",
+    "Days",
+    "Target first, %",
+    "Needed after costs, %",
+    "Average result, $ a trade",
+    "Where the true average probably lies, $"
+   ],
+   "rows": [
+    [
+     "8:00 London, NQ, autumn 2026",
+     66,
+     40.2,
+     34.8,
+     "+64",
+     "0 to +119"
+    ],
+    [
+     "9:30, NQ, autumn 2026",
+     65,
+     31.5,
+     34.8,
+     "−39",
+     "−114 to +25"
+    ],
+    [
+     "10:00, NQ, autumn 2026",
+     65,
+     31.5,
+     34.8,
+     "−39",
+     "−114 to +25"
+    ],
+    [
+     "13:30, NQ, autumn 2026",
+     64,
+     32.0,
+     34.8,
+     "−34",
+     "−109 to +32"
+    ],
+    [
+     "All four, NQ, autumn 2026",
+     66,
+     33.8,
+     34.8,
+     "−12",
+     "−41 to +17"
+    ],
+    [
+     "9:30, from QQQ, 2016 to 2021",
+     "1,510",
+     31.6,
+     34.8,
+     "−39",
+     "−54 to −24"
+    ],
+    [
+     "10:00, from QQQ, 2016 to 2021",
+     "1,510",
+     32.3,
+     34.8,
+     "−31",
+     "−45 to −16"
+    ],
+    [
+     "13:30, from QQQ, 2016 to 2021",
+     "1,499",
+     32.8,
+     34.8,
+     "−24",
+     "−39 to −10"
+    ],
+    [
+     "All three, from QQQ, 2016 to 2021",
+     "1,511",
+     32.2,
+     34.8,
+     "−31",
+     "−39 to −23"
+    ],
+    [
+     "All three, with a 20-point target instead of 40",
+     "1,511",
+     47.2,
+     52.1,
+     "−39",
+     "−42 to −37"
+    ]
+   ]
+  },
+  "source": "the control test of tonight. Each day counts once long and once short, so the table shows what stop and target do without any opinion on direction. When one minute held both prices, the stop was counted."
+ },
+ {
+  "question": "Is my nine-thirty-five option strategy any good, and what changed in its result?",
+  "short_answer": "No. With one contract it lost $2,351.90 on 706 trades from January 2024 to 4 December 2026, and without one single day, 9 April 2025, the loss would be $5,991.76. The result changed because Strata 14 wrongly leaves out seven valid days and so shows 699 trades and −$1,455.14. The figure from before Strata 14 was right.",
+  "table": {
+   "columns": [
+    "Your rule: SPY call after a green, put after a red first five minutes, sold at 15:30",
+    "Trades",
+    "Result, $"
+   ],
+   "rows": [
+    [
+     "2024",
+     229,
+     "−5,279.59"
+    ],
+    [
+     "2025",
+     247,
+     "+1,541.70"
+    ],
+    [
+     "2026, to 4 December",
+     230,
+     "+1,385.99"
+    ],
+    [
+     "All three years",
+     706,
+     "−2,351.90"
+    ],
+    [
+     "All three years without 9 April 2025",
+     705,
+     "−5,991.76"
+    ],
+    [
+     "All three years before any cost",
+     706,
+     "+5,988.00"
+    ],
+    [
+     "All three years with at least one cent of slippage on each fill",
+     706,
+     "−2,594.08"
+    ],
+    [
+     "The reverse of your rule",
+     706,
+     "−11,013.72"
+    ],
+    [
+     "Always buy a call",
+     709,
+     "−7,489.04"
+    ],
+    [
+     "Always buy a put",
+     709,
+     "−5,615.34"
+    ],
+    [
+     "Your rule, only first candles of 0.25% or more (36 trades are too few to judge)",
+     36,
+     "+5,020.83"
+    ]
+   ]
+  },
+  "source": "the regression run of tonight on your real prices, $0.70 per contract each way and 3% slippage, repeated by a second program."
+ },
+ {
+  "question": "Does the first five-minute candle of SPY tell the rest of the day?",
+  "short_answer": "No. From 2016 to 4 December 2026 it was right on 1,385 of 2,720 days, that is 50.9%. Always guessing up was right on 1,470 of the same days, that is 54.0%.",
+  "source": "the known answers, run again tonight with the same result."
+ },
+ {
+  "question": "What are my chances on a hypothetical $50,000 evaluation (target $3,000, loss line $2,000, daily loss $1,000), with one NQ or with one to five MNQ, and how much of that is luck?",
+  "short_answer": "With one NQ 38% of the accounts passed, but 32% would have passed without any edge, so most of it is luck, and it is over in about two days. With one MNQ 65% passed against 24% without an edge, but the typical pass took 96 trading days. These are the chances of one test rule, the noise band on a stand-in for NQ from 2011 to 2021, and not of your own trading. A reviewer expects that rule to earn less than half as much today.",
+  "table": {
+   "columns": [
+    "Size",
+    "Passed, %",
+    "Failed, %",
+    "Passed without any edge, %",
+    "Passed with half the edge, %",
+    "Typical days to pass",
+    "Accounts needed for one pass"
+   ],
+   "rows": [
+    [
+     "1 NQ",
+     38.0,
+     61.9,
+     31.5,
+     35.2,
+     2,
+     2.6
+    ],
+    [
+     "5 MNQ",
+     47.3,
+     52.5,
+     32.7,
+     39.5,
+     6,
+     2.1
+    ],
+    [
+     "3 MNQ",
+     49.5,
+     50.3,
+     30.1,
+     39.7,
+     13,
+     2.0
+    ],
+    [
+     "2 MNQ",
+     52.9,
+     46.7,
+     27.7,
+     40.8,
+     28,
+     1.9
+    ],
+    [
+     "1 MNQ",
+     65.1,
+     29.8,
+     23.7,
+     45.2,
+     96,
+     1.5
+    ]
+   ]
+  },
+  "source": "the account test of tonight, 2,738 starts, one on each trading day, NQ taken at 25,000 points. A day's loss of $1,000 ends the account here. \"Without any edge\" means the same trades with some of the winners taken away until the rule earns nothing before costs. The columns without any edge and with half the edge use 913 of these starts. Four MNQ were not tried."
+ },
+ {
+  "question": "Do Asia, London and New York highs and lows tell where NQ goes?",
+  "short_answer": "No. When price breaks an old high or low and comes back inside, it reaches the other side first about as often as the distance alone explains, and the trade loses after costs. Even the popular figure \"64% reach the other side\" says nothing, because 66% do so on days without such a break. What made money in the search years is the opposite, going with a break that holds until 16:00, but 25 of its 940 trades make 96% of the profit and on the S&P it hardly works.",
+  "table": {
+   "columns": [
+    "Pattern, 2011 to 2021, stand-in for NQ",
+    "Trades",
+    "Other side first, %",
+    "Expected from the distance, %",
+    "Average after costs, bp a trade"
+   ],
+   "rows": [
+    [
+     "London breaks Asia's high or low and comes back",
+     "1,166",
+     38.5,
+     38.5,
+     "−3.11"
+    ],
+    [
+     "New York breaks London's high or low and comes back",
+     "1,577",
+     44.8,
+     44.0,
+     "−1.49"
+    ],
+    [
+     "New York breaks the overnight high or low and comes back",
+     "1,463",
+     43.5,
+     41.4,
+     "−0.29"
+    ],
+    [
+     "London or New York, with a confirmed turn",
+     842,
+     50.6,
+     50.4,
+     "−2.14"
+    ],
+    [
+     "The opposite: a break of the overnight range that holds, out at 16:00",
+     940,
+     null,
+     null,
+     "+6.68"
+    ]
+   ]
+  },
+  "source": "the session tests of tonight, search years only. The last line was found after looking at these same years."
+ },
+ {
+  "question": "Which of my earlier Strata answers should I no longer trust?",
+  "short_answer": "Do not trust same-day option answers from Strata 14, above all comparisons between weekdays, because it wrongly leaves out valid days, most of them Fridays. Do not trust V13's iron flies held to the end, nor its Nasdaq and S&P pair. The counts you know (the opening candle, the gaps, NQ 40 points against 20) came out the same again.",
+  "table": {
+   "columns": [
+    "Question",
+    "Old answer",
+    "Answer now"
+   ],
+   "rows": [
+    [
+     "Your 9:35 strategy, in Strata 14",
+     "699 trades, −$1,455.14",
+     "706 trades, −$2,351.90"
+    ],
+    [
+     "SPY call, 9:35 to 10:35, in Strata 14",
+     "713 trades, −$9,880.71",
+     "720 trades, −$9,557.10"
+    ],
+    [
+     "The same call with a 25% stop and a 50% target",
+     "713 trades, −$10,057.25",
+     "720 trades, −$10,179.84"
+    ],
+    [
+     "QQQ put, 9:35 to 10:35, in Strata 14",
+     "No answer",
+     "719 trades, −$10,369.38"
+    ],
+    [
+     "SPY straddle, 10:00 to 15:00, in Strata 14",
+     "708 trades, −$13,319.49",
+     "712 trades, −$13,529.31"
+    ],
+    [
+     "QQQ put spread sold at 11:00, in Strata 14",
+     "691 trades, −$6,400.66",
+     "704 trades, −$6,240.26"
+    ],
+    [
+     "Any comparison of weekdays with same-day options",
+     "Fridays lost the most days",
+     "Ask again after the update"
+    ],
+    [
+     "V13: SPY iron fly sold at 14:00, 2024",
+     "+$20.53 a trade",
+     "−$2.62 a trade when closed at 15:45"
+    ],
+    [
+     "V13: QQQ iron fly sold at 14:00, 2024",
+     "+$25.07 a trade",
+     "−$2.46 a trade when closed at 15:45"
+    ],
+    [
+     "V13: any option rule called better than the market's drift",
+     "809 tests",
+     "Never compared with the drift"
+    ],
+    [
+     "V13: Nasdaq and S&P pair on unusual volume",
+     "+19.5 bp a trade",
+     "That was one leg only. Both legs: +4.6 bp in V13's own record, +2.9 bp when rebuilt tonight"
+    ],
+    [
+     "V13: rules with home-made signals",
+     "14,744 tests",
+     "Not audited for looking ahead"
+    ]
+   ]
+  },
+  "source": "the regression run and the audit of the old record, both of tonight. The figures on the right come from the repaired calculation 7.4.0, which is not installed."
+ },
+ {
+  "question": "Can the old research (18,944 configurations) be trusted?",
+  "short_answer": "Its record can: it is complete and unbroken, and the count comes out the same. Its answer \"no edge\" stands too, because with every try counted, luck alone gives a best result this good in 33 of 100 cases. Its single good-looking results cannot be trusted as they stand.",
+  "table": {
+   "columns": [
+    "What was checked tonight",
+    "Result"
+   ],
+   "rows": [
+    [
+     "Rules and idea families, counted again",
+     "18,944 and 168, as V13 said"
+    ],
+    [
+     "Results of share rules worked out again from their stored days",
+     "19,371, all equal"
+    ],
+    [
+     "Was any candidate tested twice on the unseen years?",
+     "No"
+    ],
+    [
+     "Luck figure of the best rule with 100 or more trades, every try counted",
+     "0.33 after costs, 0.10 before costs"
+    ],
+    [
+     "Tests with home-made signals that were never checked for looking ahead",
+     "14,744"
+    ],
+    [
+     "Option tests that were never compared with the market's drift",
+     "809, that is all of them"
+    ],
+    [
+     "Rules judged against a weaker comparison with chance",
+     "2,571"
+    ],
+    [
+     "V13's twelve best rules together, on 2011 to 2015, years V13 never saw",
+     "+1.03 bp a day at fund costs. That is 44% of what they showed in the search. At the futures costs of that time +0.11 bp"
+    ]
+   ]
+  },
+  "source": "the audit of the old record and the test on fresh years, both of tonight."
+ }
+]

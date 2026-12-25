@@ -1,0 +1,7 @@
+check,result,note
+"June 2000 to 2009 without 2002, minute prices from another source, opened once","+3.25 bp a trade after costs, 543 trades",The test was written down before the prices were fetched. The dollar rose 3.5 bp more on settlement days than on quiet days of the same weekday. Luck gives that in 4 of 100 cases.
+The same years with the wider spreads of that time,+1.45 bp a trade,1.5 bp a side instead of 0.6.
+The same years without the best 5 of 100 trades,−0.2 bp a trade,Nothing is left. A few days carry it.
+"The last two hours before the fixing (08:00 to 09:55), 2000 to 2009",+0.2 bp more than on quiet days,All of the difference comes from the hours 03:00 to 08:00.
+Official bank rates of 2022 to 2026,"+2.3 bp more on settlement days, +3.4 in a second form",Luck gives that in 16 and in 6 of 100 cases. By the words written down before: undecided.
+"Before costs, by years","12.6 bp in 2010 to 2013, 6.7 in 2014 to 2017, 4.2 in 2018 to 2021",It has been getting smaller.

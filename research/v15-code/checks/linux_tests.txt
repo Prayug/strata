@@ -1,0 +1,34 @@
+The two tests of the Mac updater that failed in the build on GitHub (Linux, Python 3.12) and pass on a Mac
+Repaired in commit 80afcbb of the branch v15-final. LINUX ITSELF WAS NOT TRIED: everything below was run on a Mac, on 24 Dec 2026.
+
+Why they could not pass there
+
+1. tests/test_v14_candidate.py, "an update ended while its files were being written is put back and done again"
+   Whether a git still has .git/index.lock open was asked of /usr/sbin/lsof only. Linux has no program at that place, so the
+   answer was "cannot be told", the lock of the interrupted update was never removed, and the next update was refused with a
+   sentence that promised the opposite ("choose Update again in a moment: the file is then removed").
+   This was a fault of the program, not of the test: it would have been the same on a Mac without that program.
+2. tests/test_v14_candidate.py, "an application is never built over something else"
+   macos/build.sh reads an application's identity with /usr/libexec/PlistBuddy, a program of macOS. Without it the identity is
+   empty, and an earlier build of the same application is refused like a stranger's folder. The rule kept its promise (nothing
+   is replaced that is not known); the test expected what only a Mac can answer.
+
+What was changed
+
+1. The updater reads Linux's own list of open files (/proc/PID/fd) where lsof is not. Where neither can be asked, the lock stays
+   and the sentence now says so and what to do, instead of promising that the file will be removed.
+2. The test runs the script's rule three ways: with the program of macOS (skipped, with its reason, where it is missing), with a
+   stand-in that reads the same file, and with nothing that can read it: then an earlier build must be refused and stay.
+No check was taken away.
+
+What was run
+
+with lsof and PlistBuddy taken away on this Mac                                    passed  failed  skipped
+  the code and the tests as they were, tests/test_v14_candidate.py                     36       2        0   the same two, the same sentences
+  the repaired ones, with a small list of open files in the form of Linux's            40       0        1   skipped: the way that needs macOS
+on this Mac as it is
+  tests/test_v14_candidate.py                                                          41       0        0
+  tests/test_v13_mac_app.py (a file held open is seen in such a list; one that nobody
+  holds is not; a lock nothing can be told about stays)                                26       0        0
+
+What this does not show: a real Linux kernel's /proc, and the rest of the build there. The next build on GitHub will.

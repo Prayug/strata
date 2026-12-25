@@ -1,0 +1,329 @@
+{
+ "unit": "bp",
+ "one_result_is": "one traded day",
+ "all": {
+  "results": 1061,
+  "average": 10.3267,
+  "avg_win": 71.9854,
+  "avg_loss": -25.0768,
+  "median": -17.2141,
+  "hit_rate": 36.5,
+  "profit_factor": 1.648,
+  "max_drawdown": 558.97,
+  "max_drawdown_days": 176,
+  "longest_losing_run": 15,
+  "worst_day": {
+   "when": "2020-03-18",
+   "net": -116.64
+  },
+  "worst_week": {
+   "when": "2020 week 12",
+   "net": -220.41
+  },
+  "worst_month": {
+   "when": "2020-09",
+   "net": -193.11
+  },
+  "best_1_share": 3.7,
+  "best_3_share": 9.2,
+  "best_5_share": 14.1,
+  "best_1pct_share": 26.7,
+  "best_5pct_share": 88.2,
+  "best_10pct_share": 139.3
+ },
+ "development": {
+  "results": 350,
+  "average": 9.1559,
+  "avg_win": 66.5667,
+  "avg_loss": -21.5639,
+  "median": -17.0603,
+  "hit_rate": 34.9,
+  "profit_factor": 1.652,
+  "max_drawdown": 249.02,
+  "max_drawdown_days": 141,
+  "longest_losing_run": 10,
+  "worst_day": {
+   "when": "2011-08-15",
+   "net": -55.0
+  },
+  "worst_week": {
+   "when": "2011 week 42",
+   "net": -115.82
+  },
+  "worst_month": {
+   "when": "2014-03",
+   "net": -158.5
+  },
+  "best_1_share": 8.7,
+  "best_3_share": 22.9,
+  "best_5_share": 33.0,
+  "best_1pct_share": 28.1,
+  "best_5pct_share": 82.8,
+  "best_10pct_share": 131.4
+ },
+ "found": {
+  "results": 453,
+  "average": 10.547,
+  "avg_win": 69.8765,
+  "avg_loss": -24.7582,
+  "median": -15.6862,
+  "hit_rate": 37.3,
+  "profit_factor": 1.68,
+  "max_drawdown": 558.97,
+  "max_drawdown_days": 176,
+  "longest_losing_run": 15,
+  "worst_day": {
+   "when": "2020-03-18",
+   "net": -116.64
+  },
+  "worst_week": {
+   "when": "2020 week 12",
+   "net": -220.41
+  },
+  "worst_month": {
+   "when": "2020-09",
+   "net": -193.11
+  },
+  "best_1_share": 8.4,
+  "best_3_share": 20.3,
+  "best_5_share": 30.1,
+  "best_1pct_share": 30.1,
+  "best_5pct_share": 92.9,
+  "best_10pct_share": 142.3
+ },
+ "validation": {
+  "results": 258,
+  "average": 11.5281,
+  "avg_win": 82.5842,
+  "avg_loss": -30.5792,
+  "median": -20.6674,
+  "hit_rate": 37.2,
+  "profit_factor": 1.6,
+  "max_drawdown": 461.63,
+  "max_drawdown_days": 120,
+  "longest_losing_run": 9,
+  "worst_day": {
+   "when": "2022-05-24",
+   "net": -62.31
+  },
+  "worst_week": {
+   "when": "2022 week 04",
+   "net": -133.79
+  },
+  "worst_month": {
+   "when": "2023-03",
+   "net": -151.81
+  },
+  "best_1_share": 9.8,
+  "best_3_share": 25.1,
+  "best_5_share": 38.5,
+  "best_1pct_share": 25.1,
+  "best_5pct_share": 84.4,
+  "best_10pct_share": 138.2
+ },
+ "without_2020": 10.3637,
+ "by_half_year": [
+  {
+   "period": "2011 first half",
+   "split": "development",
+   "days": 33,
+   "net": 360.72,
+   "average": 10.931
+  },
+  {
+   "period": "2011 second half",
+   "split": "development",
+   "days": 47,
+   "net": 951.54,
+   "average": 20.246
+  },
+  {
+   "period": "2012 first half",
+   "split": "development",
+   "days": 41,
+   "net": 220.04,
+   "average": 5.367
+  },
+  {
+   "period": "2012 second half",
+   "split": "development",
+   "days": 32,
+   "net": 148.79,
+   "average": 4.65
+  },
+  {
+   "period": "2013 first half",
+   "split": "development",
+   "days": 36,
+   "net": 227.49,
+   "average": 6.319
+  },
+  {
+   "period": "2013 second half",
+   "split": "development",
+   "days": 21,
+   "net": 15.65,
+   "average": 0.745
+  },
+  {
+   "period": "2014 first half",
+   "split": "development",
+   "days": 28,
+   "net": 234.87,
+   "average": 8.388
+  },
+  {
+   "period": "2014 second half",
+   "split": "development",
+   "days": 36,
+   "net": 241.51,
+   "average": 6.709
+  },
+  {
+   "period": "2015 first half",
+   "split": "development",
+   "days": 36,
+   "net": 299.05,
+   "average": 8.307
+  },
+  {
+   "period": "2015 second half",
+   "split": "development",
+   "days": 40,
+   "net": 504.9,
+   "average": 12.623
+  },
+  {
+   "period": "2016 first half",
+   "split": "found",
+   "days": 33,
+   "net": 615.96,
+   "average": 18.666
+  },
+  {
+   "period": "2016 second half",
+   "split": "found",
+   "days": 30,
+   "net": 21.14,
+   "average": 0.705
+  },
+  {
+   "period": "2017 first half",
+   "split": "found",
+   "days": 29,
+   "net": 315.2,
+   "average": 10.869
+  },
+  {
+   "period": "2017 second half",
+   "split": "found",
+   "days": 27,
+   "net": 461.17,
+   "average": 17.08
+  },
+  {
+   "period": "2018 first half",
+   "split": "found",
+   "days": 40,
+   "net": 139.74,
+   "average": 3.493
+  },
+  {
+   "period": "2018 second half",
+   "split": "found",
+   "days": 43,
+   "net": 1205.47,
+   "average": 28.034
+  },
+  {
+   "period": "2019 first half",
+   "split": "found",
+   "days": 42,
+   "net": 401.45,
+   "average": 9.558
+  },
+  {
+   "period": "2019 second half",
+   "split": "found",
+   "days": 39,
+   "net": 53.01,
+   "average": 1.359
+  },
+  {
+   "period": "2020 first half",
+   "split": "found",
+   "days": 39,
+   "net": 559.63,
+   "average": 14.349
+  },
+  {
+   "period": "2020 second half",
+   "split": "found",
+   "days": 46,
+   "net": 282.03,
+   "average": 6.131
+  },
+  {
+   "period": "2021 first half",
+   "split": "found",
+   "days": 44,
+   "net": 405.29,
+   "average": 9.211
+  },
+  {
+   "period": "2021 second half",
+   "split": "found",
+   "days": 41,
+   "net": 317.7,
+   "average": 7.749
+  },
+  {
+   "period": "2022 first half",
+   "split": "validation",
+   "days": 44,
+   "net": 926.07,
+   "average": 21.047
+  },
+  {
+   "period": "2022 second half",
+   "split": "validation",
+   "days": 52,
+   "net": 277.18,
+   "average": 5.33
+  },
+  {
+   "period": "2023 first half",
+   "split": "validation",
+   "days": 38,
+   "net": 615.74,
+   "average": 16.204
+  },
+  {
+   "period": "2023 second half",
+   "split": "validation",
+   "days": 41,
+   "net": -160.72,
+   "average": -3.92
+  },
+  {
+   "period": "2024 first half",
+   "split": "validation",
+   "days": 42,
+   "net": 563.43,
+   "average": 13.415
+  },
+  {
+   "period": "2024 second half",
+   "split": "validation",
+   "days": 41,
+   "net": 752.56,
+   "average": 18.355
+  }
+ ],
+ "capital_needed": null,
+ "replay_gap": {
+  "development": 0.0,
+  "found": 0.0,
+  "validation": 0.0
+ }
+}

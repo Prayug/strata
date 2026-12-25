@@ -1,0 +1,27 @@
+{
+ "First day that counts": "Monday 28 December 2026",
+ "The gap rule on QQQ": {
+  "How to follow it": [
+   "Copy the whole folder research to the Mac that holds your prices, for example with AirDrop. Put it into the folder Strata was installed from, usually Coding, then strata.",
+   "In Strata open Data, then Collector, and press Collect now. Do it after 1:20 pm Pacific. Once a week is enough.",
+   "In Finder open that folder, then research, V15, forward, and double-click Update the gap rule. A Terminal window shows for a few seconds. The page FOLLOW_THE_GAP_RULE.html opens by itself.",
+   "If macOS refuses the file the first time: System Settings, Privacy and Security, Open Anyway."
+  ],
+  "What it does": "It reads your stored prices, works out every finished session from 28 December on and adds one line for it to a record. A line is never changed. It sends nothing, trades nothing and leaves nothing running.",
+  "What to write down yourself": "The page uses printed prices. The real cost shows only on a live quote. On a few days note the bid and the ask in the minute after the check that broke out, and compare them with the price on the page.",
+  "Compared with": "All other first breaks of the same range on the same days, and with not trading.",
+  "Judged": "After 160 trades, about two years. Reviews on 30 June 2027, 31 December 2027, 31 December 2028 and 31 December 2030. At 160 trades the rule can fail, but it cannot pass: 44 of 100 worthless rules are still alive then. An even chance of an answer takes about 420 trades, five years. Eight chances in ten take 960 trades, twelve years.",
+  "It has failed if": [
+   "The sum after costs falls below its line: −950 bp after 40 trades, −700 after 80, −200 after 160, +300 after 240, +800 after 320.",
+   "The average after 160 trades is zero or less."
+  ],
+  "It cannot be judged if": "More than one session in five is missing.",
+  "How sure these lines are": "A worthless rule is ended within 160 trades in 56 of 100 cases, a rule that truly makes 5 bp a trade in 17 of 100.",
+  "What it cannot show": "That an order would have been filled at these prices, or that a good stretch goes on."
+ },
+ "The two unproven leads": {
+  "Where": "On the page TRACKING.html beside this report. Open it in Safari or Chrome. On each planned date you type two prices.",
+  "Ten-year Treasuries at month end": "First purchase on paper at the close of Monday 28 December, sale at the close of Thursday 31 December. Judged after 36 months.",
+  "Yen settlement days": "First trade on paper Tuesday 29 December, 10:00 am to 4:55 pm Pacific. Judged after 130 trades, about two years. With spot quotes the page leaves out the interest, and without it the rule made only 0.85 bp a trade in 2022 to 2024. With 6J the interest is in the price."
+ }
+}

@@ -1,0 +1,10 @@
+"""Data quality again, prices only: isolated spikes in the prices that the daily rules read (close at midnight, fill at 01:00), and Kraken against Binance at the same moments."""
+import sys; sys.path.insert(0, "@V15_WORK@/work/crypto-direction")
+import numpy as np, v15kit as K, cryptodir_lib as L
+for coin in ("BTC", "ETH"):
+    d, c, p0, p1 = L.kraken_daily(coin); k = d >= L.SPLICE; d, c, p0 = d[k], c[k], p0[k]; prevc = np.concatenate([[np.nan], c[:-1]])       # c[t-1] is the price at 00:00 of day t, p0[t] at 01:00 of day t
+    j = np.abs(np.log(p0 / prevc)); i = np.argsort(-np.nan_to_num(j))[:12]; print(coin, "largest gaps between midnight and 01:00:", [(str(d[a]), round(float(prevc[a]), 2), round(float(p0[a]), 2)) for a in i])
+    lr = np.log(c[1:] / c[:-1]); rev = np.minimum(np.abs(lr[1:]), np.abs(lr[:-1])) * (np.sign(lr[1:]) != np.sign(lr[:-1])); i = np.argsort(-rev)[:10]; print(coin, "spike days (move and return):", [(str(d[a + 1]), [round(float(z), 2) for z in c[a:a + 3]]) for a in i])
+    g = L.grid(coin); w = g["wait_min"]; dd = np.arange(int(L.SPLICE.astype(int)), g["day0"] + g["days"]); ww = w[L.slot(g, dd, 60)]; print(coin, "days whose 01:00 order waits over 60 minutes:", int((ww > 60).sum()), "over 6 hours:", [(str(L.DAY0 + a), int(b)) for a, b in zip(dd[ww > 360], ww[ww > 360])][:20])
+    b = L.kraken_daily(coin, venue="binance"); q = L.kraken_daily(coin); cm = np.intersect1d(b[0], q[0]); a1 = q[1][np.isin(q[0], cm)]; a2 = b[1][np.isin(b[0], cm)]; f1 = q[2][np.isin(q[0], cm)]; f2 = b[2][np.isin(b[0], cm)]; r = lambda v: np.diff(np.log(v)); ok = np.isfinite(r(a1)) & np.isfinite(r(a2)); ok2 = np.isfinite(r(f1)) & np.isfinite(r(f2))
+    print(coin, "Kraken against Binance, daily changes of the midnight price: correlation", round(float(np.corrcoef(r(a1)[ok], r(a2)[ok])[0, 1]), 4), "of the 01:00 price", round(float(np.corrcoef(r(f1)[ok2], r(f2)[ok2])[0, 1]), 4), "largest difference of the 01:00 price %", [(str(cm[z]), round(float(np.log(f1[z] / f2[z]) * 100), 2)) for z in np.argsort(-np.nan_to_num(np.abs(np.log(f1 / f2))))[:6]])

@@ -1,0 +1,22 @@
+{
+ "unseen_result": "It failed. 2022 to 2024: +5.0 bp a day after costs, but 3.1 less than simply holding the same list in the same average amount. From January 2025 on: a loss of 8.2 a day, 0.7 worse than the yardstick.",
+ "instrument": "The 15 largest coins without bitcoin, and bitcoin for the empty places. Coins that promise to stay equal to a currency, to gold or to another coin are left out.",
+ "contract_and_roll": "None. Coins bought outright, nothing borrowed, nothing sold short.",
+ "time_frame": "One price a day, one decision a week.",
+ "session": "Coins trade day and night. The list is made on Monday 00:00 UTC, the trade follows one full day later.",
+ "clock_exchange": "Decision with the prices of Monday 00:00 UTC, trade at Tuesday 00:00 UTC (Monday 19:00 New York in winter, 20:00 in summer).",
+ "clock_pacific": "Decision Sunday 16:00, trade Monday 16:00 (one hour later in summer).",
+ "inputs_and_formula": "For each coin on the list the change over 7, 14, 21 and 28 days, less what bitcoin's move explains. Bitcoin's part is the coin's usual reaction to bitcoin in the last 60 days, kept between 0.2 and 3 times.",
+ "threshold": "A coin gets its place, one fifteenth of the money, when at least three of the four changes are positive.",
+ "stay_flat_when": "Never fully: empty places are held in bitcoin. With fewer than five coins on the list everything is in bitcoin.",
+ "order_and_fill": "Weekly, at a published reference price of 00:00 UTC. Real fills on an exchange were not checked.",
+ "stop_or_defined_risk": "No stop. It fell with the coins: like them it can lose more than half of the money.",
+ "exit": "At the weekly trade after the coin has lost its strength or its place on the list.",
+ "flat_time": "Never.",
+ "costs": "60 bp a side for coins, 40 bp for bitcoin, and one night of the US policy rate for every night on the money held.",
+ "size": "The whole account, in up to fifteen equal parts.",
+ "suspension_rule": "Not worked out, because the rule failed.",
+ "biggest_counterexample": "The unseen years themselves: from 2022 on, choosing the strong coins was worse than holding the list.",
+ "what_would_prove_it_wrong": "Fixed before the opening: a gain over the yardstick of zero or less in 2022 to 2024. That is what happened.",
+ "strongest_objection": "It lost against simply holding the same list, in both blocks of unseen years. Its skeptic had warned: with coins that Kraken or Coinbase offered at the time the gain of 2018 to 2021 was +6 bp a day, and nothing without its ten best weeks."
+}

@@ -1,0 +1,33 @@
+The 17 known questions, asked once more of the joined version: 17 of 17 as in plan/known_answers.json
+Calculation 7.4.0, commit f938f55 of the branch v15-final, 24 Dec 2026, 18:51 to 18:52 Pacific.
+
+How: a clone of the stored prices with an empty results folder, offline. The page "Check the numbers" was opened in Chrome and its own button, "Ask all 17",
+was pressed once. After 48 seconds the page said: "All 17 came out as they should." No error in the browser. The stored records were then read by a few lines
+of separate code and compared with the list; it found the same, and each of the 17 confirmed by the second calculation.
+
+question              should be, and came out                                                            until version 15
+spy-opening-candle    right on 1,385 of 2,720 days; always up, 1,470 of 2,720                   the same 
+spy-up-days           1,489 of 2,751 days                                                       the same 
+spy-after-2-down      57 of 94 days                                                             the same 
+spy-gap-up-filled     879 of 1,541 days                                                         the same 
+spy-new-high          960 of 1,529 days                                                         the same 
+spy-strong-first-five 40 of 70 days                                                             the same 
+spy-recover-1         51 of 457 days                                                            the same 
+spy-race-10           up first 240, down first 954, neither 1,554                               the same  up first 240, down first 955, neither 1,555
+spy-race-tight        up first 1,286, down first 1,207, both in one minute 257                  the same 
+spy-call-hour         720 trades, −$9,557.10                                                    the same 
+spy-call-stop         720 trades, −$10,179.84                                                   the same  720 trades, −$9,418.39
+qqq-put-hour          719 trades, −$10,369.38                                                   the same  719 trades, −$10,351.92
+spy-straddle          712 trades, −$13,529.31                                                   the same  712 trades, −$13,470.14
+qqq-credit-spread     704 trades, −$6,240.26                                                    the same  704 trades, −$4,782.96
+nq-40-20              up first 17, down first 45, both in one bar 4, of 66                      the same 
+nq-30-20              up first 21, down first 37, both in one bar 8, of 66                      the same 
+nq-trade              66 trades, −$7,747.00; 16 at the target, 50 at the stop                   the same 
+
+The five answers with an earlier value moved with corrections of the calculation; docs/V15_KNOWN_ANSWERS.md gives each reason.
+
+Found on the way: since version 14 the page could ask its three futures questions (nq-...) on no library. It asked for the stored bars by a name that does not
+exist and read the error as "none are stored". Repaired in commit b8975de with a test through the page's own address. Before the repair the page asked the other
+14 and all came out; after it, the remaining three.
+
+What this does not show: these questions repeat known answers of past days. They prove the arithmetic, not a strategy.

@@ -1,0 +1,32 @@
+how much it matters,part,what remains,next step
+High,Tests,285 tests that need your stored prices or results were skipped on the joined version,"Run them once on the Mac that holds your data, before it is installed."
+High,Options calculation,Three more faults in the rule for strikes are known and not corrected. They concern options held over several days.,"Use the correction in checks/open_options_repair, run every test once, and have it looked at again. Do this before the new version is installed."
+High,Lab,"Eight more faults in how the lab judges home-made signals are known and not corrected. Three let worthless rules look good, five accuse honest ones.","Use the correction in checks/open_lab_repair, run every test once, and have it looked at again. Do this before the new version is installed."
+High,Real NQ prices,"Everything about Asia, London and New York rests on a broker's index quote. It has no volume and no ask price, and small edges of under 3 bp cannot be judged with it.","Get one file of real one-minute NQ trades with volume, each quarterly contract by itself and not adjusted, from 2016 or earlier. Keep the years from 2025 on in a second file and leave that closed."
+High,Option prices,"The same-day option data has trades only, no bid and no ask. Nobody can say what a fill really costs.",Get one month of real quotes for SPY same-day options and compare them with the 3% slippage used here.
+High,Old signals,"14,744 old V13 tests with home-made signals were never checked for looking ahead","Run the check again on those still of interest. Until then read them as ""not audited""."
+Medium,Lab,An option rule is compared with zero only. Nothing compares it with simply holding the share.,Add such a comparison before any option rule is believed.
+Medium,Lab,"The new comparison with random days is shown but does not decide. The old label still uses the average of all days, later ones included.","Read the new verdict, not the old label. Later let the random days decide too."
+Medium,Lab,Peeking on a single day in 400 slips through one time in four. A frozen price feed that repeats its volume is not noticed.,"Check more days per signal, and look for repeated bars."
+Medium,Options calculation,"The program and its check now share one rule for missing strikes, so the check cannot catch a mistake in it",Write a second rule that stands apart.
+Medium,Options calculation,"Fills are not rounded to whole cents. Your strategy makes −$2,351.90 as calculated and −$3,148.40 with whole cents against you.",Decide whether whole cents against you should be the normal setting.
+Medium,Account rules,"Several trades on one day when their order inside a minute is unknown, and margin",Look at this before you use Account rules for a real evaluation.
+Medium,Futures,A futures rule cannot be followed forward inside Strata,Let Strata read new price files as you bring them in and judge the frozen rule on them.
+Medium,Stored data,"Known wrong spots: 75 single wrong bars, 21 daily opening prices of SPY, one missing QQQ dividend, six option days with holes, the early years of the daily futures","Mark them in Strata, so that every answer that touches one says so."
+Medium,Help text,"Strata's help page on futures prints results for autumn 2026. Two workers read them tonight, and those dates were meant to stay shut.",Move those figures out of the help text.
+Medium,Assistant in Strata,"Not every sentence of the assistant is checked against the results. About one right sentence in eight is marked ""not checked"".","Read the figures on the result page, not in the chat."
+Medium,Assistant in Strata,The real assistant was never asked a question in any test. All tests used a stand-in for it.,"Ask one real question and one follow-up, and compare the figures with the result page."
+Medium,Your decision,Should the limit of three candidates also count the 26 candidate records of V13?,Say yes or no.
+Medium,Page Discover,"It does not show the new second verdict, and its headline counts only the open record",Add the verdict and the full count.
+Medium,Old record,The old record was not given new labels with the joined version. 273 old result series and 360 old findings carry no proof of where they came from.,Run the relabelling once after the installation. Read the unproven ones as hints only.
+Small,Check the numbers,After an update the older answers are marked as made by an older calculation,"Open Library, then Check the numbers, and press the first button once. About a minute."
+Small,Options calculation,"100 of 125,907 questions are still refused. Calendar spreads and legs closed at different times are not capped at their greatest gain.",Look at them when one of your questions is hit.
+Small,Options calculation,The prices stored so far carry no list of the strikes that were on offer,"Load them once more with the new version. It should then fetch only the lists, not the prices. That was tried on made-up data only."
+Small,Options calculation,"An older page with ready examples has its own rule for strikes. It differs in 8 of 30,198 questions.",Use the shared rule there too.
+Small,Options calculation,"The setting ""Least slippage"" is missing in the quick forms",Add it.
+Small,Application,A half-written question stays behind when Strata has to start on another port,Store drafts apart from the address.
+Small,Application,The version of the pages and of the program can differ after an update,Compare the two at the start and say so.
+Small,Application,100 related option tests over 713 days take about two minutes,"Leave it. It is slow, not wrong."
+Small,Lab,"A look-ahead check that does not finish reads ""failed"" instead of ""not audited""",Give it its own word.
+Small,GitHub,The two repaired tests of the Mac application have not been run on a real Linux computer,Look at the next build on GitHub.
+Small,Licences,The price files are for private use only.,Do not pass on any price file. Results may be shared.

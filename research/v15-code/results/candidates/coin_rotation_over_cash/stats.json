@@ -1,0 +1,287 @@
+{
+ "unit": "bp",
+ "one_result_is": "one trade",
+ "all": {
+  "results": 961,
+  "average": 154.0613,
+  "avg_win": 564.3734,
+  "avg_loss": -211.8272,
+  "median": -8.9997,
+  "hit_rate": 47.1,
+  "profit_factor": 2.376,
+  "max_drawdown": 7611.43,
+  "max_drawdown_days": 838,
+  "longest_losing_run": 11,
+  "worst_day": {
+   "when": "2021-01-21",
+   "net": -2193.78
+  },
+  "worst_week": {
+   "when": "2018 week 03",
+   "net": -2257.16
+  },
+  "worst_month": {
+   "when": "2017-09",
+   "net": -2011.34
+  },
+  "best_1_share": 32.4,
+  "best_3_share": 48.8,
+  "best_5_share": 55.3,
+  "best_1pct_share": 69.3,
+  "best_5pct_share": 116.2,
+  "best_10pct_share": 139.9
+ },
+ "development": {
+  "results": 509,
+  "average": 280.0521,
+  "avg_win": 811.8254,
+  "avg_loss": -249.6359,
+  "median": -0.7697,
+  "hit_rate": 49.9,
+  "profit_factor": 3.239,
+  "max_drawdown": 7611.43,
+  "max_drawdown_days": 372,
+  "longest_losing_run": 11,
+  "worst_day": {
+   "when": "2021-01-21",
+   "net": -2193.78
+  },
+  "worst_week": {
+   "when": "2018 week 03",
+   "net": -2257.16
+  },
+  "worst_month": {
+   "when": "2017-09",
+   "net": -2011.34
+  },
+  "best_1_share": 33.7,
+  "best_3_share": 50.7,
+  "best_5_share": 57.5,
+  "best_1pct_share": 57.5,
+  "best_5pct_share": 97.4,
+  "best_10pct_share": 117.8
+ },
+ "validation": {
+  "results": 282,
+  "average": 6.7239,
+  "avg_win": 260.4418,
+  "avg_loss": -192.3964,
+  "median": -10.2532,
+  "hit_rate": 44.0,
+  "profit_factor": 1.062,
+  "max_drawdown": 4267.63,
+  "max_drawdown_days": 563,
+  "longest_losing_run": 8,
+  "worst_day": {
+   "when": "2022-11-08",
+   "net": -1449.61
+  },
+  "worst_week": {
+   "when": "2022 week 45",
+   "net": -1791.84
+  },
+  "worst_month": {
+   "when": "2022-11",
+   "net": -1653.75
+  },
+  "best_1_share": 178.8,
+  "best_3_share": 340.3,
+  "best_5_share": 447.2,
+  "best_1pct_share": 340.3,
+  "best_5pct_share": 809.3,
+  "best_10pct_share": 1121.4
+ },
+ "final": {
+  "results": 170,
+  "average": 21.2369,
+  "avg_win": 228.8362,
+  "avg_loss": -142.6573,
+  "median": -11.8189,
+  "hit_rate": 44.1,
+  "profit_factor": 1.266,
+  "max_drawdown": 4789.35,
+  "max_drawdown_days": 412,
+  "longest_losing_run": 9,
+  "worst_day": {
+   "when": "2025-06-12",
+   "net": -681.84
+  },
+  "worst_week": {
+   "when": "2026 week 12",
+   "net": -925.81
+  },
+  "worst_month": {
+   "when": "2026-01",
+   "net": -1513.77
+  },
+  "best_1_share": 79.9,
+  "best_3_share": 143.9,
+  "best_5_share": 200.1,
+  "best_1pct_share": 112.2,
+  "best_5pct_share": 253.9,
+  "best_10pct_share": 334.9
+ },
+ "without_2020": 26.7144,
+ "by_half_year": [
+  {
+   "period": "2016 first half",
+   "split": "development",
+   "days": 182,
+   "net": 26917.19,
+   "average": 147.897
+  },
+  {
+   "period": "2016 second half",
+   "split": "development",
+   "days": 184,
+   "net": -281.76,
+   "average": -1.531
+  },
+  {
+   "period": "2017 first half",
+   "split": "development",
+   "days": 181,
+   "net": 32950.57,
+   "average": 182.047
+  },
+  {
+   "period": "2017 second half",
+   "split": "development",
+   "days": 184,
+   "net": 13797.3,
+   "average": 74.985
+  },
+  {
+   "period": "2018 first half",
+   "split": "development",
+   "days": 181,
+   "net": 2897.24,
+   "average": 16.007
+  },
+  {
+   "period": "2018 second half",
+   "split": "development",
+   "days": 184,
+   "net": -3190.98,
+   "average": -17.342
+  },
+  {
+   "period": "2019 first half",
+   "split": "development",
+   "days": 181,
+   "net": 9179.19,
+   "average": 50.714
+  },
+  {
+   "period": "2019 second half",
+   "split": "development",
+   "days": 184,
+   "net": -4206.56,
+   "average": -22.862
+  },
+  {
+   "period": "2020 first half",
+   "split": "development",
+   "days": 182,
+   "net": 6649.9,
+   "average": 36.538
+  },
+  {
+   "period": "2020 second half",
+   "split": "development",
+   "days": 184,
+   "net": 10006.46,
+   "average": 54.383
+  },
+  {
+   "period": "2021 first half",
+   "split": "development",
+   "days": 181,
+   "net": 8569.71,
+   "average": 47.346
+  },
+  {
+   "period": "2021 second half",
+   "split": "development",
+   "days": 183,
+   "net": 3394.32,
+   "average": 18.548
+  },
+  {
+   "period": "2022 first half",
+   "split": "validation",
+   "days": 172,
+   "net": -2925.45,
+   "average": -17.008
+  },
+  {
+   "period": "2022 second half",
+   "split": "validation",
+   "days": 184,
+   "net": 130.76,
+   "average": 0.711
+  },
+  {
+   "period": "2023 first half",
+   "split": "validation",
+   "days": 181,
+   "net": 1009.88,
+   "average": 5.579
+  },
+  {
+   "period": "2023 second half",
+   "split": "validation",
+   "days": 184,
+   "net": 997.75,
+   "average": 5.423
+  },
+  {
+   "period": "2024 first half",
+   "split": "validation",
+   "days": 182,
+   "net": 2013.16,
+   "average": 11.061
+  },
+  {
+   "period": "2024 second half",
+   "split": "validation",
+   "days": 183,
+   "net": 81.21,
+   "average": 0.444
+  },
+  {
+   "period": "2025 first half",
+   "split": "final",
+   "days": 172,
+   "net": 890.96,
+   "average": 5.18
+  },
+  {
+   "period": "2025 second half",
+   "split": "final",
+   "days": 184,
+   "net": 2822.03,
+   "average": 15.337
+  },
+  {
+   "period": "2026 first half",
+   "split": "final",
+   "days": 181,
+   "net": -2485.73,
+   "average": -13.733
+  },
+  {
+   "period": "2026 second half",
+   "split": "final",
+   "days": 91,
+   "net": 1981.36,
+   "average": 21.773
+  }
+ ],
+ "capital_needed": null,
+ "replay_gap": {
+  "development": 0.0,
+  "validation": 0.0,
+  "final": 0.0
+ }
+}

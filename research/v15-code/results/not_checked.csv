@@ -1,0 +1,16 @@
+what,why,what it would take
+Real NQ prices at night and in London,There is no long history of real one-minute NQ prices here. A broker's index quote stood in for it.,One file of real one-minute NQ trades with volume
+What a same-day option really costs to buy and to sell,"The data has trades, but no bid and no ask.","One month of real quotes, or your own fills"
+How far a stop slips at 9:30,In the first minute NQ typically travels 60 points. One-minute prices do not show what a stop order would have got.,"Your own fills, or prices by the second"
+The original record of your 706 trades,"It did not come over from the other Mac. The figures in the old documents were used instead, and the trades were rebuilt from the raw prices.",The saved result from the other Mac
+"Strike lists of QQQ and IWM, and of SPY after 12 December 2025",Only one source says which strikes were listed.,A second option chain for those days
+"Options held for several days, modeled option prices, other symbols",The known answers cover only same-day trades of SPY and QQQ.,Known answers for these cases
+Daily opening prices before 2016,There are no minute prices of those years to compare them with.,A second source of daily prices
+285 tests of the repaired program that need your stored prices or results,"The tested copy holds no market data. 13 more tests need a live price source or Linux. All others passed, also those in the browser.",One run on the Mac that holds your data
+The assistant inside Strata,No real question was put to it.,"One question and one follow-up, compared with the result page"
+What QQQ or MNQ really costs in the first minute after a check,"The gap rule was tested with traded prices, without bid and ask. One minute later the gain is already smaller.","Your own prices, written down while you follow it on paper"
+Rules on index changes with the real hour of the announcement,No free list with the hours was found.,A dated list of announcements
+Rules on how many shares rise and fall,That needs the members of the index as they were on each day.,A source with past members
+"The Mac application of the repaired version, and Linux",The application was not built tonight. The two faults that GitHub found on Linux were repaired on this Mac only.,Build it and try the update once; one run on GitHub
+The page TRACKING.html in Safari,It was tried in the browser inside this app only.,Open it once and type one made-up entry
+The gap rule on proper one-minute prices of 2000 to 2004,No source with a clear right to publish them was found for free.,"A bought file of one-minute QQQ prices from 2000 to 2004, kept for one single run"

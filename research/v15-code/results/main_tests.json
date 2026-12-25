@@ -1,0 +1,141 @@
+{
+ "basket": {
+  "status": "failed",
+  "members": 7,
+  "missing_members": null,
+  "development": {
+   "first": "1981-09-02",
+   "last": "2021-12-31",
+   "days": 10142,
+   "net": 4.4342,
+   "ci_low": 3.5122,
+   "ci_high": 5.364,
+   "excess": 3.5378,
+   "p_net": 0.0001,
+   "p_excess": 0.0001,
+   "p_holm": null,
+   "sharpe_net": 1.73,
+   "sharpe_excess": 1.29,
+   "max_drawdown": 15.26
+  },
+  "validation": {
+   "first": "2022-01-10",
+   "last": "2024-12-31",
+   "days": 749,
+   "net": 4.079,
+   "ci_low": 0.0977,
+   "ci_high": 8.0284,
+   "excess": 3.6009,
+   "p_net": 0.0227,
+   "p_excess": 0.0557,
+   "p_holm": 0.0557,
+   "sharpe_net": 1.0,
+   "sharpe_excess": 0.95,
+   "max_drawdown": 9.54
+  },
+  "second": {
+   "first": "2022-01-10",
+   "last": "2024-12-31",
+   "days": 749,
+   "net": 4.0755,
+   "ci_low": 0.0993,
+   "ci_high": 8.0204,
+   "excess": 3.4866,
+   "p_net": 0.0226,
+   "p_excess": 0.0433,
+   "p_holm": 0.053,
+   "sharpe_net": 1.0,
+   "sharpe_excess": 0.95,
+   "max_drawdown": 9.55
+  }
+ },
+ "gap_split": {
+  "status": "split",
+  "development": {
+   "with_gap": 9.1559,
+   "rest": 0.243,
+   "difference": 8.9129,
+   "ci_low": 2.427,
+   "ci_high": 15.5597,
+   "trades_with": 350,
+   "trades_rest": 532,
+   "p": 0.005,
+   "p_holm": null,
+   "why": null
+  },
+  "validation": {
+   "with_gap": 11.5281,
+   "rest": 0.3613,
+   "difference": 11.1668,
+   "ci_low": 0.9672,
+   "ci_high": 21.8889,
+   "trades_with": 258,
+   "trades_rest": 286,
+   "p": 0.0202,
+   "p_holm": 0.0404,
+   "why": null
+  },
+  "second": {
+   "with_gap": 11.3807,
+   "rest": 0.991,
+   "difference": 10.3897,
+   "ci_low": 0.1666,
+   "ci_high": 20.8745,
+   "trades_with": 256,
+   "trades_rest": 291,
+   "p": 0.0265,
+   "p_holm": 0.053,
+   "why": null
+  },
+  "by_year": [
+   {
+    "year": "2011",
+    "split": "development",
+    "with_gap": 16.4033,
+    "rest": 2.687
+   },
+   {
+    "year": "2012",
+    "split": "development",
+    "with_gap": 5.0525,
+    "rest": 1.4581
+   },
+   {
+    "year": "2013",
+    "split": "development",
+    "with_gap": 4.2656,
+    "rest": 2.2514
+   },
+   {
+    "year": "2014",
+    "split": "development",
+    "with_gap": 7.4433,
+    "rest": 4.3579
+   },
+   {
+    "year": "2015",
+    "split": "development",
+    "with_gap": 10.5784,
+    "rest": -10.7206
+   },
+   {
+    "year": "2022",
+    "split": "validation",
+    "with_gap": 12.5338,
+    "rest": 4.3145
+   },
+   {
+    "year": "2023",
+    "split": "validation",
+    "with_gap": 5.7598,
+    "rest": 1.6941
+   },
+   {
+    "year": "2024",
+    "split": "validation",
+    "with_gap": 15.8553,
+    "rest": -4.1753
+   }
+  ]
+ }
+}

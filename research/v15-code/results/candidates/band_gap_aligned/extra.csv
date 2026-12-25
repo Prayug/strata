@@ -1,0 +1,20 @@
+check,result,note
+"Third program, written from the original minute prices","Same decision on all 748 days of 2022 to 2024 and on all 1,511 days of 2016 to 2021",No trade differs by more than 0.05 bp.
+What happened on the 748 days of 2022 to 2024,"258 trades, 91 days with a break against the gap, 204 without a break, 195 with a gap under 0.25%, none missing",Every day with its reason is in the file sessions_2022_2024.csv.
+"QQQ 2016 to 2021, the years in which the split was found","+10.5 bp a trade, 453 trades; all other breaks -0.5",Shown for completeness. A rule always looks good in the years it was found in.
+Average of the 15 possible clocks,"+6.2 bp in 2011 to 2015, +7.8 in 2016 to 2021, +7.0 in 2022 to 2024",This is the fair figure. The clock on the card was the best of the 15 every time.
+"Its lead over the other breaks, same average of clocks, 2022 to 2024",+5.8 bp,"Luck gives this in 11 of 100 cases. With the clock of the card it is +11.2, luck 2 of 100."
+"6,090 neighbouring settings","The lead is positive in 100%, 97% and 91% of them (2011 to 2015, 2016 to 2021, 2022 to 2024)","The middle one makes 6.0, 6.7 and 8.4 bp a trade. The rule itself ranks 436th, 367th and 787th."
+"Filled later, 2022 to 2024","One minute +9.3 bp, two +6.8, five +5.2, ten +5.0","The lead over the other breaks shrinks from +11.2 to +7.5, +4.0, +4.1 and +0.6."
+Entry at the worst price of its minute,"+2.4, +1.9 and +2.2 bp a trade in the three periods","With the stop also at the worst price of its minute: +0.2, -0.4 and -1.1."
+Cost at which nothing is left,"5.1, 5.8 and 6.3 bp a side",The test took 0.5. Real quotes were not available.
+Random direction at the same moments,"+2.4, +1.8 and +4.6 bp a trade","So part of the gain comes from the days and the tight stop, not from the direction."
+Simpler: a gap of 0.25% and a move of 0.1% the same way by 10:00,"+8.9, +8.8 and +10.7 bp a trade",The lines of the rule add little to this.
+"The same rule in other funds, average of the 15 clocks","Lead over the other breaks: S&P 500 +3.3 bp, small companies +0.1",Never used to find the rule. The uncertainty is 1.6 and 2.3 bp.
+"Seven foreign stock indexes, 2022 to 2024, opened once for this question","With the gap +3.1 bp a trade before costs, other breaks -0.4","Undecided. Luck gives this lead in 6 of 100 cases, and without Hong Kong only about 1 bp of it is left. A second program found +3.9 instead of +3.6."
+"Older years with daily prices only, opened once for this question","QQQ 1999 to 2010: with the gap +5.1 bp a trade before costs, other breaks -8.8","The lead was there too (luck 1 to 2 of 100), but mostly because the others lost. Outside 2000 to 2002 and 2008 these trades earned nothing. A stand-in for the rule, not the rule."
+Without the best 5 of 100 trades,"+1.7, +0.8 and +1.9 bp a trade",17 trades hold the whole profit of 2022 to 2024. Most trades lose a little.
+Buys and short sales,"Buys +12.9, +14.4 and +13.5 bp; short sales +4.0, +4.7 and +9.3",The short sales alone could be luck in every period.
+Luck over the two periods in which the rule was not found,"4 in 10,000 cases; 4 in 1,000 when the eleven programs opened tonight are counted",Counting all 253 ideas of the night: about 1 in 10.
+"Your evaluation rules with one MNQ, 2022 to 2024","79.5% of the accounts passed. At half the gain 48.5%, with a random direction 47.0%, with the gain taken out 23.3%","So the table of account rules below is no reason to buy an evaluation. It takes the Nasdaq-100 at 25,000 points; near 28,000 every swing in dollars is about a tenth larger."
+What the skeptic expects from now on,"+5 bp a trade, probably between 0 and +10, about 80 trades a year","To tell +5 from nothing takes about 420 trades for an even chance, 960 for 8 chances in 10."

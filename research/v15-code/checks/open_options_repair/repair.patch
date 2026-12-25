@@ -1,0 +1,145 @@
+diff -ru -x __pycache__ a/backend/strata/core/ladder.py b/backend/strata/core/ladder.py
+--- a/backend/strata/core/ladder.py	2026-12-24 19:39:07
++++ b/backend/strata/core/ladder.py	2026-12-24 21:10:18
+@@ -25,7 +25,7 @@
+ from __future__ import annotations
+ 
+ import math
+-from datetime import date
++from datetime import date, timedelta
+ 
+ import numpy as np
+ 
+@@ -258,11 +258,14 @@
+     closed = rows.join(ends, on="date", how="left").drop_nulls("_end").sort("_end")
+     held = rows.select("date", "expiration", "strike", pl.lit(True).alias("_held")).unique()
+     out = rows.select("_i")
++    # a list as of a past session (Massive) carries that session's close: it names what was listed by then, however late it was read
++    closes = pl.Series([cal.session_bounds(d)[1] for d in listed["listed_at"].dt.date().unique().to_list() if cal.is_trading_day(d)], dtype=pl.Datetime("us", "UTC")).implode()
+     for side in ("above", "below"):  # a list that ended at this strike says nothing of that side; the next one may
+         told = listed.filter(pl.col(side).is_not_null()).select("occ", pl.col(side).alias(f"_{side}"), "listed_at", pl.col("listed_at").alias("_at")).sort("listed_at")
+         x = (closed.join_asof(told, left_on="_end", right_on="listed_at", by="occ", strategy="forward", check_sortedness=False)
+              .join(held, left_on=["date", "expiration", f"_{side}"], right_on=["date", "expiration", "strike"], how="left"))
+-        whole = (pl.col("_at") <= pl.col("fetched_at")) | (pl.col("fetched_at").dt.date() > pl.col("expiration")) | (pl.col("date") == pl.col("expiration"))
++        whole = (pl.col("_at") <= pl.col("fetched_at")) | (pl.col("fetched_at").dt.date() > pl.col("expiration"))
++        whole = (whole & ((pl.col("_at") == pl.col("_end")) | ~pl.col("_at").is_in(closes))) | (pl.col("date") == pl.col("expiration"))
+         out = out.join(x.filter(whole.fill_null(False) | pl.col("_held").fill_null(False)).select("_i", f"_{side}"), on="_i", how="left", maintain_order="left")
+     return out
+ 
+@@ -289,7 +292,7 @@
+     return x.with_columns(of("_above", "_band").alias("above"), of("_below").alias("below")).drop("_i", "_source", "_asked", "_band", "_above", "_below")
+ 
+ 
+-def known_strikes(index, definitions) -> dict[date, list[tuple[float, date, int]]]:
++def known_strikes(index, definitions, listed=None) -> dict[date, list[tuple[float, date, int]]]:
+     """{expiration: [(strike, the first session it was asked for on, the first moment of that session)]} of every contract the store knows,
+     whatever its right. A strike first asked for on a later session, or at a later moment of the same one, may have been listed later, and is not
+     held against an earlier entry; one that is defined and was never asked for has the earliest date there is."""
+@@ -304,6 +307,14 @@
+     out: dict[date, list[tuple[float, date, int]]] = {}
+     for e, k, d, t in x.sort("expiration", "strike").iter_rows():
+         out.setdefault(e, []).append((float(k), d or date.min, int(t or 0)))
++    if listed is not None and not listed.is_empty():  # what a list names is listed on the session it was made for and on every later one
++        from strata.core import calendar as cal
++        said = pl.concat([listed.select("occ", pl.col(c).alias("k"), "listed_at") for c in ("below", "above")]).drop_nulls("k").join(index.select("occ", "expiration").unique(), on="occ")
++        firsts = {}
++        for e, k, at in said.group_by("expiration", "k").agg(pl.col("listed_at").min()).iter_rows():
++            if at not in firsts:
++                firsts[at] = next(d for d in (at.date() + timedelta(days=n) for n in range(-1, 15)) if cal.is_trading_day(d) and cal.session_bounds(d)[1] >= at)
++            out.setdefault(e, []).append((float(k), firsts[at], 0))
+     return out
+ 
+ 
+diff -ru -x __pycache__ a/backend/strata/data/planner.py b/backend/strata/data/planner.py
+--- a/backend/strata/data/planner.py	2026-12-24 18:17:27
++++ b/backend/strata/data/planner.py	2026-12-24 21:10:18
+@@ -672,6 +672,10 @@
+             cur.append(c)
+         else:
+             was = cur[i]  # one of the two lists may have ended at this strike: what both say together is as old as the older one
++            if was.listed_at and c.listed_at and was.listed_at.date() != c.listed_at.date():  # lists of two days: the newer one speaks for this session
++                new = max(was, c, key=lambda x: x.listed_at)
++                was = replace(was, below=new.below, above=new.above, listed_at=new.listed_at)
++                c = replace(c, below=new.below, above=new.above, listed_at=new.listed_at)
+             cur[i] = replace(was, asked_ts=first_asked(was.asked_ts, c.asked_ts), below=c.below if was.below is None else was.below, above=c.above if was.above is None else was.above,
+                              listed_at=min((x for x in (was.listed_at, c.listed_at) if x is not None), default=None))
+ 
+diff -ru -x __pycache__ a/backend/strata/data/store.py b/backend/strata/data/store.py
+--- a/backend/strata/data/store.py	2026-12-24 20:12:45
++++ b/backend/strata/data/store.py	2026-12-24 21:15:40
+@@ -996,26 +996,27 @@
+         from strata.core import calendar as cal
+         rows: dict[tuple, datetime] = {}
+         ends: dict[str, date] = {}
++        closes: dict[datetime, date] = {}
++
++        def speaks_for(at: datetime, end: date) -> date:
++            """The last session that a list made then can speak for."""
++            if at not in closes:
++                closes[at] = next(d for d in (at.date() - timedelta(days=n) for n in range(15)) if cal.is_trading_day(d) and cal.session_bounds(d)[1] <= at)
++            return min(closes[at], end)
+         for c in contracts:
+             if c.listed_at is not None and (c.below is not None or c.above is not None):
+-                k = (c.occ, c.below, c.above)
+-                rows[k], ends[c.occ] = max(c.listed_at, rows.get(k, c.listed_at)), c.expiration
++                ends[c.occ] = c.expiration
++                rows.setdefault((c.occ, c.below, c.above, speaks_for(c.listed_at, c.expiration)), c.listed_at)
+         base = self.dataset_dir(key) if key is not None else None
+         if base is None or not rows or not (base / "index.parquet").exists():
+             return False
+         with self._lock:
+-            old = self.read_listed(key).sort("listed_at", maintain_order=True)
+-            had, closes = {(o, low, high): at for o, low, high, at in old.iter_rows()}, {}  # when it was last said
+-            for k, at in list(rows.items()):
+-                if (was := had.get(k)) is not None:
+-                    if was not in closes:  # the first session that closed after the earlier list was made
+-                        d = next(d for d in (was.date() + timedelta(days=n) for n in range(15)) if cal.is_trading_day(d) and cal.session_bounds(d)[1] > was)
+-                        closes[was] = d, cal.session_bounds(d)[1]
+-                    if closes[was][0] > ends[k[0]] or closes[was][1] > at:
+-                        del rows[k]
++            old = self.read_listed(key)
++            had = {(o, low, high, speaks_for(at, ends[o])) for o, low, high, at in old.iter_rows() if o in ends}
++            rows = {k: at for k, at in rows.items() if k not in had}
+             if not rows:
+                 return False
+-            new = pl.DataFrame([(*k, at) for k, at in rows.items()], schema=LISTED_SCHEMA, orient="row")
++            new = pl.DataFrame([(*k[:3], at) for k, at in rows.items()], schema=LISTED_SCHEMA, orient="row")
+             both = pl.concat([old, new]).unique().sort("occ", "listed_at", "below", "above")
+             _atomic_parquet(both, base / "listed.parquet", compression="zstd")
+             self._dirty(key)
+diff -ru -x __pycache__ a/backend/strata/engine/engine.py b/backend/strata/engine/engine.py
+--- a/backend/strata/engine/engine.py	2026-12-24 18:17:27
++++ b/backend/strata/engine/engine.py	2026-12-24 21:10:18
+@@ -1491,7 +1491,7 @@
+                 cache[sym] = None
+             else:
+                 defs = self.store.read_contracts(ds)
+-                self.__dict__.setdefault("_known_cache", {})[sym] = ladder.known_strikes(idx, defs)
++                self.__dict__.setdefault("_known_cache", {})[sym] = ladder.known_strikes(idx, defs, self.store.read_listed(ds))
+                 x = (ladder.evidence(idx, defs, self.store.read_listed(ds))
+                      .select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
+                              pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"), "above", "below", "made_up")
+diff -ru -x __pycache__ a/backend/strata/plan/affected.py b/backend/strata/plan/affected.py
+--- a/backend/strata/plan/affected.py	2026-12-24 19:57:59
++++ b/backend/strata/plan/affected.py	2026-12-24 21:10:18
+@@ -632,7 +632,7 @@
+             ds = store.option_dataset(symbol, "trade")
+             ix, defs = store.option_bar_index(symbol), store.read_contracts(ds)
+             rows = LD.evidence(ix, defs, store.read_listed(ds)).select("date", "expiration", "right", "strike", "above", "below", "made_up").sort("strike").partition_by("date", "expiration", as_dict=True)
+-            hit = (time.monotonic(), {(str(d), str(e)): part for (d, e), part in rows.items()}, LD.known_strikes(ix, defs))
++            hit = (time.monotonic(), {(str(d), str(e)): part for (d, e), part in rows.items()}, LD.known_strikes(ix, defs, store.read_listed(ds)))
+         except Exception:  # noqa: BLE001  (no index, or one that does not name its contracts: nothing is shown)
+             hit = (time.monotonic(), {}, {})
+         with _ladders_lock:
+diff -ru -x __pycache__ a/backend/strata/plan/audit.py b/backend/strata/plan/audit.py
+--- a/backend/strata/plan/audit.py	2026-12-24 18:17:27
++++ b/backend/strata/plan/audit.py	2026-12-24 21:10:18
+@@ -352,7 +352,7 @@
+                 con, told = self.store.read_contracts(key), self.store.read_listed(key)
+             except Exception:  # noqa: BLE001  (a store without definitions says nothing about them)
+                 pass
+-            self._names = known_strikes(self.index_frame(), con)
++            self._names = known_strikes(self.index_frame(), con, told)
+             self._how = evidence(self.index_frame(), con, told).partition_by("date", as_dict=True)
+         if d not in self._ix_ladders:
+             part, ladders = self._how.get((d,)), {}

@@ -1,0 +1,19 @@
+# the indexes behind IEF (7-10 years) and TLT (20 years and longer) taken out of the official values of ProShares funds on the same indexes: r_index - bills = (r_fund - bills + fee) / leverage
+import sys; W = "@V15_WORK@/work/bond-flow"; sys.path.insert(0, W)
+import numpy as np, polars as pl, v15kit as K, bf, e_run as E
+import lead_bf_duration_flow_calendar_long_only as G, lead_bf_month_end_duration as M, lead_bf_duration_flow_calendar as C
+from b_diag import st
+row = [r for r in K.rows() if r["family"] == G.FAMILY and r["kind"] == "variation" and r["spec_hash"] == K.spec_hash(G.SPEC)][-1]; d, net, exc, tr = K.load_vec(row); o = G.run(G.SPEC); G.show(G.FAMILY, G.SPEC, o); print("lead long only against", row["id"], "max diff", float(np.abs(np.nan_to_num(net) - np.nan_to_num(o["net"])).max()), "register per_day", row["metrics"]["per_day"], "drawdown", row["metrics"]["path"]["maxdd"], "under water", row["metrics"]["path"]["underwater_days"], "best removed", row["metrics"]["top_days"], "by year", {y: round(v[1] * v[0]) for y, v in row["metrics"]["by_year"].items()})
+f = K.ext("part2/etf_nav_proshares"); c = next(x for x in f.columns if x in ("symbol", "ticker", "fund")); have = f.group_by(c).agg(pl.col("date").min().alias("a"), pl.len()).filter(pl.col(c).is_in(["TBT", "TBF", "UBT", "PST", "UST", "TBX", "TYO"])); print(have)
+S = K.load_daily(("SPY",))["dates"]; month = lambda z: z.astype("datetime64[M]").astype(int); FEE = .0095 / 252
+for t, lev, proxy, name in (("TBT", -2, "USTL", "20+ year index (that of TLT) from TBT NAV"), ("PST", -2, "UST10", "7-10 year index (that of IEF) from PST NAV"), ("UBT", 2, "USTL", "20+ year index from UBT NAV"), ("UST", 2, "UST10", "7-10 year index from UST NAV")):
+    q = f.filter(pl.col(c) == t).sort("date")
+    if not q.height: print(t, "not there"); continue
+    fd, r = q["date"].to_numpy().astype("datetime64[D]"), q["ret_nav"].to_numpy().astype(float); lv = np.cumsum(np.log1p(np.nan_to_num(r))); k = (S >= fd[0]) & (S <= fd[-1]); sd = S[k]; at = lv[np.searchsorted(fd, sd, side="right") - 1]; ret = np.r_[np.nan, np.expm1(np.diff(at))]; xs = (ret - E.bill(sd) + FEE) / lev; print(t, fd[0], fd[-1], "sessions without a value", int((~np.isin(sd, fd)).sum()))
+    cal, T = bf.month_ends(sd, "nyse"); E.one(M.FAMILY, M.SPEC, name, sd, xs, bf.hold(sd, cal, T - 2, T).astype(float), proxy, month); m, v, i, _ = E.legs(sd, G.SPEC, "nyse"); E.one(G.FAMILY, G.SPEC, name, sd, xs, np.clip(m + v, -1, 1), proxy, E.quarter)
+    if proxy == "USTL": m, v, i, _ = E.legs(sd, C.SPEC, "nyse"); E.one(C.FAMILY, C.SPEC, name, sd, xs, np.clip(m + v, -1, 1), proxy, E.quarter)
+# where the ten-year's whole premium over bills was earned
+x = K.load_bonds((10,)); k = np.isfinite(x["UST10.xs"]); xs = x["UST10.xs"][k] * 1e4; dd = x["dates"][k]; h = np.isin(dd, o["dates"][o["traded"]]); y = dd.astype("datetime64[Y]").astype(int) + 1970
+ex = {f"{a}-{b}": {"held sessions": st(xs[h & (y >= a) & (y <= b)]), "all other sessions": st(xs[~h & (y >= a) & (y <= b)]), "bp a year held": round(float(xs[h & (y >= a) & (y <= b)].sum() / (b - a + (1 if a > 1981 else .33))), 1), "bp a year others": round(float(xs[~h & (y >= a) & (y <= b)].sum() / (b - a + (1 if a > 1981 else .33))), 1)} for a, b in ((1981, 2021), (1990, 2008), (2009, 2021), (2019, 2021))}
+z = K.evaluate_series(bf.TEAM, G.FAMILY, {**G.SPEC, "diag": "where the premium was earned"}, o["dates"], o["net"], o["bench"], gross=o["gross"], net2x=o["net2x"], net4x=o["net4x"], traded=o["traded"], kind="diagnostic", bets=o["bets"], audit_result=o["audit"], extra=ex)["metrics"]["extra"]; [print(a, b) for a, b in z.items()]
+mine = [r for r in K.rows() if r["team"] == bf.TEAM]; print("rows of this desk in the register:", len(mine), {k_: sum(r["kind"] == k_ for r in mine) for k_ in ("primary", "variation", "diagnostic")}, "distinct registered configurations evaluated:", len({(r["family"], r["spec_hash"]) for r in mine if r["kind"] != "diagnostic"}))

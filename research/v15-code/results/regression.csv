@@ -1,0 +1,30 @@
+check,expected,got,match,why,what Strata 14 said
+"Your 9:35 strategy after all costs: SPY same-day option, call after a green and put after a red first five minutes, sold at 15:30","706 trades, −$2,351.90","706 trades, −$2,351.90",Yes,"Strata 14 left out seven valid days that add up to −$896.76. The other 699 trades are identical. The column ""Got"" comes from the repaired calculation 7.4.0, which is not installed.","699 trades, −$1,455.14"
+The same before costs,"706 trades, +$5,988.00","706 trades, +$5,988.00",Yes,The same seven days,"699 trades, +$6,814.00"
+The same with commission only,"706 trades, +$4,999.60","706 trades, +$4,999.60",Yes,The same seven days,"699 trades, +$5,835.40"
+"Always buy a call, same times","709 trades, −$7,489.04","709 trades, −$7,489.04",Yes,The same seven days,"702 trades, −$8,578.95"
+"Always buy a put, same times","709 trades, −$5,615.34","709 trades, −$5,615.34",Yes,The same seven days,"702 trades, −$4,186.96"
+The reverse of your strategy,"706 trades, −$11,013.72","706 trades, −$11,013.72",Yes,The same seven days,"699 trades, −$11,572.01"
+"Your strategy, only first candles of 0.25% or more","36 trades, +$5,020.83","36 trades, +$5,020.83",Yes,36 trades in three years are too few to judge.,"36 trades, +$5,020.83"
+"SPY same-day call, 9:35 to 10:35","720 trades, −$9,557.10","720 trades, −$9,557.10",Yes,Strata 14 left out seven valid days.,"713 trades, −$9,880.71"
+The same call with a 25% stop and a 50% target,"720 trades, −$9,418.39","720 trades, −$10,179.84","No, explained","Stops and targets now use prices that really traded, and the age of a price is counted from the start of its minute: −$761.45.","713 trades, −$10,057.25"
+"QQQ same-day put, 9:35 to 10:35","719 trades, −$10,351.92","719 trades, −$10,369.38","No, explained",One exit on 19 January 2024 comes later because the last price was too old: −$17.46.,No answer given
+"SPY same-day straddle, 10:00 to 15:00","712 trades, −$13,470.14","712 trades, −$13,529.31","No, explained",Two prices were too old: 10 October 2025 (−$98.94) and 3 March 2026 (+$39.77).,"708 trades, −$13,319.49"
+"QQQ put spread sold at 11:00, $5 wide, 50% target, stop at twice the credit","704 trades, −$4,782.96","704 trades, −$6,240.26","No, explained","Stops and targets now use prices that really traded: −$1,457.30.","691 trades, −$6,400.66"
+"NQ bought at 9:30, 40-point target, 20-point stop, out by 16:00","66 trades, −$7,747.00","66 trades, −$7,747.00",Yes,"16 winners, 50 losers. In five trades one minute held both prices. Counted the other way the total is −$1,722.",The same
+NQ from 9:30: 40 points up before 20 down,"17 yes, 45 no, 4 cannot be told","17 yes, 45 no, 4 cannot be told",Yes,66 days from 10 September to 10 December 2026,The same
+NQ from 9:30: 30 points up before 20 down,"21 yes, 37 no, 8 cannot be told","21 yes, 37 no, 8 cannot be told",Yes,,The same
+SPY: the first five-minute candle called the rest of the day,"1,385 of 2,720 days","1,385 of 2,720 days",Yes,Always guessing up was right more often. See the next line.,The same
+"SPY: always guessing up, on the same days","1,470 of 2,720 days","1,470 of 2,720 days",Yes,,The same
+SPY closes above its open,"1,489 of 2,751 days","1,489 of 2,751 days",Yes,,The same
+SPY is up on the day after a fall of 2% or more,57 of 94 days,57 of 94 days,Yes,,The same
+SPY opens above the previous close and trades back to it that day,"879 of 1,541 days","879 of 1,541 days",Yes,,The same
+SPY trades above yesterday's high and closes above it,"960 of 1,529 days","960 of 1,529 days",Yes,,The same
+SPY rises 0.3% or more in five minutes and closes higher still,40 of 70 days,40 of 70 days,Yes,,The same
+SPY falls 1% below its open and closes back at the open or higher,51 of 457 days,51 of 457 days,Yes,,The same
+SPY from the open: 0.05% up before 0.05% down,"1,286 up, 1,207 down, 257 cannot be told","1,286 up, 1,207 down, 257 cannot be told",Yes,,The same
+SPY from 10:00: 1% up before 0.5% down,"240 up, 955 down, 1,555 neither","240 up, 954 down, 1,554 neither","No, explained",Two days with missing minutes are left out now: 2 February 2016 and 5 May 2021.,The same as now
+"A second program, written apart, works out all trades of the option and NQ answers above",No difference,"6,433 trades of Strata 14 and 6,441 option trades of the repaired version, 0 different",Yes,It shares no line with Strata.,0 different
+V13's record of the old search,"18,944 rules in 168 idea families","18,944 rules in 168 idea families",Yes,Counted again from the stored record. No link of the record is broken.,
+"V13's trend rule on QQQ (the noise band), 2016 to 2021","1,050 trades, +4.23 bp each","1,048 trades, +4.12 bp each",Nearly,"V13 did not keep the program, so it was written again from its description. Two small losses of 2018 and 2019 are missing, and 19 other trades differ, one by 119 bp. Whether the rewriting or the stored prices cause this is not known. Tonight's repairs do not: Strata 14 and the repaired lab give the same 1,048 trades.",
+V13's Nasdaq and S&P pair on unusual volume,"194 pairs, +4.64 bp each","89 pairs, +2.92 bp each",No,Rebuilt from its description. Not explained. Do not rely on the old figure.,

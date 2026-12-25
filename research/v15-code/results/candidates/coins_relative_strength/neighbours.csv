@@ -1,0 +1,9 @@
+parameter,value,net,excess,chosen,id
+the rule itself,,51.7424,15.3426,1,dev-1d8c06846903a3fa-acf98588
+A new choice every day,,45.1822,9.0663,0,dev-b7a860c325b35981-024d1186
+Only the best third of the list,,41.4817,7.5425,0,dev-7c4a5ce1f3a7c271-175be164
+The 30 largest coins,,52.1776,15.7365,0,dev-9168afeda3365a8a-f8a4f95a
+The 5 largest coins,,46.5058,13.1187,0,dev-13ce0e95cc098516-c095e394
+Bitcoin sold short against it,,27.8141,17.7629,0,dev-d7f7dc0e06f65993-befab613
+Strength without allowing for bitcoin's own move,,48.8318,12.9206,0,dev-fdc576cd26882dfe-6db2ce73
+Larger coins get more money,,42.65,10.1927,0,dev-eb4da5aa7e72c0d8-159c3fbe

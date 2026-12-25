@@ -1,0 +1,32 @@
+{
+ "headline": "One rule is worth following on paper. Nothing here is proven, and nothing is ready for real money.",
+ "status": "candidate",
+ "sentences": [
+  "The rule: when QQQ opens at least 0.25% away from yesterday's close and then breaks out of its usual range in the direction of that gap, go with the break, with a tight stop, and be out by the close.",
+  "On 2022 to 2024 it made 11.5 bp a trade after costs (258 trades, all 3 years up). All other breaks of the same kind made 0.4. One bp is 0.01%. These years were opened once, after everything was frozen. Judged as a single rule it passed in both programs.",
+  "Part of that was known before: V13 had already seen that all breaks together made 5.7 bp a trade in those years. New tonight is the difference between the two groups, and my plan asked two programs to agree on it. Counting both main tests, luck gives such a difference in 4.0 of 100 cases in one program and in 5.3 in the other. The limit was 5, so by my own plan this test was missed by a hair.",
+  "The 11.5 also needs the best of 15 possible starting minutes and a quick fill. The average of the 15 made 7.0. A skeptic who had to break the rule expects about +5 bp a trade from now on, and perhaps nothing.",
+  "Nine other rules were judged as single rules on the same years, and none of them passed. A basket of seven rules missed narrowly."
+ ],
+ "best_lead": "After this rule: ten-year Treasuries over the last three trading days of the month. They made +15 bp a month in 2022 to 2024, but only about +2 since January 2025. Luck gives both together in 15 of 100 cases, so it is a lead and not a result.",
+ "cheapest_next_test": "Get a properly licensed file of one-minute QQQ prices from 2000 to 2004 and run exactly this rule on it once. That is about 460 trades. If the gain grows with the size of the day's moves, they find one as small as the skeptic's guess in about 6 of 10 cases. If it is a flat 5 bp a trade, only in about 2 of 10, because prices moved much more in those years. A Claude session can run it for you with that file and this folder. One seller lists such prices from January 2000. I did not check price or quality, and nothing was bought. The years 2005 to 2010 no longer count as unseen: I looked at them tonight in prices I should not have used (see \"Seen, but not counted\"). Following the rule on paper from 28 December is free, but needs five years or more for an answer.",
+ "what_would_change_it": "Against the rule: no gain in 2000 to 2004 on proper prices, or a paper record that falls below its stop line. For it: a clear gain in both. Your own closed years, 2025 and 2026, hold only about 155 of its trades and would confirm a true gain of 5 bp about one time in four. I would keep them closed for now.",
+ "click_next": [
+  {
+   "text": "Follow the rule on paper from Monday 28 December",
+   "go": "tracking"
+  },
+  {
+   "text": "Read the rule card",
+   "go": "c-band_gap_aligned"
+  },
+  {
+   "text": "See the two main tests",
+   "go": "main"
+  },
+  {
+   "text": "Read the answers to your own questions",
+   "go": "questions"
+  }
+ ]
+}

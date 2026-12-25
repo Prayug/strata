@@ -1,0 +1,148 @@
+{
+ "members": [
+  {
+   "id": "dev-3840a35e8f6f2a15-d462fc01",
+   "group": "A",
+   "calendar": true
+  },
+  {
+   "id": "dev-7656cc83daae04ed-539cf9a4",
+   "group": "A",
+   "calendar": true
+  },
+  {
+   "id": "dev-0bdaa412d560f85a-4f5227d3",
+   "group": "A",
+   "calendar": false
+  },
+  {
+   "id": "dev-de14ef19260f38f7-2602681c",
+   "group": "B",
+   "calendar": true
+  },
+  {
+   "id": "dev-8254d9dc815de530-341221b5",
+   "group": "C",
+   "calendar": true
+  },
+  {
+   "id": "dev-1ecdf4e4d426bdfe-e9f1b835",
+   "group": "D",
+   "calendar": false
+  },
+  {
+   "id": "dev-cd860966f59c628a-47885feb",
+   "group": "D",
+   "calendar": false
+  }
+ ],
+ "scale": {
+  "dev-3840a35e8f6f2a15-d462fc01": 0.18744551723787028,
+  "dev-7656cc83daae04ed-539cf9a4": 0.832742264147131,
+  "dev-0bdaa412d560f85a-4f5227d3": 0.9690736928690764,
+  "dev-de14ef19260f38f7-2602681c": 0.7180953912619797,
+  "dev-8254d9dc815de530-341221b5": 1.4523409564990637,
+  "dev-1ecdf4e4d426bdfe-e9f1b835": 0.13808650603436612,
+  "dev-cd860966f59c628a-47885feb": 0.08800574695288417
+ },
+ "fit": {
+  "from": "2016-01-01",
+  "to": "2021-12-31",
+  "target_yearly_volatility": 0.1,
+  "share": {
+   "dev-3840a35e8f6f2a15-d462fc01": 0.08333333333333333,
+   "dev-7656cc83daae04ed-539cf9a4": 0.08333333333333333,
+   "dev-0bdaa412d560f85a-4f5227d3": 0.08333333333333333,
+   "dev-de14ef19260f38f7-2602681c": 0.25,
+   "dev-8254d9dc815de530-341221b5": 0.25,
+   "dev-1ecdf4e4d426bdfe-e9f1b835": 0.125,
+   "dev-cd860966f59c628a-47885feb": 0.125
+  },
+  "volatility": {
+   "dev-3840a35e8f6f2a15-d462fc01": 0.09976386853157639,
+   "dev-7656cc83daae04ed-539cf9a4": 0.0224562757814442,
+   "dev-0bdaa412d560f85a-4f5227d3": 0.01929707727715468,
+   "dev-de14ef19260f38f7-2602681c": 0.07812453679317605,
+   "dev-8254d9dc815de530-341221b5": 0.03862789213828306,
+   "dev-1ecdf4e4d426bdfe-e9f1b835": 0.20313668376001434,
+   "dev-cd860966f59c628a-47885feb": 0.3187341267933987
+  },
+  "volatility_from": {
+   "dev-3840a35e8f6f2a15-d462fc01": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-7656cc83daae04ed-539cf9a4": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-0bdaa412d560f85a-4f5227d3": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-de14ef19260f38f7-2602681c": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-8254d9dc815de530-341221b5": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-1ecdf4e4d426bdfe-e9f1b835": [
+    "2016-01-04",
+    1512
+   ],
+   "dev-cd860966f59c628a-47885feb": [
+    "2016-01-04",
+    1512
+   ]
+  },
+  "common_factor": 0.22440347926262674,
+  "raw_volatility": 0.44562588926246877
+ },
+ "key": {
+  "dev-3840a35e8f6f2a15-d462fc01": {
+   "family": "clock_book_over_cash",
+   "spec_hash": "3840a35e8f6f2a15",
+   "name": "SPY month end and quarterly expiry",
+   "lead": "over-cash/clock/lead_clock_book_over_cash.py"
+  },
+  "dev-7656cc83daae04ed-539cf9a4": {
+   "family": "bf_month_end_duration",
+   "spec_hash": "7656cc83daae04ed",
+   "name": "Ten-year Treasury at month end",
+   "lead": "bond-flow/lead_bf_month_end_duration.py"
+  },
+  "dev-0bdaa412d560f85a-4f5227d3": {
+   "family": "yen_settlement_with_interest",
+   "spec_hash": "0bdaa412d560f85a",
+   "name": "Dollar against yen on Japanese settlement days",
+   "lead": "over-cash/yen/lead_yen_settlement_with_interest.py"
+  },
+  "dev-de14ef19260f38f7-2602681c": {
+   "family": "weak_close_over_cash",
+   "spec_hash": "de14ef19260f38f7",
+   "name": "Weak close with VIX 20 or more, one night and day",
+   "lead": "over-cash/weak/lead_weak_close_over_cash.py"
+  },
+  "dev-8254d9dc815de530-341221b5": {
+   "family": "news_nights_over_cash",
+   "spec_hash": "8254d9dc815de530",
+   "name": "SPY on the night before jobs, ISM, GDP",
+   "lead": "over-cash/news/lead_news_nights_over_cash.py"
+  },
+  "dev-1ecdf4e4d426bdfe-e9f1b835": {
+   "family": "crypto_eth_btc_relmom",
+   "spec_hash": "1ecdf4e4d426bdfe",
+   "name": "ETH against BTC, relative momentum",
+   "lead": "crypto-direction/lead_crypto_eth_btc_relmom.py"
+  },
+  "dev-cd860966f59c628a-47885feb": {
+   "family": "bitcoin_trend_over_cash",
+   "spec_hash": "cd860966f59c628a",
+   "name": "Bitcoin trend, long or cash",
+   "lead": "over-cash/btc/lead_bitcoin_trend_over_cash.py"
+  }
+ },
+ "how_to_use": "records = {id of this file: (dates, net, excess) of the same family and spec_hash in the split being opened}; combine(records, this file). Units: bp of capital."
+}

@@ -1,0 +1,84 @@
+family,rule_set,years,size,"passed, %","failed, %","still open at the end, %","passed by luck alone, % (the same trades with the edge taken out)","passed with a random direction, %",typical trading days,"fast tenth, days","slow tenth, days","worst starting year, % passed","best starting year, % passed","days that hit the daily limit, per account","passed if the rule makes only half as much, %"
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 MNQ,79.5,13.4,7.1,23.3,47.0,102,41,194,65.2,76.4,0.0,48.5
+band_gap_aligned,"Changed: a day's loss of $1,000 only stops the day",2022 to 2024,1 MNQ,79.5,13.4,7.1,23.3,47.0,102,41,194,65.2,76.4,0.0,48.5
+band_gap_aligned,Changed: the loss line goes on rising above the start,2022 to 2024,1 MNQ,78.6,14.9,6.5,22.8,46.2,101,41,192,65.2,70.7,0.0,47.5
+band_gap_aligned,Changed: the loss line follows the best moment of the day,2022 to 2024,1 MNQ,74.2,21.0,4.9,21.9,43.5,98,40,188,65.2,76.4,0.0,45.0
+band_gap_aligned,Changed: no day may make more than 50% of the profit,2022 to 2024,1 MNQ,79.4,13.4,7.2,23.0,46.9,102,41,194,65.2,76.4,0.0,48.4
+band_gap_aligned,Changed: no day may make more than 30% of the profit,2022 to 2024,1 MNQ,75.4,13.6,11.0,16.8,35.4,113,50,205,65.2,76.0,0.0,42.2
+band_gap_aligned,"Changed: target $2,500",2022 to 2024,1 MNQ,83.3,12.7,4.1,28.8,53.9,84,32,176,77.2,79.6,0.0,55.4
+band_gap_aligned,"Changed: target $4,000",2022 to 2024,1 MNQ,69.3,13.8,16.9,14.3,34.3,133,60,216,40.8,68.3,0.0,36.4
+band_gap_aligned,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2022 to 2024,1 MNQ,,0.2,99.8,,,,,,,,,
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 MNQ,68.2,31.8,0.0,32.6,46.1,36,11,84,39.6,71.1,0.0,48.3
+band_gap_aligned,"Changed: a day's loss of $1,000 only stops the day",2022 to 2024,2 MNQ,68.2,31.8,0.0,32.6,46.1,36,11,84,39.6,71.1,0.0,48.3
+band_gap_aligned,Changed: the loss line goes on rising above the start,2022 to 2024,2 MNQ,67.2,32.8,0.0,31.8,45.1,35,11,82,39.6,71.1,0.0,47.6
+band_gap_aligned,Changed: the loss line follows the best moment of the day,2022 to 2024,2 MNQ,59.8,40.2,0.0,24.3,37.8,33,10,77,36.4,66.7,0.0,37.5
+band_gap_aligned,Changed: no day may make more than 50% of the profit,2022 to 2024,2 MNQ,65.7,34.3,0.1,27.0,40.3,43,15,96,38.0,67.5,0.0,44.3
+band_gap_aligned,Changed: no day may make more than 30% of the profit,2022 to 2024,2 MNQ,58.6,38.4,3.0,14.0,26.8,82,34,172,34.0,65.0,0.0,32.1
+band_gap_aligned,"Changed: target $2,500",2022 to 2024,2 MNQ,72.5,27.5,0.0,38.1,51.4,29,7,72,48.0,74.8,0.0,54.0
+band_gap_aligned,"Changed: target $4,000",2022 to 2024,2 MNQ,63.1,36.8,0.1,23.7,38.9,50,19,109,35.2,67.5,0.0,41.2
+band_gap_aligned,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2022 to 2024,2 MNQ,,9.8,90.2,,,,,,,,,
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 MNQ,62.6,37.4,0.0,33.2,44.2,19,5,49,50.8,58.5,0.0,45.0
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2015,1 MNQ,60.3,2.2,37.5,14.1,22.3,152,63,228,11.9,87.3,0.0,30.5
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2015,2 MNQ,75.8,22.5,1.6,21.4,41.4,74,23,160,78.2,100.0,0.0,42.6
+band_gap_aligned,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2015,3 MNQ,62.9,37.1,0.0,25.5,40.6,36,10,86,53.2,91.7,0.0,40.1
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 ZN,28.5,26.7,44.9,9.1,10.3,162,83,231,0.0,21.7,0.0,16.1
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 ZN,30.6,69.2,0.1,17.9,19.5,52,19,119,17.6,30.3,0.506,24.6
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 ZN,28.1,71.9,0.0,21.8,19.5,28,7,62,17.6,30.3,0.491,24.2
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",1981 to 2021,1 ZN,28.0,41.9,30.1,9.6,10.8,153,73,229,0.0,92.4,0.197,16.8
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",1981 to 2021,2 ZN,35.8,63.8,0.4,18.3,21.1,68,26,141,0.0,100.0,0.402,26.7
+bf_month_end_duration,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",1981 to 2021,3 ZN,34.2,65.8,0.0,21.5,23.9,37,11,84,0.0,99.2,0.442,28.9
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 6J,7.4,33.2,59.4,0.4,2.9,196,134,239,0.0,25.1,0.258,2.2
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 6J,20.8,76.9,2.3,5.6,9.8,93,45,181,0.0,53.3,0.483,11.9
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 6J,12.2,87.8,0.0,4.3,9.3,35,19,77,1.9,16.9,0.664,8.4
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2010 to 2021,1 6J,51.0,10.7,38.4,5.4,3.4,166,81,232,0.0,100.0,0.045,17.6
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2010 to 2021,2 6J,61.4,36.5,2.1,10.1,11.8,91,37,175,16.0,100.0,0.27,29.2
+yen_settlement_with_interest,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2010 to 2021,3 6J,45.8,54.2,0.0,7.7,11.7,50,18,107,6.9,74.6,0.457,20.5
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 MES + 1 MNQ + 1 M2K,13.8,85.9,0.3,8.8,12.2,24,5,106,0.0,17.9,0.858,10.7
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 MES + 2 MNQ + 2 M2K,16.6,83.4,0.0,14.6,13.7,10,1,73,0.0,18.7,0.834,15.1
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 MES + 3 MNQ + 3 M2K,18.5,81.5,0.0,15.2,19.8,8,1,67,0.0,24.8,0.815,16.7
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2016 to 2021,1 MES + 1 MNQ + 1 M2K,25.3,72.9,1.8,10.1,14.8,53,8,151,0.0,70.5,0.728,17.9
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2016 to 2021,2 MES + 2 MNQ + 2 M2K,28.8,70.5,0.7,22.4,18.5,34,3,115,0.8,88.4,0.705,26.4
+weak_close_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2016 to 2021,3 MES + 3 MNQ + 3 M2K,26.7,72.7,0.6,23.9,19.1,28,2,110,0.8,88.4,0.727,25.9
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 MES,0.7,9.1,90.2,0.2,0.8,218,175,247,0.0,0.0,0.0,0.4
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 MES,11.1,76.8,12.2,6.1,10.5,157,85,229,2.0,15.2,0.639,8.4
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 MES,13.8,86.2,0.0,9.9,13.7,79,35,145,5.7,25.2,0.854,11.5
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,1 MES,4.9,15.2,79.9,0.2,1.4,217,169,245,0.0,60.9,0.13,1.1
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,2 MES,36.4,50.4,13.2,9.3,9.8,148,83,224,0.0,58.3,0.472,21.0
+news_nights_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,3 MES,33.5,65.8,0.7,13.2,14.7,92,44,167,0.0,67.9,0.638,23.1
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,1 MES,25.6,60.1,14.4,23.4,19.9,136,64,219,0.0,0.0,0.0,24.6
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,2 MES,36.8,63.2,0.1,31.7,23.2,40,12,106,30.9,73.0,0.39,33.2
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2022 to 2024,3 MES,36.9,63.1,0.0,32.5,19.4,28,8,77,17.9,72.2,0.528,35.8
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,1 MES,46.4,38.8,14.7,23.8,18.4,112,30,212,0.0,89.2,0.169,34.0
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,2 MES,35.8,63.5,0.7,13.0,17.2,67,16,151,0.0,88.5,0.517,21.5
+clock_book_over_cash,"IF HOLDING OVERNIGHT WERE ALLOWED (most evaluations forbid it). Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,3 MES,30.1,69.8,0.0,13.2,15.9,36,7,104,0.8,68.7,0.605,18.1
+fy_band,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,1 MNQ,65.1,29.8,5.1,23.7,40.9,96,32,196,1.2,100.0,0.0,45.2
+fy_band,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,2 MNQ,52.9,46.7,0.4,27.7,40.2,28,8,68,22.1,93.5,0.004,40.8
+fy_band,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,3 MNQ,49.5,50.3,0.3,30.1,39.6,13,3,34,26.5,68.6,0.009,39.7
+fy_band,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,5 MNQ,47.3,52.5,0.2,32.7,39.2,6,1,17,28.9,66.1,0.038,39.5
+fy_band,"Your rules: target $3,000, loss line $2,000 under the best day's end, a day's loss of $1,000 ends the account",2011 to 2021,1 NQ,38.0,61.9,0.1,31.5,34.7,2,1,6,30.9,48.6,0.297,35.2
+fy_band,"Changed: a day's loss of $1,000 only stops the day",2011 to 2021,1 MNQ,65.1,29.8,5.1,23.7,40.9,96,32,196,1.2,100.0,0.0,
+fy_band,"Changed: a day's loss of $1,000 only stops the day",2011 to 2021,3 MNQ,49.6,50.2,0.3,30.2,39.7,13,3,34,26.5,68.6,0.009,
+fy_band,"Changed: a day's loss of $1,000 only stops the day",2011 to 2021,1 NQ,45.3,54.5,0.1,37.9,41.4,2,1,6,35.3,55.2,0.317,
+fy_band,Changed: the loss line goes on rising above the start,2011 to 2021,1 MNQ,64.5,30.4,5.1,22.8,39.4,96,31,192,1.2,100.0,0.0,
+fy_band,Changed: the loss line goes on rising above the start,2011 to 2021,3 MNQ,48.7,51.0,0.3,29.7,38.9,13,3,34,26.5,68.6,0.009,
+fy_band,Changed: the loss line goes on rising above the start,2011 to 2021,1 NQ,37.9,62.0,0.1,31.4,34.6,2,1,6,30.9,48.6,0.297,
+fy_band,Changed: the loss line follows the best moment of the day,2011 to 2021,1 MNQ,55.4,39.9,4.7,20.7,37.3,82,29,169,1.2,100.0,0.0,
+fy_band,Changed: the loss line follows the best moment of the day,2011 to 2021,3 MNQ,41.7,58.0,0.3,23.2,31.0,12,3,31,17.7,66.9,0.003,
+fy_band,Changed: the loss line follows the best moment of the day,2011 to 2021,1 NQ,28.0,71.9,0.1,23.0,25.6,2,1,5,22.1,37.3,0.195,
+fy_band,Changed: no day may make more than 50% of the profit,2011 to 2021,1 MNQ,65.0,29.8,5.1,20.8,40.2,98,35,197,1.2,100.0,0.0,
+fy_band,Changed: no day may make more than 50% of the profit,2011 to 2021,3 MNQ,45.0,54.7,0.3,18.8,30.1,21,7,47,20.1,67.8,0.01,
+fy_band,Changed: no day may make more than 50% of the profit,2011 to 2021,1 NQ,14.5,85.5,0.1,8.1,11.1,7,2,26,4.4,31.0,0.44,
+fy_band,Changed: no day may make more than 30% of the profit,2011 to 2021,1 MNQ,63.7,30.6,5.6,13.6,34.5,129,58,289,1.2,100.0,0.0,
+fy_band,Changed: no day may make more than 30% of the profit,2011 to 2021,3 MNQ,34.3,64.1,1.6,7.6,18.7,60,20,155,11.2,64.5,0.021,
+fy_band,Changed: no day may make more than 30% of the profit,2011 to 2021,1 NQ,3.3,96.6,0.1,1.1,2.5,30,8,56,0.0,19.6,0.529,
+fy_band,"Changed: target $2,500",2011 to 2021,1 MNQ,71.3,25.9,2.8,28.9,46.0,76,24,178,6.0,100.0,0.0,
+fy_band,"Changed: target $2,500",2011 to 2021,3 MNQ,55.0,44.7,0.2,36.0,45.4,11,3,31,30.1,71.4,0.008,
+fy_band,"Changed: target $2,500",2011 to 2021,1 NQ,42.0,58.0,0.1,36.2,38.9,2,1,5,32.5,53.4,0.283,
+fy_band,"Changed: target $4,000",2011 to 2021,1 MNQ,61.7,30.1,8.2,17.0,35.2,124,54,291,0.0,100.0,0.0,
+fy_band,"Changed: target $4,000",2011 to 2021,3 MNQ,42.1,57.5,0.4,22.2,31.9,19,6,44,17.7,64.1,0.009,
+fy_band,"Changed: target $4,000",2011 to 2021,1 NQ,31.0,69.0,0.1,24.5,27.6,2,1,7,20.9,36.9,0.328,
+fy_band,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2011 to 2021,1 MNQ,,12.1,87.9,,,,266,,,,,
+fy_band,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2011 to 2021,2 MNQ,,29.1,70.9,,,,103,,,,,
+fy_band,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2011 to 2021,3 MNQ,,43.2,56.8,,,,50,,,,,
+fy_band,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2011 to 2021,5 MNQ,,62.0,38.0,,,67,17,,,,,
+fy_band,"Survival: no target, loss line $4,500. Days are counted until the line is hit",2011 to 2021,1 NQ,,72.8,27.2,,,19,6,,,,,

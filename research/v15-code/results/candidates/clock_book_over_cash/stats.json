@@ -1,0 +1,550 @@
+{
+ "unit": "bp",
+ "one_result_is": "one traded day",
+ "all": {
+  "results": 3179,
+  "average": 9.0518,
+  "avg_win": 62.1013,
+  "avg_loss": -52.4669,
+  "median": 1.5491,
+  "hit_rate": 53.7,
+  "profit_factor": 1.373,
+  "max_drawdown": 1736.13,
+  "max_drawdown_days": 649,
+  "longest_losing_run": 9,
+  "worst_day": {
+   "when": "2008-09-29",
+   "net": -785.28
+  },
+  "worst_week": {
+   "when": "1998 week 36",
+   "net": -903.67
+  },
+  "worst_month": {
+   "when": "1998-08",
+   "net": -1313.98
+  },
+  "best_1_share": 4.1,
+  "best_3_share": 10.0,
+  "best_5_share": 14.8,
+  "best_1pct_share": 52.6,
+  "best_5pct_share": 150.1,
+  "best_10pct_share": 221.2
+ },
+ "development": {
+  "results": 2883,
+  "average": 9.7854,
+  "avg_win": 62.8837,
+  "avg_loss": -52.6501,
+  "median": 1.6778,
+  "hit_rate": 54.0,
+  "profit_factor": 1.404,
+  "max_drawdown": 1736.13,
+  "max_drawdown_days": 525,
+  "longest_losing_run": 9,
+  "worst_day": {
+   "when": "2008-09-29",
+   "net": -785.28
+  },
+  "worst_week": {
+   "when": "1998 week 36",
+   "net": -903.67
+  },
+  "worst_month": {
+   "when": "1998-08",
+   "net": -1313.98
+  },
+  "best_1_share": 4.1,
+  "best_3_share": 10.2,
+  "best_5_share": 15.1,
+  "best_1pct_share": 50.1,
+  "best_5pct_share": 142.3,
+  "best_10pct_share": 208.9
+ },
+ "validation": {
+  "results": 296,
+  "average": 1.9067,
+  "avg_win": 53.9211,
+  "avg_loss": -50.8154,
+  "median": 0.1076,
+  "hit_rate": 50.3,
+  "profit_factor": 1.076,
+  "max_drawdown": 1414.69,
+  "max_drawdown_days": 649,
+  "longest_losing_run": 8,
+  "worst_day": {
+   "when": "2022-11-02",
+   "net": -251.83
+  },
+  "worst_week": {
+   "when": "2022 week 26",
+   "net": -441.43
+  },
+  "worst_month": {
+   "when": "2022-07",
+   "net": -586.68
+  },
+  "best_1_share": 59.6,
+  "best_3_share": 147.0,
+  "best_5_share": 231.8,
+  "best_1pct_share": 147.0,
+  "best_5pct_share": 532.6,
+  "best_10pct_share": 828.0
+ },
+ "without_2020": 8.4001,
+ "by_half_year": [
+  {
+   "period": "1993 first half",
+   "split": "development",
+   "days": 38,
+   "net": 240.02,
+   "average": 6.316
+  },
+  {
+   "period": "1993 second half",
+   "split": "development",
+   "days": 50,
+   "net": 108.12,
+   "average": 2.162
+  },
+  {
+   "period": "1994 first half",
+   "split": "development",
+   "days": 49,
+   "net": 253.99,
+   "average": 5.184
+  },
+  {
+   "period": "1994 second half",
+   "split": "development",
+   "days": 50,
+   "net": -327.11,
+   "average": -6.542
+  },
+  {
+   "period": "1995 first half",
+   "split": "development",
+   "days": 50,
+   "net": 64.63,
+   "average": 1.293
+  },
+  {
+   "period": "1995 second half",
+   "split": "development",
+   "days": 50,
+   "net": 1.75,
+   "average": 0.035
+  },
+  {
+   "period": "1996 first half",
+   "split": "development",
+   "days": 50,
+   "net": 809.32,
+   "average": 16.186
+  },
+  {
+   "period": "1996 second half",
+   "split": "development",
+   "days": 50,
+   "net": 120.0,
+   "average": 2.4
+  },
+  {
+   "period": "1997 first half",
+   "split": "development",
+   "days": 50,
+   "net": -7.02,
+   "average": -0.14
+  },
+  {
+   "period": "1997 second half",
+   "split": "development",
+   "days": 50,
+   "net": 735.59,
+   "average": 14.712
+  },
+  {
+   "period": "1998 first half",
+   "split": "development",
+   "days": 50,
+   "net": 92.14,
+   "average": 1.843
+  },
+  {
+   "period": "1998 second half",
+   "split": "development",
+   "days": 50,
+   "net": -795.52,
+   "average": -15.91
+  },
+  {
+   "period": "1999 first half",
+   "split": "development",
+   "days": 50,
+   "net": 802.9,
+   "average": 16.058
+  },
+  {
+   "period": "1999 second half",
+   "split": "development",
+   "days": 50,
+   "net": 290.36,
+   "average": 5.807
+  },
+  {
+   "period": "2000 first half",
+   "split": "development",
+   "days": 50,
+   "net": -517.42,
+   "average": -10.348
+  },
+  {
+   "period": "2000 second half",
+   "split": "development",
+   "days": 50,
+   "net": 50.31,
+   "average": 1.006
+  },
+  {
+   "period": "2001 first half",
+   "split": "development",
+   "days": 50,
+   "net": -206.15,
+   "average": -4.123
+  },
+  {
+   "period": "2001 second half",
+   "split": "development",
+   "days": 50,
+   "net": 1555.5,
+   "average": 31.11
+  },
+  {
+   "period": "2002 first half",
+   "split": "development",
+   "days": 50,
+   "net": -273.01,
+   "average": -5.46
+  },
+  {
+   "period": "2002 second half",
+   "split": "development",
+   "days": 50,
+   "net": 1708.83,
+   "average": 34.177
+  },
+  {
+   "period": "2003 first half",
+   "split": "development",
+   "days": 50,
+   "net": 932.65,
+   "average": 18.653
+  },
+  {
+   "period": "2003 second half",
+   "split": "development",
+   "days": 50,
+   "net": -60.88,
+   "average": -1.218
+  },
+  {
+   "period": "2004 first half",
+   "split": "development",
+   "days": 50,
+   "net": 556.88,
+   "average": 11.138
+  },
+  {
+   "period": "2004 second half",
+   "split": "development",
+   "days": 50,
+   "net": 217.05,
+   "average": 4.341
+  },
+  {
+   "period": "2005 first half",
+   "split": "development",
+   "days": 50,
+   "net": -185.34,
+   "average": -3.707
+  },
+  {
+   "period": "2005 second half",
+   "split": "development",
+   "days": 50,
+   "net": 157.4,
+   "average": 3.148
+  },
+  {
+   "period": "2006 first half",
+   "split": "development",
+   "days": 50,
+   "net": 328.55,
+   "average": 6.571
+  },
+  {
+   "period": "2006 second half",
+   "split": "development",
+   "days": 50,
+   "net": 238.44,
+   "average": 4.769
+  },
+  {
+   "period": "2007 first half",
+   "split": "development",
+   "days": 49,
+   "net": 155.24,
+   "average": 3.168
+  },
+  {
+   "period": "2007 second half",
+   "split": "development",
+   "days": 50,
+   "net": 855.0,
+   "average": 17.1
+  },
+  {
+   "period": "2008 first half",
+   "split": "development",
+   "days": 50,
+   "net": 498.75,
+   "average": 9.975
+  },
+  {
+   "period": "2008 second half",
+   "split": "development",
+   "days": 50,
+   "net": 6125.4,
+   "average": 122.508
+  },
+  {
+   "period": "2009 first half",
+   "split": "development",
+   "days": 50,
+   "net": 1813.71,
+   "average": 36.274
+  },
+  {
+   "period": "2009 second half",
+   "split": "development",
+   "days": 50,
+   "net": 1199.59,
+   "average": 23.992
+  },
+  {
+   "period": "2010 first half",
+   "split": "development",
+   "days": 50,
+   "net": 328.21,
+   "average": 6.564
+  },
+  {
+   "period": "2010 second half",
+   "split": "development",
+   "days": 50,
+   "net": 638.38,
+   "average": 12.768
+  },
+  {
+   "period": "2011 first half",
+   "split": "development",
+   "days": 50,
+   "net": 1583.16,
+   "average": 31.663
+  },
+  {
+   "period": "2011 second half",
+   "split": "development",
+   "days": 50,
+   "net": 352.06,
+   "average": 7.041
+  },
+  {
+   "period": "2012 first half",
+   "split": "development",
+   "days": 50,
+   "net": 115.94,
+   "average": 2.319
+  },
+  {
+   "period": "2012 second half",
+   "split": "development",
+   "days": 48,
+   "net": 508.22,
+   "average": 10.588
+  },
+  {
+   "period": "2013 first half",
+   "split": "development",
+   "days": 50,
+   "net": 314.02,
+   "average": 6.28
+  },
+  {
+   "period": "2013 second half",
+   "split": "development",
+   "days": 50,
+   "net": 216.67,
+   "average": 4.333
+  },
+  {
+   "period": "2014 first half",
+   "split": "development",
+   "days": 50,
+   "net": 123.55,
+   "average": 2.471
+  },
+  {
+   "period": "2014 second half",
+   "split": "development",
+   "days": 50,
+   "net": 405.18,
+   "average": 8.104
+  },
+  {
+   "period": "2015 first half",
+   "split": "development",
+   "days": 50,
+   "net": -290.65,
+   "average": -5.813
+  },
+  {
+   "period": "2015 second half",
+   "split": "development",
+   "days": 50,
+   "net": 703.39,
+   "average": 14.068
+  },
+  {
+   "period": "2016 first half",
+   "split": "development",
+   "days": 50,
+   "net": 381.34,
+   "average": 7.627
+  },
+  {
+   "period": "2016 second half",
+   "split": "development",
+   "days": 50,
+   "net": 144.84,
+   "average": 2.897
+  },
+  {
+   "period": "2017 first half",
+   "split": "development",
+   "days": 50,
+   "net": 350.73,
+   "average": 7.015
+  },
+  {
+   "period": "2017 second half",
+   "split": "development",
+   "days": 50,
+   "net": 82.08,
+   "average": 1.642
+  },
+  {
+   "period": "2018 first half",
+   "split": "development",
+   "days": 50,
+   "net": 33.39,
+   "average": 0.668
+  },
+  {
+   "period": "2018 second half",
+   "split": "development",
+   "days": 49,
+   "net": 1581.24,
+   "average": 32.27
+  },
+  {
+   "period": "2019 first half",
+   "split": "development",
+   "days": 50,
+   "net": -996.42,
+   "average": -19.928
+  },
+  {
+   "period": "2019 second half",
+   "split": "development",
+   "days": 50,
+   "net": -164.01,
+   "average": -3.28
+  },
+  {
+   "period": "2020 first half",
+   "split": "development",
+   "days": 50,
+   "net": 1354.83,
+   "average": 27.097
+  },
+  {
+   "period": "2020 second half",
+   "split": "development",
+   "days": 50,
+   "net": 1556.98,
+   "average": 31.14
+  },
+  {
+   "period": "2021 first half",
+   "split": "development",
+   "days": 50,
+   "net": 1054.52,
+   "average": 21.09
+  },
+  {
+   "period": "2021 second half",
+   "split": "development",
+   "days": 50,
+   "net": 293.94,
+   "average": 5.879
+  },
+  {
+   "period": "2022 first half",
+   "split": "validation",
+   "days": 46,
+   "net": 326.92,
+   "average": 7.107
+  },
+  {
+   "period": "2022 second half",
+   "split": "validation",
+   "days": 50,
+   "net": -800.73,
+   "average": -16.015
+  },
+  {
+   "period": "2023 first half",
+   "split": "validation",
+   "days": 50,
+   "net": 87.76,
+   "average": 1.755
+  },
+  {
+   "period": "2023 second half",
+   "split": "validation",
+   "days": 50,
+   "net": -45.72,
+   "average": -0.914
+  },
+  {
+   "period": "2024 first half",
+   "split": "validation",
+   "days": 50,
+   "net": 193.57,
+   "average": 3.871
+  },
+  {
+   "period": "2024 second half",
+   "split": "validation",
+   "days": 50,
+   "net": 802.56,
+   "average": 16.051
+  }
+ ],
+ "capital_needed": null,
+ "replay_gap": {
+  "development": 0.0,
+  "validation": 0.0
+ }
+}

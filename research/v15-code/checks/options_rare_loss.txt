@@ -1,0 +1,45 @@
+How often the options protocol calls a plan positive whose true mean is exactly 0 (made-up trades). One test at the 5% level would do it in 5 of 100.
+The rule: with few losses of everything seen so far, the mean must hold when such losses are as frequent as the upper 95% bound of their count.
+Version 15.1 asked for this below 5 such losses, version 15.2 below 20.
+
+1. The reviewer's script (a23). Before the repairs it gave:
+    60 plans with a true mean of 0: positive on development 0.30, on validation 0.32, on both 0.10 (5% would be the level of one test)
+   With 15.2 (commit cbedc31):
+    60 plans with a true mean of 0: positive on development 0.00, on validation 0.00, on both 0.00 (5% would be the level of one test)
+
+2. Other shapes of loss, 100 plans each, the whole path from the plan to the verdict (a23b). With 15.1:
+    all lost once in 200, every day               positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 98, 'no gain of a meaningful size': 1, 'negative': 1}
+    all lost once in 100, every day               positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 94, 'negative': 2, 'no gain of a meaningful size': 4}
+    all lost once in 50, every second day         positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 100}
+    all lost once in 20                           positive on development 0.03, on validation 0.05, on both 0.01 | validation says {'insufficient evidence': 93, 'not distinguishable from zero': 1, 'positive against zero; no benchmark recorded': 5, 'negative': 1}
+    all lost once in 10                           positive on development 0.06, on validation 0.07, on both 0.00 | validation says {'insufficient evidence': 88, 'negative': 3, 'not distinguishable from zero': 1, 'positive against zero; no benchmark recorded': 7, 'no gain of a meaningful size': 1}
+    half of it lost once in 50, every day         positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 87, 'not distinguishable from zero': 10, 'negative': 1, 'no gain of a meaningful size': 2}
+    a third of it lost once in 20, every day      positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 88, 'not distinguishable from zero': 8, 'no gain of a meaningful size': 3, 'negative': 1}
+    a coin                                        positive on development 0.00, on validation 0.00, on both 0.00 | validation says {'insufficient evidence': 92, 'negative': 4, 'no gain of a meaningful size': 2, 'not distinguishable from zero': 2}
+   With 15.2 (commit cbedc31), the two shapes that had given any positive result, the same plans again; 15.2 only ever refuses more, so the others stay at 0:
+    all lost once in 20                           positive on development 0.03, on validation 0.05, on both 0.01 | validation says {'insufficient evidence': 93, 'not distinguishable from zero': 1, 'positive against zero; no benchmark recorded': 5, 'negative': 1}
+    all lost once in 10                           positive on development 0.03, on validation 0.06, on both 0.00 | validation says {'insufficient evidence': 89, 'negative': 3, 'not distinguishable from zero': 1, 'positive against zero; no benchmark recorded': 6, 'no gain of a meaningful size': 1}
+   100 plans cannot tell 5 or 6 from the 5 that one test allows. The next table has the same two shapes ('once in 20', 'once in 10', every second day) with 1,000 plans each: 4.3% and 3.4%.
+
+3. The parts of the verdict alone, on a validation year, 1,000 plans a line, so that a rate is known to about 0.7 points (a23c). `enough` is the number of full losses from which the bound is
+   no longer asked for. Five values were compared here and 20 was chosen, on these made-up plans only:
+    no edge, all lost once in 50, daily        positive without the bound 0.047 | with it, enough = {5: 0.047, 10: 0.047, 15: 0.047, 20: 0.047, 30: 0.047}
+    no edge, once in 20, daily                 positive without the bound 0.057 | with it, enough = {5: 0.057, 10: 0.035, 15: 0.035, 20: 0.035, 30: 0.035}
+    no edge, once in 20                        positive without the bound 0.065 | with it, enough = {5: 0.043, 10: 0.043, 15: 0.043, 20: 0.043, 30: 0.043}
+    no edge, once in 10, daily                 positive without the bound 0.048 | with it, enough = {5: 0.048, 10: 0.048, 15: 0.048, 20: 0.044, 30: 0.044}
+    no edge, once in 10                        positive without the bound 0.051 | with it, enough = {5: 0.051, 10: 0.034, 15: 0.034, 20: 0.034, 30: 0.034}
+    no edge, once in 5                         positive without the bound 0.039 | with it, enough = {5: 0.039, 10: 0.039, 15: 0.039, 20: 0.039, 30: 0.039}
+    no edge, once in 3                         positive without the bound 0.028 | with it, enough = {5: 0.028, 10: 0.028, 15: 0.028, 20: 0.028, 30: 0.028}
+    earns $100 a trade, once in 10, daily      positive without the bound 0.988 | with it, enough = {5: 0.988, 10: 0.988, 15: 0.988, 20: 0.988, 30: 0.988}
+    earns $150 a trade, once in 10, daily      positive without the bound 1.000 | with it, enough = {5: 1.0, 10: 1.0, 15: 1.0, 20: 1.0, 30: 1.0}
+    earns $200 a trade, once in 5, daily       positive without the bound 1.000 | with it, enough = {5: 1.0, 10: 1.0, 15: 1.0, 20: 1.0, 30: 1.0}
+
+4. What the stricter rule costs plans that do earn, at sizes of edge where the answer is open (a23d, 1,000 plans a line):
+    earns $15 a trade, all lost once in  50: called positive without the bound 0.441 | with it, enough = {5: 0.292, 20: 0.292}
+    earns $25 a trade, all lost once in  50: called positive without the bound 0.691 | with it, enough = {5: 0.691, 20: 0.641}
+    earns $40 a trade, all lost once in  50: called positive without the bound 0.936 | with it, enough = {5: 0.936, 20: 0.929}
+    earns $25 a trade, all lost once in  20: called positive without the bound 0.447 | with it, enough = {5: 0.447, 20: 0.41}
+    earns $40 a trade, all lost once in  20: called positive without the bound 0.716 | with it, enough = {5: 0.716, 20: 0.712}
+    earns $60 a trade, all lost once in  20: called positive without the bound 0.948 | with it, enough = {5: 0.948, 20: 0.947}
+    earns $40 a trade, all lost once in  10: called positive without the bound 0.478 | with it, enough = {5: 0.478, 20: 0.478}
+    earns $60 a trade, all lost once in  10: called positive without the bound 0.751 | with it, enough = {5: 0.751, 20: 0.751}

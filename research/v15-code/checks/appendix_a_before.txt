@@ -1,0 +1,17 @@
+The owner's diagnostic (Appendix A of the V15 brief), its program unchanged, run on the lab as it was at c2aad19 (merged V14).
+Made-up bars, a temporary registry, no holdout. Below is what it printed.
+
+<lab>/backend/strata/lab/strategy.py:552: RuntimeWarning: Mean of empty slice
+  return np.nanmean(np.log(px / o0[:, None]), axis=0)
+daily_canary single ok {'perturbed_sessions': 40, 'changed_after_noise': [], 'changed_after_cut': [], 'passed': True} 1.0
+daily_canary grid [('ok', None, 1.0), ('ok', None, 1.0)]
+minute_canary single refused The custom signal 'minute_canary' changed its entries when bars after the decision were replaced: it reads the f
+minute_canary grid [('ok', None, 1.0), ('ok', None, 1.0)]
+zero_lookback ok 40 1.0 99.00000000000009
+zero_filter ok 20 1.0 98.99500000000009
+late_filter ok 20 1.0 98.99500000000009
+valid_control ok 0 None None
+incomplete tape ok 40 [{'date': '2019-01-02', 'signal_min': 5, 'entry_min': 5, 'entry_px': 100.0, 'exit_min': 30, 'exit_px': 100.0, 'reason': 'eod', 'direction': 1, 'net_bp': -1.0}]
+synthetic passing evidence, CI spanning zero ('Survived historical validation', ['development, validation and the single holdout evaluation agree'])
+(datetime.date(2025, 1, 2), datetime.date(2025, 12, 31)) (False, ['positive in 1 validation years with at least 10 trades (needs 2)'])
+exit 0

@@ -1,0 +1,8 @@
+parameter,value,net,excess,chosen,id
+the rule itself,,0.8214,0.6936,1,dev-7656cc83daae04ed-539cf9a4
+Only the last trading day,,0.4272,0.3688,0,dev-7fed299ecd66d941-8a8ccc4f
+The last two trading days,,0.6775,0.5802,0,dev-b8e86786a5cbfece-818c7239
+The last five trading days,,0.8033,0.5608,0,dev-4aca4c8d543acfdd-7647098b
+Five-year Treasuries,,0.5594,0.4845,0,dev-1b35c70def47a8ff-cc686215
+"Long Treasuries, 20 years and more",,1.3437,1.1868,0,dev-2d1fe6981943f0e7-8768d8ce
+"Only February, May, August and November",,0.1471,0.0316,0,dev-62e034b2f0cdfcae-006feeab

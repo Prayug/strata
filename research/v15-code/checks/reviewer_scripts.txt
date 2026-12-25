@@ -1,0 +1,117 @@
+The nine reviewer scripts that had not been run again after the repairs, run on the joined code, commit cbedc31. They are copies: where a script called something the lab now
+refuses, the copy prints the refusal (a08, a16, a16c), and where it used a key that the lab no longer accepts, it uses another way to make its candidates differ (a15).
+Everything here is made up except a09, which reads counts of the old record.
+
+== a07: 100 long-only candidates without skill in a rising market: is the p against the benchmark corrected for their number?
+  result: closed
+  before the repairs:
+    {'positive, not better than the benchmark': 96, 'positive on validation; holdout not evaluated': 4} of 100 candidates without any skill over the market's drift
+    ['7.68 bp per trade on validation, 95% interval 6.06 bp to 9.37 bp, above zero and above its benchmark'] Benjamini-Hochberg over 100 candidates | benchmark p 0.025987006496751622
+    ['7.60 bp per trade on validation, 95% interval 6.08 bp to 9.10 bp, above zero and above its benchmark'] Benjamini-Hochberg over 100 candidates | benchmark p 0.021989005497251374
+  now:
+    {'positive, not better than the benchmark': 100} of 100 candidates without any skill over the market's drift
+
+== a08: a registry opened after an older one: are its candidates and holdouts in the corrections? is a wrong path noticed?
+  result: closed for a registry that follows the older one. Not closed, and not closable by the lab: a registry that is told nothing about older ones corrects only for what it knows, still says 'positive net value' here, and adds to its reasons whose search was counted
+  before the repairs:
+    new registry with archives=[the older one: 40 candidates, 40 holdouts]
+    {'development': ('positive, not better than the benchmark', "none: this configuration was chosen on development (its family-wise p is the class's)", None), 'validation': ('positive net value', 'Benjamini-Hochberg over 1 candidates', 0.0115), 'holdout': ('positive net value', 'Bonferroni over 1 strategy whose holdout was evaluated', 0.005)}
+      verdict: positive net value
+      finding.configurations_tested_program: 1 | adjustment: {'scope': 'this registry and the older records it follows', 'trials_program': 41, 'candidates_in_adjustment': 1} | dsr trials 41.0
+  now:
+    new registry with archives=[the older one: 40 candidates, 40 holdouts]
+    {'development': ('positive, not better than the benchmark', 'family-wise over the 1 configuration of its family (max-statistic)', 0.014), 'validation': ('not distinguishable from zero', 'Benjamini-Hochberg over 41 candidates', 0.2356), 'holdout': ('not distinguishable from zero', 'Bonferroni over 41 strategies whose holdout was evaluated', 0.2049)}
+      verdict: not distinguishable from zero
+      finding.configurations_tested_program: 41 | adjustment: {'scope': 'this registry and the older records it follows', 'trials_program': 41, 'candidates_in_adjustment': 41} | dsr trials 41.0
+    the same rule recorded in the older registry itself (what the correction should be)
+    {'development': ('positive, not better than the benchmark', 'family-wise over the 1 configuration of its family (max-statistic)', 0.014), 'validation': ('not distinguishable from zero', 'Benjamini-Hochberg over 41 candidates', 0.2356), 'holdout': ('not distinguishable from zero', 'Bonferroni over 41 strategies whose holdout was evaluated', 0.2049)}
+      verdict: not distinguishable from zero
+      finding.configurations_tested_program: 41 | adjustment: {'scope': 'this registry only', 'trials_program': 41, 'candidates_in_adjustment': 41} | dsr trials 41.0
+    archives=[a path that does not exist]
+    REFUSED: FileNotFoundError: <folder> holds no registry.jsonl: the older record this registry is to follow is not
+    a fresh registry, nothing said about the older one
+    {'development': ('positive, not better than the benchmark', 'family-wise over the 1 configuration of its family (max-statistic)', 0.014), 'validation': ('positive net value', 'Benjamini-Hochberg over 1 candidate', 0.0115), 'holdout': ('positive net value', 'Bonferroni over 1 strategy whose holdout was evaluated', 0.005)}
+      verdict: positive net value
+      finding.configurations_tested_program: 1 | adjustment: {'scope': 'this registry only', 'trials_program': 1, 'candidates_in_adjustment': 1} | dsr trials 1.0
+
+== a09: the real old record as the archive of a new registry (counts only, no figure of any rule)
+  result: closed, with the same limit as a08
+  before the repairs:
+    old record: rows 20230 configurations 18944 candidates 26 holdouts with figures 0 renamed 7
+    archives=[old] -> finding: tested in program 1 | adjustment trials 18945 | scope: this registry and the older records it follows | DSR trials 18945.0 | warning in verdict: False
+    no archives (Registry(path) as anybody opens it) -> finding: tested in program 1 | adjustment trials 1 | scope: this registry only | DSR trials 1.0 | warning in verdict: False
+  now:
+    old record: rows 20230 configurations 18944 candidates 26 holdouts with figures 0 renamed 7
+    archives=[old] -> finding: tested in program 18945 | adjustment trials 18945 | scope: this registry and the older records it follows | DSR trials 18945.0 | warning in verdict: True
+    no archives (Registry(path) as anybody opens it) -> finding: tested in program 1 | adjustment trials 1 | scope: this registry only | DSR trials 1.0 | warning in verdict: True
+
+== a15: 60 candidates without an edge whose validation raises an error when it would lose
+  result: closed: all 60 are in the correction. None has figures: the lucky one is refused by the look-ahead audit, which runs its signal on the history as it stood on single days
+  before the repairs:
+    sets of 60 null candidates looked at until one held a lucky one: 3
+    60 candidates put forward, 1 validations with figures, 59 aborted; candidates in the adjustment: 1
+    {'p': 0.006199380061993801, 'p_bh': 0.006199380061993801} | with every candidate put forward in the step: 0.372 | {'basis': 'validation', 'verdict': 'positive on validation; holdout not evaluated', 'reasons': ['12.08 bp per trade on validation, 95% interval 2.57 bp to 21.37 bp, above zero and above its benchmark', 'the opposite sign of development (-5.41 bp)
+  now:
+    sets of 60 null candidates looked at until one held a lucky one: 3
+    60 candidates put forward, 0 validations with figures, 60 aborted; candidates in the adjustment: 60
+
+== a16: a signal that needs the whole day's range at noon, on random prices
+  result: closed: refused before any figure, alone and in a grid
+  before the repairs:
+    look-ahead check: {'passed': True, 'perturbed_sessions': 588, 'changed_after_noise': [], 'changed_after_cut': []}
+    {'basis': 'holdout', 'verdict': 'insufficient evidence', 'reasons': ['3.38 bp per trade on holdout, 95% interval -10.46 bp to 17.24 bp: it holds both a loss and a gain of 1.00 bp or more, so it says nothing about the sign']}
+    {'development': (588, 21.64, 'positive on development only'), 'validation': (288, 14.14, 'positive net value'), 'holdout': (186, 3.38, 'insufficient evidence')}
+    class: ('Survived historical validation', ['development, validation and the single holdout evaluation agree']) look-ahead: {'passed': True, 'basis': 'the check recorded with evaluation e0000006'}
+  now:
+    grid: [('failed', True, False), ('failed', True, False), ('failed', True, False), ('failed', True, False), ('failed', True, False)]
+    full evaluation refused: The custom signal 'wide_day' changed its entries when bars after the decision were replaced or removed: it reads the future ({'kind': 'replay', 'audited': True, 'passed': False, 'sessions': 1511, 'seed': 1810648676, 'sessions_chec
+
+== a16c: the same over ten random markets
+  result: closed: 0 of 10 pass the audit (before: 10 of 10, and 5 of 10 were called 'positive net value')
+  before the repairs:
+    audit passed: 10 of 10
+    verdicts: {'positive net value': 5, 'insufficient evidence': 5}
+    classes: {'Promising but unvalidated': 2, 'Survived historical validation': 8}
+    {'basis': 'holdout', 'verdict': 'positive net value', 'reasons': ['25.33 bp per trade on holdout, 95% interval 10.58 bp to 39.73 bp, above zero and above its benchmark']}
+  now:
+    audit passed: 0 of 10
+    verdicts: {'refused before any figure': 10}
+    classes: {'none': 10}
+
+== a23: an options plan with a true mean of 0 that wins $10 in 99 of 100 trades and loses all it can, $990, once: how often is it called positive?
+  result: closed for this shape; other shapes are in options_rare_loss.txt
+  before the repairs:
+    60 plans with a true mean of 0: positive on development 0.30, on validation 0.32, on both 0.10 (5% would be the level of one test)
+    {'basis': 'validation', 'verdict': 'positive against zero; no benchmark recorded', 'reasons': ['$10.04 per trade on validation, 95% interval $9.89 to $10.19; none is recorded for an options plan: its result is compared with zero only, and never called drift-adjusted']} {'mean': 1.0143564212085852, 'trades': 123} 9.999000099990002e-05
+  now:
+    60 plans with a true mean of 0: positive on development 0.00, on validation 0.00, on both 0.00 (5% would be the level of one test)
+
+== a50: an investigation: evaluations called trials, and a region made of an axis that changes nothing
+  result: partly: a neighbour with the same trades no longer counts towards stability, and the answer now says how many configurations and how many rules of a region are different ones. `trials` itself still counts evaluations, and `size` still counts configurations
+  before the repairs:
+    plain | configurations 18 | stable 5 | regions [(5, 4.85)] | 'trials' in the answer {'family': 19, 'program': 19} | registry.trials 90
+    with-idle-axis | configurations 72 | stable 32 | regions [(32, 4.021)] | 'trials' in the answer {'family': 73, 'program': 92} | registry.trials 90
+    Investigation i20261225-f11a64: t. 2 hypothesis families, 92 configurations evaluated by this investigation (92 in the whole program), 0 candidates taken to validation, 4.1 s of calculation. The data was SYNTHETIC: none of these figures describe a market.
+    distinct configurations: 90 | 'trials' in the answer: {'investigation': 92, 'program': 92}
+  now:
+    plain | configurations 18 | stable 5 | regions [(5, 4.85)] | 'trials' in the answer {'family': 19, 'program': 19, 'different_configurations': {'family': 18, 'program': 18}} | registry.trials 90
+    with-idle-axis | configurations 72 | stable 20 | regions [(20, 4.85)] | 'trials' in the answer {'family': 73, 'program': 92, 'different_configurations': {'family': 72, 'program': 90}} | registry.trials 90
+    Investigation i20261225-337e78: t. 2 hypothesis families, 92 configurations evaluated by this investigation (92 in the whole program), 0 candidates taken to validation, 3.6 s of calculation. The data was SYNTHETIC: none of these figures describe a market.
+    distinct configurations: 90 | 'trials' in the answer: {'investigation': 92, 'program': 92, 'different_configurations': {'program': 90}}
+
+== a51: a program signal without a check, one that failed and one that passed under the same name, a holdout signal that fails
+  result: closed: a grid row is audited and refused, and its verdict says so; a holdout with another program is refused before it runs, and costs no attempt
+  before the repairs:
+    no check recorded: not audited | class: ('Inconclusive', ['the matched random-entry placebo was not run (a grid or quick evaluation): evaluate this configuration with its full report', 'not audited: no look-ahead check of its signal is recorded, and a missing check is not a pass'])
+    full evaluation of the same signal: The custom signal 'peek' changed its entries when bars after the decision were replaced: i
+    after that failure the grid row reads: failed a look-ahead check
+    after an honest version passes under the same name: not audited | of the checks of the same rules one failed (e0000002) and one passed (e0000003), and nothing says which version of the s
+  now:
+    no check recorded: failed a look-ahead check | class: ('Rejected', ['failed a look-ahead check'])
+    full evaluation of the same signal: The custom signal 'peek' changed its entries when bars after the decision were replaced or
+    after that failure the grid row reads: failed a look-ahead check
+    after an honest version passes under the same name: failed a look-ahead check | the check recorded with evaluation e0000001
+      holdout attempt 1: ProtocolError: The custom signal 'peek' is not the function this candidate was developed with (
+      holdout attempt 2: ProtocolError: The custom signal 'peek' is not the function this candidate was developed with (
+      holdout attempt 3: ProtocolError: The custom signal 'peek' is not the function this candidate was developed with (
+      holdout attempt 4: ProtocolError: The custom signal 'peek' is not the function this candidate was developed with (

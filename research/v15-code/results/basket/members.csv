@@ -1,0 +1,8 @@
+family,name,folder,weight,dev_net,val_net,id
+clock_book_over_cash,"The month-end rule and the quarterly expiry rule together in SPY, interest counted",clock_book_over_cash,,3.8731,0.7545,dev-3840a35e8f6f2a15-d462fc01
+bf_month_end_duration,Own ten-year Treasuries for the last days of the month,bf_month_end_duration,,0.8214,0.7281,dev-7656cc83daae04ed-539cf9a4
+yen_settlement_with_interest,"Own the dollar against the yen before the Tokyo fixing on settlement days, interest counted",yen_settlement_with_interest,,1.6939,0.5524,dev-0bdaa412d560f85a-4f5227d3
+weak_close_over_cash,"Buy a weak close, only when the VIX is at 20 or more, interest counted",weak_close_over_cash,,3.9373,2.6785,dev-de14ef19260f38f7-2602681c
+news_nights_over_cash,"Own the index in the night before scheduled news, interest counted",news_nights_over_cash,,1.3094,0.3888,dev-8254d9dc815de530-341221b5
+crypto_eth_btc_relmom,"Own ether against bitcoin after ether was the stronger one, and the reverse",crypto_eth_btc_relmom,,11.3868,-2.1162,dev-1ecdf4e4d426bdfe-e9f1b835
+bitcoin_trend_over_cash,"Own bitcoin while it stands above its averages of 5 to 100 days, interest counted",bitcoin_trend_over_cash,,20.0861,5.6326,dev-cd860966f59c628a-47885feb

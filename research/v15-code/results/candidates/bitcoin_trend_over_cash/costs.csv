@@ -1,0 +1,13 @@
+split,multiple,net
+development,0,20.8483
+development,1,20.0861
+development,2,19.3349
+development,4,17.8215
+validation,0,6.7176
+validation,1,5.6326
+validation,2,4.558
+validation,4,2.3985
+final,0,1.9254
+final,1,0.6643
+final,2,-0.5946
+final,4,-3.1146

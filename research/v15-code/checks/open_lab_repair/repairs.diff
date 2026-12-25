@@ -1,0 +1,102 @@
+Binary files new/backend/strata/lab/__pycache__/__init__.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/__init__.cpython-312.pyc differ
+Only in new/backend/strata/lab/__pycache__: __main__.cpython-312.pyc
+Binary files new/backend/strata/lab/__pycache__/controls.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/controls.cpython-312.pyc differ
+Binary files new/backend/strata/lab/__pycache__/data.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/data.cpython-312.pyc differ
+Binary files new/backend/strata/lab/__pycache__/evidence15.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/evidence15.cpython-312.pyc differ
+Only in new/backend/strata/lab/__pycache__: guide.cpython-312.pyc
+Only in new/backend/strata/lab/__pycache__: investigate.cpython-312.pyc
+Binary files new/backend/strata/lab/__pycache__/leaderboard.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/leaderboard.cpython-312.pyc differ
+Binary files new/backend/strata/lab/__pycache__/protocol.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/protocol.cpython-312.pyc differ
+Binary files new/backend/strata/lab/__pycache__/registry.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/registry.cpython-312.pyc differ
+Binary files new/backend/strata/lab/__pycache__/stats.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/stats.cpython-312.pyc differ
+Only in new/backend/strata/lab/__pycache__: strategy._walk-930.py312.1.nbc
+Only in new/backend/strata/lab/__pycache__: strategy._walk-930.py312.nbi
+Only in fixed/backend/strata/lab/__pycache__: strategy._walk-937.py312.1.nbc
+Only in fixed/backend/strata/lab/__pycache__: strategy._walk-937.py312.nbi
+Binary files new/backend/strata/lab/__pycache__/strategy.cpython-312.pyc and fixed/backend/strata/lab/__pycache__/strategy.cpython-312.pyc differ
+Only in new/backend/strata/lab/__pycache__: tools.cpython-312.pyc
+diff -ru new/backend/strata/lab/evidence15.py fixed/backend/strata/lab/evidence15.py
+--- new/backend/strata/lab/evidence15.py	2026-12-24 20:59:13
++++ fixed/backend/strata/lab/evidence15.py	2026-12-24 21:17:55
+@@ -130,6 +130,8 @@
+             return f"its dates are declared to be a calendar ({cal.get('stated')}), and they are not one: {cal.get('why')}"
+         if cal or chk.get("same_every_day"):
+             continue
++        if chk.get("fixed_pattern") is None:
++            return "it was never asked on a market with other prices, or had no answer there: evaluate it again"
+         if chk.get("fixed_pattern"):
+             return "its answers were nearly the same when every price of the history was replaced: they come from the dates or from values it carries, not from the market"
+         if chk.get("knows_the_days"):
+@@ -805,15 +807,17 @@
+         stuck = [r["ex"]["reason"][0] >= St.UNRESOLVED for r in runs]
+         open_ = (took[0] | stuck[0]) & (took[1] | stuck[1]) & (stuck[0] | stuck[1]) & mask  # both legs entered, and one of them at least never got an exit price
+         apart = (took[0] | took[1]) & ~together & ~open_ & mask
++        wanted = (ex[0]["signal_min"] >= 0) & (ex[1]["signal_min"] >= 0)  # both legs were to trade: a leg that its own filter keeps out lacks no price
+         half = lambda x, y: np.where(together, 0.5 * (x + y), np.nan)
+         nets = {k: half(runs[0]["net"][k], runs[1]["net"][k])[mask] for k in P.COST_STRESS}
+         exc = half(runs[0]["excess"], runs[1]["excess"])[mask]
+         exct = half(runs[0]["excess_trailing"], runs[1]["excess_trailing"])[mask]
+         m = St.quick_metrics(nets[1.0], nets[2.0], nets[4.0], nets[1.0], exc, ex[0]["reason"][0][mask], sess, exct)
+         m["tape"] = _pair_tape(s["legs"], v, runs, open_, stuck, nets[1.0])
+-        m["pair"] = {"legs": [f"{l['symbol']} {l['direction']}" for l in s["legs"]], "not_together": int(apart.sum()), "not_together_dates": [str(d) for d in v.dates[apart][:20]],
++        m["pair"] = {"legs": [f"{l['symbol']} {l['direction']}" for l in s["legs"]], "not_together": int((apart & wanted).sum()), "not_together_dates": [str(d) for d in v.dates[apart & wanted][:20]], "one_leg_filtered_out": int((apart & ~wanted).sum()),
+                      "basis": s["basis"]}
+-        m["same_every_session"] = round(m["trades"] / max(1, int(mask.sum())), 4)  # both legs always trade between the same two minutes
++        up = ex[0]["direction"][mask][np.isfinite(nets[1.0])] > 0  # both legs always trade between the same two minutes, but a leg that follows a signal changes its side
++        m["same_every_session"] = round(int(max(up.sum(), (~up).sum(), 0)) / max(1, int(mask.sum())), 4)
+         if full and m["trades"] > 1:
+             m["report"] = LS.report(nets[1.0], exc, sess)
+             m["report"]["excess_trailing"] = {**LS.bootstrap_mean(exct, seed=LS.TRAILING_SEED), "basis": "against the average paths of earlier sessions only; `excess` uses the whole split, later sessions included"}
+diff -ru new/backend/strata/lab/strategy.py fixed/backend/strata/lab/strategy.py
+--- new/backend/strata/lab/strategy.py	2026-12-24 20:59:13
++++ fixed/backend/strata/lab/strategy.py	2026-12-24 21:19:05
+@@ -589,7 +589,7 @@
+         if isinstance(v, _LRU):
+             return [("function", v.__wrapped__)]
+         if isinstance(v, type):
+-            return [(k, x) for k, x in sorted(vars(v).items()) if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__", "__firstlineno__", "__static_attributes__")] if _own_class(v) else []
++            return [(k, x) for k, x in sorted(vars(v).items()) if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__", "__firstlineno__", "__static_attributes__", "__slotnames__")] if _own_class(v) else []
+         if isinstance(v, (staticmethod, classmethod)):
+             return [("function", v.__func__)]
+         if isinstance(v, property):
+@@ -606,6 +606,13 @@
+             return []
+         if isinstance(getattr(v, "py_func", None), types.FunctionType):  # compiled by numba: what it carries is what the function it was made of carries
+             return [("function", v.py_func)]
++        if not _own_class(type(v)):  # a library's object: what it is saved from (a fitted tree's nodes, a frame's columns, a logger's name), not only what its __dict__ shows
++            try:
++                how = v.__reduce_ex__(4)
++            except Exception:  # noqa: BLE001 - a lock, a file, a handle
++                how = None
++            if isinstance(how, tuple):
++                return [("class", type(v)), *((f"state {i}", x) for i, x in enumerate(how[1:3]) if x is not None)]
+         slots = [(k, getattr(v, k)) for c in type(v).__mro__ for k in getattr(c, "__slots__", ()) or () if isinstance(k, str) and hasattr(v, k)]
+         inside = getattr(v, "__dict__", None)
+         return [("class", type(v)), *slots, *(sorted(inside.items()) if isinstance(inside, dict) else [])]
+@@ -1351,13 +1358,14 @@
+     if ok and elsewhere and fired.size:
+         body = np.flatnonzero((nm == MINUTES) & (np.arange(S) >= min(60, S // 10)))
+         out["same_every_day"] = bool(body.size >= 30 and (e0[body] == e0[body[0]]).all() and (d0[body] == d0[body[0]]).all() and e0[body[0]] >= 0)
++        late = body[body >= np.flatnonzero(e0 >= 0)[0]]  # the years a rule learns from before its first trade agree with nothing
+         found, other = [], []
+         for k in range(2):
+             then = rep.asof([(s, 0, int(h), rounds + 1 + k) for s, h in enumerate(rng.choice([1, -1], S))], 0, None)
+             rep.vix[:] = rng.permutation(rep.vix)
+             try:
+                 e, d = ask(then)
+-                found.append(_alike(e0[body], d0[body], e[body], d[body]))
++                found.append(_alike(e0[late], d0[late], e[late], d[late]))
+                 other.append((e, d))
+                 out["reads_its_data"] = bool(out.get("reads_its_data") or (e != e0).any() or (d != d0).any())
+             except Exception:  # noqa: BLE001 - it cannot take such a market: nothing is known, and `reads_its_data` stands
+@@ -1514,8 +1522,9 @@
+ def _knows_the_days(spec: dict, data: LabData, mask: np.ndarray, others: list) -> bool:
+     """Whether what a signal answered on markets with other prices still earns on the real one, over the average session between the same minutes: a rule that reads the
+     day from its prices knows nothing about these days there, and one that carries the days, in a table mixed with a real look at the prices, does. No figure is kept."""
++    bare = {**spec, "filters": [], "exit": {"at": spec["exit"]["at"]}}  # the signal's answers alone: a filter, a stop or a trail reads the real prices, and what it earns is no knowledge of the signal's
+     for e, d in others:
+-        x = run(spec, data, mask, _via=_EVALUATOR, entries=(e, d))["excess"][mask]
++        x = run(bare, data, mask, _via=_EVALUATOR, entries=(e, d))["excess"][mask]
+         x = x[np.isfinite(x)]
+         if x.size < 30 or not x.std() > 0 or x.mean() / (x.std(ddof=1) / math.sqrt(x.size)) < KNOWS_T:
+             return False

@@ -1,0 +1,37 @@
+The pages of the joined version (branch v15-final): type check, page logic, browser tests, and the changed pages opened and looked at
+24 Dec 2026, on a Mac, Chrome 159 without a window. Nothing was installed and nothing was fetched.
+
+type check                clean
+build                     finished
+page logic                197 run, 197 passed, 0 failed, 0 skipped
+browser tests             227 run, 227 passed, 0 failed, 0 skipped, 0 only at a second try   commit 589f343, 6.3m
+  once more, with 2 new   229 run, 229 passed, 0 failed, 0 skipped, 0 only at a second try   commit cac9f22, 7.0m
+  after the last repair   229 run, 229 passed, 0 failed, 0 skipped, 0 only at a second try   commit 45ffd53, 5.7m
+The browser tests use an invented market, a stand-in for Claude, and a server with a port and a throw-away folder of its own. They were run one at a time.
+
+New browser tests (frontend/e2e/zz_v15.spec.ts)
+  a cent on every fill: the caution of a result names an amount; 0.01 is written where the caution says, the real calculation runs, and that amount comes out;
+  its What if and the comparison of the two say that the least slippage is kept
+  a known answer that moved with a correction keeps the earlier one, with the reason
+
+Tests by file: lab 6, research 6, v5 6, v5_ide 4, v6 8, v7 4, v8 5, v9 4, zz_v10 4, zz_v11 5, zz_v11_settings 2, zz_v11_states 7, zz_v12 2, zz_v121 15, zz_v14_account 12, zz_v14_check 6, zz_v14_conversation 20, zz_v14_data 4, zz_v14_follow 4, zz_v14_frame 1, zz_v14_futures 14, zz_v14_lab 12, zz_v14_made_up 1, zz_v14_practice 8, zz_v14_results 21, zz_v14_shown_csv 2, zz_v14_study_details 11, zz_v14_together 4, zz_v15 2, zz_w4_result_pages 8, zz_w5_result_pages 7, zz_w6_frontend 4, zz_w8_marks 3, zz_w9_respages 7
+
+Opened and used by hand (a script, whose pictures were then looked at), on a clone of the stored prices with the results of the known questions
+  a result with fills under a cent   46 of the 1,440 fills of the SPY call, 990 of the 2,782 of the QQQ put spread; said under "What to be careful about" and in the notes
+  Change and run again               the box "Least slippage"; 0 changes nothing; 0.01 is said as "none -> $0.01 a share", read back in words, and runs
+  the new result, its What if        title, costs and every other cost shown name the least slippage; the amount is the one the caution had named
+  Compare, as run and at 5%          "the same trades at different costs ... it is cost, not luck"; B is said to keep its least slippage
+  Check the numbers                  17 of 17 as they should; five with "Until version 15: ...", which opens to the reason
+Each at 1480 x 920 and at the width of a phone (390 x 844): nothing is wider than the screen, no error in the browser, no failed request.
+Light and dark: the application has one appearance, dark. With the browser set to light the colours are the same, so there is no light version to judge.
+
+Found and repaired on the way
+  "Check the numbers" could not ask its three futures questions on any library (commit b8975de)
+  the caution sent the reader to "Change it"; the button is called "Change and run again" (commit 34f167e)
+
+Seen and left as it is
+  on a phone, the list "The days behind it" of a comparison cuts amounts of $100 and more short (-$102....); the full amounts stand below it, for the day that is open
+  how many fills are under a cent is said only in parts of the page that have to be opened, also where it is a third of them
+  "Lab findings" shows the class of a finding and not yet the verdict of evidence version 15 (docs/LAB.md says so)
+
+Not looked at: a real phone, Safari, the Mac application built from this version (it was not built).

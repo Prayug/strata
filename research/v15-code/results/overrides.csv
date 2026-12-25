@@ -1,0 +1,459 @@
+file,row,column,value
+families.csv,abroad_band,horizon,Within one day
+families.csv,abroad_candle,horizon,Within one day
+families.csv,abroad_gapfade,horizon,Within one day
+families.csv,abroad_gaporb,horizon,Within one day
+families.csv,band_ensemble,horizon,Within one day
+families.csv,band_state,horizon,Within one day
+families.csv,cf_leveraged_unwind,horizon,Overnight
+families.csv,cf_rebalance_close_fade,horizon,Overnight
+families.csv,clock-europe-fade-night,horizon,Within one day
+families.csv,coin_band_control,horizon,Within one day
+families.csv,coin_band_utc,horizon,Within one day
+families.csv,coin_day_breakout,horizon,Within one day
+families.csv,coin_liquidation_gap,horizon,Within one day
+families.csv,crypto_expiry,horizon,Within one day
+families.csv,ct_europe_to_us,horizon,Within one day
+families.csv,ct_holiday,horizon,Within one day
+families.csv,ct_last_to_trade,horizon,Within one day
+families.csv,ct_late_us_hour,horizon,Within one day
+families.csv,ct_local_surprise,horizon,Within one day
+families.csv,ct_surprise_goes_on,horizon,Within one day
+families.csv,ct_us_to_asia,horizon,Within one day
+families.csv,fx_new_york_cut,horizon,Within one day
+families.csv,fy_pool,horizon,Within one day
+families.csv,nqrel_night,horizon,Within one day
+families.csv,nqs_ny_overnight,horizon,Within one day
+families.csv,oil_noise_band,horizon,Within one day
+families.csv,os_synthetic_straddle,horizon,Within one day
+families.csv,same_clock_any_nq,horizon,Within one day
+families.csv,same_clock_bitcoin,horizon,Within one day
+families.csv,same_clock_currencies,horizon,Within one day
+families.csv,same_clock_gold,horizon,Within one day
+families.csv,trend_delta_qqq,horizon,Within one day
+families.csv,vix_settlement,horizon,Overnight
+families.csv,yen_after_fix,horizon,Within one day
+families.csv,yen_settlement_matched,horizon,Within one day
+families.csv,yen_settlement_with_interest,horizon,Within one day
+families.csv,yen_tokyo_fix,horizon,Within one day
+families.csv,band_outside_shares,market,Several markets together
+families.csv,basket_equal_risk,market,Several markets together
+families.csv,basket_final,market,Several markets together
+families.csv,basket_over_cash,market,Several markets together
+families.csv,ct_holiday,market,Foreign stock indexes
+families.csv,evd_speculation_other_assets,market,Several markets together
+families.csv,old_calendar_table,market,Several markets together
+families.csv,pos_crowded_exit,market,Several markets together
+families.csv,pos_flow_pressure,market,Several markets together
+families.csv,pos_fund_creations,market,US industries
+families.csv,pos_heavy_fund_flow,market,US industries
+families.csv,pos_leveraged_funds,market,Several markets together
+families.csv,pos_leveraged_funds_others,market,Several markets together
+families.csv,pos_relative_within_class,market,Several markets together
+families.csv,pos_speculators_outside_stocks,market,Several markets together
+families.csv,basket_equal_risk,reason,"A first basket, made before the reviews. The final basket replaces it. The main rule passes every development gate."
+families.csv,basket_final,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,bonds_abroad_month_end,reason,"Passed on paper, but it mostly repeats the American bond rule. It is not used on its own."
+families.csv,bonds_world_month_end,reason,"Passed on paper, but it is weaker than the American bond alone. It is not used."
+families.csv,cf_known_clock_book,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,clock-europe-high-vix,reason,"Passed on paper, then struck by a reviewer: the nights on which nobody could get out were missing."
+families.csv,close-reversal-high-vix,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,coin_band_utc,reason,"Its own team rejects it. The main rule fails: after costs, could be luck; not clearly better than its matched baseline; not clear once its own variations are counted; loses money if costs double. 1 of its 8 variations passes every gate."
+families.csv,crypto_rotation,reason,"Passed on paper, then struck by a reviewer: five of 106 holdings make 90% of its lead over its baseline."
+families.csv,crypto_rotation_defensive,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,crypto_trend_ensemble,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,eurusd_month_end_fix_round_trip,reason,"Passed on paper, then struck: the same rule on the yen, announced beforehand as the test, lost 5.9 bp."
+families.csv,evd_fomc_cycle,reason,Its own team rejects the idea. The main rule fails: no better than its matched baseline; not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 9 variations passes every gate.
+families.csv,evd_fomc_weeks_bond_early,reason,Its own team rejects the idea. The main rule fails: no better than its matched baseline; not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 8 variations passes every gate.
+families.csv,evd_net_flow_reversal_early,reason,"Its own team rejects the idea. The main rule fails: after costs, could be luck; not clearly better than its matched baseline; not clear once its own variations are counted; fewer than 60% of years positive. 2 of its 9 variations pass every gate."
+families.csv,evd_speculation_sentiment,reason,Its own team advises against it. The main rule fails: not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 9 variations passes every gate.
+families.csv,evn_release_night,reason,Replaced at 18:00 by the same rule with interest counted. The main rule fails: not clearly better than its matched baseline; not clear once its own variations are counted. 2 of its 11 variations pass every gate.
+families.csv,expiry_fade_commodities,reason,"Its own team rejects the idea. The main rule fails: after costs, could be luck; not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 6 variations passes every gate."
+families.csv,foreign_month_end_lean,reason,"Passed on paper, but only as support for the American month-end rule: these are a dealer's quotes that nobody can trade at."
+families.csv,foreign_settlement_clock,reason,"Not confirmed, says its own team. The main rule fails: not clearly better than its matched baseline; not clear once its own variations are counted. 2 of its 7 variations pass every gate."
+families.csv,fx_carry_g10,reason,"Passed on paper, but its own team advises against it: no clear gain in the years after the papers."
+families.csv,fx_dollar_carry,reason,"Its own team calls it dead: three of twelve positions, all closed by June 2005, make more than the whole gain of the variation that passes. The main rule fails: after costs, could be luck; not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 6 variations passes every gate."
+families.csv,fx_trend_g10,reason,"Its own team calls it dead: the one variation that passes has lost money since 2010. The main rule fails: after costs, could be luck; not clearly better than its matched baseline; not clear once its own variations are counted; fewer than 60% of years positive. 1 of its 6 variations passes every gate."
+families.csv,gb_carry_cross,reason,"Passed on paper, but its own team calls it dead: it passed only because an official Japanese interest rate was too low before 1995."
+families.csv,gb_trend,reason,Its own team advises against it. The main rule fails: not clearly better than its matched baseline. 2 of its 9 variations pass every gate.
+families.csv,hy_value_trend,reason,"Not sent on: the gain is the delay in the fund's official price, and funds refuse or charge for exactly this trade. The main rule fails: not clearly better than its matched baseline. 5 of its 12 variations pass every gate."
+families.csv,old_calendar_table,reason,"A table of the past, decade by decade. It counts as a try but is not a rule to trade."
+families.csv,treasury_option_expiry,reason,Its own team rejects the idea. The main rule fails: not clearly better than its matched baseline; not clear once its own variations are counted. 1 of its 4 variations passes every gate.
+families.csv,trend_delta_qqq,reason,"Passed on paper, then struck by a reviewer: almost all of its gain is already in the rule for the opening gap."
+families.csv,vp_vix_jump,reason,"Passed on paper, then struck by a reviewer: it pays only on days when the weak-close rule owns shares already."
+families.csv,yen_after_fix,reason,Dropped on the advice of a reviewer. The main rule fails: loses money if costs double. 3 of its 8 variations pass every gate.
+families.csv,yen_settlement_matched,reason,Replaced at 18:00 by the same rule with interest counted. The main rule passes every development gate.
+families.csv,yen_tokyo_fix,reason,Replaced by the same trades with a fairer yardstick and with interest counted. The main rule passes every development gate.
+families.csv,avoidsize_runup,strongest_objection,"The effect was first seen in these same 27 years, after dozens of earlier looks. It is ordinary buying of dips, and at the same risk it is not clearly better than holding less in wild times. It is fully invested in crashes: the worst day was −12.9%."
+families.csv,band_gap_aligned,strongest_objection,"It is a Nasdaq result. Averaged over 29 clock settings from 2016 to 2021 it makes 8.0 bp a trade on QQQ, 3.3 on SPY and 0.5 on IWM."
+families.csv,basket_equal_risk,strongest_objection,Its members were chosen after these same years had been seen.
+families.csv,basket_final,strongest_objection,Its members were chosen after these same years had been seen.
+families.csv,basket_over_cash,strongest_objection,Its members were chosen after these same years had been seen. Expect a third to a half of this result on new years.
+families.csv,bf_auction_cycle_bond,strongest_objection,"It is a variation. The main rule just missed the comparison with similar days, and two days late the lead could be luck."
+families.csv,bf_duration_flow_calendar,strongest_objection,"It was put together after looking. At the same risk it is no better than the month-end rule on the same bond, and its short half alone is weak."
+families.csv,bf_month_end_duration,strongest_objection,"It begins in 1981, when yields peaked. From 1962 to 1989 the same days lost 1.4 bp a month after costs."
+families.csv,bitcoin_trend_over_cash,strongest_objection,About 14 of its 20 bp a day are bitcoin's own rise. What the rule adds is thin: 4.6 bp a day from 2016 to 2021.
+families.csv,bonds_abroad_month_end,strongest_objection,"The five bonds count like 1.7 separate markets. What is new in them makes 4.4 bp a month, no more than luck."
+families.csv,bonds_world_month_end,strongest_objection,"It moves with the American bond, so it is one event measured six times."
+families.csv,cf_expiry_settlement,strongest_objection,"It trades four times a year. Three test years hold only 12 cases and cannot confirm it. On nearly all of these days SPY's price drops by its dividend, about 46 bp, so the dividend has to be counted."
+families.csv,cf_known_clock_book,strongest_objection,"Its parts were picked after these years had been seen, and both effects are published. Even if it works as well as before, a test on 2022 to 2024 would show it only about half the time."
+families.csv,cf_month_end_rebalance,strongest_objection,"Mostly the buying side works: 123 months with shares behind made 89.8 bp each, 224 months with shares ahead only 8.5. One day later nothing is left. The best 10 months make 59% of the profit."
+families.csv,cf_turn_of_month,strongest_objection,"Its own team advises against it. Since 2012 its lead is 0.38 bp a day, and without 2008 and 2020 there is none."
+families.csv,clock-europe-high-vix,strongest_objection,"With four nights of March 2020 put back, when there was no price to get out at, it makes 2.3 bp a night instead of 3.2. That could be luck. From 2019 to 2021 it made 0.8 bp."
+families.csv,clock_book_over_cash,strongest_objection,It did not work before the years of the two papers it comes from: month end made 0.6 bp from 1962 to 1992. Without 2008 and 2009 simply owning SPY on the same days did better.
+families.csv,close-reversal-high-vix,strongest_objection,"Ten days make 84% of the profit. At the same risk it is no better than holding the funds. It adds only 0.25 bp to buying after any losing day with such a VIX, no more than luck."
+families.csv,close-reversal-long-1550,strongest_objection,"The main rule failed, and this is the better of several thresholds. Without 2020 its lead could be luck, and in 2021 it was slightly negative."
+families.csv,coin_band_utc,strongest_objection,"Before costs it makes 12.1 bp a day. Costs of 10 bp a trade take most of it, and the rest could be luck."
+families.csv,coin_day_breakout,strongest_objection,"The hour from which the move is measured decides everything: 4.2 bp a day from midnight, 15.3 from 2:00, −12.0 from noon (London winter time). Fees of 40 bp on a spot exchange kill it."
+families.csv,coin_liquidation_gap,strongest_objection,"The variation that passes has 111 trades in only 61 episodes, all in 2020 and 2021. At the worst price of the minute it could be luck."
+families.csv,coin_rotation_over_cash,strongest_objection,"At the same risk its lead is 10.2 bp a day, and 3.8 since 2019. At a cost of 80 bp a side nothing is left since 2019."
+families.csv,comex_metals_expiry_fade,strongest_objection,It was put together after gold and silver had looked good in two earlier ideas.
+families.csv,crypto_clock,strongest_objection,"It is the best of eight clocks, and the main rule, the same hours in bitcoin, shows nothing. At costs of 40 bp a side about 1.4 bp a day is left over simply holding."
+families.csv,crypto_eth_btc_relmom,strongest_objection,Ether was picked with hindsight. The same rule on 36 other coins makes 4.6 bp a day on average. On a spot exchange with its fees it lost money from 2019 to 2021.
+families.csv,crypto_funding_carry,strongest_objection,Switching in and out is 0.37 bp a day worse than always staying in. Without the four hottest months 2021 makes 1.08 bp a day. Whether an exchange in the US pays such funding is not known: the data hold no history of it.
+families.csv,crypto_funding_timing,strongest_objection,"The same rule on ether makes 1.06 bp, no more than luck. Without the best 5% of its days it loses 4.6 bp a day traded."
+families.csv,crypto_rotation,strongest_objection,"Its worst fall was 83%. At the same risk its lead since 2019 is 2.3 bp a day, no more than luck."
+families.csv,crypto_trend_ensemble,strongest_objection,"It is tied to bitcoin's own trend. At the same risk its lead is 3.75 bp a day, and filled a day later it could be luck. The falling market of 2018 alone makes 28% of the lead."
+families.csv,eurusd_fixings,strongest_objection,"It repeats a published result on the paper's own years, and it has faded: in 2020 and 2021, which the paper never saw, it lost 0.20 bp. Its exit time is wrong since July 2016. A corrected version replaces it."
+families.csv,eurusd_month_end_fix_round_trip,strongest_objection,The first half of the trade has earned nothing since 2018: −0.4 bp over 47 month ends.
+families.csv,eurusd_month_end_hedging,strongest_objection,"It is one of six variations, and the main rule lost money. From 2016 to 2021 it made 6.4 bp, which could be luck. In 2020 and 2021 it made 2.3 bp before costs."
+families.csv,eurusd_moved_fixing,strongest_objection,"It is the four-hour version again, with more noise. From 2019 to 2021 it made about 0.4 bp a day, no more than luck."
+families.csv,evd_quiet_day_reversal,strongest_objection,2008 and 2020 make 61% of the profit. Without them it could be luck. Its team had read figures of old rules from 2022 to 2024 before it registered this one.
+families.csv,evd_speculation_sentiment,strongest_objection,The variation that passes works only when it is renewed at the turn of the month. Over 21 other renewal days on average it could be luck.
+families.csv,evn_fomc_drift,strongest_objection,"It passes because the years of the paper it comes from are in it. Since 2016 its lead is 1 bp. Its hours include the Fed statement itself, so it is not the rise before the news that the paper describes."
+families.csv,evn_release_night,strongest_objection,"It mostly repeats a published result: 818 of the 942 nights lie in the paper's own years. The main rule, which gets out before the number is published, failed. So the holder carries the news itself."
+families.csv,expiry_fade_commodities,strongest_objection,Only silver works. Before costs oil made 0.7 bp and gas lost 10.3.
+families.csv,foreign_month_end_lean,strongest_objection,"It uses the same months as the American rule, so it is hardly a second proof."
+families.csv,foreign_settlement_clock,strongest_objection,"Before 2019 the price source changed its contract inside the expiry day, which looks like a fall. Without those days it could be luck."
+families.csv,fx_carry_g10,strongest_objection,"It lost 26.6% in 2008 and once stood 37% under its high. Since July 2010 it makes 2.16% a year, no more than luck."
+families.csv,fx_dollar_carry,strongest_objection,Since July 2010 it makes 0.2% a year.
+families.csv,fx_trend_g10,strongest_objection,Since January 2010 the main rule lost 0.2% a year and the variation that passes lost 1.0%.
+families.csv,fy_band,strongest_objection,"The 18 best of 882 trades hold the whole profit. One minute of delay takes 44% of it. The short side alone could be luck. The idea is published for SPY, probably on years that include these."
+families.csv,fy_gapfade,strongest_objection,"It lives on the first minutes: filled one or two minutes later it makes 5.1 and 2.2 bp. It won 138 times 19 bp and lost 14 times 101 bp, so ten more stops in five years would wipe it out."
+families.csv,fy_gaporb,strongest_objection,"There are only 142 trades, and the 15 best hold the whole profit. V13's own record shows that buying at 9:31 without waiting for the break made more from 2016 to 2021."
+families.csv,fy_pool,strongest_objection,"It is small, about 2.6% a year, and costs decide: at the futures costs of that time 0.11 bp a day is left. August and September 2015 alone give 29% of the profit."
+families.csv,gb_carry_cross,strongest_objection,"With a better rate for Japan it makes 0.38 bp a day instead of 0.60, no more than luck. Since October 2012 it is behind its baseline."
+families.csv,gb_trend,strongest_objection,Since 2010 simply holding the six bonds paid more for the same risk.
+families.csv,hy_value_trend,strongest_objection,"At market prices the advantage falls from 1.07 to 0.42 bp a day, no more than luck."
+families.csv,ind_defensive_residual_lead,strongest_objection,"It is one pick of 11, and the main rule made nothing. From 1963 to 1977 it went the other way. From 2014 to 2021 it made 0.33 bp a day, no more than luck."
+families.csv,ind_shared_move_reversal,strongest_objection,"It has been dead since 2013: −0.93 bp a day to 2021, with six of nine years negative. Its own team advises against testing it further."
+families.csv,ind_slow_state_spy,strongest_objection,"Its team wrote down beforehand what would prove it wrong, and that happened: against holding SPY only in wild times its lead could be luck. At the same risk it is no better than SPY."
+families.csv,news_nights_over_cash,strongest_objection,"The paper behind it tried ten kinds of news, and these are the best three. The best three of ten random calendars also average 6.9 bp a night. Allowing for that, luck is 0.025, not 0.0005."
+families.csv,nqb_or_return,strongest_objection,"Its settings were picked on the same years, after 56 other rules. It does not travel: −0.75 bp on the S&P 500 and −3.47 on IWM. 2018 and 2020 make 58% of the profit."
+families.csv,nqinv_vote_1000,strongest_objection,"It is one of 11 variations, and the main rule failed. The best 5% of its days carry it: without them 0.53 bp is left. From 2016 to 2021 alone, at equal risk, it could be luck."
+families.csv,nqrel_open_etf,strongest_objection,"It was found after 91 tries of its team had failed, and one setting was fixed after looking at the trades. In NQ against ES at futures costs the same rule makes 0.62 bp, no more than luck. One day, 10 November 2016, is 13% of the total."
+families.csv,nqrel_own_open,strongest_objection,"It was the yardstick of another idea and was promoted after its trades had been looked at. With QQQ's own trades from 2016 to 2021 it could be luck, and it lost in 2018 and 2020."
+families.csv,nqs_handover_acceptance,strongest_objection,"It was chosen after looking at the same days. It is probably only the wider habit of NQ to go on with the day's move. 25 of 940 trades make 96% of the profit, and on the S&P it makes 0.92 bp."
+families.csv,old_calendar_table,strongest_objection,"It describes, it does not trade."
+families.csv,op_v13_ironfly_replication,strongest_objection,"The profit cannot be taken home. Closing at 15:59 whatever is in the money leaves $0.01 a trade, and buying back at 15:45 loses $6.13. Whoever does neither gets shares delivered on 90% of the days. It is one year only, without bid and ask."
+families.csv,os_synthetic_straddle,strongest_objection,"From 2016 to 2019 it made almost nothing: 1.3 bp a day held. Without February to April 2020 it makes 2.5, which could be luck. On IWM it shows nothing."
+families.csv,ovn_gap_premium,strongest_objection,"With the wider spreads of the 1990s its lead is gone: −0.27 bp a day. From 2011 to 2021 the lead is 0.28 bp, no more than luck."
+families.csv,ovn_session_reversal,strongest_objection,"It is the best of three funds, chosen after the fact, and it overlaps another rule of its team. Since 2001, without 2008 and 2020, its lead is 1.24 bp a day, which could be luck."
+families.csv,rc_cash_deadline,strongest_objection,"It adds nothing to the month-end rule on shares and bonds, and after 2013 it could be luck. Its strength lies in the years of the paper it comes from."
+families.csv,rc_threshold_rebalance,strongest_objection,It does not clearly beat the plain rule of trading against the last day or the last five days. It is a second copy of a bet that other teams hold already.
+families.csv,ref_qqq_noise_band,strongest_objection,"V13 picked it from 18,944 rules on these same years, so it is no fresh evidence. 2018 makes 53% of the profit, and breaks upward make 80%."
+families.csv,slow_policy_cycle,strongest_objection,"It was chosen after looking. Five long falls of interest rates made 5,765 of its 5,990 bp. It lost 17.4% between 1994 and 2001 and was back at its high only in 2005. The years 1963 to 1981 do not confirm it."
+families.csv,treasury_option_expiry,strongest_objection,From 1985 to 1994 it had the opposite sign. The variation that passes earns as much when its two days are moved by one or two sessions.
+families.csv,trend_delta_qqq,strongest_objection,"Two years, 2018 and 2020, make 64% of the profit. Without the best 5% of its days it loses 4.3 bp a day traded."
+families.csv,vp_fear_gauges,strongest_objection,"The main rule failed, and this is one of six variations. At SPY's own risk its lead is 0.372 bp a day, no more than luck, and its worst fall is larger than with a steady position. One of its gauges was worked out backwards for the time before April 2021, so nobody could have used it then."
+families.csv,vp_underwriting,strongest_objection,"It is nearly the same as another rule of its team: take one, not both. Since 2010 its lead is 0.426 bp a day, no more than luck. The years before 2010 carry the result."
+families.csv,vp_vix_jump,strongest_objection,"The 114 trades that are its own made 6.7 bp each, no more than luck. Those since 2010 lost 0.6 bp each."
+families.csv,vxf_against_option_forward,strongest_objection,"It is the sixth idea this team tried on the same data. With all of them counted, luck alone gives this 18 times in 100. On 5 February 2018 a fill on the same day would have lost 1,393 bp. Only the delay of one day made it a gain."
+families.csv,vxf_rolldown_hedged,strongest_objection,"Nothing is left since the paper came out: from 2014 to 2021 it made 0.30 bp a day, no more than luck. The four best trades were bets on a higher VIX in the crashes of 2008, 2011 and 2020, not what the idea is about."
+families.csv,weak_close_over_cash,strongest_objection,"Owning the same funds all the time with 40% of the money made 2.85 of its 3.93 bp a day, and the rest could be luck. One stretch, 26 February 2020 to 25 March 2021, holds 58% of the profit."
+families.csv,yen_after_fix,strongest_objection,"As the second half of the trade on settlement days it made 0.5 bp from 2018 to 2021, no more than luck."
+families.csv,yen_settlement_with_interest,strongest_objection,"It is fading: 12.6 bp before costs in 2010 to 2013, 6.7 in 2014 to 2017, 4.2 in 2018 to 2021. The reviewer expects 1.5 bp after costs in 2026, and only with the full-size yen future."
+families.csv,avoidsize_forecast,name,"Can the size of the day's swings be foreseen? A measurement, not a trade"
+families.csv,avoidsize_intraday,name,"From 10:00 follow the move since yesterday's close, but skip days that promise to be quiet"
+families.csv,avoidsize_pay,name,Stay out of shares while options are cheap against the swings to be expected
+families.csv,avoidsize_runup,name,Stay out of shares after a strong rise of a few days
+families.csv,avoidsize_slow,name,Hold fewer shares when large swings are to be expected
+families.csv,band_outside_shares,name,"The noise band on gold, euro and yen"
+families.csv,band_gap_aligned,name,"The noise band, only when the break goes the way of the opening gap"
+families.csv,band_ensemble,name,"The noise band as an average over all check times, nothing chosen"
+families.csv,band_state,name,The noise band as published: in only while the price stays outside its usual range
+families.csv,bf_auction_cycle_bond,name,Own ten-year Treasuries for five days after a ten-year auction
+families.csv,bf_auction_cycle_equity,name,Own SPY for five days after a two-year Treasury auction
+families.csv,bf_duration_flow_calendar,name,"Long Treasuries: sell before 30-year auctions, buy after them and at month end"
+families.csv,bf_month_end_duration,name,Own ten-year Treasuries for the last days of the month
+families.csv,cf_expiry_settlement,name,Shares rise into the opening of expiry Friday and fall back after it
+families.csv,cf_expiry_week,name,Own shares in the week of the monthly option expiry
+families.csv,cf_known_clock_book,name,The month-end rule and the quarterly expiry rule together in SPY
+families.csv,cf_leveraged_close,name,"Follow the day's move into the close, where leveraged funds must trade"
+families.csv,cf_leveraged_unwind,name,"Trade against a large day at the close, out at 10:00 the next morning"
+families.csv,cf_month_end_rebalance,name,"At month end lean against the winner of shares and bonds, the other way in the new month"
+families.csv,cf_pre_holiday,name,Own shares just before a market holiday
+families.csv,cf_rebalance_close_fade,name,On month-end and index-change days trade against the last push before the close
+families.csv,cf_turn_of_month,name,Own shares around the turn of the month
+families.csv,close-late-pressure,name,Buy after an unusually weak last hour
+families.csv,close-reversal-high-vix,name,"Buy a weak close, only when the VIX is at 20 or more"
+families.csv,close-reversal-long-1550,name,"Buy a weak close, decided at 15:50"
+families.csv,close-reversal-long-daily,name,Buy a weak close and hold for the next day or days
+families.csv,close-reversal-short,name,Sell a strong close short
+families.csv,weak-close-next-session,name,After a weak close buy at the next opening and sell at that day's close
+families.csv,coin_band_control,name,Control: follow the day's move in coins without the band
+families.csv,coin_band_utc,name,The noise band on crypto coins
+families.csv,coin_day_breakout,name,Follow a coin once it has moved a set distance from the day's first price
+families.csv,coin_liquidation_gap,name,"Buy a coin when forced sales push its perpetual below the spot price, and the reverse"
+families.csv,crypto_rotation,name,"Hold more of the coin that was stronger, bitcoin or ether"
+families.csv,crypto_rotation_defensive,name,"Hold what did best in the last weeks: ether, bitcoin or dollars"
+families.csv,crypto_eth_btc_funding_spread,name,"Short the coin whose leveraged buyers pay more, own the other"
+families.csv,crypto_funding_carry,name,"Own the coin, short its perpetual, and collect the funding payments"
+families.csv,crypto_funding_stamp,name,Short a perpetual only around the minute of the funding payment
+families.csv,crypto_funding_timing,name,Trade against the crowd when funding payments are extreme
+families.csv,crypto_clock,name,"Own coins at fixed hours, above all over the weekend"
+families.csv,crypto_eth_btc_relmom,name,"Own ether against bitcoin after ether was the stronger one, and the reverse"
+families.csv,crypto_trend_ensemble,name,Own a coin while it stands above its averages of 5 to 100 days
+families.csv,crypto_weekend_fade,name,On Sunday night trade against a large weekend move in coins
+families.csv,basket_equal_risk,name,Several different rules in one basket with equal risk
+families.csv,basket_final,name,"An earlier basket of the same rules, before interest was counted"
+families.csv,ct_europe_to_us,name,"Trade against Europe's own morning move until its close, with US shares as the hedge"
+families.csv,ct_holiday,name,"After a local holiday the market opens with too small a jump, and the rest follows"
+families.csv,ct_last_to_trade,name,On Monday trade Tokyo and Sydney against New York's last hour of Friday
+families.csv,ct_late_us_hour,name,Trade Asia's day against New York's last hour
+families.csv,ct_local_surprise,name,Follow the part of Europe's opening jump that US prices do not explain
+families.csv,ct_surprise_goes_on,name,One continent's surprise goes on in the next continent
+families.csv,ct_us_to_asia,name,Trade against the part of Asia's opening jump that US prices do not explain
+families.csv,hy_value_trend,name,Move in and out of a high-yield bond fund with the fund's own trend
+families.csv,xm_unconfirmed_move,name,"Trade against an hour's index move that gold, euro and yen do not share"
+families.csv,xm_weekend_bitcoin,name,On Sunday evening follow bitcoin's weekend move with NQ
+families.csv,xm_yen_leads,name,At night follow the yen with NQ
+families.csv,europe_close_morning,name,After Europe closes trade against the move of the New York morning
+families.csv,europe_dax_residual,name,Follow with NQ what only the German DAX showed in its first half hour
+families.csv,eurusd_fixings,name,"Short the euro before the daily currency fixings, long after them"
+families.csv,eurusd_month_end_fix_round_trip,name,"Euro at month end: with the hedgers before the London fixing, against them after it"
+families.csv,eurusd_month_end_hedging,name,Euro at month end: with the currency hedges of share funds before the London fixing
+families.csv,eurusd_moved_fixing,name,"Short the euro from 2:00 New York to the daily fixing, whose time moved in 2016"
+families.csv,evd_announcement_session,name,"Own shares on days with inflation, jobs or Fed news"
+families.csv,evd_fomc_cycle,name,Own SPY in every second week after a Fed meeting
+families.csv,evd_fomc_weeks_bond_early,name,"Own Treasuries in every second week after a Fed meeting, on 1994 to 2009"
+families.csv,evd_leveraged_flow,name,Trade against the forced closing trades of leveraged funds until the next close
+families.csv,evd_net_flow_reversal_early,name,"Trade against yesterday's forced trades of leveraged funds, on 2008 to 2015"
+families.csv,evd_quiet_day_reversal,name,After a large move without scheduled news take the other side the next day
+families.csv,evd_speculation_other_assets,name,"Trade against money flowing into leveraged funds on bonds, metals, oil, gas and currencies"
+families.csv,evd_speculation_sentiment,name,Trade for a month against money flowing into leveraged share funds
+families.csv,evd_vix_fund_flow,name,Trade against the forced closing trades of VIX funds until the next day
+families.csv,evn_fomc_drift,name,Own the index in the 24 hours before a Fed statement
+families.csv,evn_fomc_press,name,Trade against the first move of the Fed's press conference
+families.csv,evn_release_avoid,name,Step aside in the minutes of scheduled news
+families.csv,evn_release_bonds,name,Own long Treasuries on days with jobs or Fed news
+families.csv,evn_release_night,name,Own the index in the night before scheduled news
+families.csv,evn_release_vix,name,Sell VIX futures the day before jobs or Fed news
+families.csv,comex_metals_expiry_fade,name,After the option expiry of gold and silver trade against the last two days
+families.csv,crypto_expiry,name,Bitcoin falls into the futures expiry and recovers in the hour after it
+families.csv,expiry_fade_commodities,name,"After the option expiry of silver, oil and gas trade against the last two days"
+families.csv,gold_option_expiry,name,Gold falls into its option expiry and recovers after it
+families.csv,treasury_option_expiry,name,Treasuries rise into their option expiry and lose the support after it
+families.csv,vix_settlement,name,"Sell the VIX future on its last evening, into the settlement"
+families.csv,foreign_after_weak_session,name,Own foreign indexes on the day after a weak day
+families.csv,foreign_month_end_lean,name,The month-end rule in seven foreign markets
+families.csv,foreign_month_end_relative,name,At month end sell the foreign markets that rose most against the others
+families.csv,foreign_settlement_clock,name,Foreign indexes peak at their own monthly settlement time
+families.csv,foreign_weak_close,name,Buy a weak close in seven foreign markets
+families.csv,fy_band,name,"The noise band on 2011 to 2015, years V13 never saw"
+families.csv,fy_candle,name,"Follow the first five minutes to 15:00, on 2011 to 2015"
+families.csv,fy_closeloc,name,"After a close at the day's low buy at 10:00 the next day, on 2011 to 2015"
+families.csv,fy_failedorb,name,"Trade against a failed break of the opening range, on 2011 to 2015"
+families.csv,fy_gapfade,name,"Buy a gap down of 0.5% or more at 9:31 for a 0.2% bounce, on 2011 to 2015"
+families.csv,fy_gaporb,name,"After a gap up of 0.5% or more buy the break of the first 15 minutes, on 2011 to 2015"
+families.csv,fy_hvfade,name,"In nervous markets trade against the first break of the opening range, on 2011 to 2015"
+families.csv,fy_lasthalf,name,"In a rising market sell the last half hour, on 2011 to 2015"
+families.csv,fy_morning,name,"Follow a move of 0.4% by 10:00 until 15:30, on 2011 to 2015"
+families.csv,fy_pair,name,"When the Nasdaq leads the S&P after half an hour go with the lead, on 2011 to 2015"
+families.csv,fy_pdbreak,name,"Buy the Nasdaq above yesterday's high, on 2011 to 2015"
+families.csv,fy_pool,name,"V13's twelve best rules together, on 2011 to 2015"
+families.csv,fy_vwapfade,name,"Trade against a stretch away from the day's average price, on 2011 to 2015"
+families.csv,gap-carry.expiry_week_large_over_small,name,In expiry week own large companies against small ones
+families.csv,gap-carry.month_end_rebalance,name,"At month end sell the month's winner among large, technology and small company funds"
+families.csv,gap-carry.residual_reversal,name,Trade against QQQ or IWM when it moves away from SPY
+families.csv,gap-carry.slow_relative_momentum,name,"Stay with the winner of the last months, QQQ or IWM against SPY"
+families.csv,gap-carry.small_companies_after_a_market_fall,name,After a five-day fall of SPY own small companies against it
+families.csv,gold_asia_to_london,name,When London opens trade against gold's move in Asian hours
+families.csv,gold_fix_pressure,name,After the London gold auction trade against the push before it
+families.csv,gold_paid_session,name,Own gold only while Shanghai trades
+families.csv,ind_cross_lead_lag,name,One industry's last month tells another industry's next month
+families.csv,ind_defensive_residual_lead,name,"Leave SPY when utilities, staples and health care do better than the market explains"
+families.csv,ind_defensive_warning,name,"Leave SPY when utilities, staples and health care beat the market"
+families.csv,ind_residual_weekly,name,"Industries: with last month's winners, against last week's"
+families.csv,ind_shared_move_reversal,name,After a large move shared by nearly all industries take the other side the next day
+families.csv,ind_slow_state_spy,name,Own SPY only while the industries move close together
+families.csv,ind_slow_trend,name,Stay with the industries that were strong over the last year
+families.csv,learned_daytime_from_daily_history,name,"A computer model, taught on daily prices, decides when to own shares during the day"
+families.csv,learned_follow_or_fade_to_close,name,"A computer model decides: follow the day's move to the close, or stay out"
+families.csv,learned_late_hedging_flow,name,A computer model decides whether to follow the day's move in the last half hour
+families.csv,trend_delta_qqq,name,"After nervous evenings follow QQQ through the day, sized like an option"
+families.csv,nqb_acceptance,name,Follow a break of yesterday's high or low that has held for 30 minutes
+families.csv,nqb_compression,name,After a quiet night follow the first break
+families.csv,nqb_drive_pullback,name,"After a strong first five minutes is given back, go with the first direction again"
+families.csv,nqb_failed_drive,name,"After a strong first five minutes is given back, go the other way"
+families.csv,nqb_failed_first,name,Trade against a break that fails within 15 minutes
+families.csv,nqb_late_failure,name,Trade against a break that fails after 30 minutes or more
+families.csv,nqb_or_return,name,"When the break of the first 30 minutes is lost, trade against it to the close"
+families.csv,nqb_second_attempt,name,Follow the second break of the overnight range after the first one failed
+families.csv,clock-europe-after-weak,name,"Own the index when Europe opens, only after a weak New York day"
+families.csv,clock-europe-fade-night,name,When Europe opens trade against a large night move
+families.csv,clock-europe-high-vix,name,"Own the index in the hour before London opens, only when the VIX is high"
+families.csv,clock-europe-imbalance,name,"Own the index when Europe opens, only after heavy selling before the close"
+families.csv,clock-europe-open,name,"Own the index around the European opening, every night"
+families.csv,clock-last-half-hour,name,Own the index in the last half hour
+families.csv,clock-london-close,name,"The index around the London close, 11:30 New York"
+families.csv,clock-release-hour,name,Own the index from 8:25 to 9:30 on days with jobs or inflation news
+families.csv,nq_control_bracket,name,"Your 20-point stop and 40-point target at fixed times, as a control"
+families.csv,nqinv_burst_open,name,"At 9:30 go with a night made by one jump, against a night of small steps"
+families.csv,nqinv_failed_extreme,name,Go against a night that has already come back from its high or low
+families.csv,nqinv_offside_open,name,At 9:30 go against the night when most night traders are losing
+families.csv,nqinv_steady_night,name,"At 9:30 go with a night of small steps, against a night made by one jump"
+families.csv,nqinv_vote_1000,name,At 10:00 go against the night when most night traders are losing
+families.csv,nqrel_lone_extreme,name,Trade against a new high or low that only one of NQ and ES makes (called SMT)
+families.csv,nqrel_midday,name,At midday go with the leader of NQ and ES
+families.csv,nqrel_night,name,During the day trade against the difference that grew between NQ and ES at night
+families.csv,nqrel_open30,name,After the first half hour go with the leader of NQ and ES
+families.csv,nqrel_open_drift,name,Go with the leader of NQ and ES when its lead grew in many small steps
+families.csv,nqrel_open_etf,name,After the first half hour go with the leader of QQQ and SPY until noon
+families.csv,nqrel_open_nq_alone,name,"Buy NQ at 10:00 when it leads ES, sell it when it lags, out at noon"
+families.csv,nqrel_open_rotation,name,Go with the leader only when NQ and ES moved in opposite directions
+families.csv,nqrel_own_open,name,Follow a large first half hour of NQ until noon
+families.csv,nqrel_slope_cost,name,"NQ against ES, only when the past says that the trade covers its costs"
+families.csv,nqs_confirmed_sweep,name,"London or New York sweeps a session high or low, with a confirmed turn"
+families.csv,nqs_handover_acceptance,name,"Follow a break of the overnight range that holds, out at 16:00"
+families.csv,nqs_london_asia,name,London sweeps Asia's high or low and turns back
+families.csv,nqs_ny_london,name,New York sweeps London's high or low and turns back
+families.csv,nqs_ny_overnight,name,New York sweeps the overnight high or low and turns back
+families.csv,abroad_band,name,The noise band in foreign markets
+families.csv,abroad_candle,name,Follow the first five minutes in foreign markets
+families.csv,abroad_gapfade,name,Buy a gap down for a small bounce in foreign markets
+families.csv,abroad_gaporb,name,After a gap up buy the first break in foreign markets
+families.csv,old_calendar_table,name,"Month end and turn of the month by decade. A table, not a trade"
+families.csv,old_month_end_duration,name,The Treasury month-end rule on old years
+families.csv,old_month_end_rebalance,name,The month-end rule for shares on old years
+families.csv,old_threshold_rebalance,name,The rebalancing rule for shares and bonds on old years
+families.csv,old_vix_jump,name,"The day after a jump of the VIX, on years before 1993"
+families.csv,op_next_day_straddle_clock,name,"Sell a next-day straddle at 15:55, buy it back at 9:45"
+families.csv,op_owner_first_five_minutes,name,"Your own 9:35 option strategy, as a check"
+families.csv,op_v13_ironfly_replication,name,"V13's sold iron fly at 14:00, rebuilt"
+families.csv,os_far_wings_night,name,Sell options far from the price for one night
+families.csv,os_gamma_late_follow,name,"Follow the day after 15:30, only when option dealers must push the same way"
+families.csv,os_gamma_night,name,"Buy or sell a one-night straddle, depending on what option dealers hold"
+families.csv,os_gamma_night_hedged,name,"The one-night straddle, hedged with SPY every hour"
+families.csv,os_rich_cheap_night,name,"Sell a one-night straddle when it is dear, buy it when it is cheap"
+families.csv,os_synthetic_straddle,name,"After a falling week follow the index through the day, sized like an option"
+families.csv,os_weekend_fly,name,Sell an iron fly before a weekend that expires on the next trading day
+families.csv,os_weekend_hold,name,Sell an iron fly with ten days left over the weekend
+families.csv,opt_calendar_front_variance,name,"Sell an 8-day straddle, own a 36-day straddle"
+families.csv,opt_cheap_convexity,name,Buy an 8-day straddle when it is cheap against a forecast
+families.csv,opt_putspread_insurance,name,Sell put spreads as insurance
+families.csv,opt_skew_premium,name,"Sell the dear put, own the cheap call, with a limited loss"
+families.csv,opt_term_structure_state,name,"Sell a straddle with protection, only while the option market is calm"
+families.csv,opt_weekly_put_vs_kept_monthly_put,name,Sell one-week puts against a longer put that is kept
+families.csv,ovn_after_weak_session,name,"Own shares overnight, only after a weak day"
+families.csv,ovn_gap_premium,name,"Own shares overnight, every night"
+families.csv,ovn_sell_rich_open,name,"Own shares always, but sell a very high opening and buy back at the close"
+families.csv,ovn_session_reversal,name,"Own shares every night, and during the day only after a losing day"
+families.csv,ovn_shed_session_in_stress,name,"Own shares every night, but not during the day when the VIX is high"
+families.csv,pos_crowded_exit,name,Follow hedge funds out of a crowded position
+families.csv,pos_flow_pressure,name,Trade against the part of a week's move that large traders caused
+families.csv,pos_fund_creations,name,Trade against sector funds that take in new money
+families.csv,pos_gold_trust,name,Trade against large flows into and out of a gold fund
+families.csv,pos_heavy_fund_flow,name,Trade against sector funds after a very heavy inflow or outflow
+families.csv,pos_leveraged_funds,name,Trade against what hedge funds bought or sold in the week
+families.csv,pos_leveraged_funds_others,name,Trade against hedge funds in the markets not looked at before
+families.csv,pos_relative_within_class,name,"Short what hedge funds bought most, own what they bought least"
+families.csv,pos_speculators_outside_stocks,name,Trade against money flowing into leveraged funds outside shares
+families.csv,rc_cash_deadline,name,Buy on the last day whose sales still bring cash before month end
+families.csv,rc_threshold_rebalance,name,Go ahead of the rebalancing of funds that hold 60% shares and 40% bonds
+families.csv,ref_qqq_noise_band,name,"V13's noise band on QQQ, rebuilt as a reference"
+families.csv,ref_spyqqq_rvol_pair,name,"V13's Nasdaq and S&P pair, rebuilt as a reference"
+families.csv,same_clock_any_nq,name,Is any half hour of NQ's day different from its neighbours?
+families.csv,same_clock_bitcoin,name,Does a half hour of bitcoin repeat itself day after day?
+families.csv,same_clock_currencies,name,Does a half hour of the currencies repeat itself day after day?
+families.csv,same_clock_gold,name,Does a half hour of gold repeat itself day after day?
+families.csv,same_clock_index,name,Does a half hour of the stock indexes repeat itself day after day?
+families.csv,slow_bond_carry,name,Own long bonds when they pay more than short ones
+families.csv,slow_dual_momentum,name,"Own the strongest market of the last twelve months, or cash"
+families.csv,slow_policy_cycle,name,Own two-year Treasury notes while short interest rates are falling
+families.csv,slow_stock_bond_risk_model,name,"Shares and bonds, sized by their recent risk"
+families.csv,slow_trend_broad,name,"Follow the slow trend in shares, bonds, currencies and commodities"
+families.csv,slow_trend_ensemble,name,Follow the slow trend in fewer markets
+families.csv,vxf_against_option_forward,name,The VIX future against its fair price from options
+families.csv,vxf_calendar_spread,name,"Short the near VIX future, own a later one"
+families.csv,vxf_curve_predicts_spy,name,Own SPY only while VIX futures stand above the VIX
+families.csv,vxf_forecast_premium,name,Sell VIX futures only when they stand above the VIX to be expected
+families.csv,vxf_fund_push_fade,name,Trade against a large day in VIX futures
+families.csv,vxf_rolldown_hedged,name,"Sell VIX futures that stand well above the VIX, hedged with SPY"
+families.csv,vp_fear_gauges,name,Own SPY only while fear gauges are high
+families.csv,vp_term_state,name,Own SPY only while the one-month VIX is below the three-month VIX
+families.csv,vp_underwriting,name,Stay out of SPY when options pay too little for the risk
+families.csv,vp_vix_jump,name,Own SPY for one day after a jump of the VIX
+families.csv,vr_late_participation,name,Follow the day into the close when volume is thin
+families.csv,vr_late_selling_overnight,name,After heavy selling in the last hour own shares overnight
+families.csv,vr_midday_participation,name,At noon follow a move made on unusual volume
+families.csv,vr_pair_next_day,name,The next day trade against a fund that left SPY behind on heavy volume
+families.csv,vr_pair_noon_close,name,At noon follow a fund that moves away from SPY on heavy volume
+families.csv,vr_rotation_qqq_iwm,name,Follow a heavy-volume move between QQQ and IWM to the close
+families.csv,fx_new_york_cut,name,"After 10:00 New York, when currency options expire, follow the move before it"
+families.csv,yen_after_fix,name,"Sell the dollar against the yen after the Tokyo fixing, if it rose before"
+families.csv,yen_tokyo_fix,name,Own the dollar against the yen before the Tokyo fixing on settlement days
+families.csv,yen_settlement_matched,name,"The same yen rule, judged against other days of the same weekday and season"
+families.csv,basket_over_cash,name,"The final basket: the rules that are still standing, each with the same risk, interest counted"
+families.csv,clock_book_over_cash,name,"The month-end rule and the quarterly expiry rule together in SPY, interest counted"
+families.csv,weak_close_over_cash,name,"Buy a weak close, only when the VIX is at 20 or more, interest counted"
+families.csv,news_nights_over_cash,name,"Own the index in the night before scheduled news, interest counted"
+families.csv,bitcoin_trend_over_cash,name,"Own bitcoin while it stands above its averages of 5 to 100 days, interest counted"
+families.csv,coin_rotation_over_cash,name,"Hold what did best in the last weeks: ether, bitcoin or dollars, interest counted"
+families.csv,yen_settlement_with_interest,name,"Own the dollar against the yen before the Tokyo fixing on settlement days, interest counted"
+families.csv,coins_relative_strength,name,"Own the coins that beat bitcoin over the last one to four weeks, from a list of the largest"
+families.csv,coins_basket_rotation,name,"Own a basket of the largest coins while it beats bitcoin, else bitcoin"
+families.csv,coins_breadth,name,Own bitcoin and ether while more than half of 30 coins stand above their 28-day average
+families.csv,bonds_abroad_month_end,name,Own ten-year bonds of five foreign countries for the last three trading days of the month
+families.csv,bonds_world_month_end,name,Own ten-year bonds of six countries for the last three trading days of the month
+families.csv,gb_trend,name,Follow the trend of 1 to 12 months in the government bonds of six countries
+families.csv,gb_carry_cross,name,"Own bonds where long rates stand far above short rates, sell them where they do not"
+families.csv,gb_value_reversal,name,"Own the bonds whose yields rose most in five years, sell those whose yields fell most"
+families.csv,fx_carry_g10,name,"Own the three currencies with the highest interest, sell the three with the lowest"
+families.csv,fx_dollar_carry,name,"Own foreign currencies while their interest is above the American, else own the dollar"
+families.csv,oil_noise_band,name,The noise band on crude oil
+families.csv,oil_forced_settlement,name,Follow crude oil's move of 2% or more in the last half hour before the settlement
+families.csv,oil_inventory_hour,name,"Follow crude oil's first 15 minutes after the weekly stock report, out at 14:30"
+families.csv,oil_settlement_window,name,Go against crude oil's move into the settlement on days when index funds change contracts
+families.csv,fx_trend_g10,name,Follow the trend of 1 to 12 months in the large currencies
+slate.csv,band_gap_aligned,rule,"QQQ, at most one trade a day, in stock hours only. Every 15 minutes from 10:00 New York (7:00 am Pacific) the rule compares the price with two lines that mark the usual range for that time of day. The first time the price is outside, it goes with the move, but only if the day opened with a gap of 0.25% or more in the same direction. A tight stop protects the trade, and it ends at the close. If the first break goes the other way, or the gap is smaller, nothing is done that day."
+slate.csv,bf_month_end_duration,rule,"Own ten-year US Treasury bonds, through the fund IEF or the ten-year future, for the last three trading days of every month, from close to close. No signal, no forecast: only the calendar. Funds that copy a bond index must buy longer bonds on that date."
+slate.csv,yen_settlement_with_interest,rule,"Own the dollar against the yen from 03:00 to 09:55 Tokyo time on the days on which Japanese companies settle their bills (the 5th, 10th, 15th, 20th, 25th, 30th and the last day of the month, moved to the bank day before when banks are shut). The banks set their daily rate at 09:55, and importers need dollars then."
+slate.csv,weak_close_over_cash,rule,"When SPY, QQQ or IWM stands near its low of the day ten minutes before the close, buy it and sell at the next close. Only when the VIX closed at 20 or higher the evening before."
+slate.csv,news_nights_over_cash,rule,"Buy SPY at the close before a scheduled US jobs report, ISM manufacturing report or GDP release, and sell at the next opening. About 34 nights a year."
+slate.csv,clock_book_over_cash,rule,"Two calendar trades in SPY. Month end: if stocks did better than bonds this month, sell SPY short for the last days of the month and own it for the first four days of the next one; if they did worse, the other way round. Funds that keep fixed shares of stocks and bonds must trade that way. Quarterly expiry, four times a year: buy at the close of the day before, sell short at the opening, out at the close."
+slate.csv,crypto_eth_btc_relmom,rule,"Every day, own ether and sell bitcoin short in equal amounts when ether was the stronger of the two over the last one to four weeks, and the other way round when it was the weaker. The size shrinks when the swings grow."
+slate.csv,bitcoin_trend_over_cash,rule,"Hold more bitcoin the more of its averages of the last 5 to 100 days it stands above, and dollars for the rest. Looked at once a day."
+slate.csv,coin_rotation_over_cash,rule,"Hold ether and bitcoin only as far as they were rising over the last one to four weeks, and more of the one that was stronger. The rest is in dollars. Looked at once a day, traded only when a quarter of the account would have to move."
+slate.csv,coins_relative_strength,rule,"Once a week take the 15 largest coins without bitcoin. Hold those that did better than bitcoin's own move explains over the last one to four weeks, a fifteenth of the money each. The empty places are held in bitcoin."
+slate.csv,coins_relative_strength,strongest_objection,In both blocks of unseen years it did worse than simply holding the same coins. Its skeptic had warned that nothing was left without its ten best weeks.
+counts.json,,start_time,2026-12-24 15:01
+counts.json,,ideas_proposed,65 written proposals by nine idea writers; the research desks wrote the others themselves
+counts.json,,distinct_mechanisms,"249 different reasons were written down, many of them close relatives"
+slate.csv,band_gap_aligned,strongest_objection,"The size needs the best clock and a quick fill. The average of the 15 possible clocks made 7.0 bp in 2022 to 2024, not 11.5. Filled two minutes late, the lead over the other breaks falls from 11.2 bp to 4.0. The skeptic expects +5, probably between 0 and +10."
+families.csv,close-reversal-long-daily,reason,"Passed the search years, not sent on: the close that decides is also the price at which it buys, and nobody can do that. Its form for nervous markets, decided ten minutes before the close, was sent instead."
+families.csv,ovn_session_reversal,reason,"Passed the search years, not sent on: it came from other results on the same years, and since 2001, without 2008 and 2020, its lead could be luck. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,vp_underwriting,reason,"Passed the search years, not sent on: the years before 2010 carry the result, and since then its lead is no more than luck. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,bf_duration_flow_calendar,reason,"Passed the search years, not sent on: it was put together after its parts had been seen, and at the same risk it is no better than owning the same long bond at month end only. That rule was sent in its ten-year form."
+families.csv,avoidsize_runup,reason,"Passed the search years, not sent on: it was found by looking at these same years, and at the same risk it is not clearly better than holding less in wild times. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,eurusd_moved_fixing,reason,"Passed the search years, not sent on: it is fading. From 2019 to 2021 it made about 0.4 bp a day, no more than luck."
+families.csv,cf_expiry_settlement,reason,"Passed the search years. Not sent alone, but as one half of the rule 'The month-end rule and the quarterly expiry rule together in SPY'. That one failed the unseen years."
+families.csv,cf_month_end_rebalance,reason,"Passed the search years. Not sent alone, but as one half of the rule 'The month-end rule and the quarterly expiry rule together in SPY'. That one failed the unseen years."
+families.csv,coins_basket_rotation,reason,"Passed the search years, not sent on: its team could send one rule in time to be rebuilt and attacked, and chose the one on relative strength. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,nqs_handover_acceptance,reason,"Passed the search years, not sent on: it was chosen after looking at the same days, and 25 of 940 trades make 96% of the profit. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,fy_pool,reason,"Passed the search years, not sent on: these are twelve old rules of V13, chosen on 2016 to 2021, and 2022 to 2024 were no longer fresh for all of them. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,evd_quiet_day_reversal,reason,"Passed the search years, not sent on: 2008 and 2020 make 61% of the profit, and its team had read figures of old rules from 2022 to 2024 before it registered this one. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,nqrel_own_open,reason,"Passed the search years, not sent on: it was promoted after its trades had been looked at, and with QQQ's own trades of 2016 to 2021 it could be luck. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,comex_metals_expiry_fade,reason,"Passed the search years, not sent on: it was put together after two earlier ideas had looked good, and its own team calls it no clean lead. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,slow_policy_cycle,reason,"Passed the search years, not sent on: five long falls of interest rates made nearly all of the profit. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,nqb_or_return,reason,"Passed the search years, not sent on: its settings were picked on the same years after 56 other rules, and it fails on the S&P 500 and on small companies. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,nqrel_open_etf,reason,"Passed the search years, not sent on: it was found after 91 tries of its team had failed, and in futures at futures costs it could be luck. No second worker rebuilt it and no skeptic attacked it, and nothing was opened without that."
+families.csv,basket_over_cash,reason,"Opened as the first main test, and narrowly failed: against the baselines luck gives such a result in 5.6 of 100 cases, and 5 was the limit."
+families.csv,avoidsize_forecast,reason,"This is a measurement, not a trade. It foresees the size of the day's swings, not their direction, so it can never be promoted as a rule."
+families.csv,avoidsize_forecast,strongest_objection,Knowing the size of a move earns nothing by itself. In its team's rule about strong rises the forecast added nothing.
+counts.json,,end_time,2026-12-24 21:23
+counts.json,,allowance_seen,"left out of this copy"
+counts.json,,workers_launched,139
+counts.json,,workers_finished,138
+counts.json,,workers_stopped,1
+counts.json,,workers_still_running_at_export,0

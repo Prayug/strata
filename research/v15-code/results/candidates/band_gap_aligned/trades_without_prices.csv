@@ -1,0 +1,1062 @@
+split,session,instrument,side,size,entry_date,entry_time,exit_date,exit_time,exit_reason,gross,cost,net
+development,2011-01-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-01-03,10:00,2011-01-03,15:05,stop,-10.84028,1.49892,-12.3392
+development,2011-01-20,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-01-20,10:00,2011-01-20,14:32,stop,-15.59571,1.50156,-17.09727
+development,2011-01-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-01-21,10:00,2011-01-21,10:20,stop,-17.40455,1.49826,-18.90281
+development,2011-01-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-01-27,10:00,2011-01-27,10:04,stop,-15.71567,1.49843,-17.2141
+development,2011-02-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-02-01,10:00,2011-02-01,10:00,stop,-18.63607,1.49814,-20.1342
+development,2011-02-22,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-02-22,10:00,2011-02-22,10:15,stop,-13.95835,1.5014,-15.45975
+development,2011-02-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-02-25,10:00,2011-02-25,16:00,close,42.79906,1.00214,41.79692
+development,2011-03-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-03-03,10:00,2011-03-03,16:00,close,45.53155,1.00228,44.52928
+development,2011-03-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-03-09,10:00,2011-03-09,10:18,stop,-24.7635,1.50248,-26.26597
+development,2011-03-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-03-10,10:00,2011-03-10,11:38,stop,-25.45435,1.50255,-26.95689
+development,2011-03-14,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-03-14,11:30,2011-03-14,13:08,stop,-27.72763,1.50277,-29.2304
+development,2011-03-16,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-03-16,11:30,2011-03-16,16:00,close,108.91534,0.99455,107.92078
+development,2011-03-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-03-21,10:00,2011-03-21,16:00,close,-11.05461,0.99945,-12.05406
+development,2011-03-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-03-23,10:15,2011-03-23,10:29,stop,-29.04634,1.5029,-30.54924
+development,2011-03-24,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-03-24,11:00,2011-03-24,16:00,close,57.71534,1.00289,56.71246
+development,2011-03-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-03-25,11:00,2011-03-25,13:58,stop,-28.36507,1.49716,-29.86223
+development,2011-04-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-04-12,10:15,2011-04-12,10:29,stop,-18.57205,1.50186,-20.07391
+development,2011-04-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-04-13,11:00,2011-04-13,11:15,stop,-17.55095,1.49824,-19.0492
+development,2011-04-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-04-15,10:00,2011-04-15,10:00,stop,-16.96642,1.5017,-18.46812
+development,2011-04-18,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-04-18,10:00,2011-04-18,12:08,stop,-17.20966,1.50172,-18.71138
+development,2011-04-20,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-04-20,10:15,2011-04-20,13:17,stop,-17.6409,1.49824,-19.13914
+development,2011-04-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-04-26,10:45,2011-04-26,13:10,stop,-18.4185,1.49816,-19.91666
+development,2011-05-06,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-05-06,11:00,2011-05-06,12:43,stop,-16.7163,1.49833,-18.21462
+development,2011-05-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-05-10,10:00,2011-05-10,10:06,stop,-15.97168,1.4984,-17.47008
+development,2011-05-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-05-12,10:00,2011-05-12,10:09,stop,-15.6182,1.50156,-17.11976
+development,2011-05-16,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-05-16,12:00,2011-05-16,16:00,close,100.6996,0.99497,99.70463
+development,2011-05-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-05-23,10:00,2011-05-23,10:04,stop,-19.86448,1.50199,-21.36646
+development,2011-06-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-06-10,10:15,2011-06-10,16:00,close,87.16058,0.99564,86.16493
+development,2011-06-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-06-14,10:00,2011-06-14,16:00,close,18.95629,1.00095,17.95534
+development,2011-06-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-06-15,12:00,2011-06-15,16:00,close,54.14552,0.99729,53.14822
+development,2011-06-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-06-21,10:00,2011-06-21,16:00,close,141.00395,1.00705,139.9969
+development,2011-06-24,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-06-24,10:00,2011-06-24,16:00,close,107.32253,0.99463,106.32789
+development,2011-06-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-06-30,10:00,2011-06-30,16:00,close,53.06476,1.00265,52.06211
+development,2011-07-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-07-07,14:30,2011-07-07,15:49,stop,-21.45298,1.49785,-22.95083
+development,2011-07-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-07-08,11:15,2011-07-08,11:37,stop,-21.9266,1.50219,-23.42879
+development,2011-07-11,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-07-11,11:00,2011-07-11,16:00,close,21.14612,0.99894,20.14718
+development,2011-07-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-07-13,10:30,2011-07-13,13:55,stop,-21.93565,1.49781,-23.43346
+development,2011-07-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-07-14,10:00,2011-07-14,10:36,stop,-22.55639,1.49774,-24.05414
+development,2011-07-18,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-07-18,10:15,2011-07-18,10:38,stop,-22.55155,1.50226,-24.0538
+development,2011-07-19,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-07-19,10:00,2011-07-19,16:00,close,64.08236,1.0032,63.07916
+development,2011-07-27,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-07-27,10:00,2011-07-27,16:00,close,139.69975,0.99302,138.70673
+development,2011-08-02,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-08-02,13:00,2011-08-02,13:20,stop,-27.27672,1.50273,-28.77945
+development,2011-08-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-08-04,10:15,2011-08-04,16:00,close,279.92065,0.986,278.93465
+development,2011-08-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-08-08,10:30,2011-08-08,10:42,stop,-39.56807,1.50396,-41.07203
+development,2011-08-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-08-09,10:00,2011-08-09,13:55,stop,-43.40738,1.49566,-44.90304
+development,2011-08-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-08-10,10:00,2011-08-10,10:34,stop,-48.63394,1.50486,-50.1388
+development,2011-08-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-08-11,10:15,2011-08-11,16:00,close,221.30178,1.01107,220.29071
+development,2011-08-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-08-15,10:00,2011-08-15,11:18,stop,-53.50435,1.49465,-54.999
+development,2011-08-18,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-08-18,10:00,2011-08-18,16:00,close,89.60573,0.99552,88.61022
+development,2011-08-23,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-08-23,10:15,2011-08-23,16:00,close,237.03525,1.01185,236.0234
+development,2011-08-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-08-29,10:00,2011-08-29,16:00,close,95.43286,1.00477,94.42808
+development,2011-09-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-09-09,11:30,2011-09-09,16:00,close,73.4366,0.99633,72.44028
+development,2011-09-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-09-14,15:00,2011-09-14,15:55,stop,-35.76559,1.49642,-37.26201
+development,2011-09-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-09-16,10:15,2011-09-16,10:26,stop,-35.55919,1.49644,-37.05564
+development,2011-09-19,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-09-19,10:00,2011-09-19,10:05,stop,-33.23198,1.50332,-34.73531
+development,2011-09-22,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-09-22,10:00,2011-09-22,10:03,stop,-34.95205,1.5035,-36.45555
+development,2011-09-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-09-28,10:00,2011-09-28,10:10,stop,-36.4503,1.49635,-37.94665
+development,2011-09-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-09-30,10:00,2011-09-30,10:04,stop,-41.63415,1.50416,-43.13831
+development,2011-10-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-10-10,10:00,2011-10-10,16:00,close,94.40249,1.00472,93.39777
+development,2011-10-17,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-10-17,14:45,2011-10-17,15:04,stop,-38.33372,1.50383,-39.83755
+development,2011-10-19,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-10-19,14:30,2011-10-19,14:47,stop,-38.10244,1.50381,-39.60625
+development,2011-10-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-10-21,10:30,2011-10-21,11:02,stop,-34.87973,1.49651,-36.37624
+development,2011-10-24,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-10-24,10:00,2011-10-24,16:00,close,120.16163,1.00601,119.15563
+development,2011-10-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-10-25,10:00,2011-10-25,10:20,stop,-31.76409,1.50318,-33.26727
+development,2011-11-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-11-03,13:15,2011-11-03,16:00,close,53.18583,1.00266,52.18317
+development,2011-11-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-11-04,10:00,2011-11-04,13:11,stop,-33.43636,1.50334,-34.9397
+development,2011-11-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-11-08,10:00,2011-11-08,10:05,stop,-31.14137,1.49689,-32.63825
+development,2011-11-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-11-09,10:00,2011-11-09,10:50,stop,-31.40394,1.50314,-32.90708
+development,2011-11-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-11-11,10:15,2011-11-11,16:00,close,59.86744,1.00299,58.86444
+development,2011-11-21,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-11-21,10:00,2011-11-21,14:45,stop,-33.54671,1.50335,-35.05007
+development,2011-11-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-11-23,10:00,2011-11-23,16:00,close,85.82218,0.99571,84.82647
+development,2011-11-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-11-28,10:00,2011-11-28,15:06,stop,-32.32499,1.49677,-33.82175
+development,2011-11-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-11-30,10:30,2011-11-30,16:00,close,55.89654,1.00279,54.89374
+development,2011-12-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-12-07,10:00,2011-12-07,11:05,stop,-29.50241,1.50295,-31.00536
+development,2011-12-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-12-09,10:00,2011-12-09,16:00,close,93.57468,1.00468,92.57
+development,2011-12-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-12-12,10:00,2011-12-12,11:25,stop,-29.46636,1.50295,-30.96931
+development,2011-12-14,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-12-14,10:00,2011-12-14,16:00,close,91.00999,0.99545,90.01454
+development,2011-12-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-12-16,10:00,2011-12-16,11:57,stop,-30.05304,1.49699,-31.55003
+development,2011-12-20,"Nasdaq-100 index, a broker's quotes",long,1.0,2011-12-20,10:00,2011-12-20,16:00,close,79.15883,1.00396,78.15487
+development,2011-12-21,"Nasdaq-100 index, a broker's quotes",short,1.0,2011-12-21,10:00,2011-12-21,16:00,close,-7.80595,1.00039,-8.80634
+development,2012-01-13,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-01-13,10:15,2012-01-13,11:17,stop,-16.49989,1.50165,-18.00154
+development,2012-01-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-01-17,11:15,2012-01-17,12:35,stop,-16.63767,1.49834,-18.13601
+development,2012-01-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-01-26,10:00,2012-01-26,10:08,stop,-15.82731,1.49842,-17.32572
+development,2012-01-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-01-30,10:15,2012-01-30,10:23,stop,-15.93904,1.50159,-17.44064
+development,2012-02-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-02-01,11:45,2012-02-01,16:00,close,0.0,1.0,-1.0
+development,2012-02-02,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-02-02,11:00,2012-02-02,11:35,stop,-16.50077,1.49835,-17.99912
+development,2012-02-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-02-03,10:00,2012-02-03,10:03,stop,-16.08599,1.49839,-17.58439
+development,2012-02-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-02-09,12:15,2012-02-09,16:00,close,4.88186,1.00024,3.88161
+development,2012-02-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-02-10,10:00,2012-02-10,10:30,stop,-15.86123,1.50159,-17.36282
+development,2012-02-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-02-15,10:45,2012-02-15,10:59,stop,-15.06833,1.49849,-16.56682
+development,2012-02-27,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-02-27,10:00,2012-02-27,10:05,stop,-14.96374,1.5015,-16.46524
+development,2012-03-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-03-01,10:00,2012-03-01,10:00,stop,-16.05772,1.49839,-17.55611
+development,2012-03-06,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-03-06,10:00,2012-03-06,11:09,stop,-16.29691,1.50163,-17.79854
+development,2012-03-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-03-07,11:15,2012-03-07,15:08,stop,-16.89296,1.49831,-18.39127
+development,2012-03-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-03-08,11:15,2012-03-08,16:00,close,19.00418,1.00095,18.00323
+development,2012-03-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-03-13,10:45,2012-03-13,16:00,close,106.78157,1.00534,105.77623
+development,2012-03-20,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-03-20,10:00,2012-03-20,10:09,stop,-14.83319,1.50148,-16.33467
+development,2012-03-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-03-26,10:00,2012-03-26,16:00,close,96.4601,1.00482,95.45527
+development,2012-03-29,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-03-29,11:30,2012-03-29,12:58,stop,-13.94204,1.50139,-15.44344
+development,2012-04-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-04-04,10:15,2012-04-04,16:00,close,19.11872,0.99904,18.11967
+development,2012-04-13,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-04-13,10:00,2012-04-13,16:00,close,81.89179,0.99591,80.89589
+development,2012-04-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-04-17,10:00,2012-04-17,16:00,close,106.84753,1.00534,105.84219
+development,2012-04-20,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-04-20,10:00,2012-04-20,10:07,stop,-24.03846,1.4976,-25.53606
+development,2012-04-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-04-23,10:00,2012-04-23,13:39,stop,-24.6049,1.50246,-26.10736
+development,2012-04-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-04-25,10:00,2012-04-25,10:24,stop,-24.06581,1.49759,-25.56341
+development,2012-04-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-04-30,10:00,2012-04-30,16:00,close,10.10751,0.99949,9.10801
+development,2012-05-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-05-04,10:00,2012-05-04,16:00,close,116.34453,0.99418,115.35035
+development,2012-05-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-05-08,10:15,2012-05-08,14:30,stop,-23.04435,1.5023,-24.54665
+development,2012-05-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-05-09,10:30,2012-05-09,10:32,stop,-24.38738,1.50244,-25.88982
+development,2012-05-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-05-15,10:30,2012-05-15,11:03,stop,-22.64349,1.49774,-24.14122
+development,2012-05-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-05-23,11:00,2012-05-23,11:17,stop,-26.92193,1.50269,-28.42462
+development,2012-05-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-05-29,10:15,2012-05-29,11:36,stop,-25.31973,1.49747,-26.81719
+development,2012-05-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-05-30,10:00,2012-05-30,10:16,stop,-25.31292,1.50253,-26.81546
+development,2012-06-01,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-06-01,14:15,2012-06-01,14:21,stop,-25.7775,1.50258,-27.28008
+development,2012-06-06,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-06-06,10:00,2012-06-06,16:00,close,83.20127,1.00416,82.19711
+development,2012-06-12,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-06-12,11:30,2012-06-12,12:10,stop,-25.19892,1.49748,-26.6964
+development,2012-06-19,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-06-19,10:00,2012-06-19,16:00,close,9.56938,1.00048,8.5689
+development,2012-06-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-06-25,10:00,2012-06-25,16:00,close,80.45526,0.99598,79.45928
+development,2012-06-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-06-27,10:15,2012-06-27,10:41,stop,-24.27973,1.49757,-25.77731
+development,2012-06-28,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-06-28,10:15,2012-06-28,10:20,stop,-24.19393,1.50242,-25.69635
+development,2012-06-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-06-29,10:30,2012-06-29,16:00,close,81.08891,1.00405,80.08485
+development,2012-07-06,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-07-06,10:00,2012-07-06,16:00,close,33.43523,0.99833,32.4369
+development,2012-07-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-07-12,10:00,2012-07-12,11:54,stop,-25.24186,1.50252,-26.74439
+development,2012-07-19,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-07-19,10:00,2012-07-19,10:05,stop,-24.14715,1.49759,-25.64474
+development,2012-07-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-07-23,10:00,2012-07-23,10:37,stop,-22.33368,1.50223,-23.83591
+development,2012-07-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-07-25,11:00,2012-07-25,11:09,stop,-25.49458,1.50255,-26.99713
+development,2012-07-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-07-26,10:15,2012-07-26,10:37,stop,-25.03522,1.4975,-26.53271
+development,2012-07-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-07-27,10:45,2012-07-27,16:00,close,140.14206,1.00701,139.13505
+development,2012-08-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-03,10:00,2012-08-03,16:00,close,5.62166,1.00028,4.62138
+development,2012-08-06,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-06,11:45,2012-08-06,16:00,close,-17.63505,0.99912,-18.63417
+development,2012-08-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-07,10:15,2012-08-07,16:00,close,10.15228,1.00051,9.15178
+development,2012-08-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-16,10:45,2012-08-16,16:00,close,49.02406,1.00245,48.02161
+development,2012-08-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-21,10:00,2012-08-21,10:57,stop,-14.83811,1.49852,-16.33663
+development,2012-08-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-08-23,10:00,2012-08-23,10:05,stop,-14.59672,1.50146,-16.09818
+development,2012-08-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-08-30,10:00,2012-08-30,16:00,close,39.77941,0.99801,38.78139
+development,2012-08-31,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-08-31,11:15,2012-08-31,11:32,stop,-13.40008,1.49866,-14.89874
+development,2012-09-06,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-09-06,10:00,2012-09-06,16:00,close,96.41996,1.00482,95.41514
+development,2012-09-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-09-14,10:00,2012-09-14,15:49,stop,-16.03856,1.4984,-17.53696
+development,2012-09-20,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-09-20,10:00,2012-09-20,10:04,stop,-15.66521,1.50157,-17.16677
+development,2012-09-28,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-09-28,10:00,2012-09-28,10:03,stop,-15.83436,1.50158,-17.33595
+development,2012-10-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-10-01,10:15,2012-10-01,10:26,stop,-15.33919,1.49847,-16.83765
+development,2012-10-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-10-03,11:15,2012-10-03,13:38,stop,-16.74237,1.49833,-18.2407
+development,2012-10-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-10-08,10:30,2012-10-08,10:43,stop,-16.64369,1.50166,-18.14535
+development,2012-10-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-10-09,10:00,2012-10-09,10:02,stop,-17.59935,1.50176,-19.10111
+development,2012-10-18,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-10-18,10:30,2012-10-18,10:56,stop,-17.67395,1.50177,-19.17572
+development,2012-11-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-11-01,10:00,2012-11-01,16:00,close,66.67293,1.00333,65.66959
+development,2012-11-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-11-07,10:15,2012-11-07,16:00,close,92.05656,0.9954,91.06117
+development,2012-11-19,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-11-19,10:00,2012-11-19,10:09,stop,-23.42382,1.49766,-24.92148
+development,2012-11-28,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-11-28,10:15,2012-11-28,10:22,stop,-22.35082,1.50224,-23.85306
+development,2012-11-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-11-29,10:00,2012-11-29,10:08,stop,-20.93242,1.49791,-22.43033
+development,2012-12-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-12-11,10:00,2012-12-11,15:07,stop,-17.26402,1.49827,-18.76229
+development,2012-12-14,"Nasdaq-100 index, a broker's quotes",short,1.0,2012-12-14,15:00,2012-12-14,15:32,stop,-19.17207,1.50192,-20.67399
+development,2012-12-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2012-12-18,10:45,2012-12-18,16:00,close,75.40495,1.00377,74.40118
+development,2013-01-14,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-01-14,10:15,2013-01-14,14:04,stop,-18.5309,1.50185,-20.03276
+development,2013-01-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-01-15,10:00,2013-01-15,11:49,stop,-17.56716,1.50176,-19.06891
+development,2013-01-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-01-17,14:15,2013-01-17,14:54,stop,-17.26477,1.49827,-18.76305
+development,2013-01-18,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-01-18,11:15,2013-01-18,11:18,stop,-16.69989,1.50167,-18.20156
+development,2013-01-23,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-01-23,10:15,2013-01-23,10:18,stop,-14.25468,1.49857,-15.75326
+development,2013-01-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-01-25,10:00,2013-01-25,10:01,stop,-12.4968,1.49875,-13.99555
+development,2013-02-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-02-01,11:45,2013-02-01,16:00,close,12.70648,1.00064,11.70584
+development,2013-02-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-02-04,11:00,2013-02-04,16:00,close,107.69371,0.99462,106.6991
+development,2013-02-05,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-02-05,10:00,2013-02-05,16:00,close,77.85309,1.00389,76.84919
+development,2013-02-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-02-08,10:00,2013-02-08,16:00,close,-8.1103,0.99959,-9.10989
+development,2013-02-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-02-13,10:00,2013-02-13,11:17,stop,-15.7495,1.49843,-17.24792
+development,2013-02-21,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-02-21,10:00,2013-02-21,10:32,stop,-15.67965,1.50157,-17.18122
+development,2013-02-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-02-25,10:00,2013-02-25,10:27,stop,-15.77057,1.49842,-17.269
+development,2013-03-01,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-03-01,10:00,2013-03-01,10:08,stop,-16.56086,1.50166,-18.06252
+development,2013-03-05,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-03-05,10:00,2013-03-05,16:00,close,54.30781,1.00272,53.30509
+development,2013-03-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-03-12,11:15,2013-03-12,13:18,stop,-17.72619,1.50177,-19.22797
+development,2013-03-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-03-22,10:15,2013-03-22,16:00,close,33.21364,1.00166,32.21198
+development,2013-04-02,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-02,10:00,2013-04-02,14:33,stop,-14.86562,1.49851,-16.36413
+development,2013-04-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-09,13:30,2013-04-09,15:50,stop,-16.70466,1.49833,-18.20299
+development,2013-04-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-10,10:00,2013-04-10,16:00,close,113.45506,1.00567,112.44939
+development,2013-04-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-04-15,10:15,2013-04-15,10:44,stop,-16.4079,1.50164,-17.90954
+development,2013-04-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-16,11:30,2013-04-16,16:00,close,46.12792,1.00231,45.12561
+development,2013-04-17,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-04-17,10:00,2013-04-17,16:00,close,83.97356,0.9958,82.97776
+development,2013-04-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-22,10:00,2013-04-22,10:01,stop,-22.15322,1.49778,-23.651
+development,2013-04-23,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-23,10:00,2013-04-23,13:09,stop,-22.15834,1.49778,-23.65612
+development,2013-04-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-25,10:00,2013-04-25,15:11,stop,-21.98817,1.4978,-23.48597
+development,2013-04-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-04-29,10:00,2013-04-29,16:00,close,31.5651,1.00158,30.56352
+development,2013-05-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-05-03,10:00,2013-05-03,16:00,close,-9.34977,0.99953,-10.3493
+development,2013-05-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-05-28,10:00,2013-05-28,10:44,stop,-13.64697,1.49864,-15.14561
+development,2013-05-29,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-05-29,10:00,2013-05-29,10:01,stop,-14.79869,1.50148,-16.30017
+development,2013-06-05,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-06-05,11:00,2013-06-05,16:00,close,60.93433,0.99695,59.93737
+development,2013-06-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-06-07,10:00,2013-06-07,16:00,close,78.40823,1.00392,77.40431
+development,2013-06-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-06-17,10:00,2013-06-17,14:45,stop,-20.22599,1.49798,-21.72397
+development,2013-06-20,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-06-20,11:15,2013-06-20,12:32,stop,-20.99309,1.5021,-22.49519
+development,2013-06-24,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-06-24,10:00,2013-06-24,10:38,stop,-23.21776,1.50232,-24.72008
+development,2013-06-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-06-27,10:00,2013-06-27,10:05,stop,-22.32335,1.49777,-23.82111
+development,2013-07-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-07-01,10:00,2013-07-01,13:50,stop,-22.16874,1.49778,-23.66653
+development,2013-07-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-07-11,11:00,2013-07-11,16:00,close,60.92541,1.00305,59.92236
+development,2013-07-19,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-07-19,10:00,2013-07-19,16:00,close,-4.11421,1.00021,-5.11442
+development,2013-07-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-07-30,10:30,2013-07-30,11:00,stop,-12.92804,1.49871,-14.42675
+development,2013-08-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-08-07,10:00,2013-08-07,13:09,stop,-13.01445,1.5013,-14.51576
+development,2013-08-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-08-15,10:00,2013-08-15,11:23,stop,-13.40047,1.50134,-14.90181
+development,2013-08-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-08-22,10:00,2013-08-22,12:51,stop,-14.55529,1.49854,-16.05383
+development,2013-08-27,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-08-27,12:15,2013-08-27,16:00,close,63.34254,0.99683,62.3457
+development,2013-09-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-09-03,10:00,2013-09-03,10:20,stop,-17.40317,1.49826,-18.90143
+development,2013-09-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-09-04,10:00,2013-09-04,16:00,close,60.37675,1.00302,59.37373
+development,2013-09-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-09-09,10:00,2013-09-09,10:10,stop,-17.11705,1.49829,-18.61533
+development,2013-09-19,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-09-19,10:00,2013-09-19,10:07,stop,-15.2123,1.49848,-16.71078
+development,2013-09-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-09-26,10:00,2013-09-26,10:46,stop,-13.98309,1.4986,-15.48169
+development,2013-10-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-10-10,10:00,2013-10-10,10:10,stop,-17.33589,1.49827,-18.83416
+development,2013-10-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-10-16,10:00,2013-10-16,16:00,close,20.65958,1.00103,19.65854
+development,2013-10-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-10-18,10:15,2013-10-18,10:32,stop,-19.39135,1.49806,-20.88941
+development,2013-10-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2013-10-23,10:00,2013-10-23,10:13,stop,-19.4944,1.50195,-20.99635
+development,2013-11-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-11-08,10:15,2013-11-08,16:00,close,78.69295,1.00393,77.68901
+development,2013-11-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-11-21,10:00,2013-11-21,12:57,stop,-15.52497,1.49845,-17.02342
+development,2013-12-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-12-09,10:00,2013-12-09,10:07,stop,-12.57238,1.49874,-14.07112
+development,2013-12-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2013-12-16,10:00,2013-12-16,10:09,stop,-11.64063,1.49884,-13.13946
+development,2014-01-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-01-07,10:00,2014-01-07,16:00,close,16.92644,1.00085,15.92559
+development,2014-01-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-01-14,10:00,2014-01-14,16:00,close,138.30768,1.00692,137.30077
+development,2014-01-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-01-15,10:00,2014-01-15,16:00,close,15.29584,1.00076,14.29507
+development,2014-01-23,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-01-23,10:00,2014-01-23,15:36,stop,-15.06452,1.50151,-16.56603
+development,2014-01-24,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-01-24,10:00,2014-01-24,10:09,stop,-15.24731,1.50152,-16.74884
+development,2014-01-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-01-30,10:45,2014-01-30,16:00,close,26.31766,1.00132,25.31635
+development,2014-02-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-02-04,10:00,2014-02-04,10:21,stop,-20.90026,1.49791,-22.39817
+development,2014-02-05,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-02-05,10:00,2014-02-05,10:00,stop,-20.03643,1.502,-21.53843
+development,2014-02-06,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-02-06,10:00,2014-02-06,16:00,close,33.74497,1.00169,32.74329
+development,2014-02-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-02-07,11:45,2014-02-07,16:00,close,67.24236,1.00336,66.23899
+development,2014-02-24,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-02-24,10:00,2014-02-24,16:00,close,-10.83864,0.99946,-11.8381
+development,2014-03-03,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-03-03,12:00,2014-03-03,12:14,stop,-14.57666,1.50146,-16.07812
+development,2014-03-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-03-04,10:00,2014-03-04,14:00,stop,-15.29788,1.49847,-16.79635
+development,2014-03-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-03-12,10:00,2014-03-12,10:02,stop,-15.82004,1.50158,-17.32163
+development,2014-03-14,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-03-14,11:15,2014-03-14,11:31,stop,-18.01706,1.5018,-19.51887
+development,2014-03-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-03-17,10:00,2014-03-17,10:45,stop,-17.601,1.49824,-19.09924
+development,2014-03-25,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-03-25,10:00,2014-03-25,10:25,stop,-19.63253,1.49804,-21.13057
+development,2014-03-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-03-28,10:00,2014-03-28,13:10,stop,-22.47275,1.49775,-23.97051
+development,2014-03-31,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-03-31,10:00,2014-03-31,11:07,stop,-23.08541,1.49769,-24.5831
+development,2014-04-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-04-01,10:00,2014-04-01,16:00,close,53.0303,1.00265,52.02765
+development,2014-04-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-04-07,14:00,2014-04-07,14:45,stop,-26.1554,1.50262,-27.65801
+development,2014-04-09,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-04-09,14:15,2014-04-09,16:00,close,51.78446,1.00259,50.78188
+development,2014-04-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-04-22,10:15,2014-04-22,16:00,close,13.28764,1.00066,12.28698
+development,2014-04-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-04-25,10:00,2014-04-25,16:00,close,71.83604,0.99641,70.83964
+development,2014-04-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-04-28,10:15,2014-04-28,10:53,stop,-24.95014,1.4975,-26.44765
+development,2014-04-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-04-29,12:45,2014-04-29,13:16,stop,-25.24753,1.49748,-26.74501
+development,2014-05-12,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-05-12,10:00,2014-05-12,16:00,close,38.95923,1.00195,37.95728
+development,2014-05-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-05-27,10:15,2014-05-27,16:00,close,48.59283,1.00243,47.5904
+development,2014-07-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-07-01,10:00,2014-07-01,16:00,close,49.15594,1.00246,48.15348
+development,2014-07-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-07-14,11:00,2014-07-14,15:23,stop,-12.74048,1.49873,-14.2392
+development,2014-07-17,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-07-17,11:15,2014-07-17,16:00,close,80.05636,0.996,79.06036
+development,2014-07-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-07-18,11:00,2014-07-18,16:00,close,64.61932,1.00323,63.61609
+development,2014-07-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-07-22,10:15,2014-07-22,14:44,stop,-15.21808,1.49848,-16.71656
+development,2014-07-23,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-07-23,10:45,2014-07-23,12:30,stop,-14.56696,1.49854,-16.0655
+development,2014-07-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-07-25,11:30,2014-07-25,11:45,stop,-15.11973,1.50151,-16.62125
+development,2014-07-31,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-07-31,10:00,2014-07-31,10:13,stop,-14.17064,1.50142,-15.67206
+development,2014-08-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-08-04,10:00,2014-08-04,10:17,stop,-16.53911,1.49835,-18.03745
+development,2014-08-05,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-08-05,10:00,2014-08-05,10:10,stop,-16.48086,1.50165,-17.9825
+development,2014-08-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-08-11,10:00,2014-08-11,14:01,stop,-16.43026,1.49836,-17.92862
+development,2014-08-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-08-13,10:30,2014-08-13,16:00,close,40.72024,1.00204,39.7182
+development,2014-08-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-08-18,10:00,2014-08-18,16:00,close,11.84243,1.00059,10.84184
+development,2014-09-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-09-04,10:00,2014-09-04,11:26,stop,-8.64756,1.49914,-10.14669
+development,2014-09-11,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-09-11,10:45,2014-09-11,10:58,stop,-10.45553,1.50105,-11.95658
+development,2014-09-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-09-18,10:00,2014-09-18,16:00,close,29.33447,1.00147,28.33301
+development,2014-09-25,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-09-25,10:00,2014-09-25,16:00,close,111.83885,0.99441,110.84445
+development,2014-09-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-09-26,14:30,2014-09-26,16:00,close,8.66176,1.00043,7.66133
+development,2014-10-01,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-10-01,10:00,2014-10-01,16:00,close,75.78649,0.99621,74.79028
+development,2014-10-03,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-03,10:00,2014-10-03,16:00,close,11.21216,1.00056,10.2116
+development,2014-10-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-10-07,10:00,2014-10-07,10:10,stop,-19.33375,1.50193,-20.83568
+development,2014-10-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-10-10,10:15,2014-10-10,10:51,stop,-23.43151,1.50234,-24.93385
+development,2014-10-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-14,11:45,2014-10-14,12:19,stop,-26.67093,1.49733,-28.16827
+development,2014-10-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-10-15,13:00,2014-10-15,14:17,stop,-27.68343,1.50277,-29.1862
+development,2014-10-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-17,10:30,2014-10-17,10:39,stop,-28.68309,1.49713,-30.18022
+development,2014-10-21,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-21,11:30,2014-10-21,16:00,close,80.09159,1.004,79.08759
+development,2014-10-23,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-23,10:15,2014-10-23,16:00,close,4.42392,1.00022,3.42369
+development,2014-10-28,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-10-28,10:00,2014-10-28,16:00,close,70.58968,1.00353,69.58615
+development,2014-11-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-11-04,11:00,2014-11-04,12:41,stop,-23.35015,1.50234,-24.85248
+development,2014-11-24,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-11-24,10:00,2014-11-24,16:00,close,36.89838,1.00184,35.89654
+development,2014-12-01,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-12-01,10:00,2014-12-01,10:01,stop,-11.56061,1.50116,-13.06177
+development,2014-12-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-12-09,10:30,2014-12-09,10:42,stop,-13.4909,1.50135,-14.99225
+development,2014-12-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-12-11,10:00,2014-12-11,14:46,stop,-15.46081,1.49845,-16.95926
+development,2014-12-16,"Nasdaq-100 index, a broker's quotes",short,1.0,2014-12-16,10:15,2014-12-16,10:15,stop,-18.44728,1.50184,-19.94913
+development,2014-12-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-12-18,10:00,2014-12-18,11:07,stop,-21.36754,1.49786,-22.86541
+development,2014-12-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2014-12-26,13:45,2014-12-26,16:00,close,-17.36823,0.99913,-18.36736
+development,2015-01-05,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-01-05,10:00,2015-01-05,10:07,stop,-20.52108,1.50205,-22.02313
+development,2015-01-07,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-01-07,10:00,2015-01-07,10:26,stop,-21.20813,1.49788,-22.70601
+development,2015-01-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-01-08,10:00,2015-01-08,16:00,close,60.00504,1.003,59.00204
+development,2015-01-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-01-13,10:00,2015-01-13,11:21,stop,-19.37311,1.49806,-20.87117
+development,2015-01-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-01-22,11:00,2015-01-22,16:00,close,86.29724,1.00431,85.29292
+development,2015-01-27,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-01-27,10:00,2015-01-27,13:20,stop,-25.81226,1.50258,-27.31484
+development,2015-02-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-02-10,12:15,2015-02-10,16:00,close,41.12695,1.00206,40.1249
+development,2015-03-03,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-03-03,10:00,2015-03-03,10:05,stop,-11.62934,1.50116,-13.1305
+development,2015-03-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-03-04,10:00,2015-03-04,10:35,stop,-11.15515,1.50112,-12.65626
+development,2015-03-10,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-03-10,10:00,2015-03-10,10:01,stop,-12.13563,1.50121,-13.63684
+development,2015-03-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-03-16,10:00,2015-03-16,16:00,close,50.0,1.0025,48.9975
+development,2015-03-26,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-03-26,10:15,2015-03-26,10:20,stop,-18.5792,1.50186,-20.08106
+development,2015-03-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-03-30,10:00,2015-03-30,10:08,stop,-18.08036,1.49819,-19.57856
+development,2015-03-31,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-03-31,15:30,2015-03-31,16:00,close,13.22263,0.99934,12.22329
+development,2015-04-17,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-04-17,10:00,2015-04-17,16:00,close,31.03409,0.99845,30.03564
+development,2015-04-20,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-04-20,10:00,2015-04-20,16:00,close,43.84736,1.00219,42.84517
+development,2015-04-24,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-04-24,12:15,2015-04-24,16:00,close,-7.17126,0.99964,-8.1709
+development,2015-04-29,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-04-29,12:15,2015-04-29,13:43,stop,-16.50335,1.50165,-18.005
+development,2015-04-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-04-30,10:00,2015-04-30,11:11,stop,-16.79818,1.50168,-18.29986
+development,2015-05-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-01,10:00,2015-05-01,16:00,close,79.50829,1.00398,78.50431
+development,2015-05-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-04,10:00,2015-05-04,10:11,stop,-18.60538,1.49814,-20.10352
+development,2015-05-05,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-05-05,10:00,2015-05-05,16:00,close,74.43223,0.99628,73.43596
+development,2015-05-08,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-08,10:00,2015-05-08,16:00,close,0.51668,1.00003,-0.48335
+development,2015-05-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-05-12,10:00,2015-05-12,10:33,stop,-19.85486,1.50199,-21.35684
+development,2015-05-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-13,10:00,2015-05-13,10:37,stop,-19.95501,1.498,-21.45302
+development,2015-05-14,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-14,12:30,2015-05-14,16:00,close,26.80378,1.00134,25.80244
+development,2015-05-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-05-27,10:00,2015-05-27,16:00,close,82.62208,1.00413,81.61795
+development,2015-06-02,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-06-02,10:00,2015-06-02,10:04,stop,-15.39574,1.50154,-16.89728
+development,2015-06-04,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-06-04,13:30,2015-06-04,15:03,stop,-14.82224,1.50148,-16.32372
+development,2015-06-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-06-10,10:00,2015-06-10,16:00,close,71.38556,1.00357,70.38199
+development,2015-06-11,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-06-11,10:00,2015-06-11,10:24,stop,-16.22492,1.49838,-17.7233
+development,2015-06-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-06-12,10:45,2015-06-12,11:27,stop,-16.31058,1.50163,-17.81221
+development,2015-06-15,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-06-15,10:00,2015-06-15,10:03,stop,-16.8327,1.50168,-18.33438
+development,2015-06-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-06-18,10:00,2015-06-18,16:00,close,53.20022,1.00266,52.19756
+development,2015-06-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-06-22,11:30,2015-06-22,12:05,stop,-15.76819,1.49842,-17.26662
+development,2015-06-29,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-06-29,11:45,2015-06-29,12:08,stop,-15.68063,1.50157,-17.18219
+development,2015-07-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-07-01,10:00,2015-07-01,10:12,stop,-16.24706,1.49838,-17.74544
+development,2015-07-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-07-08,10:00,2015-07-08,10:51,stop,-17.7779,1.50178,-19.27968
+development,2015-07-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-07-10,11:45,2015-07-10,12:35,stop,-18.35973,1.49816,-19.8579
+development,2015-07-13,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-07-13,10:00,2015-07-13,16:00,close,41.41037,1.00207,40.4083
+development,2015-07-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-07-16,11:45,2015-07-16,16:00,close,24.64072,1.00123,23.63949
+development,2015-07-17,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-07-17,11:45,2015-07-17,12:24,stop,-20.31678,1.49797,-21.81474
+development,2015-07-30,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-07-30,10:00,2015-07-30,10:06,stop,-18.33265,1.50183,-19.83448
+development,2015-08-05,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-08-05,10:00,2015-08-05,12:25,stop,-16.94708,1.49831,-18.44539
+development,2015-08-07,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-08-07,10:30,2015-08-07,10:38,stop,-18.32246,1.50183,-19.82429
+development,2015-08-10,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-08-10,10:00,2015-08-10,10:37,stop,-18.33783,1.49817,-19.83599
+development,2015-08-11,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-08-11,11:15,2015-08-11,16:00,close,35.8959,0.99821,34.89769
+development,2015-08-12,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-08-12,10:00,2015-08-12,11:29,stop,-19.98944,1.502,-21.49143
+development,2015-08-19,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-08-19,10:00,2015-08-19,10:01,stop,-19.7041,1.50197,-21.20607
+development,2015-08-20,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-08-20,10:00,2015-08-20,16:00,close,167.67394,0.99162,166.68232
+development,2015-08-26,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-08-26,15:15,2015-08-26,16:00,close,72.26935,1.00361,71.26574
+development,2015-08-27,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-08-27,11:15,2015-08-27,11:39,stop,-37.1393,1.49629,-38.63558
+development,2015-09-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-09-15,10:45,2015-09-15,16:00,close,28.18522,1.00141,27.18381
+development,2015-09-24,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-09-24,10:00,2015-09-24,12:32,stop,-27.34872,1.50273,-28.85145
+development,2015-09-28,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-09-28,10:00,2015-09-28,16:00,close,156.4391,0.99218,155.44692
+development,2015-09-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-09-29,10:15,2015-09-29,10:49,stop,-29.147,1.49709,-30.64408
+development,2015-09-30,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-09-30,10:15,2015-09-30,11:41,stop,-28.73045,1.49713,-30.22758
+development,2015-10-05,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-10-05,14:30,2015-10-05,16:00,close,-10.40828,0.99948,-11.40776
+development,2015-10-06,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-10-06,10:30,2015-10-06,14:40,stop,-31.00089,1.5031,-32.50399
+development,2015-10-08,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-10-08,10:30,2015-10-08,14:02,stop,-31.48703,1.50315,-32.99018
+development,2015-10-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-10-15,10:00,2015-10-15,11:50,stop,-26.9768,1.4973,-28.4741
+development,2015-10-22,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-10-22,10:00,2015-10-22,16:00,close,68.87432,1.00344,67.87088
+development,2015-11-02,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-11-02,10:00,2015-11-02,16:00,close,69.67714,1.00348,68.67366
+development,2015-11-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-11-09,10:00,2015-11-09,16:00,close,48.67372,0.99757,47.67616
+development,2015-11-13,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-11-13,10:00,2015-11-13,16:00,close,133.2456,0.99334,132.25226
+development,2015-11-18,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-11-18,10:00,2015-11-18,16:00,close,132.31028,1.00662,131.30366
+development,2015-11-20,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-11-20,10:15,2015-11-20,10:44,stop,-18.34853,1.49817,-19.84669
+development,2015-11-24,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-11-24,10:45,2015-11-24,11:08,stop,-18.19068,1.50182,-19.6925
+development,2015-12-01,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-12-01,10:00,2015-12-01,10:10,stop,-16.23583,1.49838,-17.73421
+development,2015-12-04,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-12-04,10:00,2015-12-04,10:09,stop,-18.64555,1.49814,-20.14369
+development,2015-12-09,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-12-09,12:00,2015-12-09,16:00,close,51.62285,0.99742,50.62543
+development,2015-12-11,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-12-11,10:00,2015-12-11,10:03,stop,-20.26916,1.50203,-21.77119
+development,2015-12-15,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-12-15,10:00,2015-12-15,10:21,stop,-22.70395,1.49773,-24.20168
+development,2015-12-16,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-12-16,15:30,2015-12-16,16:00,close,8.00172,1.0004,7.00132
+development,2015-12-29,"Nasdaq-100 index, a broker's quotes",long,1.0,2015-12-29,10:00,2015-12-29,16:00,close,59.5256,1.00298,58.52262
+development,2015-12-31,"Nasdaq-100 index, a broker's quotes",short,1.0,2015-12-31,10:00,2015-12-31,12:00,stop,-20.58322,1.50206,-22.08527
+found,2016-01-25,QQQ,short,1.0,2016-01-25,15:30,2016-01-25,16:00,close,28.27889,0.99859,27.2803
+found,2016-01-27,QQQ,short,1.0,2016-01-27,10:00,2016-01-27,11:46,stop,-43.58369,1.50436,-45.08805
+found,2016-02-02,QQQ,short,1.0,2016-02-02,10:00,2016-02-02,16:00,close,123.74323,0.99381,122.74942
+found,2016-02-05,QQQ,short,1.0,2016-02-05,10:00,2016-02-05,16:00,close,202.67572,0.98987,201.68585
+found,2016-02-08,QQQ,short,1.0,2016-02-08,10:30,2016-02-08,10:32,stop,-40.8592,1.50409,-42.36329
+found,2016-02-10,QQQ,long,1.0,2016-02-10,10:00,2016-02-10,10:56,stop,-38.61737,1.49614,-40.11351
+found,2016-02-17,QQQ,long,1.0,2016-02-17,10:15,2016-02-17,16:00,close,96.6512,1.00483,95.64637
+found,2016-02-22,QQQ,long,1.0,2016-02-22,10:00,2016-02-22,16:00,close,24.26713,1.00121,23.26592
+found,2016-02-23,QQQ,short,1.0,2016-02-23,10:15,2016-02-23,16:00,close,62.59781,0.99687,61.60094
+found,2016-02-24,QQQ,short,1.0,2016-02-24,10:00,2016-02-24,10:38,stop,-34.1542,1.50342,-35.65761
+found,2016-03-01,QQQ,long,1.0,2016-03-01,10:15,2016-03-01,16:00,close,184.86424,1.00924,183.855
+found,2016-03-07,QQQ,short,1.0,2016-03-07,10:00,2016-03-07,10:17,stop,-25.43086,1.50254,-26.9334
+found,2016-03-10,QQQ,long,1.0,2016-03-10,10:00,2016-03-10,10:09,stop,-22.47204,1.49775,-23.9698
+found,2016-03-30,QQQ,long,1.0,2016-03-30,10:00,2016-03-30,11:08,stop,-16.39643,1.49836,-17.8948
+found,2016-04-07,QQQ,short,1.0,2016-04-07,10:15,2016-04-07,16:00,close,66.50875,0.99667,65.51207
+found,2016-04-11,QQQ,long,1.0,2016-04-11,10:15,2016-04-11,10:42,stop,-17.29667,1.49827,-18.79494
+found,2016-04-13,QQQ,long,1.0,2016-04-13,10:00,2016-04-13,10:36,stop,-18.29823,1.49817,-19.7964
+found,2016-04-22,QQQ,short,1.0,2016-04-22,10:30,2016-04-22,14:26,stop,-18.08694,1.50181,-19.58875
+found,2016-04-27,QQQ,short,1.0,2016-04-27,10:15,2016-04-27,11:29,stop,-18.97822,1.5019,-20.48012
+found,2016-05-03,QQQ,short,1.0,2016-05-03,10:15,2016-05-03,10:20,stop,-19.63287,1.50196,-21.13484
+found,2016-05-10,QQQ,long,1.0,2016-05-10,10:00,2016-05-10,16:00,close,86.45804,1.00432,85.45372
+found,2016-05-19,QQQ,short,1.0,2016-05-19,10:00,2016-05-19,13:42,stop,-18.76205,1.50188,-20.26392
+found,2016-05-20,QQQ,long,1.0,2016-05-20,10:00,2016-05-20,16:00,close,2.81875,1.00014,1.81861
+found,2016-05-24,QQQ,long,1.0,2016-05-24,10:00,2016-05-24,16:00,close,93.06654,1.00465,92.06189
+found,2016-05-25,QQQ,long,1.0,2016-05-25,10:00,2016-05-25,16:00,close,10.99606,1.00055,9.99551
+found,2016-06-10,QQQ,short,1.0,2016-06-10,10:15,2016-06-10,10:24,stop,-12.92071,1.50129,-14.42201
+found,2016-06-16,QQQ,short,1.0,2016-06-16,10:00,2016-06-16,11:28,stop,-12.18028,1.50122,-13.68149
+found,2016-06-20,QQQ,long,1.0,2016-06-20,10:00,2016-06-20,13:28,stop,-13.9723,1.4986,-15.4709
+found,2016-06-23,QQQ,long,1.0,2016-06-23,11:15,2016-06-23,16:00,close,42.47461,1.00212,41.47248
+found,2016-06-24,QQQ,short,1.0,2016-06-24,14:45,2016-06-24,14:54,stop,-15.66524,1.50157,-17.16681
+found,2016-06-27,QQQ,short,1.0,2016-06-27,10:00,2016-06-27,10:01,stop,-20.07029,1.50201,-21.5723
+found,2016-06-28,QQQ,long,1.0,2016-06-28,10:00,2016-06-28,10:39,stop,-22.02284,1.4978,-23.52063
+found,2016-06-29,QQQ,long,1.0,2016-06-29,10:00,2016-06-29,16:00,close,62.48225,1.00312,61.47913
+found,2016-07-05,QQQ,short,1.0,2016-07-05,10:00,2016-07-05,16:00,close,-11.18256,1.00056,-12.18311
+found,2016-07-08,QQQ,long,1.0,2016-07-08,10:00,2016-07-08,16:00,close,63.86861,1.00319,62.86542
+found,2016-07-11,QQQ,long,1.0,2016-07-11,10:00,2016-07-11,10:25,stop,-23.6385,1.49764,-25.13613
+found,2016-07-20,QQQ,long,1.0,2016-07-20,10:00,2016-07-20,16:00,close,43.38203,1.00217,42.37986
+found,2016-08-05,QQQ,long,1.0,2016-08-05,10:00,2016-08-05,16:00,close,-0.85624,0.99996,-1.85619
+found,2016-08-23,QQQ,long,1.0,2016-08-23,10:00,2016-08-23,10:23,stop,-9.13476,1.49909,-10.63384
+found,2016-09-02,QQQ,long,1.0,2016-09-02,10:00,2016-09-02,10:15,stop,-10.29195,1.49897,-11.79092
+found,2016-09-08,QQQ,short,1.0,2016-09-08,10:00,2016-09-08,10:30,stop,-10.31074,1.50103,-11.81177
+found,2016-09-09,QQQ,short,1.0,2016-09-09,10:45,2016-09-09,16:00,close,154.21728,0.99229,153.22499
+found,2016-09-13,QQQ,short,1.0,2016-09-13,10:00,2016-09-13,16:00,close,16.45449,0.99918,15.45531
+found,2016-09-20,QQQ,long,1.0,2016-09-20,10:00,2016-09-20,10:14,stop,-16.88669,1.49831,-18.385
+found,2016-09-21,QQQ,long,1.0,2016-09-21,15:15,2016-09-21,16:00,close,10.16691,1.00051,9.1664
+found,2016-09-26,QQQ,short,1.0,2016-09-26,10:00,2016-09-26,10:13,stop,-17.62016,1.50176,-19.12193
+found,2016-09-30,QQQ,long,1.0,2016-09-30,11:00,2016-09-30,16:00,close,15.18859,1.00076,14.18783
+found,2016-10-05,QQQ,long,1.0,2016-10-05,10:15,2016-10-05,10:49,stop,-14.37852,1.49856,-15.87708
+found,2016-10-10,QQQ,long,1.0,2016-10-10,10:00,2016-10-10,12:15,stop,-13.15044,1.49868,-14.64913
+found,2016-10-13,QQQ,short,1.0,2016-10-13,10:00,2016-10-13,10:22,stop,-14.16674,1.50142,-15.66816
+found,2016-10-14,QQQ,long,1.0,2016-10-14,10:00,2016-10-14,11:04,stop,-14.44968,1.49856,-15.94824
+found,2016-10-24,QQQ,long,1.0,2016-10-24,10:00,2016-10-24,16:00,close,26.83663,1.00134,25.83529
+found,2016-10-26,QQQ,short,1.0,2016-10-26,10:00,2016-10-26,10:07,stop,-13.54714,1.50135,-15.0485
+found,2016-10-28,QQQ,short,1.0,2016-10-28,14:00,2016-10-28,14:17,stop,-14.15862,1.50142,-15.66004
+found,2016-11-07,QQQ,long,1.0,2016-11-07,10:30,2016-11-07,16:00,close,54.43705,1.00272,53.43433
+found,2016-11-11,QQQ,short,1.0,2016-11-11,10:00,2016-11-11,10:01,stop,-21.96587,1.5022,-23.46807
+found,2016-11-15,QQQ,long,1.0,2016-11-15,10:00,2016-11-15,12:44,stop,-22.6724,1.49773,-24.17013
+found,2016-11-23,QQQ,short,1.0,2016-11-23,10:00,2016-11-23,16:00,close,-20.30629,1.00102,-21.3073
+found,2016-12-05,QQQ,long,1.0,2016-12-05,10:15,2016-12-05,10:24,stop,-15.93617,1.49841,-17.43458
+found,2016-12-09,QQQ,long,1.0,2016-12-09,10:00,2016-12-09,10:08,stop,-14.33193,1.49857,-15.83049
+found,2016-12-12,QQQ,short,1.0,2016-12-12,10:30,2016-12-12,10:37,stop,-14.48347,1.50145,-15.98492
+found,2016-12-13,QQQ,long,1.0,2016-12-13,10:00,2016-12-13,10:08,stop,-13.98595,1.4986,-15.48455
+found,2016-12-20,QQQ,long,1.0,2016-12-20,10:00,2016-12-20,10:25,stop,-16.45641,1.49835,-17.95477
+found,2017-01-03,QQQ,long,1.0,2017-01-03,10:15,2017-01-03,10:35,stop,-13.93063,1.49861,-15.42924
+found,2017-01-12,QQQ,short,1.0,2017-01-12,10:00,2017-01-12,13:03,stop,-12.52746,1.50125,-14.02871
+found,2017-01-17,QQQ,short,1.0,2017-01-17,10:00,2017-01-17,10:08,stop,-13.03561,1.5013,-14.53692
+found,2017-01-20,QQQ,long,1.0,2017-01-20,10:00,2017-01-20,10:15,stop,-12.04797,1.4988,-13.54677
+found,2017-01-25,QQQ,long,1.0,2017-01-25,11:15,2017-01-25,11:33,stop,-10.87583,1.49891,-12.37474
+found,2017-01-30,QQQ,short,1.0,2017-01-30,10:00,2017-01-30,12:07,stop,-10.04086,1.501,-11.54186
+found,2017-01-31,QQQ,short,1.0,2017-01-31,10:15,2017-01-31,10:16,stop,-10.97753,1.5011,-12.47862
+found,2017-02-13,QQQ,long,1.0,2017-02-13,10:00,2017-02-13,16:00,close,18.41793,1.00092,17.41701
+found,2017-03-01,QQQ,long,1.0,2017-03-01,10:15,2017-03-01,10:40,stop,-8.99388,1.4991,-10.49298
+found,2017-03-06,QQQ,short,1.0,2017-03-06,10:30,2017-03-06,11:18,stop,-9.94381,1.50099,-11.44481
+found,2017-03-24,QQQ,long,1.0,2017-03-24,10:00,2017-03-24,12:12,stop,-10.40285,1.49896,-11.90181
+found,2017-04-17,QQQ,long,1.0,2017-04-17,10:15,2017-04-17,16:00,close,28.98551,1.00145,27.98406
+found,2017-04-19,QQQ,long,1.0,2017-04-19,10:00,2017-04-19,10:08,stop,-10.78691,1.49892,-12.28583
+found,2017-04-20,QQQ,long,1.0,2017-04-20,12:00,2017-04-20,16:00,close,12.84085,1.00064,11.84021
+found,2017-04-25,QQQ,long,1.0,2017-04-25,10:15,2017-04-25,16:00,close,22.62192,1.00113,21.62079
+found,2017-04-27,QQQ,long,1.0,2017-04-27,10:00,2017-04-27,16:00,close,22.89174,1.00114,21.8906
+found,2017-05-01,QQQ,long,1.0,2017-05-01,10:00,2017-05-01,16:00,close,40.26354,1.00201,39.26153
+found,2017-05-11,QQQ,short,1.0,2017-05-11,10:00,2017-05-11,11:32,stop,-9.06367,1.50091,-10.56458
+found,2017-05-17,QQQ,short,1.0,2017-05-17,10:00,2017-05-17,16:00,close,147.69765,0.99262,146.70504
+found,2017-05-19,QQQ,long,1.0,2017-05-19,10:00,2017-05-19,15:11,stop,-10.97432,1.4989,-12.47322
+found,2017-05-25,QQQ,long,1.0,2017-05-25,10:15,2017-05-25,16:00,close,27.02895,1.00135,26.0276
+found,2017-06-02,QQQ,long,1.0,2017-06-02,10:15,2017-06-02,16:00,close,61.0141,1.00305,60.01105
+found,2017-06-12,QQQ,short,1.0,2017-06-12,10:00,2017-06-12,10:02,stop,-14.0433,1.5014,-15.5447
+found,2017-06-13,QQQ,long,1.0,2017-06-13,10:00,2017-06-13,10:07,stop,-14.79602,1.49852,-16.29454
+found,2017-06-15,QQQ,short,1.0,2017-06-15,10:00,2017-06-15,11:13,stop,-16.79052,1.50168,-18.2922
+found,2017-06-19,QQQ,long,1.0,2017-06-19,10:00,2017-06-19,16:00,close,45.77314,1.00229,44.77085
+found,2017-06-27,QQQ,short,1.0,2017-06-27,10:00,2017-06-27,10:04,stop,-20.26007,1.50203,-21.7621
+found,2017-06-28,QQQ,long,1.0,2017-06-28,10:45,2017-06-28,16:00,close,60.35784,1.00302,59.35482
+found,2017-06-29,QQQ,short,1.0,2017-06-29,10:00,2017-06-29,16:00,close,74.30921,0.99628,73.31293
+found,2017-07-05,QQQ,long,1.0,2017-07-05,11:00,2017-07-05,16:00,close,33.56194,1.00168,32.56027
+found,2017-07-06,QQQ,short,1.0,2017-07-06,10:30,2017-07-06,11:05,stop,-20.85662,1.50209,-22.3587
+found,2017-07-07,QQQ,long,1.0,2017-07-07,10:00,2017-07-07,10:19,stop,-20.23038,1.49798,-21.72836
+found,2017-07-19,QQQ,long,1.0,2017-07-19,10:00,2017-07-19,10:13,stop,-17.7665,1.49822,-19.26473
+found,2017-08-10,QQQ,short,1.0,2017-08-10,10:00,2017-08-10,16:00,close,130.8699,0.99346,129.87644
+found,2017-08-14,QQQ,long,1.0,2017-08-14,10:00,2017-08-14,16:00,close,31.36544,1.00157,30.36387
+found,2017-08-17,QQQ,short,1.0,2017-08-17,10:15,2017-08-17,16:00,close,115.40076,0.99423,114.40653
+found,2017-08-22,QQQ,long,1.0,2017-08-22,10:00,2017-08-22,16:00,close,63.24666,1.00316,62.2435
+found,2017-08-31,QQQ,long,1.0,2017-08-31,10:00,2017-08-31,16:00,close,38.49062,1.00192,37.48869
+found,2017-09-05,QQQ,short,1.0,2017-09-05,11:30,2017-09-05,16:00,close,23.19898,0.99884,22.20014
+found,2017-09-11,QQQ,long,1.0,2017-09-11,10:00,2017-09-11,10:56,stop,-15.41778,1.49846,-16.91623
+found,2017-09-25,QQQ,short,1.0,2017-09-25,10:00,2017-09-25,10:07,stop,-13.09856,1.50131,-14.59987
+found,2017-09-27,QQQ,long,1.0,2017-09-27,10:00,2017-09-27,10:12,stop,-12.71023,1.49873,-14.20896
+found,2017-10-05,QQQ,long,1.0,2017-10-05,12:15,2017-10-05,16:00,close,38.63369,1.00193,37.63176
+found,2017-10-19,QQQ,short,1.0,2017-10-19,10:00,2017-10-19,10:14,stop,-8.62365,1.50086,-10.12451
+found,2017-10-27,QQQ,long,1.0,2017-10-27,10:00,2017-10-27,16:00,close,95.46061,1.00477,94.45584
+found,2017-11-03,QQQ,long,1.0,2017-11-03,12:15,2017-11-03,16:00,close,37.6617,1.00188,36.65982
+found,2017-11-09,QQQ,short,1.0,2017-11-09,10:00,2017-11-09,10:01,stop,-13.13913,1.50131,-14.64045
+found,2017-11-14,QQQ,short,1.0,2017-11-14,10:00,2017-11-14,10:38,stop,-13.86752,1.50139,-15.36891
+found,2017-11-15,QQQ,short,1.0,2017-11-15,10:00,2017-11-15,10:02,stop,-13.57307,1.50136,-15.07443
+found,2017-11-16,QQQ,long,1.0,2017-11-16,10:00,2017-11-16,16:00,close,51.709,1.00259,50.70641
+found,2017-11-21,QQQ,long,1.0,2017-11-21,10:00,2017-11-21,16:00,close,13.52396,1.00068,12.52328
+found,2017-11-30,QQQ,long,1.0,2017-11-30,10:30,2017-11-30,16:00,close,27.79034,1.00139,26.78895
+found,2017-12-01,QQQ,short,1.0,2017-12-01,11:30,2017-12-01,11:34,stop,-12.59685,1.50126,-14.09811
+found,2017-12-08,QQQ,long,1.0,2017-12-08,10:15,2017-12-08,10:40,stop,-15.46501,1.49845,-16.96346
+found,2017-12-15,QQQ,long,1.0,2017-12-15,11:15,2017-12-15,12:56,stop,-15.94306,1.49841,-17.44147
+found,2017-12-26,QQQ,short,1.0,2017-12-26,10:00,2017-12-26,10:19,stop,-12.44518,1.50124,-13.94643
+found,2018-01-02,QQQ,long,1.0,2018-01-02,10:00,2018-01-02,16:00,close,62.22617,1.00311,61.22306
+found,2018-01-05,QQQ,long,1.0,2018-01-05,11:00,2018-01-05,16:00,close,26.32312,1.00132,25.32181
+found,2018-01-10,QQQ,short,1.0,2018-01-10,10:00,2018-01-10,10:15,stop,-11.01303,1.5011,-12.51413
+found,2018-01-16,QQQ,long,1.0,2018-01-16,10:00,2018-01-16,10:04,stop,-11.17662,1.49888,-12.6755
+found,2018-01-17,QQQ,long,1.0,2018-01-17,13:30,2018-01-17,16:00,close,18.79495,1.00094,17.79401
+found,2018-01-23,QQQ,long,1.0,2018-01-23,10:15,2018-01-23,10:23,stop,-14.0062,1.4986,-15.5048
+found,2018-01-26,QQQ,long,1.0,2018-01-26,10:45,2018-01-26,16:00,close,68.94926,1.00345,67.94581
+found,2018-01-30,QQQ,short,1.0,2018-01-30,10:00,2018-01-30,10:26,stop,-15.44937,1.50154,-16.95092
+found,2018-02-02,QQQ,short,1.0,2018-02-02,10:00,2018-02-02,10:41,stop,-17.31677,1.50173,-18.8185
+found,2018-02-12,QQQ,long,1.0,2018-02-12,12:00,2018-02-12,13:09,stop,-35.42772,1.49646,-36.92418
+found,2018-02-26,QQQ,long,1.0,2018-02-26,10:00,2018-02-26,16:00,close,49.25818,1.00246,48.25571
+found,2018-03-19,QQQ,short,1.0,2018-03-19,10:15,2018-03-19,16:00,close,77.17424,0.99614,76.17809
+found,2018-03-22,QQQ,short,1.0,2018-03-22,11:30,2018-03-22,12:18,stop,-23.03624,1.5023,-24.53854
+found,2018-03-26,QQQ,long,1.0,2018-03-26,15:15,2018-03-26,16:00,close,60.5801,1.00303,59.57707
+found,2018-03-28,QQQ,short,1.0,2018-03-28,10:45,2018-03-28,11:00,stop,-31.87887,1.50319,-33.38206
+found,2018-03-29,QQQ,long,1.0,2018-03-29,11:00,2018-03-29,11:19,stop,-33.1642,1.49668,-34.66088
+found,2018-04-02,QQQ,short,1.0,2018-04-02,10:00,2018-04-02,16:00,close,163.09501,0.99185,162.10317
+found,2018-04-06,QQQ,short,1.0,2018-04-06,14:00,2018-04-06,16:00,close,37.5151,0.99812,36.51698
+found,2018-04-09,QQQ,long,1.0,2018-04-09,10:00,2018-04-09,15:41,stop,-43.10237,1.49569,-44.59806
+found,2018-04-12,QQQ,long,1.0,2018-04-12,10:00,2018-04-12,13:27,stop,-42.91801,1.49571,-44.41371
+found,2018-04-17,QQQ,long,1.0,2018-04-17,11:00,2018-04-17,16:00,close,49.03445,1.00245,48.03199
+found,2018-04-20,QQQ,short,1.0,2018-04-20,10:00,2018-04-20,16:00,close,84.26452,0.99579,83.26873
+found,2018-04-26,QQQ,long,1.0,2018-04-26,10:15,2018-04-26,10:22,stop,-28.96927,1.4971,-30.46637
+found,2018-05-03,QQQ,short,1.0,2018-05-03,10:30,2018-05-03,12:41,stop,-27.34109,1.50273,-28.84383
+found,2018-05-07,QQQ,long,1.0,2018-05-07,10:00,2018-05-07,15:14,stop,-28.33848,1.49717,-29.83565
+found,2018-05-10,QQQ,long,1.0,2018-05-10,13:15,2018-05-10,13:55,stop,-26.5567,1.49734,-28.05404
+found,2018-05-15,QQQ,short,1.0,2018-05-15,10:00,2018-05-15,10:10,stop,-22.38792,1.50224,-23.89016
+found,2018-05-21,QQQ,long,1.0,2018-05-21,10:00,2018-05-21,10:22,stop,-18.70859,1.49813,-20.20672
+found,2018-05-29,QQQ,short,1.0,2018-05-29,12:15,2018-05-29,12:18,stop,-15.99457,1.5016,-17.49616
+found,2018-05-30,QQQ,long,1.0,2018-05-30,10:45,2018-05-30,16:00,close,7.64526,1.00038,6.64488
+found,2018-06-01,QQQ,long,1.0,2018-06-01,10:00,2018-06-01,10:16,stop,-15.31148,1.49847,-16.80995
+found,2018-06-05,QQQ,long,1.0,2018-06-05,10:30,2018-06-05,10:35,stop,-16.1501,1.49838,-17.64848
+found,2018-06-14,QQQ,long,1.0,2018-06-14,10:15,2018-06-14,10:56,stop,-14.01076,1.4986,-15.50936
+found,2018-06-15,QQQ,short,1.0,2018-06-15,10:00,2018-06-15,10:21,stop,-14.12343,1.50141,-15.62484
+found,2018-06-19,QQQ,short,1.0,2018-06-19,10:30,2018-06-19,10:45,stop,-14.42225,1.50144,-15.92369
+found,2018-06-20,QQQ,long,1.0,2018-06-20,10:00,2018-06-20,10:12,stop,-14.92379,1.49851,-16.4223
+found,2018-06-25,QQQ,short,1.0,2018-06-25,10:00,2018-06-25,16:00,close,79.88885,0.99601,78.89284
+found,2018-06-26,QQQ,long,1.0,2018-06-26,10:00,2018-06-26,10:29,stop,-18.11565,1.49819,-19.61384
+found,2018-06-27,QQQ,long,1.0,2018-06-27,10:00,2018-06-27,10:03,stop,-17.97822,1.4982,-19.47643
+found,2018-06-29,QQQ,long,1.0,2018-06-29,10:00,2018-06-29,10:15,stop,-19.71666,1.49803,-21.21469
+found,2018-07-12,QQQ,long,1.0,2018-07-12,10:00,2018-07-12,16:00,close,90.00394,1.0045,88.99944
+found,2018-07-31,QQQ,long,1.0,2018-07-31,12:00,2018-07-31,13:20,stop,-19.23701,1.49808,-20.73509
+found,2018-08-01,QQQ,long,1.0,2018-08-01,10:15,2018-08-01,11:32,stop,-19.65162,1.49803,-21.14965
+found,2018-08-15,QQQ,short,1.0,2018-08-15,10:00,2018-08-15,16:00,close,12.25558,0.99939,11.2562
+found,2018-08-17,QQQ,short,1.0,2018-08-17,10:15,2018-08-17,11:16,stop,-16.44137,1.50164,-17.94302
+found,2018-08-21,QQQ,long,1.0,2018-08-21,10:00,2018-08-21,11:15,stop,-14.81245,1.49852,-16.31096
+found,2018-08-24,QQQ,long,1.0,2018-08-24,10:30,2018-08-24,16:00,close,28.57771,1.00143,27.57628
+found,2018-08-27,QQQ,long,1.0,2018-08-27,10:00,2018-08-27,16:00,close,33.63964,1.00168,32.63796
+found,2018-09-04,QQQ,short,1.0,2018-09-04,10:00,2018-09-04,10:07,stop,-14.18479,1.50142,-15.6862
+found,2018-09-13,QQQ,long,1.0,2018-09-13,10:00,2018-09-13,10:28,stop,-16.26649,1.49837,-17.76486
+found,2018-09-20,QQQ,long,1.0,2018-09-20,10:00,2018-09-20,16:00,close,22.79883,1.00114,21.79769
+found,2018-09-27,QQQ,long,1.0,2018-09-27,10:00,2018-09-27,16:00,close,9.69619,1.00048,8.6957
+found,2018-10-01,QQQ,long,1.0,2018-10-01,10:00,2018-10-01,11:55,stop,-16.9763,1.4983,-18.4746
+found,2018-10-03,QQQ,long,1.0,2018-10-03,10:15,2018-10-03,10:38,stop,-16.258,1.49837,-17.75637
+found,2018-10-04,QQQ,short,1.0,2018-10-04,10:00,2018-10-04,16:00,close,99.84264,0.99501,98.84763
+found,2018-10-08,QQQ,short,1.0,2018-10-08,11:45,2018-10-08,11:52,stop,-19.5222,1.50195,-21.02415
+found,2018-10-10,QQQ,short,1.0,2018-10-10,10:00,2018-10-10,10:20,stop,-20.77113,1.50208,-22.27321
+found,2018-10-15,QQQ,short,1.0,2018-10-15,10:00,2018-10-15,11:06,stop,-28.60826,1.50286,-30.11112
+found,2018-10-16,QQQ,long,1.0,2018-10-16,10:00,2018-10-16,10:14,stop,-29.29992,1.49707,-30.79699
+found,2018-10-18,QQQ,short,1.0,2018-10-18,10:00,2018-10-18,16:00,close,139.93174,0.993,138.93874
+found,2018-10-19,QQQ,long,1.0,2018-10-19,10:00,2018-10-19,11:23,stop,-33.76958,1.49662,-35.2662
+found,2018-10-22,QQQ,long,1.0,2018-10-22,11:00,2018-10-22,11:38,stop,-35.00735,1.4965,-36.50385
+found,2018-10-23,QQQ,short,1.0,2018-10-23,10:15,2018-10-23,10:27,stop,-36.70446,1.50367,-38.20813
+found,2018-10-25,QQQ,long,1.0,2018-10-25,10:00,2018-10-25,16:00,close,111.18997,1.00556,110.18441
+found,2018-10-31,QQQ,long,1.0,2018-10-31,10:00,2018-10-31,11:43,stop,-46.69768,1.49533,-48.19302
+found,2018-11-02,QQQ,short,1.0,2018-11-02,10:30,2018-11-02,16:00,close,25.29858,0.99874,24.29985
+found,2018-11-07,QQQ,long,1.0,2018-11-07,10:15,2018-11-07,16:00,close,131.64732,1.00658,130.64074
+found,2018-11-09,QQQ,short,1.0,2018-11-09,10:15,2018-11-09,16:00,close,9.89984,0.99951,8.90033
+found,2018-11-12,QQQ,short,1.0,2018-11-12,10:00,2018-11-12,16:00,close,132.76434,0.99336,131.77098
+found,2018-11-13,QQQ,long,1.0,2018-11-13,11:15,2018-11-13,11:39,stop,-44.79551,1.49552,-46.29103
+found,2018-11-19,QQQ,short,1.0,2018-11-19,10:00,2018-11-19,16:00,close,207.88011,0.98961,206.8905
+found,2018-11-20,QQQ,short,1.0,2018-11-20,10:15,2018-11-20,10:16,stop,-38.55153,1.50386,-40.05538
+found,2018-11-26,QQQ,long,1.0,2018-11-26,10:00,2018-11-26,10:20,stop,-34.85826,1.49651,-36.35477
+found,2018-11-28,QQQ,long,1.0,2018-11-28,12:15,2018-11-28,16:00,close,144.3609,1.00722,143.35368
+found,2018-11-29,QQQ,short,1.0,2018-11-29,11:00,2018-11-29,11:23,stop,-34.71227,1.50347,-36.21574
+found,2018-12-04,QQQ,short,1.0,2018-12-04,12:15,2018-12-04,16:00,close,191.64794,0.99042,190.65752
+found,2018-12-07,QQQ,short,1.0,2018-12-07,10:30,2018-12-07,16:00,close,226.55682,0.98867,225.56815
+found,2018-12-14,QQQ,short,1.0,2018-12-14,14:45,2018-12-14,15:11,stop,-36.2349,1.50362,-37.73853
+found,2018-12-17,QQQ,short,1.0,2018-12-17,10:00,2018-12-17,10:12,stop,-38.43621,1.50384,-39.94005
+found,2018-12-20,QQQ,short,1.0,2018-12-20,11:30,2018-12-20,14:49,stop,-42.98185,1.5043,-44.48615
+found,2018-12-24,QQQ,short,1.0,2018-12-24,10:00,2018-12-24,10:14,stop,-51.6092,1.50516,-53.11436
+found,2018-12-26,QQQ,long,1.0,2018-12-26,11:45,2018-12-26,16:00,close,401.41678,1.02007,400.39671
+found,2018-12-27,QQQ,short,1.0,2018-12-27,10:15,2018-12-27,15:20,stop,-52.04123,1.5052,-53.54643
+found,2019-01-03,QQQ,short,1.0,2019-01-03,10:15,2019-01-03,11:11,stop,-50.009,1.505,-51.514
+found,2019-01-04,QQQ,long,1.0,2019-01-04,10:00,2019-01-04,16:00,close,199.56956,1.00998,198.55958
+found,2019-01-15,QQQ,long,1.0,2019-01-15,10:00,2019-01-15,16:00,close,53.2277,1.00266,52.22504
+found,2019-01-22,QQQ,short,1.0,2019-01-22,10:15,2019-01-22,16:00,close,70.57872,0.99647,69.58225
+found,2019-01-28,QQQ,short,1.0,2019-01-28,10:00,2019-01-28,10:21,stop,-23.38882,1.50234,-24.89116
+found,2019-01-30,QQQ,long,1.0,2019-01-30,14:15,2019-01-30,16:00,close,22.97044,1.00115,21.96929
+found,2019-01-31,QQQ,long,1.0,2019-01-31,10:00,2019-01-31,16:00,close,49.60258,1.00248,48.6001
+found,2019-02-07,QQQ,short,1.0,2019-02-07,11:00,2019-02-07,16:00,close,1.78285,0.99991,0.78294
+found,2019-02-12,QQQ,long,1.0,2019-02-12,10:00,2019-02-12,16:00,close,52.3437,1.00262,51.34109
+found,2019-02-21,QQQ,short,1.0,2019-02-21,10:00,2019-02-21,11:05,stop,-17.55505,1.50176,-19.05681
+found,2019-02-27,QQQ,short,1.0,2019-02-27,10:15,2019-02-27,10:44,stop,-15.88896,1.50159,-17.39055
+found,2019-03-04,QQQ,long,1.0,2019-03-04,10:00,2019-03-04,10:08,stop,-14.06341,1.49859,-15.562
+found,2019-03-11,QQQ,long,1.0,2019-03-11,10:00,2019-03-11,16:00,close,99.41047,1.00497,98.4055
+found,2019-03-13,QQQ,long,1.0,2019-03-13,11:00,2019-03-13,16:00,close,-4.51722,0.99977,-5.517
+found,2019-03-15,QQQ,long,1.0,2019-03-15,10:00,2019-03-15,10:08,stop,-16.15176,1.49838,-17.65014
+found,2019-03-19,QQQ,long,1.0,2019-03-19,12:00,2019-03-19,12:46,stop,-16.20673,1.49838,-17.70511
+found,2019-03-22,QQQ,short,1.0,2019-03-22,10:00,2019-03-22,10:02,stop,-18.09438,1.50181,-19.59619
+found,2019-03-25,QQQ,short,1.0,2019-03-25,10:00,2019-03-25,10:31,stop,-18.96967,1.5019,-20.47157
+found,2019-03-26,QQQ,long,1.0,2019-03-26,10:00,2019-03-26,10:09,stop,-18.93085,1.49811,-20.42895
+found,2019-04-03,QQQ,long,1.0,2019-04-03,11:00,2019-04-03,13:50,stop,-17.93526,1.49821,-19.43347
+found,2019-04-05,QQQ,long,1.0,2019-04-05,10:15,2019-04-05,10:43,stop,-18.60379,1.49814,-20.10192
+found,2019-04-16,QQQ,long,1.0,2019-04-16,10:15,2019-04-16,10:26,stop,-12.78083,1.49872,-14.27955
+found,2019-04-30,QQQ,short,1.0,2019-04-30,10:30,2019-04-30,12:23,stop,-10.8922,1.50109,-12.39329
+found,2019-05-01,QQQ,long,1.0,2019-05-01,10:15,2019-05-01,10:25,stop,-11.7608,1.49882,-13.25963
+found,2019-05-03,QQQ,long,1.0,2019-05-03,10:00,2019-05-03,16:00,close,63.44944,1.00317,62.44627
+found,2019-05-07,QQQ,short,1.0,2019-05-07,10:00,2019-05-07,16:00,close,70.8993,0.99646,69.90285
+found,2019-05-09,QQQ,short,1.0,2019-05-09,10:00,2019-05-09,12:25,stop,-20.28379,1.50203,-21.78582
+found,2019-05-10,QQQ,short,1.0,2019-05-10,10:00,2019-05-10,13:48,stop,-21.5609,1.50216,-23.06306
+found,2019-05-13,QQQ,short,1.0,2019-05-13,10:00,2019-05-13,16:00,close,75.58495,0.99622,74.58873
+found,2019-05-14,QQQ,long,1.0,2019-05-14,10:15,2019-05-14,16:00,close,37.25948,1.00186,36.25762
+found,2019-05-23,QQQ,short,1.0,2019-05-23,10:00,2019-05-23,16:00,close,8.68615,0.99957,7.68658
+found,2019-05-28,QQQ,long,1.0,2019-05-28,10:00,2019-05-28,10:16,stop,-29.48025,1.49705,-30.97731
+found,2019-05-29,QQQ,short,1.0,2019-05-29,11:30,2019-05-29,13:09,stop,-28.07743,1.50281,-29.58024
+found,2019-05-30,QQQ,long,1.0,2019-05-30,10:00,2019-05-30,10:53,stop,-27.98913,1.4972,-29.48633
+found,2019-05-31,QQQ,short,1.0,2019-05-31,10:00,2019-05-31,10:49,stop,-27.16893,1.50272,-28.67165
+found,2019-06-04,QQQ,long,1.0,2019-06-04,10:30,2019-06-04,16:00,close,122.10648,1.00611,121.10038
+found,2019-06-07,QQQ,long,1.0,2019-06-07,10:00,2019-06-07,16:00,close,65.61753,1.00328,64.61425
+found,2019-06-10,QQQ,long,1.0,2019-06-10,10:00,2019-06-10,16:00,close,-8.45862,0.99958,-9.4582
+found,2019-06-12,QQQ,short,1.0,2019-06-12,10:30,2019-06-12,10:46,stop,-23.94793,1.50239,-25.45032
+found,2019-06-13,QQQ,long,1.0,2019-06-13,10:00,2019-06-13,10:07,stop,-23.8043,1.49762,-25.30192
+found,2019-06-18,QQQ,long,1.0,2019-06-18,10:00,2019-06-18,11:57,stop,-21.48276,1.49785,-22.98061
+found,2019-06-26,QQQ,long,1.0,2019-06-26,10:00,2019-06-26,10:08,stop,-19.10981,1.49809,-20.6079
+found,2019-07-05,QQQ,short,1.0,2019-07-05,10:00,2019-07-05,10:07,stop,-16.26283,1.50163,-17.76446
+found,2019-07-08,QQQ,short,1.0,2019-07-08,10:00,2019-07-08,10:07,stop,-16.62665,1.50166,-18.12831
+found,2019-07-10,QQQ,long,1.0,2019-07-10,10:00,2019-07-10,10:12,stop,-15.58801,1.49844,-17.08646
+found,2019-07-18,QQQ,short,1.0,2019-07-18,11:45,2019-07-18,12:11,stop,-13.47578,1.50135,-14.97713
+found,2019-07-22,QQQ,long,1.0,2019-07-22,10:00,2019-07-22,10:14,stop,-14.9672,1.4985,-16.46571
+found,2019-07-25,QQQ,short,1.0,2019-07-25,10:00,2019-07-25,10:36,stop,-14.35117,1.50144,-15.8526
+found,2019-07-26,QQQ,long,1.0,2019-07-26,10:00,2019-07-26,10:10,stop,-14.33145,1.49857,-15.83002
+found,2019-08-02,QQQ,short,1.0,2019-08-02,10:00,2019-08-02,10:00,stop,-18.9528,1.5019,-20.4547
+found,2019-08-05,QQQ,short,1.0,2019-08-05,10:00,2019-08-05,16:00,close,119.7572,0.99401,118.76319
+found,2019-08-06,QQQ,long,1.0,2019-08-06,10:00,2019-08-06,10:13,stop,-25.24143,1.49748,-26.7389
+found,2019-08-07,QQQ,short,1.0,2019-08-07,10:00,2019-08-07,10:07,stop,-26.58743,1.50266,-28.09009
+found,2019-08-08,QQQ,long,1.0,2019-08-08,10:00,2019-08-08,16:00,close,146.03654,1.0073,145.02923
+found,2019-08-09,QQQ,short,1.0,2019-08-09,10:15,2019-08-09,13:31,stop,-27.94358,1.50279,-29.44638
+found,2019-08-12,QQQ,short,1.0,2019-08-12,14:45,2019-08-12,15:30,stop,-29.10255,1.50291,-30.60546
+found,2019-08-14,QQQ,short,1.0,2019-08-14,10:15,2019-08-14,16:00,close,108.81334,0.99456,107.81878
+found,2019-08-16,QQQ,long,1.0,2019-08-16,10:45,2019-08-16,16:00,close,12.417,1.00062,11.41637
+found,2019-08-23,QQQ,short,1.0,2019-08-23,11:15,2019-08-23,11:18,stop,-31.39164,1.50314,-32.89478
+found,2019-08-29,QQQ,long,1.0,2019-08-29,10:00,2019-08-29,10:12,stop,-27.7241,1.49723,-29.22133
+found,2019-09-03,QQQ,short,1.0,2019-09-03,10:15,2019-09-03,10:29,stop,-27.95955,1.5028,-29.46234
+found,2019-09-05,QQQ,long,1.0,2019-09-05,10:00,2019-09-05,16:00,close,21.94357,1.0011,20.94248
+found,2019-09-10,QQQ,short,1.0,2019-09-10,10:00,2019-09-10,10:24,stop,-22.57971,1.50226,-24.08196
+found,2019-09-12,QQQ,long,1.0,2019-09-12,10:30,2019-09-12,10:50,stop,-22.14278,1.49779,-23.64057
+found,2019-09-30,QQQ,long,1.0,2019-09-30,10:15,2019-09-30,10:43,stop,-19.40879,1.49806,-20.90685
+found,2019-10-01,QQQ,long,1.0,2019-10-01,10:00,2019-10-01,10:00,stop,-19.03261,1.4981,-20.53071
+found,2019-10-02,QQQ,short,1.0,2019-10-02,10:00,2019-10-02,16:00,close,50.2893,0.99749,49.29181
+found,2019-10-04,QQQ,long,1.0,2019-10-04,10:00,2019-10-04,10:31,stop,-23.22597,1.49768,-24.72364
+found,2019-10-08,QQQ,short,1.0,2019-10-08,10:00,2019-10-08,10:55,stop,-24.59274,1.50246,-26.0952
+found,2019-10-11,QQQ,long,1.0,2019-10-11,10:00,2019-10-11,12:32,stop,-24.33978,1.49757,-25.83735
+found,2019-10-15,QQQ,long,1.0,2019-10-15,10:00,2019-10-15,16:00,close,72.87112,1.00364,71.86748
+found,2019-10-28,QQQ,long,1.0,2019-10-28,10:00,2019-10-28,16:00,close,30.4584,1.00152,29.45688
+found,2019-11-01,QQQ,long,1.0,2019-11-01,10:00,2019-11-01,12:09,stop,-14.8519,1.49851,-16.35042
+found,2019-11-07,QQQ,long,1.0,2019-11-07,10:00,2019-11-07,14:43,stop,-14.17074,1.49858,-15.66932
+found,2019-11-20,QQQ,short,1.0,2019-11-20,13:00,2019-11-20,15:55,stop,-10.92126,1.50109,-12.42235
+found,2019-11-25,QQQ,long,1.0,2019-11-25,10:00,2019-11-25,16:00,close,31.92534,1.0016,30.92375
+found,2019-11-27,QQQ,long,1.0,2019-11-27,10:30,2019-11-27,16:00,close,31.1572,1.00156,30.15564
+found,2019-12-03,QQQ,short,1.0,2019-12-03,10:00,2019-12-03,10:17,stop,-12.13979,1.50121,-13.641
+found,2019-12-04,QQQ,long,1.0,2019-12-04,10:00,2019-12-04,10:30,stop,-13.16494,1.49868,-14.66362
+found,2019-12-06,QQQ,long,1.0,2019-12-06,10:00,2019-12-06,16:00,close,16.61942,1.00083,15.61858
+found,2019-12-16,QQQ,long,1.0,2019-12-16,10:00,2019-12-16,16:00,close,4.30478,1.00022,3.30456
+found,2020-01-02,QQQ,long,1.0,2020-01-02,10:00,2020-01-02,10:02,stop,-10.73919,1.49893,-12.23812
+found,2020-01-13,QQQ,long,1.0,2020-01-13,10:00,2020-01-13,10:40,stop,-13.81132,1.49862,-15.30994
+found,2020-01-16,QQQ,long,1.0,2020-01-16,10:00,2020-01-16,10:53,stop,-15.19146,1.49848,-16.68995
+found,2020-01-22,QQQ,long,1.0,2020-01-22,10:00,2020-01-22,10:06,stop,-14.42134,1.49856,-15.9199
+found,2020-01-28,QQQ,long,1.0,2020-01-28,10:30,2020-01-28,16:00,close,52.66264,1.00263,51.66001
+found,2020-01-30,QQQ,short,1.0,2020-01-30,11:00,2020-01-30,11:03,stop,-16.66397,1.50167,-18.16564
+found,2020-02-03,QQQ,long,1.0,2020-02-03,10:00,2020-02-03,11:43,stop,-18.4875,1.49815,-19.98565
+found,2020-02-04,QQQ,long,1.0,2020-02-04,10:45,2020-02-04,16:00,close,52.60133,1.00263,51.5987
+found,2020-02-11,QQQ,long,1.0,2020-02-11,10:45,2020-02-11,11:32,stop,-22.18112,1.49778,-23.6789
+found,2020-02-19,QQQ,long,1.0,2020-02-19,10:00,2020-02-19,16:00,close,18.17721,1.00091,17.1763
+found,2020-02-21,QQQ,short,1.0,2020-02-21,10:00,2020-02-21,12:05,stop,-20.58822,1.50206,-22.09028
+found,2020-02-26,QQQ,long,1.0,2020-02-26,10:00,2020-02-26,10:06,stop,-26.77126,1.49732,-28.26858
+found,2020-02-27,QQQ,short,1.0,2020-02-27,10:30,2020-02-27,10:46,stop,-28.93707,1.50289,-30.43996
+found,2020-03-02,QQQ,long,1.0,2020-03-02,11:15,2020-03-02,14:40,stop,-36.76039,1.49632,-38.25671
+found,2020-03-04,QQQ,long,1.0,2020-03-04,13:15,2020-03-04,16:00,close,127.65167,1.00638,126.64529
+found,2020-03-11,QQQ,short,1.0,2020-03-11,10:45,2020-03-11,12:18,stop,-70.27221,1.50703,-71.77923
+found,2020-03-12,QQQ,short,1.0,2020-03-12,12:15,2020-03-12,12:24,stop,-81.19853,1.50812,-82.70665
+found,2020-03-17,QQQ,long,1.0,2020-03-17,11:15,2020-03-17,11:38,stop,-102.27678,1.48977,-103.76656
+found,2020-03-18,QQQ,short,1.0,2020-03-18,14:00,2020-03-18,14:54,stop,-115.12969,1.51151,-116.64121
+found,2020-03-24,QQQ,long,1.0,2020-03-24,12:30,2020-03-24,13:05,stop,-110.04431,1.489,-111.5333
+found,2020-03-26,QQQ,long,1.0,2020-03-26,10:00,2020-03-26,16:00,close,315.65385,1.01578,314.63807
+found,2020-03-30,QQQ,long,1.0,2020-03-30,10:15,2020-03-30,16:00,close,168.3074,1.00842,167.29898
+found,2020-04-03,QQQ,short,1.0,2020-04-03,12:15,2020-04-03,16:00,close,-39.94203,1.002,-40.94403
+found,2020-04-06,QQQ,long,1.0,2020-04-06,10:00,2020-04-06,16:00,close,256.70458,1.01284,255.69175
+found,2020-04-14,QQQ,long,1.0,2020-04-14,10:00,2020-04-14,16:00,close,103.0092,1.00515,102.00405
+found,2020-04-21,QQQ,short,1.0,2020-04-21,10:00,2020-04-21,16:00,close,227.63064,0.98862,226.64202
+found,2020-04-23,QQQ,long,1.0,2020-04-23,10:00,2020-04-23,12:45,stop,-46.77892,1.49532,-48.27425
+found,2020-04-29,QQQ,long,1.0,2020-04-29,10:30,2020-04-29,16:00,close,38.08737,1.0019,37.08547
+found,2020-05-01,QQQ,short,1.0,2020-05-01,12:30,2020-05-01,15:02,stop,-38.86148,1.50389,-40.36537
+found,2020-05-05,QQQ,long,1.0,2020-05-05,10:00,2020-05-05,15:35,stop,-36.6416,1.49634,-38.13794
+found,2020-05-14,QQQ,short,1.0,2020-05-14,10:00,2020-05-14,10:08,stop,-34.85688,1.50349,-36.36036
+found,2020-05-18,QQQ,long,1.0,2020-05-18,10:45,2020-05-18,16:00,close,-3.5154,0.99982,-4.51523
+found,2020-05-20,QQQ,long,1.0,2020-05-20,10:00,2020-05-20,12:45,stop,-31.40602,1.49686,-32.90288
+found,2020-05-27,QQQ,short,1.0,2020-05-27,10:00,2020-05-27,10:11,stop,-30.34824,1.50303,-31.85128
+found,2020-06-05,QQQ,long,1.0,2020-06-05,10:00,2020-06-05,16:00,close,61.73099,1.00309,60.7279
+found,2020-06-10,QQQ,long,1.0,2020-06-10,14:30,2020-06-10,14:34,stop,-24.60927,1.49754,-26.10681
+found,2020-06-11,QQQ,short,1.0,2020-06-11,12:15,2020-06-11,16:00,close,241.74725,0.98791,240.75934
+found,2020-06-23,QQQ,long,1.0,2020-06-23,11:30,2020-06-23,15:25,stop,-30.45523,1.49695,-31.95219
+found,2020-06-24,QQQ,short,1.0,2020-06-24,10:00,2020-06-24,10:26,stop,-31.91706,1.50319,-33.42025
+found,2020-07-02,QQQ,long,1.0,2020-07-02,10:00,2020-07-02,10:28,stop,-31.13957,1.49689,-32.63646
+found,2020-07-06,QQQ,long,1.0,2020-07-06,10:00,2020-07-06,16:00,close,69.36596,1.00347,68.3625
+found,2020-07-08,QQQ,long,1.0,2020-07-08,10:00,2020-07-08,11:02,stop,-27.56575,1.49724,-29.063
+found,2020-07-13,QQQ,long,1.0,2020-07-13,10:15,2020-07-13,13:57,stop,-28.42963,1.49716,-29.92679
+found,2020-07-14,QQQ,short,1.0,2020-07-14,10:15,2020-07-14,10:16,stop,-33.74907,1.50337,-35.25244
+found,2020-07-16,QQQ,short,1.0,2020-07-16,10:15,2020-07-16,10:41,stop,-33.94079,1.50339,-35.44419
+found,2020-07-20,QQQ,long,1.0,2020-07-20,10:15,2020-07-20,16:00,close,192.93956,1.00965,191.92991
+found,2020-07-27,QQQ,long,1.0,2020-07-27,10:00,2020-07-27,10:15,stop,-34.95533,1.4965,-36.45184
+found,2020-07-28,QQQ,short,1.0,2020-07-28,10:00,2020-07-28,10:30,stop,-35.26832,1.50353,-36.77185
+found,2020-07-29,QQQ,long,1.0,2020-07-29,10:45,2020-07-29,12:05,stop,-35.10766,1.49649,-36.60415
+found,2020-08-03,QQQ,long,1.0,2020-08-03,10:00,2020-08-03,10:47,stop,-30.6222,1.49694,-32.11913
+found,2020-08-11,QQQ,short,1.0,2020-08-11,10:15,2020-08-11,10:23,stop,-26.19881,1.50262,-27.70142
+found,2020-08-12,QQQ,long,1.0,2020-08-12,10:00,2020-08-12,16:00,close,75.95969,1.0038,74.95589
+found,2020-08-13,QQQ,long,1.0,2020-08-13,10:00,2020-08-13,10:15,stop,-26.17165,1.49738,-27.66903
+found,2020-08-17,QQQ,long,1.0,2020-08-17,10:00,2020-08-17,16:00,close,17.83245,1.00089,16.83156
+found,2020-08-26,QQQ,long,1.0,2020-08-26,10:30,2020-08-26,16:00,close,133.66663,1.00668,132.65995
+found,2020-09-01,QQQ,long,1.0,2020-09-01,10:30,2020-09-01,10:38,stop,-21.17907,1.49788,-22.67695
+found,2020-09-03,QQQ,short,1.0,2020-09-03,10:00,2020-09-03,10:01,stop,-21.59411,1.50216,-23.09627
+found,2020-09-04,QQQ,short,1.0,2020-09-04,10:00,2020-09-04,10:01,stop,-28.7339,1.50287,-30.23678
+found,2020-09-09,QQQ,long,1.0,2020-09-09,10:30,2020-09-09,16:00,close,33.22979,1.00166,32.22813
+found,2020-09-14,QQQ,long,1.0,2020-09-14,10:00,2020-09-14,13:15,stop,-45.61393,1.49544,-47.10937
+found,2020-09-15,QQQ,long,1.0,2020-09-15,10:00,2020-09-15,10:19,stop,-45.6625,1.49543,-47.15793
+found,2020-09-21,QQQ,short,1.0,2020-09-21,10:30,2020-09-21,11:05,stop,-53.55707,1.50536,-55.06243
+found,2020-10-05,QQQ,long,1.0,2020-10-05,10:00,2020-10-05,16:00,close,108.72113,1.00544,107.71569
+found,2020-10-09,QQQ,long,1.0,2020-10-09,12:15,2020-10-09,16:00,close,13.31698,1.00067,12.31631
+found,2020-10-12,QQQ,long,1.0,2020-10-12,11:15,2020-10-12,16:00,close,64.75865,1.00324,63.75541
+found,2020-10-20,QQQ,long,1.0,2020-10-20,10:00,2020-10-20,10:42,stop,-32.03815,1.4968,-33.53495
+found,2020-10-26,QQQ,short,1.0,2020-10-26,11:15,2020-10-26,16:00,close,19.22119,0.99904,18.22215
+found,2020-10-27,QQQ,long,1.0,2020-10-27,11:15,2020-10-27,11:30,stop,-29.78195,1.49702,-31.27897
+found,2020-10-28,QQQ,short,1.0,2020-10-28,10:00,2020-10-28,16:00,close,147.58141,0.99262,146.58878
+found,2020-10-29,QQQ,long,1.0,2020-10-29,10:00,2020-10-29,16:00,close,54.23309,1.00271,53.23038
+found,2020-10-30,QQQ,short,1.0,2020-10-30,10:00,2020-10-30,16:00,close,98.75184,0.99506,97.75677
+found,2020-11-02,QQQ,long,1.0,2020-11-02,10:00,2020-11-02,10:07,stop,-33.80903,1.49662,-35.30565
+found,2020-11-03,QQQ,long,1.0,2020-11-03,10:00,2020-11-03,16:00,close,50.5032,1.00253,49.50068
+found,2020-11-04,QQQ,long,1.0,2020-11-04,10:15,2020-11-04,16:00,close,25.86768,1.00129,24.86639
+found,2020-11-05,QQQ,long,1.0,2020-11-05,10:00,2020-11-05,10:29,stop,-35.62892,1.49644,-37.12536
+found,2020-11-06,QQQ,short,1.0,2020-11-06,10:00,2020-11-06,10:08,stop,-37.39411,1.50374,-38.89785
+found,2020-11-10,QQQ,short,1.0,2020-11-10,10:00,2020-11-10,11:42,stop,-39.38343,1.50394,-40.88736
+found,2020-11-11,QQQ,long,1.0,2020-11-11,10:00,2020-11-11,16:00,close,80.33944,1.00402,79.33543
+found,2020-11-24,QQQ,long,1.0,2020-11-24,11:30,2020-11-24,16:00,close,48.79047,1.00244,47.78803
+found,2020-11-27,QQQ,long,1.0,2020-11-27,10:30,2020-11-27,11:51,stop,-24.22545,1.49758,-25.72303
+found,2020-12-01,QQQ,long,1.0,2020-12-01,10:15,2020-12-01,10:33,stop,-21.28944,1.49787,-22.78731
+found,2020-12-11,QQQ,short,1.0,2020-12-11,11:30,2020-12-11,13:34,stop,-20.62157,1.50206,-22.12363
+found,2020-12-14,QQQ,long,1.0,2020-12-14,10:00,2020-12-14,12:55,stop,-20.65181,1.49793,-22.14975
+found,2020-12-21,QQQ,short,1.0,2020-12-21,10:15,2020-12-21,11:15,stop,-19.28184,1.50193,-20.78377
+found,2020-12-22,QQQ,long,1.0,2020-12-22,10:00,2020-12-22,10:01,stop,-18.93701,1.49811,-20.43511
+found,2021-01-07,QQQ,long,1.0,2021-01-07,10:00,2021-01-07,16:00,close,64.85623,1.00324,63.85299
+found,2021-01-11,QQQ,short,1.0,2021-01-11,15:30,2021-01-11,15:46,stop,-21.01115,1.5021,-22.51325
+found,2021-01-19,QQQ,long,1.0,2021-01-19,13:00,2021-01-19,16:00,close,22.83749,1.00114,21.83634
+found,2021-01-20,QQQ,long,1.0,2021-01-20,10:00,2021-01-20,16:00,close,91.33132,1.00457,90.32675
+found,2021-01-21,QQQ,long,1.0,2021-01-21,11:00,2021-01-21,11:38,stop,-23.54115,1.49765,-25.03879
+found,2021-01-25,QQQ,long,1.0,2021-01-25,10:00,2021-01-25,10:28,stop,-23.45362,1.49765,-24.95128
+found,2021-01-27,QQQ,short,1.0,2021-01-27,10:00,2021-01-27,10:02,stop,-23.07853,1.50231,-24.58084
+found,2021-01-28,QQQ,long,1.0,2021-01-28,10:00,2021-01-28,16:00,close,-2.48872,0.99988,-3.4886
+found,2021-01-29,QQQ,short,1.0,2021-01-29,10:00,2021-01-29,10:20,stop,-24.68028,1.50247,-26.18275
+found,2021-02-01,QQQ,long,1.0,2021-02-01,10:45,2021-02-01,10:53,stop,-26.04513,1.4974,-27.54253
+found,2021-02-02,QQQ,long,1.0,2021-02-02,10:15,2021-02-02,16:00,close,40.13112,1.00201,39.12911
+found,2021-02-17,QQQ,short,1.0,2021-02-17,10:45,2021-02-17,10:49,stop,-23.82596,1.50238,-25.32834
+found,2021-02-18,QQQ,short,1.0,2021-02-18,10:30,2021-02-18,10:48,stop,-22.07808,1.50221,-23.58028
+found,2021-02-22,QQQ,short,1.0,2021-02-22,10:30,2021-02-22,16:00,close,99.48416,0.99503,98.48913
+found,2021-02-23,QQQ,short,1.0,2021-02-23,10:00,2021-02-23,10:03,stop,-21.18152,1.50212,-22.68364
+found,2021-02-24,QQQ,short,1.0,2021-02-24,10:00,2021-02-24,10:23,stop,-22.90414,1.50229,-24.40643
+found,2021-02-25,QQQ,short,1.0,2021-02-25,10:15,2021-02-25,10:20,stop,-24.25814,1.50243,-25.76057
+found,2021-03-01,QQQ,long,1.0,2021-03-01,10:45,2021-03-01,16:00,close,77.85737,1.00389,76.85347
+found,2021-03-03,QQQ,short,1.0,2021-03-03,10:00,2021-03-03,11:22,stop,-33.36277,1.50334,-34.8661
+found,2021-03-09,QQQ,long,1.0,2021-03-09,10:00,2021-03-09,16:00,close,64.88801,1.00324,63.88476
+found,2021-03-11,QQQ,long,1.0,2021-03-11,11:15,2021-03-11,16:00,close,2.20084,1.00011,1.20073
+found,2021-03-12,QQQ,short,1.0,2021-03-12,10:30,2021-03-12,11:47,stop,-47.80452,1.50478,-49.3093
+found,2021-03-16,QQQ,long,1.0,2021-03-16,10:00,2021-03-16,13:55,stop,-43.15656,1.49568,-44.65225
+found,2021-03-22,QQQ,long,1.0,2021-03-22,10:00,2021-03-22,16:00,close,45.71393,1.00229,44.71164
+found,2021-03-31,QQQ,long,1.0,2021-03-31,10:00,2021-03-31,16:00,close,23.8851,1.00119,22.88391
+found,2021-04-01,QQQ,long,1.0,2021-04-01,10:00,2021-04-01,16:00,close,16.0479,1.0008,15.04709
+found,2021-04-05,QQQ,long,1.0,2021-04-05,10:00,2021-04-05,16:00,close,77.31174,1.00387,76.30788
+found,2021-04-13,QQQ,long,1.0,2021-04-13,10:00,2021-04-13,10:20,stop,-21.56734,1.49784,-23.06518
+found,2021-04-15,QQQ,long,1.0,2021-04-15,10:30,2021-04-15,11:41,stop,-20.88146,1.49791,-22.37938
+found,2021-04-19,QQQ,short,1.0,2021-04-19,10:15,2021-04-19,10:29,stop,-19.57949,1.50196,-21.08145
+found,2021-05-04,QQQ,short,1.0,2021-05-04,10:00,2021-05-04,16:00,close,0.30288,0.99998,-0.6971
+found,2021-05-07,QQQ,long,1.0,2021-05-07,10:15,2021-05-07,12:28,stop,-22.05895,1.49779,-23.55674
+found,2021-05-10,QQQ,short,1.0,2021-05-10,10:00,2021-05-10,16:00,close,132.73129,0.99336,131.73793
+found,2021-05-12,QQQ,short,1.0,2021-05-12,10:45,2021-05-12,11:14,stop,-24.95865,1.5025,-26.46115
+found,2021-05-13,QQQ,long,1.0,2021-05-13,10:00,2021-05-13,11:14,stop,-25.92957,1.49741,-27.42698
+found,2021-05-14,QQQ,long,1.0,2021-05-14,10:00,2021-05-14,16:00,close,89.03453,1.00445,88.03008
+found,2021-05-17,QQQ,short,1.0,2021-05-17,10:15,2021-05-17,10:18,stop,-27.36719,1.50274,-28.86993
+found,2021-05-20,QQQ,long,1.0,2021-05-20,10:00,2021-05-20,16:00,close,76.29144,1.00381,75.28762
+found,2021-05-24,QQQ,long,1.0,2021-05-24,10:00,2021-05-24,16:00,close,43.79606,1.00219,42.79387
+found,2021-06-03,QQQ,short,1.0,2021-06-03,10:00,2021-06-03,10:09,stop,-20.8371,1.50208,-22.33918
+found,2021-06-04,QQQ,long,1.0,2021-06-04,10:00,2021-06-04,16:00,close,49.9985,1.0025,48.996
+found,2021-06-18,QQQ,short,1.0,2021-06-18,11:15,2021-06-18,11:38,stop,-17.24554,1.50172,-18.74726
+found,2021-06-24,QQQ,long,1.0,2021-06-24,10:00,2021-06-24,13:19,stop,-16.66007,1.49833,-18.1584
+found,2021-06-28,QQQ,long,1.0,2021-06-28,10:00,2021-06-28,16:00,close,42.59186,1.00213,41.58973
+found,2021-07-02,QQQ,long,1.0,2021-07-02,10:00,2021-07-02,10:31,stop,-15.10001,1.49849,-16.5985
+found,2021-07-19,QQQ,short,1.0,2021-07-19,10:00,2021-07-19,10:08,stop,-15.85314,1.50159,-17.35473
+found,2021-07-20,QQQ,long,1.0,2021-07-20,10:45,2021-07-20,16:00,close,60.29333,1.00301,59.29032
+found,2021-07-23,QQQ,long,1.0,2021-07-23,11:15,2021-07-23,16:00,close,49.96723,1.0025,48.96474
+found,2021-07-28,QQQ,long,1.0,2021-07-28,10:30,2021-07-28,10:43,stop,-18.28221,1.49817,-19.78038
+found,2021-08-16,QQQ,short,1.0,2021-08-16,10:00,2021-08-16,13:35,stop,-14.64589,1.50146,-16.14736
+found,2021-08-17,QQQ,short,1.0,2021-08-17,10:00,2021-08-17,10:14,stop,-13.82177,1.50138,-15.32316
+found,2021-08-20,QQQ,long,1.0,2021-08-20,10:00,2021-08-20,11:47,stop,-15.37312,1.49846,-16.87158
+found,2021-08-23,QQQ,long,1.0,2021-08-23,10:00,2021-08-23,16:00,close,67.71156,1.00339,66.70818
+found,2021-09-01,QQQ,long,1.0,2021-09-01,10:00,2021-09-01,14:34,stop,-15.23092,1.49848,-16.7294
+found,2021-09-16,QQQ,short,1.0,2021-09-16,10:00,2021-09-16,12:44,stop,-14.71848,1.50147,-16.21995
+found,2021-09-20,QQQ,short,1.0,2021-09-20,10:30,2021-09-20,16:00,close,18.96239,0.99905,17.96334
+found,2021-09-22,QQQ,long,1.0,2021-09-22,10:15,2021-09-22,16:00,close,41.02815,1.00205,40.0261
+found,2021-09-23,QQQ,long,1.0,2021-09-23,10:00,2021-09-23,16:00,close,14.85941,1.00074,13.85866
+found,2021-09-27,QQQ,short,1.0,2021-09-27,10:00,2021-09-27,10:07,stop,-19.86947,1.50199,-21.37146
+found,2021-09-28,QQQ,short,1.0,2021-09-28,10:00,2021-09-28,16:00,close,126.4885,0.99368,125.49483
+found,2021-09-29,QQQ,long,1.0,2021-09-29,10:00,2021-09-29,10:30,stop,-23.33269,1.49767,-24.83036
+found,2021-09-30,QQQ,long,1.0,2021-09-30,10:00,2021-09-30,10:07,stop,-23.93105,1.49761,-25.42866
+found,2021-10-04,QQQ,short,1.0,2021-10-04,10:00,2021-10-04,16:00,close,88.52044,0.99557,87.52487
+found,2021-10-05,QQQ,long,1.0,2021-10-05,10:00,2021-10-05,16:00,close,52.60049,1.00263,51.59786
+found,2021-10-07,QQQ,long,1.0,2021-10-07,10:00,2021-10-07,14:54,stop,-27.13324,1.49729,-28.63052
+found,2021-10-14,QQQ,long,1.0,2021-10-14,10:15,2021-10-14,16:00,close,33.3899,1.00167,32.38823
+found,2021-10-22,QQQ,short,1.0,2021-10-22,11:30,2021-10-22,12:47,stop,-20.16765,1.50202,-21.66967
+found,2021-10-25,QQQ,long,1.0,2021-10-25,12:45,2021-10-25,16:00,close,4.23538,1.00021,3.23517
+found,2021-10-26,QQQ,long,1.0,2021-10-26,10:00,2021-10-26,11:34,stop,-17.93207,1.49821,-19.43027
+found,2021-10-28,QQQ,long,1.0,2021-10-28,10:45,2021-10-28,12:57,stop,-16.77943,1.49832,-18.27776
+found,2021-11-04,QQQ,long,1.0,2021-11-04,10:00,2021-11-04,16:00,close,54.78553,1.00274,53.78279
+found,2021-11-10,QQQ,short,1.0,2021-11-10,14:00,2021-11-10,16:00,close,26.63048,0.99867,25.63181
+found,2021-11-12,QQQ,long,1.0,2021-11-12,11:15,2021-11-12,16:00,close,30.49478,1.00152,29.49325
+found,2021-11-18,QQQ,long,1.0,2021-11-18,11:45,2021-11-18,12:52,stop,-16.56127,1.49834,-18.05962
+found,2021-11-19,QQQ,long,1.0,2021-11-19,10:00,2021-11-19,10:06,stop,-16.2068,1.49838,-17.70518
+found,2021-11-22,QQQ,long,1.0,2021-11-22,10:00,2021-11-22,10:57,stop,-16.20841,1.49838,-17.70679
+found,2021-11-23,QQQ,short,1.0,2021-11-23,10:15,2021-11-23,15:54,stop,-18.45847,1.50185,-19.96031
+found,2021-11-26,QQQ,short,1.0,2021-11-26,10:15,2021-11-26,10:30,stop,-19.34845,1.50193,-20.85039
+found,2021-11-29,QQQ,long,1.0,2021-11-29,10:00,2021-11-29,10:07,stop,-20.60304,1.49794,-22.10098
+found,2021-12-01,QQQ,long,1.0,2021-12-01,11:15,2021-12-01,11:54,stop,-23.49087,1.49765,-24.98852
+found,2021-12-07,QQQ,long,1.0,2021-12-07,10:00,2021-12-07,16:00,close,57.87798,1.00289,56.87508
+found,2021-12-09,QQQ,short,1.0,2021-12-09,10:30,2021-12-09,11:24,stop,-32.07021,1.50321,-33.57342
+found,2021-12-14,QQQ,short,1.0,2021-12-14,11:00,2021-12-14,14:44,stop,-33.04477,1.5033,-34.54808
+found,2021-12-21,QQQ,long,1.0,2021-12-21,13:45,2021-12-21,16:00,close,36.35801,1.00182,35.35619
+found,2021-12-27,QQQ,long,1.0,2021-12-27,10:00,2021-12-27,16:00,close,74.67159,1.00373,73.66786
+validation,2022-01-10,QQQ,short,1.0,2022-01-10,10:00,2022-01-10,11:23,stop,-25.9326,1.50259,-27.4352
+validation,2022-01-12,QQQ,long,1.0,2022-01-12,10:15,2022-01-12,10:30,stop,-25.7748,1.49742,-27.27223
+validation,2022-01-19,QQQ,long,1.0,2022-01-19,10:00,2022-01-19,10:08,stop,-30.55483,1.49694,-32.05178
+validation,2022-01-20,QQQ,long,1.0,2022-01-20,10:00,2022-01-20,10:18,stop,-32.03612,1.4968,-33.53292
+validation,2022-01-21,QQQ,short,1.0,2022-01-21,10:00,2022-01-21,10:33,stop,-36.06095,1.50361,-37.56455
+validation,2022-01-24,QQQ,short,1.0,2022-01-24,10:00,2022-01-24,10:00,stop,-39.68299,1.50397,-41.18696
+validation,2022-01-25,QQQ,short,1.0,2022-01-25,10:00,2022-01-25,10:27,stop,-44.26571,1.50443,-45.77014
+validation,2022-01-27,QQQ,long,1.0,2022-01-27,10:15,2022-01-27,10:23,stop,-45.33677,1.49547,-46.83224
+validation,2022-01-31,QQQ,long,1.0,2022-01-31,10:00,2022-01-31,16:00,close,183.04135,1.00915,182.03219
+validation,2022-02-16,QQQ,short,1.0,2022-02-16,10:00,2022-02-16,11:07,stop,-42.18294,1.50422,-43.68715
+validation,2022-02-17,QQQ,short,1.0,2022-02-17,10:00,2022-02-17,16:00,close,164.56453,0.99177,163.57276
+validation,2022-03-01,QQQ,short,1.0,2022-03-01,12:00,2022-03-01,12:48,stop,-44.36353,1.50444,-45.86796
+validation,2022-03-02,QQQ,long,1.0,2022-03-02,12:15,2022-03-02,16:00,close,21.36012,1.00107,20.35905
+validation,2022-03-04,QQQ,short,1.0,2022-03-04,10:15,2022-03-04,12:17,stop,-45.68599,1.50457,-47.19056
+validation,2022-03-10,QQQ,short,1.0,2022-03-10,11:00,2022-03-10,13:47,stop,-50.5785,1.50506,-52.08356
+validation,2022-03-14,QQQ,short,1.0,2022-03-14,13:00,2022-03-14,16:00,close,23.20113,0.99884,22.20229
+validation,2022-03-15,QQQ,long,1.0,2022-03-15,10:30,2022-03-15,16:00,close,145.60856,1.00728,144.60128
+validation,2022-03-16,QQQ,long,1.0,2022-03-16,10:00,2022-03-16,14:01,stop,-48.76644,1.49512,-50.26156
+validation,2022-04-05,QQQ,short,1.0,2022-04-05,10:15,2022-04-05,16:00,close,97.88868,0.99511,96.89357
+validation,2022-04-06,QQQ,short,1.0,2022-04-06,10:00,2022-04-06,13:49,stop,-30.07046,1.50301,-31.57347
+validation,2022-04-08,QQQ,short,1.0,2022-04-08,10:00,2022-04-08,10:04,stop,-30.61185,1.50306,-32.11492
+validation,2022-04-11,QQQ,short,1.0,2022-04-11,10:30,2022-04-11,13:01,stop,-30.74465,1.50307,-32.24772
+validation,2022-04-12,QQQ,long,1.0,2022-04-12,10:00,2022-04-12,10:19,stop,-30.61935,1.49694,-32.11628
+validation,2022-04-26,QQQ,short,1.0,2022-04-26,10:00,2022-04-26,16:00,close,194.91971,0.99025,193.92946
+validation,2022-04-28,QQQ,long,1.0,2022-04-28,13:15,2022-04-28,16:00,close,32.1209,1.00161,31.11929
+validation,2022-04-29,QQQ,short,1.0,2022-04-29,12:15,2022-04-29,16:00,close,204.20928,0.98979,203.21949
+validation,2022-05-05,QQQ,short,1.0,2022-05-05,10:00,2022-05-05,16:00,close,238.89616,0.98806,237.9081
+validation,2022-05-06,QQQ,short,1.0,2022-05-06,10:00,2022-05-06,10:05,stop,-54.43603,1.50544,-55.94147
+validation,2022-05-09,QQQ,short,1.0,2022-05-09,10:30,2022-05-09,12:17,stop,-57.01037,1.5057,-58.51607
+validation,2022-05-11,QQQ,short,1.0,2022-05-11,14:00,2022-05-11,14:18,stop,-60.59214,1.50606,-62.0982
+validation,2022-05-13,QQQ,long,1.0,2022-05-13,10:00,2022-05-13,16:00,close,115.9362,1.0058,114.9304
+validation,2022-05-18,QQQ,short,1.0,2022-05-18,10:00,2022-05-18,16:00,close,291.82231,0.98541,290.8369
+validation,2022-05-23,QQQ,long,1.0,2022-05-23,12:15,2022-05-23,13:05,stop,-58.53633,1.49415,-60.03047
+validation,2022-05-24,QQQ,short,1.0,2022-05-24,10:00,2022-05-24,12:10,stop,-60.80258,1.50608,-62.30866
+validation,2022-05-27,QQQ,long,1.0,2022-05-27,10:00,2022-05-27,16:00,close,130.12186,1.00651,129.11536
+validation,2022-06-01,QQQ,long,1.0,2022-06-01,10:00,2022-06-01,10:00,stop,-47.70448,1.49523,-49.19971
+validation,2022-06-03,QQQ,short,1.0,2022-06-03,11:00,2022-06-03,13:02,stop,-47.24189,1.50472,-48.74662
+validation,2022-06-10,QQQ,short,1.0,2022-06-10,10:00,2022-06-10,16:00,close,102.85244,0.99486,101.85758
+validation,2022-06-13,QQQ,short,1.0,2022-06-13,10:30,2022-06-13,12:13,stop,-47.52293,1.50475,-49.02769
+validation,2022-06-15,QQQ,long,1.0,2022-06-15,14:45,2022-06-15,14:48,stop,-46.98746,1.4953,-48.48276
+validation,2022-06-16,QQQ,short,1.0,2022-06-16,10:00,2022-06-16,16:00,close,88.30183,0.99558,87.30625
+validation,2022-06-21,QQQ,long,1.0,2022-06-21,10:00,2022-06-21,15:57,stop,-48.35098,1.49516,-49.84614
+validation,2022-06-24,QQQ,long,1.0,2022-06-24,10:00,2022-06-24,16:00,close,160.15706,1.00801,159.14905
+validation,2022-06-30,QQQ,short,1.0,2022-06-30,10:00,2022-06-30,10:34,stop,-48.47526,1.50485,-49.9801
+validation,2022-07-07,QQQ,long,1.0,2022-07-07,10:00,2022-07-07,16:00,close,85.14276,1.00426,84.1385
+validation,2022-07-11,QQQ,short,1.0,2022-07-11,10:00,2022-07-11,10:31,stop,-38.08461,1.50381,-39.58842
+validation,2022-07-14,QQQ,short,1.0,2022-07-14,10:00,2022-07-14,11:00,stop,-39.03257,1.5039,-40.53647
+validation,2022-07-19,QQQ,long,1.0,2022-07-19,11:00,2022-07-19,16:00,close,106.75071,1.00534,105.74537
+validation,2022-07-22,QQQ,short,1.0,2022-07-22,11:30,2022-07-22,16:00,close,51.06243,0.99745,50.06498
+validation,2022-07-26,QQQ,short,1.0,2022-07-26,10:15,2022-07-26,16:00,close,88.55815,0.99557,87.56258
+validation,2022-07-27,QQQ,long,1.0,2022-07-27,10:00,2022-07-27,16:00,close,186.97486,1.00935,185.96551
+validation,2022-07-29,QQQ,long,1.0,2022-07-29,10:00,2022-07-29,11:23,stop,-36.80398,1.49632,-38.3003
+validation,2022-08-03,QQQ,long,1.0,2022-08-03,10:00,2022-08-03,10:36,stop,-34.97122,1.4965,-36.46772
+validation,2022-08-08,QQQ,long,1.0,2022-08-08,10:00,2022-08-08,10:27,stop,-33.69326,1.49663,-35.18989
+validation,2022-08-09,QQQ,short,1.0,2022-08-09,10:00,2022-08-09,10:34,stop,-34.04499,1.5034,-35.5484
+validation,2022-08-11,QQQ,long,1.0,2022-08-11,10:15,2022-08-11,10:41,stop,-33.1505,1.49668,-34.64718
+validation,2022-08-12,QQQ,long,1.0,2022-08-12,15:00,2022-08-12,16:00,close,29.44751,1.00147,28.44603
+validation,2022-08-16,QQQ,short,1.0,2022-08-16,10:30,2022-08-16,11:17,stop,-32.50424,1.50325,-34.00749
+validation,2022-08-17,QQQ,short,1.0,2022-08-17,11:00,2022-08-17,11:24,stop,-29.90116,1.50299,-31.40415
+validation,2022-08-19,QQQ,short,1.0,2022-08-19,10:00,2022-08-19,16:00,close,35.79915,0.99821,34.80094
+validation,2022-08-22,QQQ,short,1.0,2022-08-22,10:00,2022-08-22,16:00,close,87.00312,0.99565,86.00747
+validation,2022-08-25,QQQ,long,1.0,2022-08-25,10:00,2022-08-25,11:24,stop,-28.45331,1.49715,-29.95046
+validation,2022-09-01,QQQ,short,1.0,2022-09-01,10:15,2022-09-01,10:24,stop,-31.79494,1.50318,-33.29812
+validation,2022-09-09,QQQ,long,1.0,2022-09-09,10:00,2022-09-09,16:00,close,69.85668,1.00349,68.85319
+validation,2022-09-12,QQQ,long,1.0,2022-09-12,10:00,2022-09-12,11:00,stop,-33.81934,1.49662,-35.31595
+validation,2022-09-13,QQQ,short,1.0,2022-09-13,10:00,2022-09-13,16:00,close,219.18721,0.98904,218.19817
+validation,2022-09-15,QQQ,short,1.0,2022-09-15,11:00,2022-09-15,11:24,stop,-39.38199,1.50394,-40.88593
+validation,2022-09-16,QQQ,short,1.0,2022-09-16,10:00,2022-09-16,10:06,stop,-40.65764,1.50407,-42.16171
+validation,2022-09-22,QQQ,short,1.0,2022-09-22,10:00,2022-09-22,10:14,stop,-38.91994,1.50389,-40.42383
+validation,2022-09-23,QQQ,short,1.0,2022-09-23,10:00,2022-09-23,10:29,stop,-38.86969,1.50389,-40.37357
+validation,2022-09-29,QQQ,short,1.0,2022-09-29,10:00,2022-09-29,16:00,close,28.22477,0.99859,27.22618
+validation,2022-10-03,QQQ,long,1.0,2022-10-03,10:30,2022-10-03,16:00,close,74.02497,1.0037,73.02127
+validation,2022-10-04,QQQ,long,1.0,2022-10-04,10:00,2022-10-04,13:06,stop,-37.61764,1.49624,-39.11388
+validation,2022-10-05,QQQ,short,1.0,2022-10-05,10:15,2022-10-05,12:07,stop,-40.31584,1.50403,-41.81988
+validation,2022-10-06,QQQ,short,1.0,2022-10-06,10:30,2022-10-06,10:39,stop,-40.47278,1.50405,-41.97683
+validation,2022-10-07,QQQ,short,1.0,2022-10-07,10:00,2022-10-07,10:23,stop,-41.30614,1.50413,-42.81028
+validation,2022-10-11,QQQ,short,1.0,2022-10-11,10:00,2022-10-11,10:40,stop,-46.2124,1.50462,-47.71702
+validation,2022-10-17,QQQ,long,1.0,2022-10-17,10:00,2022-10-17,16:00,close,36.12394,1.00181,35.12213
+validation,2022-10-25,QQQ,long,1.0,2022-10-25,10:00,2022-10-25,16:00,close,54.11523,1.00271,53.11253
+validation,2022-10-27,QQQ,short,1.0,2022-10-27,10:00,2022-10-27,10:05,stop,-45.25541,1.50453,-46.75993
+validation,2022-10-31,QQQ,short,1.0,2022-10-31,10:00,2022-10-31,11:42,stop,-43.73739,1.50437,-45.24177
+validation,2022-11-03,QQQ,short,1.0,2022-11-03,10:00,2022-11-03,10:14,stop,-46.24714,1.50462,-47.75177
+validation,2022-11-08,QQQ,long,1.0,2022-11-08,11:30,2022-11-08,13:21,stop,-39.57068,1.49604,-41.06672
+validation,2022-11-09,QQQ,short,1.0,2022-11-09,13:45,2022-11-09,16:00,close,41.23165,0.99794,40.23372
+validation,2022-11-10,QQQ,long,1.0,2022-11-10,10:00,2022-11-10,10:19,stop,-39.14799,1.49609,-40.64407
+validation,2022-11-16,QQQ,short,1.0,2022-11-16,10:15,2022-11-16,12:44,stop,-42.02443,1.5042,-43.52863
+validation,2022-12-05,QQQ,short,1.0,2022-12-05,13:00,2022-12-05,16:00,close,15.2799,0.99924,14.28066
+validation,2022-12-07,QQQ,short,1.0,2022-12-07,10:00,2022-12-07,10:04,stop,-30.08877,1.50301,-31.59178
+validation,2022-12-08,QQQ,long,1.0,2022-12-08,10:15,2022-12-08,11:18,stop,-29.26456,1.49707,-30.76163
+validation,2022-12-15,QQQ,short,1.0,2022-12-15,10:00,2022-12-15,16:00,close,99.39221,0.99503,98.39718
+validation,2022-12-16,QQQ,short,1.0,2022-12-16,10:15,2022-12-16,16:00,close,24.37339,0.99878,23.3746
+validation,2022-12-21,QQQ,long,1.0,2022-12-21,10:15,2022-12-21,16:00,close,43.33137,1.00217,42.32921
+validation,2022-12-22,QQQ,short,1.0,2022-12-22,10:00,2022-12-22,16:00,close,64.05243,0.9968,63.05564
+validation,2022-12-23,QQQ,short,1.0,2022-12-23,10:00,2022-12-23,10:00,stop,-37.6016,1.50376,-39.10536
+validation,2022-12-27,QQQ,short,1.0,2022-12-27,10:00,2022-12-27,10:18,stop,-36.8411,1.50368,-38.34479
+validation,2022-12-29,QQQ,long,1.0,2022-12-29,10:00,2022-12-29,16:00,close,64.57704,1.00323,63.57381
+validation,2023-01-05,QQQ,short,1.0,2023-01-05,10:00,2023-01-05,10:08,stop,-36.46371,1.50365,-37.96736
+validation,2023-01-06,QQQ,long,1.0,2023-01-06,10:45,2023-01-06,16:00,close,159.52219,1.00798,158.51421
+validation,2023-01-09,QQQ,long,1.0,2023-01-09,10:00,2023-01-09,13:46,stop,-33.1296,1.49669,-34.62628
+validation,2023-01-11,QQQ,long,1.0,2023-01-11,10:30,2023-01-11,10:34,stop,-32.84539,1.49672,-34.34211
+validation,2023-01-19,QQQ,short,1.0,2023-01-19,11:00,2023-01-19,11:10,stop,-31.736,1.50317,-33.23917
+validation,2023-01-20,QQQ,long,1.0,2023-01-20,10:15,2023-01-20,16:00,close,175.96891,1.0088,174.96011
+validation,2023-01-23,QQQ,long,1.0,2023-01-23,10:00,2023-01-23,16:00,close,109.49033,1.00547,108.48485
+validation,2023-01-25,QQQ,short,1.0,2023-01-25,10:00,2023-01-25,10:06,stop,-29.71074,1.50297,-31.21371
+validation,2023-01-30,QQQ,short,1.0,2023-01-30,10:45,2023-01-30,10:59,stop,-28.93592,1.50289,-30.43882
+validation,2023-02-02,QQQ,long,1.0,2023-02-02,10:45,2023-02-02,14:34,stop,-29.42626,1.49706,-30.92332
+validation,2023-02-08,QQQ,short,1.0,2023-02-08,10:45,2023-02-08,16:00,close,66.4132,0.99668,65.41652
+validation,2023-02-13,QQQ,long,1.0,2023-02-13,10:00,2023-02-13,10:12,stop,-34.27424,1.49657,-35.77081
+validation,2023-02-17,QQQ,short,1.0,2023-02-17,10:00,2023-02-17,10:18,stop,-35.01351,1.5035,-36.51702
+validation,2023-02-24,QQQ,short,1.0,2023-02-24,10:15,2023-02-24,11:27,stop,-31.3924,1.50314,-32.89554
+validation,2023-03-03,QQQ,long,1.0,2023-03-03,10:00,2023-03-03,10:02,stop,-26.70137,1.49733,-28.1987
+validation,2023-03-06,QQQ,long,1.0,2023-03-06,10:15,2023-03-06,13:36,stop,-26.87798,1.49731,-28.37529
+validation,2023-03-14,QQQ,long,1.0,2023-03-14,10:00,2023-03-14,14:03,stop,-28.46416,1.49715,-29.96131
+validation,2023-03-21,QQQ,long,1.0,2023-03-21,10:00,2023-03-21,10:06,stop,-30.47594,1.49695,-31.9729
+validation,2023-03-23,QQQ,long,1.0,2023-03-23,10:00,2023-03-23,14:25,stop,-31.80157,1.49682,-33.29839
+validation,2023-04-05,QQQ,short,1.0,2023-04-05,10:00,2023-04-05,16:00,close,44.75683,0.99776,43.75907
+validation,2023-04-10,QQQ,short,1.0,2023-04-10,10:00,2023-04-10,10:17,stop,-24.86531,1.50249,-26.3678
+validation,2023-04-13,QQQ,long,1.0,2023-04-13,10:00,2023-04-13,16:00,close,110.51998,1.00553,109.51446
+validation,2023-04-25,QQQ,short,1.0,2023-04-25,10:15,2023-04-25,16:00,close,111.82185,0.99441,110.82744
+validation,2023-04-27,QQQ,long,1.0,2023-04-27,10:15,2023-04-27,16:00,close,119.70563,1.00599,118.69965
+validation,2023-05-05,QQQ,long,1.0,2023-05-05,10:00,2023-05-05,16:00,close,100.09071,1.005,99.0857
+validation,2023-05-10,QQQ,long,1.0,2023-05-10,10:15,2023-05-10,10:18,stop,-21.02886,1.4979,-22.52676
+validation,2023-05-17,QQQ,long,1.0,2023-05-17,12:45,2023-05-17,16:00,close,43.97671,1.0022,42.97451
+validation,2023-05-23,QQQ,short,1.0,2023-05-23,14:30,2023-05-23,15:45,stop,-17.51046,1.50175,-19.01221
+validation,2023-05-24,QQQ,short,1.0,2023-05-24,10:30,2023-05-24,11:24,stop,-17.48475,1.50175,-18.9865
+validation,2023-05-26,QQQ,long,1.0,2023-05-26,10:00,2023-05-26,16:00,close,153.2902,1.00766,152.28254
+validation,2023-05-31,QQQ,short,1.0,2023-05-31,11:30,2023-05-31,11:53,stop,-20.45953,1.50205,-21.96158
+validation,2023-06-02,QQQ,long,1.0,2023-06-02,11:00,2023-06-02,12:13,stop,-21.13038,1.49789,-22.62826
+validation,2023-06-09,QQQ,long,1.0,2023-06-09,10:00,2023-06-09,10:41,stop,-21.89607,1.49781,-23.39388
+validation,2023-06-12,QQQ,long,1.0,2023-06-12,14:00,2023-06-12,16:00,close,61.67671,1.00308,60.67363
+validation,2023-06-20,QQQ,short,1.0,2023-06-20,10:30,2023-06-20,11:05,stop,-21.81832,1.50218,-23.3205
+validation,2023-06-21,QQQ,short,1.0,2023-06-21,10:00,2023-06-21,16:00,close,53.71248,0.99731,52.71517
+validation,2023-06-27,QQQ,long,1.0,2023-06-27,10:00,2023-06-27,10:08,stop,-23.65393,1.49763,-25.15157
+validation,2023-06-30,QQQ,long,1.0,2023-06-30,10:00,2023-06-30,16:00,close,11.92121,1.0006,10.92062
+validation,2023-07-06,QQQ,short,1.0,2023-07-06,10:00,2023-07-06,12:25,stop,-21.74989,1.50217,-23.25206
+validation,2023-07-12,QQQ,long,1.0,2023-07-12,10:00,2023-07-12,11:35,stop,-19.7425,1.49803,-21.24053
+validation,2023-07-13,QQQ,long,1.0,2023-07-13,10:00,2023-07-13,10:21,stop,-19.56754,1.49804,-21.06558
+validation,2023-07-20,QQQ,short,1.0,2023-07-20,10:30,2023-07-20,11:39,stop,-18.45857,1.50185,-19.96042
+validation,2023-07-26,QQQ,short,1.0,2023-07-26,11:00,2023-07-26,11:38,stop,-20.74704,1.50207,-22.24912
+validation,2023-07-27,QQQ,long,1.0,2023-07-27,10:00,2023-07-27,10:09,stop,-19.8308,1.49802,-21.32882
+validation,2023-07-28,QQQ,long,1.0,2023-07-28,10:00,2023-07-28,16:00,close,37.95513,1.0019,36.95324
+validation,2023-08-01,QQQ,short,1.0,2023-08-01,10:15,2023-08-01,10:31,stop,-22.15573,1.50222,-23.65794
+validation,2023-08-02,QQQ,short,1.0,2023-08-02,10:00,2023-08-02,16:00,close,87.37324,0.99563,86.37761
+validation,2023-08-04,QQQ,long,1.0,2023-08-04,12:00,2023-08-04,13:26,stop,-22.1771,1.49778,-23.67488
+validation,2023-08-08,QQQ,short,1.0,2023-08-08,10:00,2023-08-08,14:18,stop,-22.22851,1.50222,-23.73074
+validation,2023-08-10,QQQ,long,1.0,2023-08-10,10:00,2023-08-10,10:28,stop,-21.55666,1.49784,-23.0545
+validation,2023-08-15,QQQ,short,1.0,2023-08-15,10:00,2023-08-15,16:00,close,51.04534,0.99745,50.0479
+validation,2023-08-21,QQQ,long,1.0,2023-08-21,10:00,2023-08-21,10:16,stop,-22.65425,1.49773,-24.15199
+validation,2023-08-23,QQQ,long,1.0,2023-08-23,10:00,2023-08-23,16:00,close,70.10366,1.00351,69.10015
+validation,2023-08-25,QQQ,long,1.0,2023-08-25,10:00,2023-08-25,10:06,stop,-24.15374,1.49758,-25.65132
+validation,2023-09-15,QQQ,short,1.0,2023-09-15,10:00,2023-09-15,16:00,close,80.02141,0.996,79.02541
+validation,2023-09-19,QQQ,short,1.0,2023-09-19,10:00,2023-09-19,13:18,stop,-19.13993,1.50191,-20.64184
+validation,2023-09-21,QQQ,short,1.0,2023-09-21,10:00,2023-09-21,10:06,stop,-19.0691,1.50191,-20.57101
+validation,2023-09-22,QQQ,long,1.0,2023-09-22,10:45,2023-09-22,13:18,stop,-20.17493,1.49798,-21.67291
+validation,2023-09-26,QQQ,short,1.0,2023-09-26,10:00,2023-09-26,10:45,stop,-20.39705,1.50204,-21.89909
+validation,2023-09-29,QQQ,long,1.0,2023-09-29,10:00,2023-09-29,10:23,stop,-21.42677,1.49786,-22.92462
+validation,2023-10-03,QQQ,short,1.0,2023-10-03,10:15,2023-10-03,16:00,close,65.50218,0.99672,64.50546
+validation,2023-10-16,QQQ,long,1.0,2023-10-16,10:00,2023-10-16,16:00,close,43.49244,1.00217,42.49027
+validation,2023-10-17,QQQ,short,1.0,2023-10-17,10:00,2023-10-17,10:07,stop,-25.36314,1.50254,-26.86568
+validation,2023-10-24,QQQ,long,1.0,2023-10-24,10:00,2023-10-24,10:04,stop,-26.33381,1.49737,-27.83118
+validation,2023-10-25,QQQ,short,1.0,2023-10-25,10:00,2023-10-25,16:00,close,119.31289,0.99403,118.31886
+validation,2023-10-26,QQQ,short,1.0,2023-10-26,10:00,2023-10-26,10:50,stop,-28.13967,1.50281,-29.64248
+validation,2023-10-27,QQQ,long,1.0,2023-10-27,11:30,2023-10-27,11:45,stop,-27.06543,1.49729,-28.56273
+validation,2023-10-30,QQQ,long,1.0,2023-10-30,10:00,2023-10-30,10:11,stop,-26.6034,1.49734,-28.10074
+validation,2023-11-03,QQQ,long,1.0,2023-11-03,10:00,2023-11-03,10:15,stop,-25.77579,1.49742,-27.27321
+validation,2023-11-07,QQQ,long,1.0,2023-11-07,10:30,2023-11-07,16:00,close,23.66928,1.00118,22.66809
+validation,2023-11-10,QQQ,long,1.0,2023-11-10,10:00,2023-11-10,10:03,stop,-22.77823,1.49772,-24.27596
+validation,2023-11-13,QQQ,short,1.0,2023-11-13,10:00,2023-11-13,10:19,stop,-22.6977,1.50227,-24.19997
+validation,2023-11-14,QQQ,long,1.0,2023-11-14,10:00,2023-11-14,14:06,stop,-21.85498,1.49781,-23.3528
+validation,2023-11-21,QQQ,short,1.0,2023-11-21,10:30,2023-11-21,11:51,stop,-19.23468,1.50192,-20.73661
+validation,2023-11-29,QQQ,long,1.0,2023-11-29,10:00,2023-11-29,10:04,stop,-16.13588,1.49839,-17.63427
+validation,2023-12-01,QQQ,short,1.0,2023-12-01,10:30,2023-12-01,10:35,stop,-16.7232,1.50167,-18.22487
+validation,2023-12-04,QQQ,short,1.0,2023-12-04,10:00,2023-12-04,10:04,stop,-15.65538,1.50157,-17.15694
+validation,2023-12-07,QQQ,long,1.0,2023-12-07,10:30,2023-12-07,11:15,stop,-15.94359,1.49841,-17.442
+validation,2023-12-14,QQQ,long,1.0,2023-12-14,10:00,2023-12-14,10:01,stop,-16.67793,1.49833,-18.17627
+validation,2024-01-02,QQQ,short,1.0,2024-01-02,10:00,2024-01-02,16:00,close,24.90243,0.99875,23.90368
+validation,2024-01-03,QQQ,short,1.0,2024-01-03,10:15,2024-01-03,10:59,stop,-16.50567,1.50165,-18.00732
+validation,2024-01-08,QQQ,long,1.0,2024-01-08,10:00,2024-01-08,16:00,close,104.66175,1.00523,103.65652
+validation,2024-01-17,QQQ,short,1.0,2024-01-17,10:00,2024-01-17,10:06,stop,-17.17561,1.50172,-18.67733
+validation,2024-01-18,QQQ,long,1.0,2024-01-18,10:00,2024-01-18,10:03,stop,-17.75664,1.49822,-19.25486
+validation,2024-01-19,QQQ,long,1.0,2024-01-19,11:15,2024-01-19,16:00,close,109.07258,1.00545,108.06713
+validation,2024-01-24,QQQ,long,1.0,2024-01-24,10:45,2024-01-24,10:51,stop,-18.07331,1.49819,-19.5715
+validation,2024-01-31,QQQ,short,1.0,2024-01-31,10:00,2024-01-31,13:16,stop,-17.77322,1.50178,-19.275
+validation,2024-02-01,QQQ,long,1.0,2024-02-01,10:15,2024-02-01,10:52,stop,-18.83076,1.49812,-20.32888
+validation,2024-02-02,QQQ,long,1.0,2024-02-02,10:00,2024-02-02,10:32,stop,-18.19031,1.49818,-19.68849
+validation,2024-02-07,QQQ,long,1.0,2024-02-07,10:15,2024-02-07,16:00,close,19.01626,1.00095,18.01531
+validation,2024-02-09,QQQ,long,1.0,2024-02-09,10:00,2024-02-09,16:00,close,54.17218,1.00271,53.16947
+validation,2024-02-14,QQQ,long,1.0,2024-02-14,10:30,2024-02-14,10:39,stop,-18.64537,1.49814,-20.14351
+validation,2024-02-20,QQQ,short,1.0,2024-02-20,10:00,2024-02-20,11:01,stop,-19.16018,1.50192,-20.6621
+validation,2024-02-21,QQQ,short,1.0,2024-02-21,14:30,2024-02-21,15:32,stop,-20.16341,1.50202,-21.66542
+validation,2024-02-22,QQQ,long,1.0,2024-02-22,10:00,2024-02-22,16:00,close,69.40614,1.00347,68.40267
+validation,2024-02-28,QQQ,short,1.0,2024-02-28,10:00,2024-02-28,10:58,stop,-18.99145,1.5019,-20.49334
+validation,2024-03-05,QQQ,short,1.0,2024-03-05,10:00,2024-03-05,10:01,stop,-19.13672,1.50191,-20.63863
+validation,2024-03-06,QQQ,long,1.0,2024-03-06,12:15,2024-03-06,12:54,stop,-19.07539,1.49809,-20.57348
+validation,2024-03-07,QQQ,long,1.0,2024-03-07,10:15,2024-03-07,16:00,close,53.48197,1.00267,52.4793
+validation,2024-03-11,QQQ,short,1.0,2024-03-11,10:00,2024-03-11,10:20,stop,-21.83974,1.50218,-23.34193
+validation,2024-03-12,QQQ,long,1.0,2024-03-12,10:30,2024-03-12,12:45,stop,-20.71961,1.49793,-22.21754
+validation,2024-03-15,QQQ,short,1.0,2024-03-15,10:00,2024-03-15,10:36,stop,-19.4738,1.50195,-20.97575
+validation,2024-03-18,QQQ,long,1.0,2024-03-18,10:15,2024-03-18,11:16,stop,-20.27134,1.49797,-21.76931
+validation,2024-03-19,QQQ,short,1.0,2024-03-19,10:00,2024-03-19,10:43,stop,-21.71807,1.50217,-23.22024
+validation,2024-03-20,QQQ,long,1.0,2024-03-20,15:00,2024-03-20,16:00,close,36.1819,1.00181,35.1801
+validation,2024-04-02,QQQ,short,1.0,2024-04-02,10:00,2024-04-02,12:59,stop,-17.35345,1.50174,-18.85518
+validation,2024-04-05,QQQ,long,1.0,2024-04-05,10:00,2024-04-05,16:00,close,46.52542,1.00233,45.52309
+validation,2024-04-11,QQQ,long,1.0,2024-04-11,13:15,2024-04-11,16:00,close,49.2922,1.00246,48.28974
+validation,2024-04-12,QQQ,short,1.0,2024-04-12,10:45,2024-04-12,11:29,stop,-18.81865,1.50188,-20.32054
+validation,2024-04-19,QQQ,short,1.0,2024-04-19,10:00,2024-04-19,16:00,close,157.38125,0.99213,156.38912
+validation,2024-04-22,QQQ,long,1.0,2024-04-22,14:00,2024-04-22,15:35,stop,-26.46489,1.49735,-27.96224
+validation,2024-04-23,QQQ,long,1.0,2024-04-23,10:00,2024-04-23,16:00,close,61.53264,1.00308,60.52956
+validation,2024-04-26,QQQ,long,1.0,2024-04-26,10:00,2024-04-26,16:00,close,28.61663,1.00143,27.6152
+validation,2024-04-30,QQQ,short,1.0,2024-04-30,11:45,2024-04-30,16:00,close,101.88855,0.99491,100.89365
+validation,2024-05-03,QQQ,long,1.0,2024-05-03,10:00,2024-05-03,10:01,stop,-25.8986,1.49741,-27.39601
+validation,2024-05-10,QQQ,long,1.0,2024-05-10,10:00,2024-05-10,10:01,stop,-21.5348,1.49785,-23.03264
+validation,2024-05-15,QQQ,long,1.0,2024-05-15,10:45,2024-05-15,16:00,close,69.1526,1.00346,68.14915
+validation,2024-05-24,QQQ,long,1.0,2024-05-24,10:30,2024-05-24,16:00,close,21.26957,1.00106,20.26851
+validation,2024-06-05,QQQ,long,1.0,2024-06-05,10:30,2024-06-05,16:00,close,99.33991,1.00497,98.33495
+validation,2024-06-12,QQQ,long,1.0,2024-06-12,10:00,2024-06-12,14:00,stop,-17.76154,1.49822,-19.25976
+validation,2024-06-25,QQQ,long,1.0,2024-06-25,10:15,2024-06-25,10:18,stop,-16.60516,1.49834,-18.1035
+validation,2024-07-10,QQQ,long,1.0,2024-07-10,13:15,2024-07-10,16:00,close,17.72661,1.00089,16.72573
+validation,2024-07-15,QQQ,long,1.0,2024-07-15,10:15,2024-07-15,12:12,stop,-17.84101,1.49822,-19.33922
+validation,2024-07-17,QQQ,short,1.0,2024-07-17,10:00,2024-07-17,16:00,close,107.5887,0.99462,106.59408
+validation,2024-07-24,QQQ,short,1.0,2024-07-24,10:00,2024-07-24,16:00,close,158.87513,0.99206,157.88307
+validation,2024-07-26,QQQ,long,1.0,2024-07-26,12:45,2024-07-26,13:35,stop,-27.4119,1.49726,-28.90916
+validation,2024-07-29,QQQ,long,1.0,2024-07-29,10:00,2024-07-29,10:09,stop,-28.50183,1.49715,-29.99898
+validation,2024-07-31,QQQ,long,1.0,2024-07-31,10:30,2024-07-31,13:32,stop,-30.47264,1.49695,-31.96959
+validation,2024-08-02,QQQ,short,1.0,2024-08-02,10:00,2024-08-02,16:00,close,8.46156,0.99958,7.46198
+validation,2024-08-06,QQQ,long,1.0,2024-08-06,10:00,2024-08-06,16:00,close,18.68818,1.00093,17.68725
+validation,2024-08-07,QQQ,long,1.0,2024-08-07,10:00,2024-08-07,10:18,stop,-41.68842,1.49583,-43.18426
+validation,2024-08-08,QQQ,long,1.0,2024-08-08,10:15,2024-08-08,16:00,close,121.03694,1.00605,120.03089
+validation,2024-08-13,QQQ,long,1.0,2024-08-13,10:00,2024-08-13,16:00,close,107.71954,1.00539,106.71415
+validation,2024-08-15,QQQ,long,1.0,2024-08-15,10:00,2024-08-15,16:00,close,66.19004,1.00331,65.18673
+validation,2024-08-23,QQQ,long,1.0,2024-08-23,10:15,2024-08-23,10:17,stop,-31.76372,1.49682,-33.26054
+validation,2024-08-29,QQQ,long,1.0,2024-08-29,10:00,2024-08-29,10:06,stop,-23.93866,1.49761,-25.43627
+validation,2024-09-03,QQQ,short,1.0,2024-09-03,10:00,2024-09-03,16:00,close,186.14535,0.99069,185.15465
+validation,2024-09-09,QQQ,long,1.0,2024-09-09,10:00,2024-09-09,10:21,stop,-27.94247,1.49721,-29.43967
+validation,2024-09-16,QQQ,short,1.0,2024-09-16,10:45,2024-09-16,11:25,stop,-28.3284,1.50283,-29.83123
+validation,2024-09-19,QQQ,long,1.0,2024-09-19,10:30,2024-09-19,10:55,stop,-27.03888,1.4973,-28.53617
+validation,2024-10-07,QQQ,short,1.0,2024-10-07,15:00,2024-10-07,15:09,stop,-20.90839,1.50209,-22.41048
+validation,2024-10-08,QQQ,long,1.0,2024-10-08,10:00,2024-10-08,16:00,close,71.00519,1.00355,70.00164
+validation,2024-10-14,QQQ,long,1.0,2024-10-14,10:00,2024-10-14,10:10,stop,-18.47205,1.49815,-19.97021
+validation,2024-10-23,QQQ,short,1.0,2024-10-23,11:15,2024-10-23,16:00,close,59.02865,0.99705,58.0316
+validation,2024-10-25,QQQ,long,1.0,2024-10-25,10:00,2024-10-25,11:52,stop,-18.18927,1.49818,-19.68745
+validation,2024-10-31,QQQ,short,1.0,2024-10-31,10:00,2024-10-31,16:00,close,75.88187,0.99621,74.88566
+validation,2024-11-01,QQQ,long,1.0,2024-11-01,10:00,2024-11-01,15:50,stop,-20.02766,1.498,-21.52565
+validation,2024-11-05,QQQ,long,1.0,2024-11-05,10:00,2024-11-05,10:55,stop,-19.17465,1.49808,-20.67273
+validation,2024-11-06,QQQ,long,1.0,2024-11-06,10:15,2024-11-06,10:53,stop,-19.34707,1.49807,-20.84514
+validation,2024-11-07,QQQ,long,1.0,2024-11-07,10:00,2024-11-07,16:00,close,53.24147,1.00266,52.2388
+validation,2024-11-15,QQQ,short,1.0,2024-11-15,10:00,2024-11-15,16:00,close,97.33913,0.99513,96.344
+validation,2024-11-18,QQQ,long,1.0,2024-11-18,10:30,2024-11-18,13:47,stop,-21.96849,1.4978,-23.4663
+validation,2024-12-02,QQQ,long,1.0,2024-12-02,10:00,2024-12-02,16:00,close,31.53714,1.00158,30.53557
+validation,2024-12-04,QQQ,long,1.0,2024-12-04,10:45,2024-12-04,16:00,close,27.01978,1.00135,26.01843
+validation,2024-12-11,QQQ,long,1.0,2024-12-11,10:00,2024-12-11,16:00,close,45.11335,1.00226,44.1111
+validation,2024-12-12,QQQ,short,1.0,2024-12-12,10:15,2024-12-12,10:19,stop,-16.76254,1.50168,-18.26422
+validation,2024-12-13,QQQ,long,1.0,2024-12-13,10:00,2024-12-13,10:06,stop,-15.47425,1.49845,-16.9727
+validation,2024-12-16,QQQ,long,1.0,2024-12-16,10:00,2024-12-16,10:21,stop,-15.9916,1.4984,-17.49
+validation,2024-12-17,QQQ,short,1.0,2024-12-17,10:15,2024-12-17,10:54,stop,-16.28164,1.50163,-17.78327
+validation,2024-12-24,QQQ,long,1.0,2024-12-24,10:00,2024-12-24,13:00,close,63.60719,1.00318,62.60401
+validation,2024-12-27,QQQ,short,1.0,2024-12-27,10:00,2024-12-27,16:00,close,1.14804,0.99994,0.1481
+validation,2024-12-30,QQQ,short,1.0,2024-12-30,10:00,2024-12-30,10:14,stop,-25.30512,1.50253,-26.80765

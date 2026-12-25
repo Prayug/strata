@@ -1,0 +1,257 @@
+{
+ "status": "frozen",
+ "frozen_at": "2026-12-24 20:40",
+ "nothing": {
+  "headline": "Nothing to follow on this page",
+  "why": [
+   "No rule was put on this page."
+  ],
+  "next": "See the report."
+ },
+ "rules": [
+  {
+   "id": "yen_settlement",
+   "name": "Yen settlement days: an unproven lead",
+   "short": "Not confirmed on the unseen years, followed only to find out. On paper long the dollar against the yen from 03:00 to 09:55 Tokyo time, only on the days on which Japanese companies settle their bills.",
+   "rule": [
+    "Days: the 5th, 10th, 15th, 20th, 25th, 30th and the last day of each month. If Japanese banks are closed on that day, the last day before on which they are open.",
+    "Only if that day is a Tuesday, Wednesday, Thursday or Friday in Tokyo. At 03:00 on a Monday the market is still shut.",
+    "On paper long the dollar against the yen from 03:00 to 09:55 Tokyo time of that day. In Pacific time that is 10:00 am to 4:55 pm of the day before in winter, 11:00 am to 5:55 pm in summer.",
+    "With the yen future 6J, quoted in dollars for one yen, this means sold first and bought back later. With a spot quote USDJPY, in yen for one dollar, it means bought first and sold later. The future holds the interest for the night in its price, a spot quote does not.",
+    "Always one unit. No stop, no target, no condition on the price."
+   ],
+   "why": "Japanese importers owe dollars on these days and leave the purchase to their bank, at the rate the bank sets at 09:55. The bank buys before that, and others buy ahead of the bank. The importer who insists on that rate pays for it.",
+   "prices": "The first price at or after the planned minute, at most five minutes later. On a one-minute chart that is the opening price of the bar that begins at that minute. With the future: both prices from the same contract month, the one with the most trading. With a spot quote: the bid both times, from the same source.",
+   "costs": "1.55 bp for in and out together with one 6J future. 1.2 bp with spot quotes, as in the test on past years. 1 bp is one hundredth of one percent. With 6J the interest for the night is already in the price. With spot quotes it is not, and this page does not add it. It was about 1.5 bp a trade in 2022 to 2024 and 1.2 bp since.",
+   "benchmark": "The same hours on other business days of Japanese banks, same weekday. If the dollar rises just as much on those, the settlement day has nothing to do with it.",
+   "missed": "A missed day stays missed. It is not replaced by another day, not estimated and not counted as zero. The reason is written down. Prices that can still be looked up later may be typed; they are marked \"entered late\", and the score is shown with and without them. If the future is shut at one of the two times, use spot quotes or mark the day as missed. If Japan moves a holiday after the freeze, the date here stays; mark that day as missed.",
+   "can_prove": [
+    "Whether the dollar rose against the yen in these hours on these days by more than the stated cost, on new days that nobody could have seen when the rule was fixed."
+   ],
+   "cannot_prove": [
+    "That it goes on afterwards, or that the reason given above is the true one.",
+    "That an order would have been filled at the price typed. The page knows prices, not fills.",
+    "Whether a small gain is real. Three years give an average that is uncertain by about 3.2 bp either way. If the true gain is 0.85 bp a trade, as in 2022 to 2024 with spot quotes and without interest, the result looks better than luck in only about 14 of 100 cases. At 2.0 bp, about what 6J would have made after its higher cost, it would be 36 of 100."
+   ],
+   "first_eligible": "2026-12-28",
+   "last_date": "2029-12-31",
+   "calendar": {
+    "kind": "clock",
+    "zone": "Asia/Tokyo",
+    "place": "Tokyo",
+    "days": "japan_settlement",
+    "weekdays": [
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "enter": "03:00",
+    "leave": "09:55",
+    "leave_days": 0
+   },
+   "quotes": [
+    {
+     "id": "6J",
+     "name": "Yen future 6J, Chicago",
+     "first": "sell",
+     "cost_bp": 1.55,
+     "low": 0.004,
+     "high": 0.02,
+     "step": 5e-07,
+     "unit": "dollars for one yen",
+     "example": "0.0064235",
+     "contract": 12500000,
+     "market": "cme_fx"
+    },
+    {
+     "id": "USDJPY",
+     "name": "Spot dollar against yen",
+     "first": "buy",
+     "cost_bp": 1.2,
+     "low": 50,
+     "high": 250,
+     "step": 0.001,
+     "unit": "yen for one dollar",
+     "example": "155.675"
+    }
+   ],
+   "distributions": false,
+   "comparison": {
+    "days": "japan_other",
+    "weekdays": [
+     "Tue",
+     "Wed",
+     "Thu",
+     "Fri"
+    ],
+    "match": "weekday",
+    "words": "The same hours on the bank business days that are no settlement days. Nothing is held on paper on them; they only show whether settlement days are special. Type them if you like, one after the other without leaving any out."
+   },
+   "minimum_sample": 130,
+   "review_date": "2028-12-31",
+   "stopping": [
+    {
+     "words": "The running sum after costs falls below -300 bp, from the 20th trade on. With spot quotes this page leaves out the interest, and without it the rule made 0.85 bp a trade in 2022 to 2024. A rule that truly makes that much is stopped by this and the next line by mistake in 34 of 100 cases. With 6J the interest is in the price: about 2.0 bp after its higher cost, stopped by mistake in 16 of 100. A dead rule is caught in about half.",
+     "measure": "sum",
+     "when": "each",
+     "from": 20,
+     "below": {
+      "fixed": -300,
+      "per_trade": 0,
+      "per_root_trade": 0
+     },
+     "then": "stop"
+    },
+    {
+     "words": "After 130 trades, about two years, the mean per trade after costs is zero or less.",
+     "measure": "mean",
+     "when": "minimum_sample",
+     "at_most": 0,
+     "then": "stop"
+    },
+    {
+     "words": "More than one planned day in five is missed or has no entry.",
+     "measure": "missed_share",
+     "when": "each",
+     "from": 20,
+     "above": 0.2,
+     "then": "void"
+    }
+   ],
+   "history": [
+    {
+     "years": "June 2000 to 2009, without 2002",
+     "trades": 543,
+     "net_bp": 3.25,
+     "words": "Older years from another source of prices, opened once"
+    },
+    {
+     "years": "2010 to 2021",
+     "trades": 781,
+     "net_bp": 6.57,
+     "words": "Years used to find the rule"
+    },
+    {
+     "years": "2022 to 2024",
+     "trades": 181,
+     "net_bp": 0.85,
+     "words": "Years nobody had looked at before the rule was fixed (with interest +2.4)"
+    },
+    {
+     "years": "2025 to 2026",
+     "trades": 121,
+     "net_bp": 0.56,
+     "words": "Last years, opened once (with interest +1.8)"
+    }
+   ],
+   "marks": {}
+  },
+  {
+   "id": "treasury_month_end",
+   "name": "Ten-year Treasury at month end: an unproven lead",
+   "short": "Not confirmed on the unseen years, followed only to find out. On paper the bond fund IEF is held over the last three trading days of every month.",
+   "rule": [
+    "Instrument: IEF, a fund of US Treasury bonds with seven to ten years to run, traded in New York.",
+    "On paper bought at the 16:00 New York close of the fourth-last trading day of the month.",
+    "On paper sold at the close of the last trading day of the month. So the last three trading days are held.",
+    "Every month. No stop, no target, no condition on the price."
+   ],
+   "why": "Many bond funds and insurers are measured against an index that takes in newer, longer bonds at the end of each month. They have to own them by then.",
+   "prices": "The official closing price in New York on both days, as printed on the day. Not the \"adjusted\" close: that one is changed afterwards when the fund pays out.",
+   "costs": "3 bp for in and out together. 1 bp is one hundredth of one percent.",
+   "benchmark": "In the test on past years: the same bonds on the other trading days of the month. This page does not follow those; it compares the rule with zero after costs.",
+   "missed": "A missed month stays missed. It is not replaced, not estimated and not counted as zero. The reason is written down. Closing prices can be looked up later; prices typed more than two days after the trade are marked \"entered late\", and the score is shown with and without them.",
+   "can_prove": [
+    "Whether the fund rose over these days by more than the stated cost, in new months that nobody could have seen when the rule was fixed."
+   ],
+   "cannot_prove": [
+    "That it goes on afterwards, or that the reason given above is the true one.",
+    "That an order in the closing auction would have been filled at the printed close.",
+    "Whether a small gain is real. Three years hold only 36 month ends, and their average is uncertain by about 24 bp either way. If the true gain is 10 bp a month, the result looks better than luck in only 20 of 100 cases."
+   ],
+   "first_eligible": "2026-12-28",
+   "last_date": "2029-12-31",
+   "calendar": {
+    "kind": "sessions",
+    "place": "New York",
+    "days": "month_end",
+    "enter": {
+     "sessions": -3,
+     "at": "close"
+    },
+    "leave": {
+     "sessions": 0,
+     "at": "close"
+    }
+   },
+   "quotes": [
+    {
+     "id": "IEF",
+     "name": "Fund IEF, closing price",
+     "first": "buy",
+     "cost_bp": 3,
+     "low": 40,
+     "high": 200,
+     "step": 0.01,
+     "unit": "dollars a share",
+     "example": "95.40"
+    }
+   ],
+   "distributions": true,
+   "comparison": null,
+   "minimum_sample": 36,
+   "review_date": "2029-12-31",
+   "stopping": [
+    {
+     "words": "The running sum after costs falls below -400 bp, from the 6th month on. A rule that truly makes 10 bp a month is stopped by this and the next line by mistake in 22 of 100 cases; a dead one is caught in about half.",
+     "measure": "sum",
+     "when": "each",
+     "from": 6,
+     "below": {
+      "fixed": -400,
+      "per_trade": 0,
+      "per_root_trade": 0
+     },
+     "then": "stop"
+    },
+    {
+     "words": "After 36 months the mean per month after costs is zero or less.",
+     "measure": "mean",
+     "when": "minimum_sample",
+     "at_most": 0,
+     "then": "stop"
+    },
+    {
+     "words": "More than one planned month in five is missed or has no entry.",
+     "measure": "missed_share",
+     "when": "each",
+     "from": 10,
+     "above": 0.2,
+     "then": "void"
+    }
+   ],
+   "history": [
+    {
+     "years": "1981 to 2021",
+     "trades": 484,
+     "net_bp": 17.11,
+     "words": "Years used to find the rule, worked out from official yields"
+    },
+    {
+     "years": "2022 to 2024",
+     "trades": 36,
+     "net_bp": 15.05,
+     "words": "Years nobody had looked at before the rule was fixed"
+    },
+    {
+     "years": "2025 to November 2026",
+     "trades": 23,
+     "net_bp": 1.66,
+     "words": "Last years, opened once"
+    }
+   ],
+   "marks": {}
+  }
+ ]
+}

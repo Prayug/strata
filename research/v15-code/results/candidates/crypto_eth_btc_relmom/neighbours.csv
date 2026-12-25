@@ -1,0 +1,9 @@
+parameter,value,net,excess,chosen,id
+the rule itself,,11.3868,12.4415,1,dev-1ecdf4e4d426bdfe-e9f1b835
+"Look back 14 days, always full size",,26.2707,26.4,0,dev-4ae6b9d609423b5b-9b8bf5b5
+"Look back 28 days, always full size",,30.596,28.3741,0,dev-b788b64fc05a3658-d26c212b
+"Look back 7 days, always full size",,26.9806,27.0864,0,dev-022d3d2adf381cf5-1f7c7c42
+"Decided once a week, always full size",,23.9639,23.3194,0,dev-3ab13b920cd6c1a0-7b71e586
+"Plain price ratio, equal dollars, always full size",,17.0655,17.6482,0,dev-c3e66360e1d7c246-e2641ce9
+"Plain price ratio, always full size",,22.556,23.714,0,dev-a2a8a20a25b76b6c-6c8f7772
+Always full size,,29.184,28.4728,0,dev-8a66acbb67292123-93486f92
