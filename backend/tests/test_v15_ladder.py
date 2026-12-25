@@ -95,9 +95,25 @@ HOLES = {  # the price, the strikes stored, and what is known of them
     "a call that is no put": (548.69, [544, 547, 550, 553], {"calls": [544, 547, 549, 550, 553]}),
     "a question that kept some of the strikes": (548.69, [544, 547, 550, 553], {"asked": "09:45", "listed": rng(540, 560)}),  # a run around each leg
     "of any symbol": (548.71, [530, 535, 540, 545, 546, 547, 548, 550, 555], {"symbol": "XYZ", "listed": [549]}),  # dollars inside five-dollar wings
+    "dollars inside wider strikes": (548.71, [530, 535, 540, 545, 546, 547, 548, 550, 555], {"symbol": "XYZ", "request": lambda k: None}),  # and no list
+    "beside dollars above": (549.13, [530, 535, 540, 545, 548, 551, 552, 553, 555, 560], {"symbol": "XYZ", "source": None}),
     "below a run": (548.30, [525, 530, 535, 540, 549, 550, 555, 560, 565], {"symbol": "XYZ", "listed": rng(545, 551)}),
     "a strike moved by a distribution": (549.78, rng(545, 555), {"listed": [549.78]}),
 }
+
+
+def test_the_spacing_is_that_of_the_strikes_beside_the_place(tmp_path):
+    """Of a symbol whose strikes are not known, without a list: in the five-dollar part a strike may be 2.50 away, among the dollars 0.50."""
+    wings = Ladder([*rng(500, 540, 5), *rng(545, 555), *rng(560, 600, 5)], 550)
+    assert wings.usual == 5 and [wings.nearer(x) for x in (507.4, 522.5, 548.6, 577.4)] == [None] * 4
+    few = Ladder([500, 505, 510, 515, 520, 525, 530, 531, 532, 534, 535, 540, 545, 550], 532)
+    assert few.usual == 5 and few.around(533) == 1 and few.around(512) == 5 and few.nearer(532.9) == 533 and few.nearer(532.4) is None and few.nearer(512.4) is None
+    assert few.crossing(531, 534) == (532, 534) and few.crossing(500, 525) is None and few.nearer(552.4) is None and few.nearer(553) == 555
+    end = Ladder([500, 505, 510, 515, 520, 530, 531, 532], 532)
+    assert end.usual == 5 and end.nearer(532.4) is None and end.nearer(533) == 533 and end.past(532) == 1 and end.past(500) == 5
+    moved = Ladder([422, 422.28, 422.78, 423, 423.78, 424, 424.78, 425], 424)
+    assert all(moved.around(x) == moved.usual for x in (422.1, 423.4, 424.6)), "steps that are not even name no spacing"
+    assert answer(on_ladder(tmp_path, 533.60, [530, 535, 540, 545, 546, 547, 548, 550, 555], symbol="XYZ", request=lambda k: None)) == ("confirmed", [535])
 
 
 @pytest.mark.parametrize("name", HOLES)

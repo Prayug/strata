@@ -590,7 +590,7 @@ def select_contracts(ch: DayChain, si: int, legs: list[LegSpec], spot: float, to
                 hole = _in_hole(all_k, spot, _ladder_step(all_k))
                 if hole is not None:
                     return None, (f"leg {leg.id}: the underlying ({spot:.2f}) lies in a gap of the stored strike range, between the stored strikes {hole[0]:g} and {hole[1]:g}, each "
-                                  f"more than half the usual spacing ({_ladder_step(all_k):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
+                                  f"more than half the usual spacing ({Ladder(all_k).around(spot):g}) away: a nearer strike may exist that is not stored or has not traded yet, so no other "
                                   "contract is taken in its place"), details
             elif not (end_lo <= spot <= end_hi):
                 return past(f"the strike at the money ({spot:.2f})")

@@ -1381,7 +1381,7 @@ def _ladder_hole(sk, k: float, spot: float | None, ladder: Ladder | None, legs: 
         if ladder.near(*at):
             return (f"the exchange lists every whole dollar there and {missing:g} is not stored" if missing == int(missing) else
                     f"half dollars are listed for that expiration, and the stored strikes do not show that {missing:g} is not one of them")
-        return f"more than half the usual spacing ({ladder.usual:g}) from each"
+        return f"more than half the usual spacing ({ladder.around(sum(at) / len(at)):g}) from each"
 
     def uncovered(x: float) -> str:
         if (missing := ladder.nearer(x)) is None:
@@ -1397,7 +1397,7 @@ def _ladder_hole(sk, k: float, spot: float | None, ladder: Ladder | None, legs: 
         missing = ladder.unstored(*gap)[0]
         if ladder.near(*gap) or ladder.knows(missing):
             return f"between the listed strikes {gap[0]:g} and {gap[1]:g} {why(missing, *gap)}"
-        return f"the listed strikes {gap[0]:g} and {gap[1]:g} are further apart than the usual spacing ({ladder.usual:g})"
+        return f"the listed strikes {gap[0]:g} and {gap[1]:g} are further apart than the usual spacing ({ladder.around(sum(gap) / 2):g})"
 
     if isinstance(sk, S.AtmStrike):
         if spot is None:

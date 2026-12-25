@@ -260,8 +260,8 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   same words whether or not other contracts of that expiration had traded then.
 - A hole in the listed strikes is never filled (V13, review E1). The index of a session can skip strikes inside its range
   (a second download band, $5 strikes beyond a $1 band: SPY 2025-04-10 lists the calls 490 to 496, then 524 to 566).
-  The usual spacing of a ladder is the median distance between its neighbouring listed strikes, and near the money, for SPY, QQQ and IWM,
-  the exchange's own (next point). The underlying's price
+  The usual spacing of a ladder is the median distance between its neighbouring listed strikes; beside two equal finer steps, that finer one
+  (V15: $1 strikes inside $5 wings, for any symbol); and near the money, for SPY, QQQ and IWM, the exchange's own (next point). The underlying's price
   for `atm`, the target of a `percent_otm`, and a `fixed` strike each need a listed strike within half that spacing, and
   `strikes` n (from the money or from another leg) may not count across two neighbours further apart than that spacing.
   Otherwise the moment gives no trade, with the reason "falls in a gap of the strikes stored for this session ... a nearer

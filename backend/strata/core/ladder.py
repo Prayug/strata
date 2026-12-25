@@ -16,7 +16,8 @@ What shows that no strike is missing between two neighbouring stored strikes, in
   2. Near the money of SPY, QQQ and IWM, in the expirations of the coming week (`step`): every whole dollar is listed, so a missing one is a
      hole. Where the expiration has other strikes than whole dollars, a half dollar may be listed too, unless the stored strikes themselves
      show that it is not (`_unlisted`).
-  3. Anywhere else: the ladder's usual spacing, the median distance between neighbours.
+  3. Anywhere else: the ladder's usual spacing, the median distance between neighbours; beside two equal finer steps, that finer one ($1 strikes
+     inside $5 wings: with 549 missing between 548 and 550 the median, 5, saw nothing wrong with trading 548 for a price of 548.71).
 
 A strike the store knows of (stored for the other right, on the provider's list beside a stored one, or defined and asked for by this moment) and does
 not hold here is missing whatever these say."""
@@ -72,6 +73,15 @@ class Ladder:
     def of(cls, x) -> "Ladder | None":
         return x if isinstance(x, cls) else None if x is None or x.size == 0 else cls(x)
 
+    def _step_at(self, i: int) -> float:
+        """The spacing that holds between the stored strikes i - 1 and i, or beyond an end (0, or their number)."""
+        g = np.diff(self.lk)
+        beside = [(g[n], g[m]) for n, m in ((i - 2, i - 3), (i, i + 1)) if min(n, m) >= 0 and max(n, m) < g.size]
+        return min([self.usual, *(float(x) for x, y in beside if abs(x - y) <= EPS)])
+
+    def _place(self, price: float) -> int:
+        return int(np.searchsorted(self.lk, price - EPS))
+
     # ---- what is known of the exchange
     def near(self, *prices: float) -> bool:
         return self.step is not None and any(abs(p - self.spot) <= self.spot * NEAR_PCT / 100 for p in prices)
@@ -102,7 +112,7 @@ class Ladder:
         nexts = self._next(self.lk, self.above, a), self._next(self.other, self.other_above, a)
         if any(abs(n - b) <= EPS for n in nexts):
             return True
-        return any(abs(n + b) <= EPS for n in nexts) and not (_multiples(a, b, self.step) if self.near(a, b) else b - a > self.usual + EPS)
+        return any(abs(n + b) <= EPS for n in nexts) and not (_multiples(a, b, self.step) if self.near(a, b) else b - a > self._step_at(self._place(b)) + EPS)
 
     def _unlisted(self, half: float) -> bool:
         """Do the stored strikes show that this half step is not listed: the two whole steps on each side are stored, from a provider's list, and
@@ -129,7 +139,8 @@ class Ladder:
         if self.near(a, b) if near is None else near:
             guess = self._may_be(a, b)
         else:
-            guess = [a + n * self.usual for n in range(1, math.ceil((b - a) / self.usual - EPS))]
+            step = self._step_at(self._place(b))
+            guess = [a + n * step for n in range(1, math.ceil((b - a) / step - EPS))]
         return sorted(set(guess) | set(self._seen(a, b)))
 
     def nearer(self, want: float) -> float | None:
@@ -142,14 +153,15 @@ class Ladder:
         far, inside = min(abs(want - a), abs(b - want)), 0 < i < self.lk.size
         if far <= EPS:
             return None
+        step = self._step_at(i)
         if self.near(want):
             found = self.unstored(a, b, True) if inside else self._may_be(want - far, want + far) + self._seen(want - far, want + far)
         elif not inside:
-            found = self._seen(want - far, want + far) or ([] if far <= self.usual / 2 + EPS else [a + math.copysign(self.usual, want - a)])
+            found = self._seen(want - far, want + far) or ([] if far <= step / 2 + EPS else [a + math.copysign(step, want - a)])
             return min(found, key=lambda k: abs(k - want)) if found else None
-        elif far <= self.usual / 2 + EPS:
+        elif far <= step / 2 + EPS:
             found = self._seen(a, b)
-        else:  # further than half the usual spacing from both: whatever is missing there may be nearer
+        else:  # further than half the spacing from both: whatever is missing there may be nearer
             found = self.unstored(a, b, False)
             return min(found, key=lambda k: abs(k - want)) if found else None
         found = [k for k in found if abs(k - want) < far - EPS]
@@ -173,14 +185,14 @@ class Ladder:
 
     def around(self, want: float) -> float:
         """The spacing asked for around a price: how far a stored strike may be is half of it. Used at the ends of the ladder and in words."""
-        if not self.near(want):
-            return self.usual
         i = int(np.searchsorted(self.lk, want))
+        if not self.near(want):
+            return self._step_at(i)
         return self.step if 0 < i < self.lk.size else self.past(want)
 
     def past(self, k: float) -> float:
         """The spacing that holds beyond the end `k` of the ladder: nothing is stored there that could show a whole step to be complete."""
-        return self.usual if not self.near(k) else self.step / 2 if self.halves else self.step
+        return self._step_at(0 if k <= self.lk[0] + EPS else self.lk.size) if not self.near(k) else self.step / 2 if self.halves else self.step
 
 
 # ----------------------------------------------------------------------------- what the store holds of how its strikes came into it

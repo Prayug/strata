@@ -2224,7 +2224,7 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                  if plan.symbol in STRIKE_STEP else "")  # V14
         notes.append(f"On {in_gap} of the {len(mlist)} entry moments the strike the plan asks for falls in a gap of the strikes stored for that "
                      f"session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes{known}), "
-                     "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
+                     "or within half the smaller spacing of the strikes beside that place, or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
                      "than a different contract. Where the strikes on both sides of the price stood next to each other on the provider's list of contracts, "
                      "none is missing and the nearest is traded; here the store does not show that. The strike may still have been the listed one.")
     unsaid = (rec.get("coverage") or {}).get("entries_moment_not_recorded")
