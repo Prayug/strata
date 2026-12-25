@@ -147,7 +147,7 @@ update, they would run other code than the engine and store their results under 
 - Every failed step and its reason are shown in the dialog (they used to reach the log only), and the reason of a merge
   that fails is in the sentence.
 - A `.git/index.lock` left by a git that was ended is removed when it is older than ten seconds and no program has it
-  open (lsof); otherwise the dialog says which of the two is the case.
+  open (lsof, or `/proc` on Linux); otherwise the dialog says which of the two is the case, or that it could not be found out.
 
 ## Rebuild the Application (macos-app-3)
 

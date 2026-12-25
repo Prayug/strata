@@ -241,13 +241,44 @@ def test_a_fresh_index_lock_is_not_removed(repos, programs, monkeypatch):
 
 
 def test_git_holds_sees_an_open_file(tmp_path):
-    if not Path("/usr/sbin/lsof").is_file():
-        pytest.skip("no lsof here")
+    if not desktop.LSOF.is_file() and not desktop.PROC.is_dir():
+        pytest.skip("neither lsof nor /proc here")
     f = tmp_path / "index.lock"
     f.write_text("")
     assert desktop._git_holds(f) is False
     with open(f):
         assert desktop._git_holds(f) is True
+
+
+def test_without_lsof_the_list_of_open_files_linux_keeps_is_read(tmp_path, monkeypatch):
+    """The build on GitHub runs on Linux, where /usr/sbin/lsof is not. Nothing could be told there, so the file was never removed, while the
+    sentence promised that it would be (V15)."""
+    proc, lock, other = tmp_path / "proc", tmp_path / "index.lock", tmp_path / "other"
+    lock.write_text("")
+    other.write_text("")
+    monkeypatch.setattr(desktop, "LSOF", tmp_path / "no-lsof")
+    monkeypatch.setattr(desktop, "PROC", proc)
+    assert desktop._git_holds(lock) is None  # neither of the two
+    (proc / "self").mkdir(parents=True)
+    assert desktop._git_holds(lock) is None  # a list without processes says nothing
+    (proc / "12" / "fd").mkdir(parents=True)
+    (proc / "12" / "fd" / "3").symlink_to(other)
+    (proc / "12" / "fd" / "4").symlink_to(tmp_path / "closed-since")
+    (proc / "99").mkdir()  # one that has ended: its list is gone
+    assert desktop._git_holds(lock) is False
+    (proc / "12" / "fd" / "5").symlink_to(lock)
+    assert desktop._git_holds(lock) is True
+    monkeypatch.setattr(desktop.os, "getuid", lambda: lock.stat().st_uid + 1)  # another user's file: that user's processes cannot be looked into
+    assert desktop._git_holds(lock) is None
+
+
+def test_a_lock_nothing_can_be_told_about_stays_and_its_removal_is_not_promised(repos, programs, monkeypatch):
+    repos.commit(repos.origin, "Their work", **{"theirs.md": "theirs\n"})
+    before, lock = repos.head(repos.clone), _lock(repos, 3600)
+    monkeypatch.setattr(desktop, "_git_holds", lambda p: None)
+    out = desktop.update()
+    assert out["ok"] is False and out["changed"] is False and lock.exists() and repos.head(repos.clone) == before
+    assert "(.git/index.lock) blocks the update" in out["sentence"] and "could not be found out" in out["sentence"] and "is then removed" not in out["sentence"]
 
 
 # ----------------------------------------------------------------------------- macos-app-7 a failed interface build

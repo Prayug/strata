@@ -1368,17 +1368,46 @@ def _put_back(before: str, steps: list[dict], what: str) -> dict:
 INDEX_LOCK_AGE = 10.0  # seconds: a git that is working holds its index.lock open, and for far less than this
 
 
+LSOF = Path("/usr/sbin/lsof")  # where macOS has it
+PROC = Path("/proc")  # Linux's own list of the running processes, with what each has open
+
+
 def _git_holds(path: Path) -> bool | None:
-    """Whether a running process has that file open (lsof), or None when that cannot be told."""
-    lsof = Path("/usr/sbin/lsof")
-    if not lsof.is_file():
-        return None
+    """Whether a running process has that file open, or None when that cannot be told. macOS is asked through lsof; Linux, where that
+    program may be missing or in another place, through its own list."""
+    if not LSOF.is_file():
+        return _open_in(PROC, path)
     try:
-        r = subprocess.run([str(lsof), "-t", "--", str(path)], capture_output=True, text=True, timeout=10,
+        r = subprocess.run([str(LSOF), "-t", "--", str(path)], capture_output=True, text=True, timeout=10,
                            env={"PATH": SYSTEM_PATH, "LC_ALL": "C"}, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
     return bool(r.stdout.strip())
+
+
+def _open_in(proc: Path, path: Path) -> bool | None:
+    """The same from Linux's list: PID/fd holds one link for each file that process has open. The processes of another user cannot be looked
+    into, so of a file another user made nothing is said."""
+    try:
+        wanted = path.stat()
+        processes = [p for p in proc.iterdir() if p.name.isdigit()]
+    except OSError:
+        return None
+    if not processes or wanted.st_uid != os.getuid():
+        return None
+    for p in processes:
+        try:
+            files = list((p / "fd").iterdir())
+        except OSError:
+            continue  # it has ended since, or is another user's
+        for f in files:
+            try:
+                s = f.stat()
+            except OSError:
+                continue  # closed since
+            if (s.st_dev, s.st_ino) == (wanted.st_dev, wanted.st_ino):
+                return True
+    return False
 
 
 def _clear_stale_index_lock() -> str:
@@ -1399,6 +1428,9 @@ def _clear_stale_index_lock() -> str:
             return f"A file left by an interrupted git (.git/index.lock) blocks the update and could not be removed ({e.strerror})."
     if held:
         return "Another git program is working in this copy of Strata now (it holds .git/index.lock). Wait until it has finished, then update again."
+    if held is None:  # it is not removed by itself, so that is not promised
+        return ("A file left by git (.git/index.lock) blocks the update, and whether a git program is still using it could not be found out. Choose "
+                "Update again in a moment. If this is said again and no git program is running, delete that file.")
     return ("A file left by git (.git/index.lock) blocks the update. If no git program is running, choose Update again in a "
             "moment: the file is then removed.")
 

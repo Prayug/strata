@@ -127,7 +127,17 @@ def _git_works_again(repos) -> None:
     (repos.clone / ".git" / "info" / "attributes").unlink()
 
 
-def test_an_update_ended_while_its_files_were_being_written_is_put_back_and_done_again(two_versions, programs, packages, monkeypatch):
+@pytest.fixture(params=["as this computer is", "without lsof, as on Linux"])
+def open_files(request, tmp_path, monkeypatch):
+    """Who has a file open is asked of lsof on a Mac and of /proc on Linux: both ways are gone through wherever the tests run."""
+    if request.param != "as this computer is":
+        (tmp_path / "proc" / "12" / "fd").mkdir(parents=True)  # one process, which has nothing of this open
+        (tmp_path / "proc" / "12" / "fd" / "0").symlink_to(os.devnull)
+        monkeypatch.setattr(desktop, "LSOF", tmp_path / "no-lsof")
+        monkeypatch.setattr(desktop, "PROC", tmp_path / "proc")
+
+
+def test_an_update_ended_while_its_files_were_being_written_is_put_back_and_done_again(two_versions, programs, packages, monkeypatch, open_files):
     repos = two_versions
     before = repos.head(repos.clone)
     _end_git_while_it_writes(repos)
@@ -502,12 +512,29 @@ def test_an_application_is_not_built_with_pages_that_are_missing_or_older_than_t
     assert "there are no built pages in" in build("--pages", str(tmp_path / "nowhere"))
 
 
-def test_an_application_is_never_built_over_something_else(tmp_path):
+PLIST_BUDDY = "/usr/libexec/PlistBuddy"  # the program of macOS that build.sh reads an application's identity with
+
+
+@pytest.mark.parametrize("reader", ["the program of macOS", "a stand-in", "nothing"])
+def test_an_application_is_never_built_over_something_else(tmp_path, reader):
     """What is at the named place is replaced, so it may only be an earlier build of the same application: not a folder that was
-    named by mistake, and not the installed Strata."""
+    named by mistake, and not the installed Strata.
+
+    The rule is the script's, the program it asks for the identity is Apple's. The build on GitHub runs on Linux, which has no such program: a
+    stand-in reads the same file there (V15). And where nothing can read it, an earlier build is not told from anything else, and stays."""
     script = tmp_path / "macos" / "build.sh"
     script.parent.mkdir()
-    shutil.copy(BACKEND.parent / "macos" / "build.sh", script)
+    text = (BACKEND.parent / "macos" / "build.sh").read_text()
+    assert text.count(f"{PLIST_BUDDY} -c 'Print :CFBundleIdentifier' ") == 1
+    if reader == "the program of macOS" and not Path(PLIST_BUDDY).exists():
+        pytest.skip(f"{PLIST_BUDDY} is a program of macOS")
+    if reader != "the program of macOS":
+        text = text.replace(PLIST_BUDDY, f'"{tmp_path / "reader"}"')
+    if reader == "a stand-in":
+        read = "import plistlib, sys; ask, name, path = sys.argv[1:]; assert ask == '-c'; print(plistlib.load(open(path, 'rb'))[name.removeprefix('Print :')])"
+        (tmp_path / "reader").write_text(f'#!/bin/sh\nexec "{sys.executable}" -I -c "{read}" "$@"\n')
+        (tmp_path / "reader").chmod(0o755)
+    script.write_text(text)
     desktop, installed = tmp_path / "Desktop", tmp_path / "Applications" / "Strata.app"
     desktop.mkdir()
     (desktop / "letter.txt").write_text("mine")
@@ -527,4 +554,9 @@ def test_an_application_is_never_built_over_something_else(tmp_path):
     (mine / "Contents").mkdir(parents=True)
     with open(mine / "Contents" / "Info.plist", "wb") as f:
         plistlib.dump({"CFBundleIdentifier": "local.strata-research.Strata14"}, f)
-    assert "there are no built pages in" in build(mine).stderr, "an earlier build of the same application is in the way of nothing"
+    r = build(mine)
+    assert r.returncode == 1 and (mine / "Contents" / "Info.plist").is_file()
+    if reader == "nothing":
+        assert "is not an earlier build of Strata 14. Nothing was built and nothing was replaced." in r.stderr
+    else:
+        assert "there are no built pages in" in r.stderr, "an earlier build of the same application is in the way of nothing"
