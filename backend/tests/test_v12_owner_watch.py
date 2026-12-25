@@ -34,9 +34,9 @@ time.sleep(120)
 # The stand-in parent of a whole server: starts it, has one calculation done (so that a worker runs), says the pids, then
 # waits for the server to end and says how it ended, and stays.
 SERVER_PARENT = r'''
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
 import mcp_types
-owner, data, plan = int(sys.argv[1]), sys.argv[2], json.loads(sys.argv[3])
+owner, data, plan = int(sys.argv[1]), os.environ["STAND_IN_DATA"], json.loads(sys.argv[2])
 s = subprocess.Popen([sys.executable, "-m", "strata.mcp_server", "--data-dir", data, "--owner-pid", str(owner), "--workers", "1"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def send(o):
@@ -155,8 +155,8 @@ def test_a_parent_that_is_not_claude_is_left_alone_and_the_server_stops_itself_w
     parent = None
     family: list[int] = []
     try:
-        parent = subprocess.Popen([sys.executable, "-c", SERVER_PARENT, str(owner.pid), str(tmp_path), json.dumps(F.UP_DAY)],
-                                  stdout=subprocess.PIPE, text=True, env=ENV, cwd=BACKEND)
+        parent = subprocess.Popen([sys.executable, "-c", SERVER_PARENT, str(owner.pid), json.dumps(F.UP_DAY)],  # the folder's own path may name claude
+                                  stdout=subprocess.PIPE, text=True, env={**ENV, "STAND_IN_DATA": str(tmp_path)}, cwd=BACKEND)
         ready = json.loads(_line(parent, 60) or "{}")
         assert ready.get("ok"), "the calculation ran"
         family = [ready["server"]] + _descendants(ready["server"])
