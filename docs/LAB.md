@@ -436,6 +436,10 @@ reproduced every figure and the per-session vector exactly, and was itself recor
 - Trades filled after a halt stay in the mean, flagged with their dates and with the mean without them (`metrics.tape`). A feed that repeats its last price with a made-up volume is not told from a real one.
 - Options: the per-session vector is the net dollars of trades entered each session, empty (not 0) on a session without a trade; the protocol's list of incomplete
   option sessions is left to the plan engine's coverage rules; the embargo uses the exchange calendar.
+- Options on cheap contracts: 3% of a price under $0.34 is less than a cent, which no real order can lose. Since calculation 7.4.0 the recorded figures say how
+  many fills that concerns and what the same trades make with a cent on each (`fills_under_a_cent`, `net_pnl_at_least_a_cent`); no verdict reads them yet. A plan is
+  judged with that cent when it asks for it (`costs.slippage_at_least` 0.01): that is another configuration, and it counts as one. The cost stress doubles every
+  slippage a plan has, that one too.
 - The prospective hand-off records the frozen candidate in the lab registry and evaluates it on stored sessions after
   2026-12-10; it does not create a `research.forward` experiment (that module freezes engine strategy configurations, not
   lab specs).

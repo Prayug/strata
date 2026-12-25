@@ -52,13 +52,14 @@ def candidate_spec(plan: dict) -> dict:
 
 
 def costs_below(plan: dict | None) -> str:
-    """The costs a plan sets below the application's standard ones, in words; "" when none is. A plan that names no costs has the standard ones."""
+    """The costs a plan sets below the application's standard ones, in words; "" when none is. A plan that names no costs has the standard ones. A least
+    slippage (calculation 7.4.0) has no standard amount: the standard is to have none, and one can only make a fill worse."""
     from strata.plan.schema import Costs
     given = (plan or {}).get("costs") if isinstance(plan, dict) else None
     low = []
     for k, f in Costs.model_fields.items():
         v = given.get(k) if isinstance(given, dict) else None
-        if isinstance(v, (int, float)) and v < f.default - 1e-9:
+        if f.default is not None and isinstance(v, (int, float)) and v < f.default - 1e-9:
             low.append(f"{k.replace('_', ' ')} {v:g}, the standard is {f.default:g}")
     return "; ".join(low)
 
@@ -143,7 +144,7 @@ def unresolved(rec: dict) -> dict:
 
 def run_plan(plan: dict, split: str, *, registry, team: str, family: str, role: str = "research", token: str | None = None, toolkit=None, slippage_mult: float = 1.0) -> dict:
     """Run an options backtest plan on one split and record it. `slippage_mult` 2.0 is the protocol's stress: the plan's
-    slippage (percent and dollars, the engine's defaults when the plan leaves them out) multiplied. A stress is a diagnostic of the
+    slippage (percent, dollars and the least of a fill, the engine's defaults when the plan leaves them out) multiplied. A stress is a diagnostic of the
     plan it stresses (`variant_of` names it): it is recorded, and is neither a trial nor a column of the family's test. That is why nothing else is run
     under the name: 2.0 is the only multiple, and the plan's own evaluation on the split comes first. A plan with costs of its own below the application's
     standard ones is refused: it would be judged against a market nobody trades in."""
@@ -161,8 +162,9 @@ def run_plan(plan: dict, split: str, *, registry, team: str, family: str, role: 
     if slippage_mult != 1.0:
         from strata.plan.schema import Costs
         costs = dict(p.get("costs") or {})
-        for k in ("slippage_percent", "slippage_dollars"):  # the engine's defaults when the plan leaves them out
-            costs[k] = float(costs.get(k, Costs.model_fields[k].default)) * slippage_mult
+        for k, f in Costs.model_fields.items():  # every slippage there is, so that each fill is twice as much worse: where a least slippage decides, the percentage does not
+            if k.startswith("slippage") and (v := costs.get(k, f.default)) is not None:  # the engine's default when the plan leaves it out
+                costs[k] = float(v) * slippage_mult
         p["costs"] = costs
         variant = {"variant_of": base_hash, "variant": {"kind": "cost_stress", "slippage_mult": slippage_mult}}
     spec = candidate_spec(p)

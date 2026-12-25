@@ -436,6 +436,56 @@ def test_a_plan_is_not_run_under_the_name_of_a_stress_nor_at_costs_of_its_own(tm
     assert run(reg, eng, slippage_mult=2.0)["variant"]["slippage_mult"] == 2.0 and run(reg, eng, plan={**PLAN, "costs": {"slippage_percent": 5.0}})["status"] == "ok"
 
 
+# ----------------------------------------------------------------------------- where the lab meets calculation 7.4.0
+@pytest.mark.parametrize("costs, stressed", [
+    ({"slippage_at_least": 0.01}, {"slippage_percent": 6.0, "slippage_dollars": 0.0, "slippage_at_least": 0.02}),
+    ({"slippage_percent": 4, "slippage_at_least": None}, {"slippage_percent": 8.0, "slippage_dollars": 0.0, "slippage_at_least": None}),
+    ({"commission_per_contract": 1.0}, {"commission_per_contract": 1.0, "slippage_percent": 6.0, "slippage_dollars": 0.0})], ids=["a cent at least", "none, said", "none"])
+def test_a_least_slippage_is_no_cost_below_the_standard_and_is_doubled_with_the_others(tmp_path, costs, stressed):
+    """The calculation got one more cost, which has no standard amount. The lab compared it with one, and every plan that named it ended in a
+    TypeError; and a stress that leaves it as it is, is none on a cheap option, where it decides the fill."""
+    class Keeps(Engine):
+        def tool_run_backtest(self, plan):
+            self.asked = plan["costs"]
+            return super().tool_run_backtest(plan)
+    reg, eng, plan = Registry(tmp_path / "lab"), Keeps(winning("development"), cost=10.0), {**PLAN, "costs": costs}
+    assert LO.costs_below(plan) == ""
+    row = run(reg, eng, plan=plan)
+    assert eng.asked == costs
+    x2 = run(reg, eng, plan=plan, slippage_mult=2.0)
+    assert eng.asked == stressed and x2["variant_of"] == row["spec_hash"]
+    dev = E15.verdict(reg, row["id"])["splits"]["development"]
+    assert dev["at_double_slippage"]["evaluation"] == x2["id"] and not any("standard" in w for w in dev["reasons"])
+    with pytest.raises(P.ProtocolError, match="slippage percent 1, the standard is 3"):  # and it makes no low cost good
+        run(reg, eng, plan={**PLAN, "costs": {**costs, "slippage_percent": 1}})
+
+
+def test_every_cost_a_plan_can_name_is_understood_by_the_lab():
+    """The next setting that is added to a plan's costs is met here, not in the owner's record."""
+    from strata.plan.schema import Costs
+    top = {"commission_per_contract": 10, "slippage_percent": 25, "slippage_dollars": 5, "slippage_at_least": 1}
+    assert set(top) == set(Costs.model_fields), "a new cost: say in strata/lab/options.py what its standard is and whether a stress doubles it"
+    assert LO.costs_below({"costs": top}) == "" and LO.costs_below({"costs": Costs().model_dump()}) == ""
+
+
+def test_twice_the_slippage_is_twice_on_every_fill_of_the_real_engine(store, tmp_path, monkeypatch):  # noqa: F811
+    from datetime import timedelta
+
+    from strata.plan import toolkit as T
+    from strata.plan.worker import Inline
+    monkeypatch.setattr(LO, "split_period", lambda split: (min(DAYS), max(DAYS) + timedelta(days=7)))
+    kit = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
+    plan = {"kind": "backtest", "symbol": "SPY", "legs": [CALL], "entry": {"at": ["10:00"]}, "exits": {"time": "15:55"}, "costs": {"slippage_at_least": 0.05}}
+    reg = Registry(tmp_path / "lab")
+
+    def worse(row) -> list[tuple]:
+        return [(l[f"{w}_print"], abs(l[f"{w}_price"] - l[f"{w}_print"])) for t in kit.results.load(row["metrics"]["result_id"])["_trades"] for l in t["legs"] for w in ("entry", "exit")]
+    once, twice = worse(run(reg, kit, plan=plan)), worse(run(reg, kit, plan=plan, slippage_mult=2.0))
+    assert len(once) == 2 * len(DAYS) and {p * 0.03 < 0.05 for p, _ in once} == {True, False}  # fills that the least decides, and fills that the percentage does
+    assert [x for _, x in once] == pytest.approx([max(0.05, 0.03 * p) for p, _ in once])
+    assert twice == [(p, pytest.approx(2 * x)) for p, x in once]
+
+
 def test_a_look_recorded_as_a_variant_is_counted_and_no_smaller_stress_is_read_as_twice_the_costs(tmp_path):
     """Rows an earlier version let in: 60 plans, each run only at 1.0000001 times its slippage, and a plan 'stressed' at a hundredth of it."""
     reg = Registry(tmp_path / "lab")
