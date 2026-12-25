@@ -225,9 +225,11 @@ counted as "condition false".
   and filled at the last trade with an explicit, separately configured slippage; no spread is
   invented.
 - **Listed strikes.** An at-the-money, percent or fixed strike is the listed strike nearest the
-  target, and only when it lies within half the ladder's median spacing (engine 7.2.2); otherwise
-  the moment is skipped as "a nearer strike may exist that is not stored". It is never filled from
-  a far strike across a gap in the stored ladder, nor from a traded neighbour.
+  target, and only when the store shows that no nearer one is missing: one request to the provider's
+  list of contracts named the strikes on both sides (engine 7.4.0), or it lies within half the
+  ladder's spacing (7.2.2). Otherwise the moment is skipped as "a nearer strike may exist that is not
+  stored". It is never filled from a far strike across a gap in the stored ladder, nor from a traded
+  neighbour.
 - **Exact expirations.** `0DTE` means the contract expiring that day. If none is listed the
   trade is skipped and reported; it never rolls to a later expiry. Other targets can be nearest,
   exact, at-least or at-most.

@@ -442,6 +442,12 @@ class Execution(Strict):
     # V11 research plans (strata.plan.backtest), both off by default. A plan says a fill is `extra_slippage_pct` worse than the
     # recorded price and THEN `slippage_per_contract` worse on top; the default order adds the dollars first and scales them too.
     slippage_percent_first: bool = False
+    # V15, both off by default. With the order above, at least this many dollars a share worse on every option fill, however little the
+    # percentage comes to (a plan's `costs.slippage_at_least`)
+    slippage_at_least: float = 0.0
+    # a position closed before its options end brings in at most what it can be worth when they end: its legs' last trades, not made at one
+    # moment, can add up to more (a $5 wide spread "sold" for $7.21), and no order for the whole position could have had that price
+    gain_ends_at_the_most: bool = False
     # a plan says nothing about displayed size: every fill is the whole order at the recorded price (no partial fill, no refusal)
     ignore_displayed_size: bool = False
     # a plan's "5 dollars from leg sp" or "at the money +3 dollars" means that strike: when it is not tradable the entry is skipped

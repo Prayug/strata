@@ -240,8 +240,8 @@ HOW TO WRITE A BACKTEST PLAN (an options position opened and closed by fixed rul
  "exits": {...},
  "size": {"type": "contracts", "value": 1},               optional; default 1
  "account": {"capital": 100000, "reinvest": true, "daily_loss_limit": 1500},     optional
- "costs": {"commission_per_contract": 0.7, "slippage_percent": 3, "slippage_dollars": 0},     optional; these are the defaults
-     slippage_dollars is per share (0.01 = $1 a contract); 3% of an option under $0.34 is under a cent: say so
+ "costs": {"commission_per_contract": 0.7, "slippage_percent": 3, "slippage_dollars": 0}, optional; defaults
+     slippage_dollars is per share (0.01 = $1 a contract); 3% of an option under $0.34 is under a cent: say so; if asked, "slippage_at_least": 0.01
  "prices": "auto",
  "assumptions": [...]}
 

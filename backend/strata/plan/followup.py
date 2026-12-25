@@ -178,6 +178,8 @@ def _anchored(label: str, holder: Callable) -> Callable:
     return make
 
 
+_LEAST = {"label": "Least slippage", "section": "Size and costs", "before": "$", "after": "a share"}
+
 _RULES: list[tuple[re.Pattern, Callable]] = [(re.compile(r), f) for r, f in (
     (r"^entry\.at\[(\d+)\]\.clock$", lambda p, place, x: {"label": f"Enter at{_nth(place[2], _get(p, ('entry', 'at')))}", "section": "When", "zone": _get(p, (*place[:-1], "zone"))}),
     (r"^entry\.at\[(\d+)\]\.minutes$", _anchored("Enter", lambda p, place: _nth(place[2], _get(p, ("entry", "at"))))),
@@ -208,6 +210,7 @@ _RULES: list[tuple[re.Pattern, Callable]] = [(re.compile(r), f) for r, f in (
     (r"^costs\.commission_per_contract$", _said("Commission", "Size and costs", before="$", after="a contract")),
     (r"^costs\.slippage_percent$", _said("Slippage", "Size and costs", after="% of each price")),
     (r"^costs\.slippage_dollars$", _said("Slippage, fixed", "Size and costs", before="$", after="a share")),
+    (r"^costs\.slippage_at_least$", lambda p, place, x: {**_LEAST, "rule": place}),
     (r"^entry\.max_open$", _said("Open at the same time", "Size and costs")),
     (r"^(positions\[\d+\]\.)?legs\[\d+\]\.(right|side|quantity|strike\..+|expiration\..+)$", _leg_field),
     (r"^(positions\[\d+\]\.)?shares$", lambda p, place, x: {"label": f"{(_get(p, place[:2]) or {}).get('label') or 'Position'}: shares" if len(place) > 1 else "Shares", "section": "Trade"}),
@@ -319,6 +322,8 @@ def fields(plan: Any) -> list[dict]:
             for k, label, w in (("profit_target", "Take profit at", "gain"), ("stop_loss", "Stop at", "loss")):
                 if not plan["exits"].get(k):  # a rule the plan does without: "stop at none → 50% loss" when the other has one
                     out.append({"places": [("exits", k, "percent")], "label": label, "section": "Exits", "kind": "number", "value": None, "after": f"% {w}", "rule": ("exits", k)})
+            if plan.get("costs") and not plan["costs"].get("slippage_at_least"):
+                out.append({**_LEAST, "places": [("costs", "slippage_at_least")], "kind": "number", "value": None, "rule": ("costs", "slippage_at_least")})
         if rules is not _RULES and _get(plan, ("measure", "type")) == "level_break":  # left unsaid in a plan while the bar that breaks the level counts
             out.append({"places": [("measure", "start")], "label": "Counting from", "section": "Study", "kind": "choice", "value": _get(plan, ("measure", "start")) or "break_bar", "unsaid": "break_bar",
                         "of": ("measure", "type"), "options": {"break_bar": "the bar that breaks it", "after_break_bar": "the bar after it"}})
@@ -543,7 +548,8 @@ def changes(before: Any, after: Any, parts_before: Any = None, parts_after: Any 
     known, there = [], {place: g for g in fields(after) for place in g["places"]}
     for f in fields(before):
         if f.get("rule"):  # a target or stop is one number of one of three kinds: said by the kind it has now
-            now = next(((k, v) for k, v in (_get(after, f["rule"]) or {}).items() if k in _PRICE_RULE and v is not None), None)
+            now = _get(after, f["rule"])  # the least slippage is a plain number
+            now = next(((k, v) for k, v in now.items() if k in _PRICE_RULE and v is not None), None) if isinstance(now, dict) else now and (f["places"][0][-1], now)
             known.append(f)
             g = f if now is None or now[0] == f["places"][0][-1] else {"kind": "number", "value": now[1], **_price_rule(after, (*f["rule"], now[0]), now[1])}
             to = now[1] if now else None

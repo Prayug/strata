@@ -693,6 +693,8 @@ def _costs(c: Any) -> list[str]:
         said.append(f"commission {money(fee, True) if round(fee, 2) == fee else _dollars(fee)}" if fee else "no commission")
     if (pct, more) != (usual.slippage_percent, usual.slippage_dollars):
         said.append("slippage " + " + ".join(([f"{plain(pct)}%"] if pct else []) + ([f"{_dollars(more)} a share"] if more else [])) if pct or more else "no slippage")
+    if least := c.get("slippage_at_least"):
+        said.append(f"slippage at least {_dollars(float(least))} a share")
     return [", ".join(said), "custom costs"] if said else [""]
 
 

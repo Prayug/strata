@@ -1420,7 +1420,7 @@ def test_the_history_of_the_version_starts_with_the_present_one_and_every_correc
     from strata import config
     versions = re.findall(r"^# (\d+\.\d+\.\d+): ", Path(config.__file__).read_text(), re.M)
     number = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
-    assert versions[0] == config.ENGINE_VERSION == "7.3.0" and versions == sorted(versions, key=number, reverse=True)
+    assert versions[0] == config.ENGINE_VERSION == "7.4.0" and versions == sorted(versions, key=number, reverse=True)
     assert {f.fixed_in for f in AF.FIXES} <= set(versions)
 
 
@@ -2275,7 +2275,7 @@ def test_the_file_beside_a_table_holds_the_exact_plan_and_the_version_of_the_dat
     text, rec = r.content.decode("utf-8-sig"), tk.results.load(two)
     assert json.loads(text[text.index("\n{") + 1:]) == rec["plan"], "the plan is the last thing in the file, exactly as it was calculated"
     said = text[:text.index("\n{")]
-    for needed in (L.result_view(two)["title"], two, rec["headline"], rec["reading"], ASKED, "commission per contract ($): 0 \u2192 0.65", rec["data_fingerprint"], "engine 7.3.0"):
+    for needed in (L.result_view(two)["title"], two, rec["headline"], rec["reading"], ASKED, "commission per contract ($): 0 \u2192 0.65", rec["data_fingerprint"], f"engine {AF.current()}"):
         assert needed in said, needed
     assert "Nothing that changes this result had changed since it was calculated." in said and "0.65 \u2192 1" not in said
     edit_record(tk, two, engine_version="7.2.2")

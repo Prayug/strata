@@ -352,8 +352,13 @@ def test_a_strike_that_is_not_listed_is_not_counted(tmp_path, monkeypatch):
     assert res.trades == []
     (s,) = skips(res)
     assert "a nearer strike may exist that is not stored" in s["reason"], s
-    # of a symbol of which that is not known, only what the index names is counted
+    # of a symbol of which that is not known, the 500 put that is stored shows it: a strike is listed for calls and puts alike (V15; until then
+    # this bought the 501, a contract further from the price than one the store itself knows to be listed)
     monkeypatch.setattr(SRC, "STRIKE_STEP", {})
+    res = run(st, [strategy([leg()], time_exit("11:00"))])
+    assert res.trades == [] and "a nearer strike may exist that is not stored (500)" in skips(res)[0]["reason"]
+    # where nothing in the store names the 500, only what the index names is counted
+    st = make_store(tmp_path / "neither", unlisted=lambda d, exp, k, right: (d, exp, k) == (D1, D1, 500.0))
     (l,) = one(run(st, [strategy([leg()], time_exit("11:00"))]))["legs"]
     assert l["strike"] == 501.0
 

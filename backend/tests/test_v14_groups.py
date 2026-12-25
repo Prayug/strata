@@ -145,7 +145,7 @@ def test_a_stored_result_is_read_with_the_fair_comparison_and_is_told_what_chang
     said = [s for _, s in AF.corrections(rec)]
     assert any("could not be judged on every day another one counts" in s for s in said) and any("have days in common" in s for s in said)
     assert {level for level, s in AF.corrections(rec) if "groups" in s} == {AF.LEVEL_OF["report"]}
-    assert AF.corrections({**rec, "engine_version": "7.3.0"}) == []
+    assert AF.corrections({**rec, "engine_version": AF.current()}) == []
     apart = raw(group("up days", {d: up[d] for d in DAYS[::2]}), group("other days", {d: up[d] for d in DAYS[1::2]}))
     assert not [s for _, s in AF.corrections(record(apart, "7.2.4")) if "groups" in s]
 

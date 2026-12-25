@@ -45,6 +45,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from strata.core import calendar as cal
+from strata.core.ladder import SHORT_DAYS, Ladder, evidence, known_by, known_strikes
 from strata.plan import schema as S
 
 NY = ZoneInfo("America/New_York")
@@ -60,9 +61,10 @@ EXIT_KINDS = ("on_time", "older_trade", "delayed", "settlement", "unavailable")
 PARTIAL_FLAG = "held_through_partial_session"
 MISSING_LISTED = 5000  # pairs a coverage block lists at most
 SCAN_SESSIONS = 400  # sessions an exit that waits is followed at most
-# The exchange lists every whole dollar of these symbols within 3% of the price in the expirations of the coming week. The check's own
-# list: the engine reads strata.data.providers.sources.STRIKE_STEP, and neither looks at the other's
-EVERY_DOLLAR, NEAR_PRICE, COMING_DAYS = ("SPY", "QQQ", "IWM"), 0.03, 7
+# The exchange lists every whole dollar of these symbols near the price in the expirations of the coming week. The check's own list: the engine
+# reads strata.data.providers.sources.STRIKE_STEP, and neither looks at the other's. What follows from it for the stored strikes is the one
+# rule that both read from the same place (strata.core.ladder)
+EVERY_DOLLAR = ("SPY", "QQQ", "IWM")
 
 
 # ----------------------------------------------------------------------------- small helpers
@@ -277,8 +279,9 @@ class _Data:
         self._any: dict[date, bool] = {}
         self._ix_day: dict[date, dict[tuple, str]] = {}
         self._ix_asked: dict[date, dict[tuple, int]] = {}
-        self._ix_ladders: dict[date, dict[tuple, list[tuple[float, int]]]] = {}
-        self._made_up: dict[tuple, set[float]] | None = None
+        self._ix_ladders: dict[date, dict[tuple, dict[float, tuple]]] = {}
+        self._names: dict | None = None  # what the store knows of the strikes listed (core.ladder), once read
+        self._how: dict = {}
         self._ix_parts: dict[date, Any] | None = None
         self._partial: set[date] | None = None
         self.coverage: dict | None = None  # the coverage check's own count, for the summary
@@ -337,31 +340,37 @@ class _Data:
                 (e, round(float(k), 3), r): int(a) for e, k, r, a in part.select("expiration", "strike", "right", "asked_ts").iter_rows() if a}
         return self._ix_asked[d]
 
+    def ladder(self, d: date, exp: date, right: str, at: int, spot: float | None) -> Ladder | None:
+        """The strikes listed in the index for (session, expiration, right) that had been asked for by the second `at`, with what the store shows
+        of how they came into it (strata.core.ladder, which the engine reads too). None: not readable, or none."""
+        if not self.index_full():
+            return None
+        if self._names is None:
+            try:
+                con = self.store.read_contracts(self.store.option_dataset(self.sym, "trade", res="1m"))
+            except Exception:  # noqa: BLE001  (a store without definitions says nothing about them)
+                con = None
+            self._names = known_strikes(self.index_frame(), con)
+            self._how = evidence(self.index_frame(), con).partition_by("date", as_dict=True)
+        if d not in self._ix_ladders:
+            part, ladders = self._how.get((d,)), {}
+            later = self.asked_later(d)
+            for e, k, r, request, made_up in () if part is None else part.select("expiration", "strike", "right", "request", "made_up").iter_rows():
+                k = round(float(k), 3)
+                ladders.setdefault((e, r), {})[k] = later.get((e, k, r), 0), request, made_up
+            self._ix_ladders[d] = ladders
+        of = lambda r: [(k, *x) for k, x in sorted(self._ix_ladders[d].get((exp, r), {}).items()) if x[0] <= at]  # noqa: E731
+        mine, others = of(right), of("P" if right == "C" else "C")
+        if not mine:
+            return None
+        return Ladder([x[0] for x in mine], spot or 0.0, 1.0 if self.sym in EVERY_DOLLAR and spot and (exp - d).days <= SHORT_DAYS else None,
+                      [x[0] for x in others], [x[2] for x in mine], [x[2] for x in others], [x[3] for x in mine], known_by(self._names, exp, d))
+
     def listed(self, d: date, exp: date, right: str, at: int) -> list[float] | None:
         """The strikes LISTED in the index for (session, expiration, right), whatever their status, that had been asked for by the
         second `at` (None: not readable, or none)."""
-        if not self.index_full():
-            return None
-        if d not in self._ix_ladders:
-            later, ladders = self.asked_later(d), {}
-            for e, k, r in self._index_day(d):
-                ladders.setdefault((e, r), []).append((k, later.get((e, k, r), 0)))
-            self._ix_ladders[d] = {pair: sorted(ks) for pair, ks in ladders.items()}
-        return [k for k, a in self._ix_ladders[d].get((exp, right), ()) if a <= at] or None
-
-    def made_up(self, exp: date, right: str) -> set[float]:
-        """The strikes of an expiration and right whose contract names the application put together itself, dollar by dollar, because the
-        provider no longer listed them: they do not show what the exchange listed between them. Empty when no definitions are stored."""
-        if self._made_up is None:
-            self._made_up = {}
-            try:
-                con = self.store.read_contracts(self.store.option_dataset(self.sym, "trade", res="1m"))
-                for e, k, r, source in con.select("expiration", "strike", "right", "source").iter_rows():
-                    if (source or "").startswith("constructed"):
-                        self._made_up.setdefault((e, r), set()).add(round(float(k), 3))
-            except Exception:  # noqa: BLE001  (a store without definitions says nothing about them)
-                pass
-        return self._made_up.get((exp, right), set())
+        got = self.ladder(d, exp, right, at, None)
+        return None if got is None else got.lk.tolist()
 
     def partial_sessions(self) -> set[date]:
         """Sessions whose option record the store marks as stored only in part. Only the intraday trade record has such sessions
@@ -856,6 +865,9 @@ def audit(plan, trades: list[dict], moments: list[dict], store=None, prices: str
         summary["unresolved"] = len(unres)
     if data.coverage is not None and (coverage is not None or unresolved is not None or any(_is_new(t) for t in trades)):
         summary["coverage"] = data.coverage
+    over = [a["gain_past_most"] for a in per.values() if a.get("gain_past_most")]
+    summary["trades_beyond_max_gain"], summary["gain_beyond_max_left_out"] = len(over), (round(sum(over), 2) if over else None)
+    summary.update(_least_fills(costs, trades, per))
     past = [a["beyond_max_loss"] for a in per.values() if a.get("beyond_max_loss") is not None]
     summary["trades_beyond_max_loss"], summary["largest_loss_beyond_max"] = len(past), (max(past) if past else None)
     # the cash to open and to close one unit, from the legs' own fills (not from the record's totals); only when every trade's
@@ -1288,13 +1300,11 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
             if isinstance(sk, S.AtmStrike) and sk.strikes == 0 and sk.points == 0 and spot is None:
                 unchecked.append(f"leg {pl_.id}: no underlying price at {_hhmm(m)}")
                 continue
-            every = None
+            ladder = None
             if _is_new(t) and data.prices == "intraday" and data.index_full():
                 # review E1, on EVERY trade (it needs the index and the underlying only): no strike taken across a hole of the ladder
-                ladder = data.listed(d, exp, right, fill) or []
-                every = (_Every(ladder, data.listed(d, exp, "P" if right == "C" else "C", fill) or [], data.made_up(exp, right), spot)
-                         if data.sym in EVERY_DOLLAR and spot and (exp - d).days <= COMING_DAYS else None)
-                hole = _ladder_hole(sk, k, spot, ladder, legs, i["position"], pl_.right, every)
+                ladder = data.ladder(d, exp, right, fill, spot)
+                hole = _ladder_hole(sk, k, spot, ladder, legs, i["position"], pl_.right)
                 if hole:
                     probs.append(f"leg {pl_.id}: {hole}")
                     continue
@@ -1313,7 +1323,7 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                     if data.pair_status(d, exp, k, right) is None:  # the coverage check withholds the result for it, and says what to fetch
                         unchecked.append(f"leg {pl_.id}: the {k:g} {pl_.right} is not among the contracts downloaded for that session")
                         continue
-                    why = _by_value(sk, l, data, d, m, exp, right, listed, every)
+                    why = _by_value(sk, l, data, d, m, exp, right, listed, ladder)
                     if why is None:
                         unchecked.append(f"leg {pl_.id}: its recorded price does not say how volatile the option was, so no delta follows from it")
                     elif why:
@@ -1351,77 +1361,41 @@ def _strikes(trades, per, info, data: _Data, sampled) -> dict:
                  "a strike must lie where the plan puts it, measured from the share's stored price at the entry.")
 
 
-class _Every:
-    """What the exchange lists near the price of a symbol of which every whole dollar is listed (EVERY_DOLLAR), against the strikes stored
-    for one session, expiration and right. `missing` names a strike inside a stretch that it lists, or may list, and that is not stored.
-
-    A half dollar may be listed when one is stored anywhere in that expiration, for calls or for puts. It is not when the stored strikes
-    show the dollars around it as the exchange lists them: the two on each side are stored, from a provider's list, with nothing between
-    them. A multiple of 2.50 can stand alone among whole dollars, so for it nothing is shown that way."""
-
-    def __init__(self, stored: list[float], other_right: list[float], made_up: set[float], spot: float):
-        self.stored, self.all, self.made_up, self.spot = set(stored), set(stored) | set(other_right), made_up, spot
-        self.halves = any(s != int(s) for s in self.all)
-
-    def near(self, *prices: float) -> bool:
-        return any(abs(x - self.spot) <= NEAR_PRICE * self.spot for x in prices)
-
-    def _shown_unlisted(self, half: float) -> bool:
-        around = [half - 1.5, half - 0.5, half + 0.5, half + 1.5]
-        return (half % 2.5 != 0 and all(s in self.stored and s not in self.made_up for s in around)
-                and sum(around[0] <= s <= around[3] for s in self.all) == 4)
-
-    def unstored(self, low: float, high: float) -> tuple[list[float], list[float]]:
-        """The strikes strictly between two prices that are not stored: the whole dollars, all of which are listed, and the half dollars that may be."""
-        between = lambda first: [first + n for n in range(int(high - low) + 3) if low + EPS < first + n < high - EPS and first + n not in self.stored]  # noqa: E731
-        return between(float(math.floor(low))), [s for s in between(math.floor(low) - 0.5) if not self._shown_unlisted(s)] if self.halves else []
-
-    def missing(self, low: float, high: float, by: float) -> str:
-        """The one of them nearest `by`, in words, a whole dollar first; '' when there is none."""
-        whole, half = self.unstored(low, high)
-        if whole:
-            return f"the exchange lists every whole dollar there and {min(whole, key=lambda s: abs(s - by)):g} is not stored"
-        if half:
-            return f"half dollars are listed for that expiration, and the stored strikes do not show that {min(half, key=lambda s: abs(s - by)):g} is not one of them"
+def _ladder_hole(sk, k: float, spot: float | None, ladder: Ladder | None, legs: dict, pos, right: str) -> str:
+    """Review E1 (engine 7.2.2): a strike is chosen over the LISTED ladder only where the store can show it. The money, a fixed strike and a
+    percentage out of the money each need the nearest stored strike to be the nearest listed one; a count of listed strikes may not pass two
+    neighbours with a listed strike missing between them. Otherwise the strike asked for is not stored, or may not be (a hole: a second download
+    band, $5 wings beyond a $1 band), and the rule takes no trade: a nearer strike may exist that is not stored, so the words never say it was
+    never downloaded (V13 fix 4, the lead's ruling). Whether one may be missing is told by strata.core.ladder, for the engine and for this check
+    alike (7.4.0). The problem in words, or '' (also when the rule does not concern the leg: dollars from another leg, premium, delta, or nothing
+    listed, which the strike rule itself reports)."""
+    if ladder is None:
         return ""
+    ks = ladder.lk.tolist()
 
-
-def _ladder_hole(sk, k: float, spot: float | None, listed: list[float], legs: dict, pos, right: str, every: _Every | None = None) -> str:
-    """Review E1 (engine 7.2.2): a strike is chosen over the LISTED ladder only where the ladder can show it. The ladder's usual
-    spacing is the median of the distances between neighbouring listed strikes (1 when one strike is listed). The money, a fixed
-    strike and a percentage out of the money each need a listed strike within half that spacing; a count of listed strikes may not
-    pass two neighbours further apart than that spacing. Otherwise the strike asked for is not stored (a hole: a second download
-    band, $5 wings beyond a $1 band, or a strike that does not exist on a ladder that mixes spacings) and the rule takes no trade: a
-    nearer strike may exist that is not stored, so the words never say it was never downloaded (V13 fix 4, the lead's ruling). Near the
-    price of a symbol of which the exchange's strikes are known (`every`), they are what is asked for instead of the usual spacing: a thin
-    ladder's own spacing is as wide as its holes (V14). The problem in words, or '' (also when the rule does not concern the leg: dollars
-    from another leg, premium, delta, or nothing listed, which the strike rule itself reports)."""
-    ks = sorted(set(float(x) for x in listed))
-    if not ks:
-        return ""
-    gaps = [b - a for a, b in zip(ks, ks[1:])]
-    step = statistics.median(gaps) if gaps else 1.0
+    def why(missing: float, *at: float) -> str:
+        if ladder.knows(missing):
+            return f"{missing:g} is listed and is not stored"
+        if ladder.near(*at):
+            return (f"the exchange lists every whole dollar there and {missing:g} is not stored" if missing == int(missing) else
+                    f"half dollars are listed for that expiration, and the stored strikes do not show that {missing:g} is not one of them")
+        return f"more than half the usual spacing ({ladder.usual:g}) from each"
 
     def uncovered(x: float) -> str:
-        far = min(abs(s - x) for s in ks)
-        known = every is not None and every.near(x)
-        why = every.missing(x - far, x + far, x) if known else "" if far <= step / 2 + EPS else f"more than half the usual spacing ({step:g}) from each"
-        if not why:
+        if (missing := ladder.nearer(x)) is None:
             return ""
         below, above = [s for s in ks if s < x], [s for s in ks if s > x]
         where = (f"between the listed strikes {below[-1]:g} and {above[0]:g}" if below and above
                  else f"beyond the listed strikes {ks[0]:g}-{ks[-1]:g}")
-        return f"{where}, {why}"
+        return f"{where}, {why(missing, x)}"
 
     def crossed(a: float, b: float) -> str:
-        span = [s for s in ks if min(a, b) - EPS <= s <= max(a, b) + EPS]
-        for x, y in zip(span, span[1:]):
-            if every is not None and every.near(x, y):
-                if why := every.missing(x, y, x):
-                    return f"between the listed strikes {x:g} and {y:g} {why}"
-            elif y - x > step + EPS:
-                return f"the listed strikes {x:g} and {y:g} are further apart than the usual spacing ({step:g})"
-        return ""
+        if (gap := ladder.crossing(a, b)) is None:
+            return ""
+        missing = ladder.unstored(*gap)[0]
+        if ladder.near(*gap) or ladder.knows(missing):
+            return f"between the listed strikes {gap[0]:g} and {gap[1]:g} {why(missing, *gap)}"
+        return f"the listed strikes {gap[0]:g} and {gap[1]:g} are further apart than the usual spacing ({ladder.usual:g})"
 
     if isinstance(sk, S.AtmStrike):
         if spot is None:
@@ -1483,7 +1457,7 @@ def _move_in(price: float, s: float, k: float, call: bool) -> float | None:
     return (low + high) / 2
 
 
-def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, listed: list[float], every: _Every | None) -> str | None:
+def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, listed: list[float], ladder: Ladder) -> str | None:
     """A leg named by its delta or its price: the problem in words, '' when there is none, None when it cannot be judged.
 
     The traded contract must have the nearest delta (or price) of the listed ones that had traded in the five minutes before the entry.
@@ -1522,18 +1496,12 @@ def _by_value(sk, l: dict, data: _Data, d: date, m: int, exp: date, right: str, 
     end = (min(across) if up else max(across)) if across else None
     path = [x for x in (listed if up else listed[::-1]) if (x == k or (x > k) == up) and (end is None or x == end or (x < end) == up)]
     silent = [x for x in path if x not in seen]
-    usual = statistics.median([b - a for a, b in zip(listed, listed[1:])]) if len(listed) > 1 else 1.0
     unstored: list[float] = []
     if not data.whole():
         for a, b in zip(path, path[1:]):
-            a, b = min(a, b), max(a, b)
-            if every is not None and every.near(a, b):
-                unstored += sum(every.unstored(a, b), [])
-            else:
-                unstored += [a + n * usual for n in range(1, math.ceil((b - a) / usual - EPS))]
+            unstored += ladder.unstored(min(a, b), max(a, b))
         if end is None:
-            known = every is not None and every.near(path[-1])
-            unstored.append(path[-1] + (1 if up else -1) * (usual if not known else 0.5 if every.halves else 1.0))
+            unstored.append(path[-1] + (1 if up else -1) * ladder.past(path[-1]))
     if not silent and not unstored:
         return ""
     near = sorted(seen, key=lambda x: abs(x - k))
@@ -2793,7 +2761,8 @@ def _missed(plan: S.Backtest, trades, per, info, data: _Data, sample) -> dict:
 
 def _worse(p: float, side: int, costs: S.Costs) -> float:
     """A fill at recorded price p made worse by the plan's slippage (side +1 buy, -1 sell); never below zero."""
-    return max(0.0, p * (1 + side * costs.slippage_percent / 100) + side * costs.slippage_dollars)
+    least = costs.slippage_at_least or 0.0
+    return max(0.0, p + side * max(p * costs.slippage_percent / 100 + costs.slippage_dollars, least))
 
 
 # ----------------------------------------------------------------------------- 7. size
@@ -2948,7 +2917,7 @@ def _loss_at_stop_unit(plan: S.Backtest, t: dict, fill_cash: float) -> float | N
     if level <= 0:
         return None
     c = plan.costs
-    return level + max(0.0, rec - fill_cash) + c.slippage_dollars * shares + c.slippage_percent / 100 * abs(level + rec)
+    return level + max(0.0, rec - fill_cash) + max(c.slippage_dollars * shares + c.slippage_percent / 100 * abs(level + rec), (c.slippage_at_least or 0.0) * shares)
 
 
 # ----------------------------------------------------------------------------- 8. profit and loss
@@ -2976,9 +2945,15 @@ def _pnl(plan: S.Backtest, trades, per, info) -> dict:
         if bad:
             c.skip("a leg has no entry or exit price")
             continue
+        over = _past_the_most(t, units, cash_out) if "gain_past_most" in t else 0.0
+        cash_out -= over
         pnl = cash_in + cash_out - comm
         a["pnl"], a["commissions"], a["entry_cash"], a["exit_cash"] = round(pnl, 6), round(comm, 6), round(cash_in, 6), round(cash_out, 6)
         probs = []
+        if over:
+            a["gain_past_most"] = over
+        if abs(over - (_num(t.get("gain_past_most")) or 0)) > CENT / 2:
+            probs.append(f"{_num(t.get('gain_past_most')) or 0:,.2f} left out as more than the position can ever be worth, {over:,.2f} recomputed from its strikes")
         if abs(comm - (_num(t.get("commissions")) or 0)) > CENT / 2:
             probs.append(f"commissions {t.get('commissions'):.2f} recorded, {comm:.2f} recomputed from {rate:g} a contract")
         if abs(pnl - (_num(t.get("pnl")) or 0)) > CENT / 2:
@@ -2991,7 +2966,57 @@ def _pnl(plan: S.Backtest, trades, per, info) -> dict:
     return c.out(f"each trade's P&L is recomputed from its legs (price x 100 x contracts in and out, shares likewise) less "
                  f"commissions of {plan.costs.commission_per_contract:g} a contract each time a contract is bought or sold; the engine "
                  f"charges nothing when a leg expires or is settled at expiration, and neither does this check. Both must equal the "
-                 f"record to the cent.")
+                 f"record to the cent. A position closed before its options ended brings in at most what it can be worth when they end (its legs' last "
+                 f"trades can add up to more); the rest must be left out.")
+
+
+def _past_the_most(t: dict, units: int, cash_out: float) -> float:
+    """What the closing trades of a position add up to beyond the most it can be worth when its options end: at zero, at a strike, or above them all,
+    where it may have no limit. Nothing for one that was settled, whose legs were closed at different times or end on different days."""
+    legs = t.get("legs") or []
+    opts = [l for l in legs if l.get("kind", "option") == "option"]
+    if not opts or not _single_expiration(t) or any(l.get("exit_reason") in SETTLED for l in opts) or len({l.get("exit_ts") for l in legs}) > 1:
+        return 0.0
+    held = [(l["right"] == "C", float(l["strike"]), _qty(l, units) * _mult(l)) for l in opts]
+    shares = sum(_qty(l, units) for l in legs if l.get("kind") == "stock")
+    if shares + sum(n for call, _k, n in held if call) > EPS:
+        return 0.0
+    most = max(shares * s + sum(n * _intrinsic(call, k, s) for call, k, n in held) for s in (0.0, *(k for _c, k, _n in held)))
+    return cash_out - most if cash_out - most > BEYOND else 0.0
+
+
+def _least_fills(costs: S.Costs, trades, per) -> dict:
+    """The option orders that were filled less than a cent worse than the price they were taken from (3% of a price under $0.34 is less than a cent,
+    the smallest step of an option's price), those filled between two whole cents, and what all trades make when each of the first is filled a whole
+    cent worse. Each trade is added up again from its legs."""
+    orders = thin = odd = 0
+    total: float | None = 0.0
+    for t in trades:
+        units, cash_in, cash_out = int(t.get("units") or 0), 0.0, 0.0
+        for l in t.get("legs") or []:
+            q, mult, got = _qty(l, units), _mult(l), {}
+            for when, side in (("entry", 1 if q > 0 else -1), ("exit", -1 if q > 0 else 1)):
+                px = got[when] = _num(l.get(f"{when}_price"))
+                if l.get("kind", "option") != "option" or px is None or (when == "exit" and l.get("exit_reason") in SETTLED):
+                    continue
+                ref = _num(l.get(f"{when}_print")) if l.get("price_source") == "trade_print" else _num(l.get(f"{when}_ask" if side > 0 else f"{when}_bid"))
+                if ref is None:
+                    continue
+                orders += 1
+                odd += abs(px / CENT - round(px / CENT)) > 1e-6
+                if abs(px - ref) < CENT - 1e-9:
+                    thin += 1
+                    got[when] = max(0.0, ref + side * CENT)
+            if got["entry"] is None or got["exit"] is None:
+                total = None
+            else:
+                cash_in, cash_out = cash_in - q * mult * got["entry"], cash_out + q * mult * got["exit"]
+        comm = per[_tid(t)].get("commissions")
+        if total is not None:
+            total = None if comm is None else total + cash_in + cash_out - (_past_the_most(t, units, cash_out) if "gain_past_most" in t else 0.0) - comm
+    if not trades or not (costs.slippage_percent or costs.slippage_dollars):
+        return {}
+    return {"fills_under_a_cent": thin, "fills_between_cents": odd, **({"net_pnl_at_least_a_cent": total if thin else None} if total is not None or not thin else {})}
 
 
 # ----------------------------------------------------------------------------- 9. maximum loss
@@ -3070,7 +3095,7 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
     if prices == "modeled":
         c.skipped["modeled prices are theoretical: there is no recorded price to compare with"] = len(trades)
         return c.out("the fills are not compared with stored prices.")
-    pc, pd_ = plan.costs.slippage_percent, plan.costs.slippage_dollars
+    pc, pd_, least = plan.costs.slippage_percent, plan.costs.slippage_dollars, plan.costs.slippage_at_least or 0.0
     for t in sample:
         units = int(t.get("units") or 0)
         e_ts = int(t["entry_ts"])
@@ -3108,7 +3133,7 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
                 if data.stored(d0, exp):
                     probs.append(f"leg {l.get('id')}: no recorded price at the entry {d0} {_hhmm(m0)}")
             else:
-                probs += _fill_ok(l, "entry", ref_in, side, pc, pd_)
+                probs += _fill_ok(l, "entry", ref_in, side, pc, pd_, least)
             if _is_new(t) and prices == "intraday" and l.get("entry_print_ts") is not None:
                 probs += _entry_bar(data, l, d0, m0, exp, k, right)
             if l.get("exit_reason") in SETTLED:
@@ -3131,7 +3156,7 @@ def _prices(plan: S.Backtest, trades, per, info, data: _Data, sample, prices: st
                 else:
                     probs.append(f"leg {l.get('id')}: no recorded price at the exit {xd} {_hhmm(xm)}")
             else:
-                probs += _fill_ok(l, "exit", ref_out, -side, pc, pd_)
+                probs += _fill_ok(l, "exit", ref_out, -side, pc, pd_, least)
         if probs:
             c.fail(f"trade {_tid(t)}: " + "; ".join(probs))
             per[_tid(t)]["problems"] += probs
@@ -3178,7 +3203,7 @@ def _ref_price(data: _Data, prices: str, d: date, m: int, exp: date, k: float, r
     return _num(q.get("ask") if side > 0 else q.get("bid"))
 
 
-def _fill_ok(l: dict, when: str, ref: float, side: int, pc: float, pd_: float) -> list[str]:
+def _fill_ok(l: dict, when: str, ref: float, side: int, pc: float, pd_: float, least: float = 0.0) -> list[str]:
     out = []
     fill = _num(l.get(f"{when}_price"))
     rec = _num(l.get(f"{when}_print")) if l.get("price_source") == "trade_print" else _num(l.get(f"{when}_ask" if side > 0 else f"{when}_bid"))
@@ -3186,11 +3211,11 @@ def _fill_ok(l: dict, when: str, ref: float, side: int, pc: float, pd_: float) -
         out.append(f"leg {l.get('id')}: the record's {when} price {rec:.2f} is not the stored {ref:.2f}")
     if fill is None:
         return out + [f"leg {l.get('id')}: no {when} fill"]
-    a = max(0.0, ref * (1 + side * pc / 100) + side * pd_)
-    b = max(0.0, (ref + side * pd_) * (1 + side * pc / 100))
+    a = max(0.0, ref + side * max(ref * pc / 100 + pd_, least))
+    b = max(0.0, (ref + side * pd_) * (1 + side * pc / 100)) if not least else a
     if min(abs(fill - a), abs(fill - b)) > 1e-6 + 1e-9 * abs(ref):
         out.append(f"leg {l.get('id')}: {when} {'bought' if side > 0 else 'sold'} at {fill:.4f}; the stored {ref:.2f} made {pc:g}% "
-                   f"and ${pd_:g} worse is {a:.4f}")
+                   f"and ${pd_:g}{f', at least ${least:g},' if least else ''} worse is {a:.4f}")
     if (side > 0 and fill < ref - EPS) or (side < 0 and fill > ref + EPS):
         out.append(f"leg {l.get('id')}: {when} {'bought cheaper' if side > 0 else 'sold dearer'} ({fill:.4f}) than the recorded {ref:.2f}")
     return out

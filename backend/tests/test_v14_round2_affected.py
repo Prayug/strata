@@ -175,7 +175,7 @@ def test_an_even_trade_counted_as_a_winner():
 
 def test_a_result_of_today_is_told_nothing(after_a_split):  # noqa: F811
     rec = R2.ask_modeled(after_a_split)
-    assert AF.corrections(of_13(rec, engine_version="7.3.0"), after_a_split) == []
+    assert AF.corrections(of_13(rec, engine_version=AF.current()), after_a_split) == []
     assert [x[0] for x in AF.corrections(of_13(rec), after_a_split)] == ["older"]
 
 

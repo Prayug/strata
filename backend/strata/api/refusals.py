@@ -71,6 +71,7 @@ SAID: list[tuple[str, Callable[[re.Match], str]]] = [
      lambda m: f"{m[1]} {m[2]} time is {m[3]} New York time, which is outside the trading day. It runs from 09:30 to 16:00 New York time."),
     (rf"^{_TIME} (\S+/\S+) is not on the (\d+)-minute bar grid", lambda m: f"{m[1]} {m[2]} time falls inside one of the {m[3]}-minute bars. Write a whole number of bars after the hour, or use shorter bars."),
     (r"^(.+?) (?:is|are) not known yet at (?:the entry at )?(.+?): ", _unknown),
+    (r"^a least slippage only counts beside a percentage", lambda m: "The least slippage only counts beside a slippage in percent. Write that too, or leave this empty."),
     (rf"^the entry at (.+?) cannot be filled: no option has a recorded price at 09:30", lambda m: "At 09:30 no option has traded yet, so no trade can be entered then. The first minute with prices is 09:31."),
     (rf"^the exit at (.+?) cannot be filled: no option has a recorded price at 09:30", lambda m: "At 09:30 no option has traded yet, so no trade can be closed then. The first minute with prices is 09:31."),
     (rf"^the position is closed at {_TIME} on the entry day, which is not after the entry at {_TIME}", _not_after),

@@ -29,6 +29,7 @@ import polars as pl
 
 from strata.config import ENGINE_VERSION
 from strata.core import calendar as cal
+from strata.core import ladder
 from strata.data.store import MarketStore
 from strata.engine import execution as X
 from strata.engine.margin import MLeg, least_and_most, max_profit_loss, outside_its_value, requirement, spot_independent, worth_now
@@ -36,7 +37,7 @@ from strata.engine.market import (TRADE_BAR_SECONDS, DayChain, Events, IvHistory
                                   contract_key, day_num, expand_trade_bars, from_day_num)
 from strata.engine.models import BacktestConfig, LegSpec
 from strata.engine.portfolio import Account, LegState, Position
-from strata.engine.selection import Selected, listed_not_traded, select_contracts
+from strata.engine.selection import Listing, Selected, listed_not_traded, select_contracts
 from strata.core.ahead import NOT_READ, Ahead
 from strata.engine.tape import TAPES, SessionTape, TapeChain, session_tape, tape_key
 
@@ -57,7 +58,10 @@ def fill_price(bid: float, ask: float, side: int, ex) -> float:
         p = mid + side * ex.custom_fraction * 0.5 * (ask - bid)
     p += side * 0.0
     base = max(0.0, p)
-    return max(0.0, base * (1 + side * ex.extra_slippage_pct / 100.0) + side * ex.slippage_per_contract)
+    px = base * (1 + side * ex.extra_slippage_pct / 100.0) + side * ex.slippage_per_contract
+    if ex.slippage_at_least and abs(px - base) < ex.slippage_at_least:
+        px = base + side * ex.slippage_at_least
+    return max(0.0, px)
 
 
 def recorded_price(bid: float, ask: float, side: int, ex) -> float:
@@ -407,7 +411,7 @@ class Context:
         # have traded by now. None when the index holds nothing for the session (the older choice applies)
         listed = self.bt._listed_strikes(sym or self.symbol, self.today, self.t) if exact and self.bt.trades else None
         sel, why, details = select_contracts(ch, si, legs, self.price(sym or self.symbol), self.today, self.bt.max_age, listed=listed,
-                                             grid=self.bt._known_strikes(sym or self.symbol) if listed else None, exact=exact)
+                                             grid=self.bt._known_strikes(sym or self.symbol, self.today, self.t) if listed else None, exact=exact)
         if sel is not None and exact:
             why = _inexact_offset(ch, si, sel, self.price(sym or self.symbol), listed_done=listed is not None)
             if why:
@@ -427,7 +431,7 @@ class Context:
         sym = sym or self.symbol
         listed = self.bt._listed_strikes(sym, self.today, self.t)
         ch, si = self.chain(sym)
-        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed, self.bt._known_strikes(sym))
+        return listed_not_traded(ch, si, int(self.t), legs, self.price(sym), self.today, self.bt.max_age, listed, self.bt._known_strikes(sym, self.today, self.t))
 
     def open(self, selected: list[Selected], units: int, explain: list | None = None, tag: str = "", meta: dict | None = None):
         return self.bt.open_position(self.strategy, selected, units, self, explain or [], tag, meta or {})
@@ -673,9 +677,6 @@ class Backtester:
                         dd = defs.filter(pl.col("multiplier").is_not_null() & (pl.col("multiplier") > 0))
                         keys = contract_key(dd["expiration"].cast(pl.Int32).to_numpy(), (dd["right"] == "C").to_numpy(), dd["strike"].to_numpy())
                         self._mults[sym] = dict(zip(keys.tolist(), dd["multiplier"].to_list()))
-                        named = defs.filter(pl.col("source").fill_null("").str.contains("constructed"))
-                        self._named_here = getattr(self, "_named_here", {})
-                        self._named_here[sym] = set(contract_key(named["expiration"].cast(pl.Int32).to_numpy(), (named["right"] == "C").to_numpy(), named["strike"].to_numpy()).tolist())
             self.iv_hist[sym] = IvHistory.load(self.store, sym, None if self.trades else ds)
             ca = self.store.read_corporate_actions(sym)
             for r in ca.iter_rows(named=True):
@@ -1283,7 +1284,23 @@ class Backtester:
         if len(self.events_log) < 20000:
             self.log(ctx.t, "hedge", f"{'bought' if d > 0 else 'sold'} {abs(d)} shares at {px:.2f} (hedge now {leg.qty:+d} shares)", pos)
 
+    def _leave_out_past_the_most(self, pos: Position) -> None:
+        """Engine 7.4.0 (research plans): what the legs' closing trades add up to beyond the most the position can be worth when its options end
+        is taken off the cash of the exit, and kept as `past_most`. A loss past the maximum stays as it was recorded (V11): of each the figure
+        that flatters less. Only where all legs were closed together before their one expiration: a settlement cannot pass it."""
+        opt = [l for l in pos.legs if l.kind == "option"]
+        if not opt or len({l.exp for l in opt}) > 1 or len({l.exit_ts for l in pos.legs}) > 1 or any(l.exit_reason in SETTLED_LEG_REASONS for l in opt) or pos.shares:
+            return
+        most, _ = max_profit_loss([MLeg(l.is_call, l.strike, int(np.sign(l.ratio)) * l.closed_qty, l.multiplier, 0.0) for l in opt],
+                                  sum(int(np.sign(l.ratio)) * l.closed_qty for l in pos.legs if l.kind == "stock"), 0.0)
+        if pos.exit_cash - most > 0.005:
+            pos.meta["past_most"] = pos.exit_cash - most
+            self.account.cash -= pos.meta["past_most"]
+            pos.exit_cash = most
+
     def _finalize(self, pos: Position, t: int, reason: str):
+        if self.ex.gain_ends_at_the_most:
+            self._leave_out_past_the_most(pos)
         pos.exit_ts = t
         pos.exit_reason = pos.exit_reason or reason
         pos.mark_value = pos.mid_value = pos.close_value = 0.0
@@ -1473,19 +1490,24 @@ class Backtester:
             if idx is None or idx.is_empty():
                 cache[sym] = None
             else:
-                x = (idx.select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
-                                pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"))
-                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min()).sort(["d", "e", "c", "k"]))
+                defs = self.store.read_contracts(ds)
+                self.__dict__.setdefault("_known_cache", {})[sym] = ladder.known_strikes(idx, defs)
+                x = (ladder.evidence(idx, defs)
+                     .select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
+                             pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"), "request", "made_up")
+                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min(), pl.col("request").max(), pl.col("made_up").any()).sort(["d", "e", "c", "k"]))
                 dn = x["d"].to_numpy().astype(np.int64)
-                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), x["a"].to_numpy().astype(np.int64), {})
+                cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), x["a"].to_numpy().astype(np.int64),
+                              x["request"].to_numpy(), x["made_up"].to_numpy(), {})
         got = cache[sym]
         if got is None:
             return None
-        dn, e, c, k, asked, by_day = got
+        dn, e, c, k, asked, request, made_up, by_day = got
         n = day_num(d)
         if n not in by_day:
             a, b = int(np.searchsorted(dn, n)), int(np.searchsorted(dn, n, side="right"))
-            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "last": int(asked[a:b].max()), "listed": {}} if b > a else None
+            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "request": request[a:b], "made_up": made_up[a:b],
+                         "last": int(asked[a:b].max()), "listed": {}, "how": {}} if b > a else None
         return by_day[n]
 
     def _listed_strikes(self, sym: str, d: date, t: int) -> dict | None:
@@ -1500,19 +1522,23 @@ class Backtester:
         n = int(known.sum())  # the contracts known at one moment are among those known at any later one: their number names them
         if n not in day["listed"]:
             out: dict = {}
-            ee, cc, kk = day["e"][known], day["c"][known], day["k"][known]
+            how: dict = {}
+            ee, cc, kk, rr, mm = (day[x][known] for x in ("e", "c", "k", "request", "made_up"))
             cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
             for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]) if n else ():
                 out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
-            day["listed"][n] = out
+                how[(int(ee[s0]), bool(cc[s0]))] = rr[s0:s1], mm[s0:s1]
+            day["listed"][n], day["how"][n] = out, how
         return day["listed"][n]
 
-    def _known_strikes(self, sym: str) -> tuple[float, set] | None:
-        """What is known of the strikes the exchange lists beside the stored ones: (their step near the money in short expirations, the
-        contracts whose symbol the application put together itself). None for a symbol whose step is not known."""
+    def _known_strikes(self, sym: str, d: date, t: int) -> Listing | None:
+        """What is known of the strikes the exchange lists beside the stored ones (see core.ladder), for this session and moment. None when the
+        index holds nothing for the session."""
         from strata.data.providers.sources import STRIKE_STEP
-        step = STRIKE_STEP.get(sym)
-        return None if step is None else (step, getattr(self, "_named_here", {}).get(sym) or set())
+        if self._listed_strikes(sym, d, t) is None:
+            return None
+        day, names = self._index_day(sym, d), self.__dict__["_known_cache"][sym]
+        return Listing(STRIKE_STEP.get(sym), day["how"][int((day["asked"] <= t).sum())], lambda e: ladder.known_by(names, from_day_num(e), d))
 
     def _known_by_the_open(self, sym: str, d: date, exact: set, spans: list) -> bool:
         """Whether a contract of these expirations (dates, or first and last of a range) had been asked for by the session's open."""
@@ -2768,6 +2794,7 @@ def trade_record(p: Position, bt: Backtester) -> dict:
     if abs(pnl) < 1e-9:  # cash that comes out even is nothing won and nothing lost: 0.00000000000006 made it a winner (V14)
         pnl = 0.0
     kind, late = exit_kind(p)
+    least = getattr(bt.ex, "slippage_at_least", 0.0)
     legs = []
     for l in p.legs:
         legs.append({
@@ -2848,6 +2875,11 @@ def trade_record(p: Position, bt: Backtester) -> dict:
         # on this position's option fills over the option shares filled (entry and exits)
         "trigger_basis": "recorded", "entry_rec_cash": _num(p.entry_rec_cash), "trigger_premium": p.trigger_basis,
         "fill_slippage": p.opt_fill_slip, "fill_shares": p.opt_fill_shares,
+        # engine 7.4.0: dollars the closing trades added up to beyond the most the position can be worth, left out of exit_cash and pnl; a record
+        # without the field counted them
+        "gain_past_most": p.meta.get("past_most", 0.0),
+        # the least a fill was made worse, in dollars a share, when the plan sets one: what a recalculation at other costs keeps
+        **({"slippage_at_least": least} if least else {}),
         "price_exit": _price_exit(p), "price_exit_unfilled": _price_exit_unfilled(p),
     }
     if p.unresolved:
