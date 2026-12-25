@@ -311,7 +311,8 @@ def test_the_list_is_part_of_what_is_stored(tmp_path, monkeypatch):
     at = lambda day, hour: datetime(2024, 11, day, hour, tzinfo=timezone.utc)  # noqa: E731
     live = lambda when, up=551.0: [replace(fx.SRC.contract_from_occ(fx.SRC.occ_symbol("SPY", WEEK[3], "P", 550.0), source=LIST), below=549.0, above=up, listed_at=when)]  # noqa: E731
     assert [w.store.note_listed(ds, live(at(*x))) for x in ((26, 15), (26, 20), (26, 21), (26, 23), (27, 20), (27, 22), (30, 12), (30, 13))] == [True, False, True, False, False, True, True, False]
-    assert w.store.note_listed(ds, live(at(30, 14), 550.5)) and kept().filter(pl.col("occ").str.contains("241202"))["above"].to_list() == [551.0, 550.5]
+    assert w.store.note_listed(ds, live(at(30, 14), 550.5))
+    assert kept().filter(pl.col("occ").str.contains("241202"))["above"].to_list() == [551.0] * 4 + [550.5], "each stays: a session is spoken for by the first list after it"
     after = datetime(2024, 12, 3, 1, tzinfo=timezone.utc)
     assert [w.store.note_listed(ds, live(x)) for x in (after, after + timedelta(days=400))] == [True, False], "once it has expired, one list speaks for every session of it"
 

@@ -10,9 +10,9 @@ What shows that no strike is missing between two neighbouring stored strikes, in
 
   1. The provider's own list of contracts had the one next above the other. A download keeps the neighbours on the list of each contract it stores,
      so this holds however far apart the two are and whatever other strikes the expiration has; and a neighbour on the list that is not stored
-     is missing, for any symbol. What was stored before V15 has no such record. There only the download of a whole band shows it, which
-     kept every strike it was told of (`complete`, `evidence`), and never what a question kept: a run of strikes around each leg, and two runs
-     of one download can have a hole between them.
+     is missing, for any symbol, unless it may have been listed since (`list_says`). What was stored before V15 has no such record. There only the
+     download of a whole band shows it, which kept every strike it was told of (`complete`, `evidence`), and never what a question kept: a run of
+     strikes around each leg, and two runs of one download can have a hole between them.
   2. Near the money of SPY, QQQ and IWM, in the expirations of the coming week (`step`): every whole dollar is listed, so a missing one is a
      hole. Where the expiration has other strikes than whole dollars, a half dollar may be listed too, unless the stored strikes themselves
      show that it is not (`_unlisted`).
@@ -239,17 +239,43 @@ def _bands(x):
     return y.select("_i", pl.when(pl.col("any") < pl.col("after") - EPS).then("after").otherwise(-pl.col("after")).fill_null(0.0).alias("_band"))
 
 
+def list_says(index, listed):
+    """What the provider's list says of each row of the index (`_i`): the strikes it had next above and next below the contract (`_above`, `_below`),
+    null where no list speaks for that session.
+
+    The first list made after a session had closed names every strike that was listed on it, and what was listed since. So it always shows that
+    nothing lies between two strikes; a strike it names and the session does not hold is missing only when nothing can have been listed in
+    between: the list is no later than the download of the contract, or the contract had expired by then, or expired on the session."""
+    import polars as pl
+
+    from strata.core import calendar as cal
+    rows = index.select("_i", "date", "occ", "expiration", "strike", "fetched_at")
+    if listed is None or listed.is_empty():
+        return rows.select("_i", pl.lit(None, dtype=pl.Float64).alias("_above"), pl.lit(None, dtype=pl.Float64).alias("_below"))
+    days = rows["date"].unique().to_list()
+    ends = pl.DataFrame({"date": days, "_end": [cal.session_bounds(d)[1] if cal.is_trading_day(d) else None for d in days]},
+                        schema={"date": pl.Date, "_end": pl.Datetime("us", "UTC")})
+    closed = rows.join(ends, on="date", how="left").drop_nulls("_end").sort("_end")
+    held = rows.select("date", "expiration", "strike", pl.lit(True).alias("_held")).unique()
+    out = rows.select("_i")
+    for side in ("above", "below"):  # a list that ended at this strike says nothing of that side; the next one may
+        told = listed.filter(pl.col(side).is_not_null()).select("occ", pl.col(side).alias(f"_{side}"), "listed_at", pl.col("listed_at").alias("_at")).sort("listed_at")
+        x = (closed.join_asof(told, left_on="_end", right_on="listed_at", by="occ", strategy="forward", check_sortedness=False)
+             .join(held, left_on=["date", "expiration", f"_{side}"], right_on=["date", "expiration", "strike"], how="left"))
+        whole = (pl.col("_at") <= pl.col("fetched_at")) | (pl.col("fetched_at").dt.date() > pl.col("expiration")) | (pl.col("date") == pl.col("expiration"))
+        out = out.join(x.filter(whole.fill_null(False) | pl.col("_held").fill_null(False)).select("_i", f"_{side}"), on="_i", how="left", maintain_order="left")
+    return out
+
+
 def evidence(index, definitions, listed=None):
     """The option-bar index with three more columns, one value for each (session, contract):
 
       above    what is known of the strike that the provider's list of contracts had next above this one, for the same expiration and right (see
-               `Ladder`): from the list itself, kept at the download (`listed`: store.LISTED_SCHEMA), by the first one made after the session
-               had closed, which names every strike that was listed on it. Else from the download of a whole band (`_bands`). Else 0.
+               `Ladder`): from the list itself, kept at the download (`listed`: store.LISTED_SCHEMA; `list_says`). Else from the download of a whole
+               band (`_bands`). Else 0.
       below    the strike the list had next below this one, 0 where no list was kept: a strike that is listed (`Ladder`: `known`)
       made_up  the application put the contract's name together itself, because the provider no longer listed it."""
     import polars as pl
-
-    from strata.core import calendar as cal
     if "fetched_at" not in index.columns or definitions is None or definitions.is_empty() or "occ" not in index.columns or index.is_empty():
         return index.with_columns(pl.lit(0.0).alias("above"), pl.lit(0.0).alias("below"), pl.lit(False).alias("made_up"))
     source = pl.col("source") if "source" in definitions.columns else pl.lit("")
@@ -258,17 +284,7 @@ def evidence(index, definitions, listed=None):
     x = (index.with_row_index("_i").join(src, on="occ", how="left", maintain_order="left").with_columns(asked.alias("_asked"), pl.col("_source").fill_null(""))
          .with_columns(pl.col("_source").str.contains("constructed").alias("made_up")))
     x = x.join(_bands(x.filter(pl.col("fetched_at").is_not_null())), on="_i", how="left", maintain_order="left")
-    if listed is None or listed.is_empty():
-        x = x.with_columns(pl.lit(None, dtype=pl.Float64).alias("_above"), pl.lit(None, dtype=pl.Float64).alias("_below"))
-    else:
-        days = x["date"].unique().to_list()
-        ends = pl.DataFrame({"date": days, "_end": [cal.session_bounds(d)[1] if cal.is_trading_day(d) else None for d in days]},
-                            schema={"date": pl.Date, "_end": pl.Datetime("us", "UTC")})
-        closed = x.select("_i", "date", "occ").join(ends, on="date", how="left").drop_nulls("_end").sort("_end")
-        for side in ("above", "below"):  # a list that ended at this strike says nothing of that side; the next one may
-            told = listed.filter(pl.col(side).is_not_null()).select("occ", pl.col(side).alias(f"_{side}"), "listed_at").sort("listed_at")
-            x = x.join(closed.join_asof(told, left_on="_end", right_on="listed_at", by="occ", strategy="forward", check_sortedness=False).select("_i", f"_{side}"),
-                       on="_i", how="left", maintain_order="left")
+    x = x.join(list_says(x, listed), on="_i", how="left", maintain_order="left")
     of = lambda *known: pl.when(pl.col("made_up")).then(0.0).otherwise(pl.coalesce(*known, pl.lit(0.0)))  # noqa: E731
     return x.with_columns(of("_above", "_band").alias("above"), of("_below").alias("below")).drop("_i", "_source", "_asked", "_band", "_above", "_below")
 

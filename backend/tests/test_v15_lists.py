@@ -133,3 +133,63 @@ def test_a_saved_trade_beside_finer_steps_is_told_and_one_beside_517_50_is_not(t
         if not takes:
             assert said[1][1].startswith("Its only entry was on a strike although a nearer one may be missing from the stored prices (2024-11-26 at 10:00, leg p: the money (548.71), "
                                          "traded 548, and 549 may be listed)."), said
+
+
+# ------------------------------------------------------------------------------------------------ 3. a list made after another day
+END = date(2024, 12, 27)  # an expiration a month after D
+
+
+def test_a_list_made_later_shows_only_that_nothing_lies_between(tmp_path, monkeypatch):
+    """Five-dollar steps on the 25th, dollars from the 26th on. A question of the 26th brought the list with 551 next above 550, and the 25th, with the
+    share at 551.90 and stored before lists were kept, was refused for it. Had it been downloaded after the expiration, when nothing is listed any more,
+    551 would have been on the list then too: it is missing."""
+    seen = {}
+    for name, downloaded in (("the same evening", evening(PREV)), ("after the expiration", evening(END, 30))):
+        w = World(tmp_path / name, monkeypatch, lambda d, i: 551.90 if d == PREV else 550.60, grid=lambda e: rng(500, 600, 5), sessions=(PREV, D), ends=(END,))
+        w.question([("C", 0, (END - PREV).days)], [(PREV, "10:00")])
+        w.as_before_v15()
+        index = w.store.dataset_dir(w.store.option_dataset("SPY", "trade")) / "index.parquet"
+        pl.read_parquet(index).with_columns(pl.lit(downloaded).cast(pl.Datetime("us", "UTC")).alias("fetched_at")).write_parquet(index)
+        assert answer(of(w.store, PREV, days=(END - PREV).days)) == ("confirmed", [550])
+        w.kind.grid = w.grid = staticmethod(lambda e: sorted({*rng(500, 600, 5), *rng(540, 560)}))
+        w.question([("C", 0, (END - D).days)], [(D, "10:00")])
+        assert answer(of(w.store, D, days=(END - D).days)) == ("confirmed", [551]), "the day the list was made for"
+        seen[name] = answer(of(w.store, PREV, days=(END - PREV).days))
+    assert seen == {"the same evening": ("confirmed", [550]), "after the expiration": ("empty", [GAP])}
+
+
+def test_what_a_list_says_of_a_session_by_when_it_was_made():
+    """550 and 560 stored for three sessions. A list has 555 next above 550 and nothing next below 560 but 550's neighbour 555 (`above`, `below`)."""
+    days, exp = [date(2024, 11, 25), date(2024, 11, 26), date(2024, 11, 27)], date(2024, 11, 27)
+    occ = lambda k: SRC.occ_symbol("SPY", exp, "C", k)  # noqa: E731
+    defs = pl.DataFrame({"occ": [occ(550), occ(560)], "source": [LIST] * 2})
+
+    def said(fetched, *lists) -> list[tuple]:
+        ix = pl.DataFrame([{"date": d, "occ": occ(k), "expiration": exp, "strike": float(k), "right": "C", "fetched_at": fetched or evening(d)} for d in days for k in (550, 560)],
+                          schema_overrides={"fetched_at": pl.Datetime("us", "UTC")})
+        told = pl.DataFrame([(occ(550), None, float(up), at) for up, at in lists], schema=LISTED_SCHEMA, orient="row")
+        return evidence(ix, defs, told).filter(pl.col("strike") == 550).sort("date")["above"].to_list()
+    own = [(555, evening(d, 1)) for d in days]
+    assert said(None, *own) == [555, 555, 555], "its own list, made just before the prices were fetched: 555 is missing"
+    assert said(None, (555, evening(days[2], 1))) == [0, 0, 555], "made on the last day: 555 may have been listed since the first two were downloaded"
+    assert said(None, (560, evening(days[2], 1))) == [560, 560, 560], "but nothing lay between two strikes that are stored"
+    assert said(evening(exp, 30), (555, evening(exp, 90))) == [555] * 3, "downloaded after the expiration, when nothing was listed any more"
+    assert said(None, own[0], (552, evening(days[1], 1)), (552, evening(days[2], 1))) == [555, 552, 552], "each session by the first list after it"
+
+
+def test_asking_again_on_a_later_day_leaves_what_was_known_of_the_day_before(tmp_path, monkeypatch):
+    """The list of the 26th says of 547 what the list of the 25th had said. It is kept beside that one and not in its place: the 25th would have lost the
+    list it was downloaded with."""
+    w = World(tmp_path, monkeypatch, lambda d, i: 545.0, sessions=(PREV, D), ends=(END,))
+    w.question([("C", 0, (END - PREV).days)], [(PREV, "10:00")])
+    ds, index = w.store.option_dataset("SPY", "trade"), w.store.dataset_dir(w.store.option_dataset("SPY", "trade")) / "index.parquet"
+    pl.read_parquet(index).with_columns(pl.lit(evening(PREV)).cast(pl.Datetime("us", "UTC")).alias("fetched_at")).write_parquet(index)
+    words = [SRC.Contract(o, "SPY", END, k, "C", source=LIST, below=low, above=high) for o, low, high in w.store.read_listed(ds).select("occ", "below", "above").iter_rows()
+             for k in (SRC.parse_occ(o)[3],)]
+    pl.DataFrame(schema=LISTED_SCHEMA).write_parquet(index.with_name("listed.parquet"))
+    known = lambda: evidence(w.store.option_bar_index("SPY"), w.store.read_contracts(ds), w.store.read_listed(ds)).select("strike", "above", "below").rows()  # noqa: E731
+    assert w.store.note_listed(ds, [replace(c, listed_at=evening(PREV, 1)) for c in words])
+    first = known()
+    assert max(first)[1] == max(first)[0] + 1, "the strike beyond the last stored one is known to be listed"
+    assert w.store.note_listed(ds, [replace(c, listed_at=evening(D, 1)) for c in words]) and w.store.read_listed(ds).height == 2 * len(words)
+    assert known() == first

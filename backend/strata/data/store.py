@@ -117,8 +117,8 @@ ASKED_SCHEMA: dict[str, pl.DataType] = {
 # What the provider's list of contracts said around a contract that was stored (V15): the strikes it had next below and next above it, for the same
 # expiration and right (empty where the list ended there), and when it was made (`listed_at`, the clock of the download). A question stores a few of the
 # strikes it was told of, so the stored ones cannot say by themselves whether one is missing between two of them (core/ladder.py). A file of
-# its own for the reason given above; a later list that says otherwise is one more row, because what was listed by then does not change what
-# was listed on an earlier session.
+# its own for the reason given above; a later list is one more row, because what was listed by then does not change what was listed on an earlier
+# session: for each session the first list made after it speaks, and stays the first.
 LISTED_SCHEMA: dict[str, pl.DataType] = {
     "occ": pl.String,
     "below": pl.Float64,
@@ -961,8 +961,9 @@ class MarketStore:
     def note_listed(self, key: DatasetKey | None, contracts: Iterable, commit: bool = True) -> bool:
         """Keep what the provider's list said around these contracts (LISTED_SCHEMA; sources.Contract with its `listed_at`), whether
         their prices were stored before or not. Returns whether anything changed; like the moments it is part of the dataset's version, which
-        is written here unless the caller goes on to store prices. A later list that says the same is written only when a session of the
-        contract closed between the two: otherwise asking a question again would change the version, and every saved answer would be called out of date."""
+        is written here unless the caller goes on to store prices. A later list that says the same is written, beside the earlier one, only when a
+        session of the contract closed between the two: otherwise asking a question again would change the version, and every saved answer would be
+        called out of date."""
         from strata.core import calendar as cal
         rows: dict[tuple, datetime] = {}
         ends: dict[str, date] = {}
@@ -974,8 +975,8 @@ class MarketStore:
         if base is None or not rows or not (base / "index.parquet").exists():
             return False
         with self._lock:
-            old = self.read_listed(key)
-            had, closes = {(o, low, high): at for o, low, high, at in old.iter_rows()}, {}
+            old = self.read_listed(key).sort("listed_at", maintain_order=True)
+            had, closes = {(o, low, high): at for o, low, high, at in old.iter_rows()}, {}  # when it was last said
             for k, at in list(rows.items()):
                 if (was := had.get(k)) is not None:
                     if was not in closes:  # the first session that closed after the earlier list was made
@@ -986,9 +987,7 @@ class MarketStore:
             if not rows:
                 return False
             new = pl.DataFrame([(*k, at) for k, at in rows.items()], schema=LISTED_SCHEMA, orient="row")
-            both = pl.concat([old, new]).sort("listed_at", maintain_order=True).unique(subset=["occ", "below", "above"], keep="last").sort("occ", "listed_at", "below", "above")
-            if both.equals(old):
-                return False
+            both = pl.concat([old, new]).unique().sort("occ", "listed_at", "below", "above")
             _atomic_parquet(both, base / "listed.parquet", compression="zstd")
             self._dirty(key)
             if commit:
