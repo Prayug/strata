@@ -3,7 +3,8 @@
 "Check the numbers" asks 17 questions whose answers a separate program had worked out from the raw price files in version 13
 (`docs/v13_evidence/recalculation`). Those answers were written down on 11 December 2026, before the last corrections of version 13. So five of
 them could never come out again, and three more were never found: the futures questions name no price series, while a stored result names the
-one it was calculated on.
+one it was calculated on. And since version 14 the page could not even ask those three: it looked for the stored futures bars under a name that does
+not exist, and took the error for "none are stored here".
 
 On 24 December 2026 every one was worked out again from the raw files by programs that share no code with Strata, under the rules in force
 now, and set beside Strata's own answer, the options trade by trade. (Those programs were written for this one check and are not kept in the
