@@ -35,6 +35,7 @@ Readers that are not given a provider resolve one explicitly and deterministical
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import shutil
 import os
@@ -268,6 +269,29 @@ def _atomic_parquet(df, p: Path, **kw) -> None:
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def _side_file(p: Path, schema: dict[str, pl.DataType]) -> pl.DataFrame:
+    """One of the files beside an index (asked.parquet, listed.parquet) in the columns known here. One that cannot be read, or has not these columns,
+    counts as not there, as in a library that an older Strata filled: the prices can be used without it, and the next download writes it anew.
+    Read in one go: another process may put a new file in its place meanwhile, and half of each would look like a damaged one."""
+    try:
+        return pl.read_parquet(io.BytesIO(p.read_bytes()), columns=list(schema)).cast(schema)
+    except (OSError, pl.exceptions.PolarsError, pl.exceptions.PanicException):
+        return pl.DataFrame(schema=schema)
+
+
+def _rows_in(f: Path) -> int | None:
+    """How many rows a stored file has, for the manifest; None for one beside an index that cannot be read (`_side_file`)."""
+    import pyarrow.parquet as pq
+    if f.suffix != ".parquet":
+        return None
+    try:
+        return pq.read_metadata(f).num_rows
+    except (OSError, ValueError):  # pyarrow's own error for a damaged file is a ValueError
+        if f.name in ("asked.parquet", "listed.parquet"):
+            return None
+        raise
 
 
 def _atomic_text(p: Path, text: str) -> None:
@@ -918,7 +942,7 @@ class MarketStore:
         if "asked_ts" not in idx.columns:
             idx = idx.with_columns(pl.lit(None, dtype=pl.Int64).alias("asked_ts"))
         if ap.exists():
-            idx = idx.join(pl.read_parquet(ap).rename({"asked_ts": "_t", "fetched_at": "_f"}), on=["date", "occ"], how="left", maintain_order="left")
+            idx = idx.join(_side_file(ap, ASKED_SCHEMA).rename({"asked_ts": "_t", "fetched_at": "_f"}), on=["date", "occ"], how="left", maintain_order="left")
             holds = pl.col("_f").eq_missing(pl.col("fetched_at")) | (pl.col("_t") == 0)
             idx = idx.with_columns(pl.coalesce("asked_ts", pl.when(holds).then("_t")).alias("asked_ts")).drop("_t", "_f")
         return idx
@@ -995,8 +1019,7 @@ class MarketStore:
         return True
 
     def read_listed(self, key: DatasetKey | None) -> pl.DataFrame:
-        p = self.dataset_dir(key) / "listed.parquet" if key is not None else None
-        return pl.read_parquet(p) if p is not None and p.exists() else pl.DataFrame(schema=LISTED_SCHEMA)
+        return _side_file(self.dataset_dir(key) / "listed.parquet", LISTED_SCHEMA) if key is not None else pl.DataFrame(schema=LISTED_SCHEMA)
 
     def asked_stamp(self, key: DatasetKey | None) -> int | None:
         """For whoever keeps what it worked out from the moments: changes when they do (the index file does not)."""
@@ -1136,7 +1159,6 @@ class MarketStore:
 
     def commit(self, key: DatasetKey) -> dict:
         """Write a new immutable manifest when the dataset's files changed. Returns HEAD."""
-        import pyarrow.parquet as pq
         base = self.dataset_dir(key)
         with self._lock:
             prev = self.head(key)
@@ -1155,7 +1177,7 @@ class MarketStore:
                     entries[rel] = old
                     continue
                 entries[rel] = {"sha256": hashlib.sha256(f.read_bytes()).hexdigest(), "bytes": st.st_size, "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns,
-                                "rows": pq.read_metadata(f).num_rows if f.suffix == ".parquet" else None, "provenance": prov.get(rel) or {"provider": key.provider}}
+                                "rows": _rows_in(f), "provenance": prov.get(rel) or {"provider": key.provider}}
             version = hashlib.sha256("".join(f"{k}:{v['sha256']}" for k, v in sorted(entries.items())).encode()).hexdigest()[:16]
             if prev.get("version") == version and all("mtime_ns" in v for v in prev_files.values()):
                 (base / "DIRTY").unlink(missing_ok=True)

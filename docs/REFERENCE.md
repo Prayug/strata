@@ -148,6 +148,7 @@ market/datasets/<provider>/<SYMBOL>/<underlying|options>/<trade|quote|index>/<re
     data/…                  daily.parquet · <YYYY>.parquet · <YYYY>/<date>.parquet
     sessions.json           per-session status: complete | partial (never used as complete)
     index.parquet           option trade bars: one row per fully fetched (session, contract)
+    asked.parquet           when each of its contracts was first asked for
     listed.parquet          the strikes the provider's list had next to a contract, and when it was made
     contracts.parquet       contract definitions as the provider gave them
     provenance.json         per-file source request and fetch time

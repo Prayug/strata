@@ -225,3 +225,62 @@ def test_a_saved_answer_is_told_when_only_the_list_changed(tmp_path, monkeypatch
     assert w.store.note_listed(ds, [SRC.Contract(other, "SPY", END, 550.0, "P", source=LIST, below=545.0, above=555.0, listed_at=evening(D))])
     AF.clear()
     assert AF.stale(new, MarketStore(w.store.root)) is None
+
+
+# ------------------------------------------------------------------------------------------------ 5. a file beside the index that is damaged
+def cut(p):
+    p.write_bytes(p.read_bytes()[:p.stat().st_size // 2])
+
+
+def garbled(p):
+    b = bytearray(p.read_bytes())
+    b[8:len(b) // 2] = bytes(255 - x for x in b[8:len(b) // 2])
+    p.write_bytes(bytes(b))
+
+
+def other_columns(p):
+    x = pl.read_parquet(p)
+    x.rename({x.columns[1]: "something"}).write_parquet(p)
+
+
+HARM = {"without a byte": lambda p: p.write_bytes(b""), "cut in half": cut, "garbled": garbled, "with other columns": other_columns}
+
+
+@pytest.mark.parametrize("harm", HARM)
+@pytest.mark.parametrize("file", ["listed.parquet", "asked.parquet"])
+def test_a_damaged_file_beside_the_index_counts_as_missing(tmp_path, monkeypatch, file, harm):
+    """The prices are whole, and a plan, a question and the download of the Data page all stopped with an error of the file format."""
+    w = World(tmp_path, monkeypatch, lambda d, i: 548.69 if i < 120 else 550.4)
+    w.question([("P", 0, 0)], [(D, "10:00")])
+    path = w.store.dataset_dir(w.store.option_dataset("SPY", "trade")) / file
+    whole = pl.read_parquet(path)
+    HARM[harm](path)
+    assert w.take() == ("confirmed", [549])
+    w.question([("P", 0, 0)], [(D, "13:00")])
+    w.band()
+    assert len(MarketStore(w.store.root).dataset_version("SPY")) == 16 and w.take() == ("confirmed", [549])
+    assert pl.read_parquet(path).columns == whole.columns, "written anew"
+
+
+@pytest.mark.parametrize("change", [lambda x: x.with_columns(pl.lit("x").alias("more")), lambda x: x.with_columns(pl.col(pl.Datetime).dt.cast_time_unit("ns"))], ids=["one more column", "another unit of time"])
+@pytest.mark.parametrize("file", ["listed.parquet", "asked.parquet"])
+def test_a_file_that_a_later_version_wrote_is_read(tmp_path, monkeypatch, file, change):
+    w = World(tmp_path, monkeypatch, lambda d, i: 548.69 if i < 120 else 550.4)
+    w.question([("P", 0, 0)], [(D, "10:00")])
+    ds = w.store.option_dataset("SPY", "trade")
+    path, read = w.store.dataset_dir(ds) / file, lambda: (w.store.read_listed(ds) if file == "listed.parquet" else w.store.option_bar_index("SPY").sort("occ"))
+    before = read()
+    change(pl.read_parquet(path)).write_parquet(path)
+    assert before.height and read().equals(before)
+    w.question([("P", 0, 0)], [(D, "13:00")])
+    w.band()
+    assert w.take() == ("confirmed", [549])
+
+
+def test_damaged_prices_are_still_an_error(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch, lambda d, i: 548.69)
+    w.question([("P", 0, 0)], [(D, "10:00")])
+    base = w.store.dataset_dir(w.store.option_dataset("SPY", "trade"))
+    cut(base / "index.parquet")
+    with pytest.raises(Exception, match="(?i)parquet"):
+        w.take()
