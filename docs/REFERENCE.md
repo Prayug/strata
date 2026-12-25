@@ -368,7 +368,7 @@ alongside builder runs. JSON `BacktestConfig` files work the same way.
 
 ## Testing & validation
 ```bash
-cd backend && .venv/bin/python -m pytest          # about 8,400 tests, 14 to 20 min, no network; about 300 are skipped: they need the stored history, a live provider or Linux
+cd backend && .venv/bin/python -m pytest          # about 8,500 tests, 14 to 20 min, no network; about 300 are skipped: they need the stored history, a live provider or Linux
 cd backend && .venv/bin/strata validate           # fourteen steps on real observations, ~15 seconds
 cd backend && .venv/bin/strata bench --check      # performance against the recorded baseline
 cd backend && STRATA_LIVE=1 .venv/bin/python -m pytest tests/test_live.py -rs   # opt-in, per provider
