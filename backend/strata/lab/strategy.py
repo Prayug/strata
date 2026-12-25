@@ -46,7 +46,6 @@ import math
 import re
 import time
 import warnings
-from collections import OrderedDict
 from typing import Callable
 
 import numpy as np
@@ -164,7 +163,8 @@ def normalise(spec: dict, require_registered: bool = True) -> dict:
     if s["symbol"] not in P.COST_BP:
         raise SpecError(f"symbol {s['symbol']} has no cost in the protocol (SPY, QQQ, IWM)")
     e = s.get("entry") or {}
-    if not isinstance(e, dict) or not isinstance(s.get("exit") or {}, dict) or not all(isinstance(f, dict) for f in s.get("filters") or []):
+    listed = s.get("filters") or []
+    if not isinstance(e, dict) or not isinstance(s.get("exit") or {}, dict) or not isinstance(listed, (list, tuple)) or not all(isinstance(f, dict) for f in listed):
         raise SpecError("entry and exit are objects, and filters a list of objects")
     if e.get("type") not in ENTRY_TYPES:
         raise SpecError(f"entry.type must be one of {ENTRY_TYPES}")
@@ -783,8 +783,15 @@ AUDIT_GROUPS = 30  # sessions changed in one replay are this many apart, so that
 AUDIT_AHEAD = 4  # sessions after each audited one that are changed with it
 AUDIT_SAMPLE = 12  # sessions replayed on a history that ends with them, whatever the grouped replays say
 AUDIT_CONFIRM = 24  # suspicious sessions replayed one by one on a history that ends with them
-AUDIT_SECONDS = 120.0  # after this no new grouped replay is started; the result says how many sessions were covered
-_audits: OrderedDict = OrderedDict()  # (signal function, params, symbol, data, rounds) -> result: a grid over exits audits its signal once
+AUDIT_SECONDS = 120.0  # after this no new grouped replay is started, and after twice this no suspicion is replayed; the result says how many were covered
+_audits: dict = {}  # (signal function, params, symbol, data, rounds) -> result: a grid over exits audits its signal once
+
+
+def _keep(key, value: dict) -> dict:
+    if len(_audits) >= 256:
+        _audits.clear()
+    _audits[key] = value
+    return value
 
 
 def _differs(e0, d0, e1, d1, cut):
@@ -877,6 +884,8 @@ def _audit(ask, data: LabData, rounds: int, sample: int, seed: int, grouped: boo
                 suspicious += [(int(s), int(c[s]), int(h)) for s, h in zip(rows[bad], how[bad]) if only is None or only[s]]
         order = rng.permutation(len(suspicious))[:AUDIT_CONFIRM]
         for i in ([int(np.argmin([s for s, _, _ in suspicious]))] if suspicious else []) + [int(x) for x in order]:
+            if tried and time.perf_counter() - t0 > 2 * AUDIT_SECONDS:
+                break
             (s, cut, how), tried = suspicious[i], tried + 1
             if alone(s, cut, how, goes_on=True) or alone(s, cut, how) or alone(s, cut, -how if how else 1):
                 break
@@ -902,18 +911,15 @@ def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int =
     fn = CUSTOM[name]
     key = (fn, repr(sorted((params or {}).items(), key=lambda x: str(x[0]))) if isinstance(params, dict) else repr(params), sym, content_key(data), sample, seed)
     for r in range(4, rounds - 1, -1):  # a more thorough audit already made also answers
-        if (key, r) in _audits:
-            _audits.move_to_end((key, r))
-            return {**_audits[(key, r)], "kept": True}
+        kept = _audits.get((key, r))
+        if kept is not None:
+            return {**kept, "kept": True}
 
     def ask(d: LabData):
         with np.errstate(all="ignore"), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return custom_entries(fn(d, sym, copy.deepcopy(params)), d, name)
-    out = _audits[(key, rounds)] = _audit(ask, data, rounds, sample, seed, grouped=True)
-    while len(_audits) > 256:
-        _audits.popitem(last=False)
-    return out
+    return _keep((key, rounds), _audit(ask, data, rounds, sample, seed, grouped=True))
 
 
 def decide(spec: dict, data: LabData) -> tuple[np.ndarray, np.ndarray]:
@@ -961,7 +967,8 @@ def audit_inputs(spec: dict, data: LabData, ent: np.ndarray, sample: int = 6, se
     if not now or not (ent >= 0).any():
         return {"passed": True, "inputs": sorted(now), "sessions_checked": 0}
     key = ("inputs", tuple(sorted(now)), spec.get("other"), spec["symbol"], content_key(data), hashlib.sha256(ent.tobytes()).hexdigest()[:16], sample, seed)
-    if key not in _audits:
+    kept = _audits.get(key)
+    if kept is None:
         rng, rep, bad = np.random.default_rng(seed), Replay(data, seed), []
         rows = np.flatnonzero(ent >= 0)
         rows = rng.choice(rows, size=min(sample, rows.size), replace=False)
@@ -969,8 +976,8 @@ def audit_inputs(spec: dict, data: LabData, ent: np.ndarray, sample: int = 6, se
             then = decision_inputs(spec, rep.asof([(int(s), int(ent[s]), 0)], 0, int(s)), ent[: s + 1])
             bad += [f"{k} on {data.dates[s]}" for k in now if not np.isclose(now[k][s], then[k][s], rtol=1e-9, atol=1e-9, equal_nan=True)]
             rep.restore()
-        _audits[key] = {"passed": not bad, "inputs": sorted(now), "sessions_checked": int(rows.size), **({"changed": bad[:10]} if bad else {})}
-    return _audits[key]
+        kept = _keep(key, {"passed": not bad, "inputs": sorted(now), "sessions_checked": int(rows.size), **({"changed": bad[:10]} if bad else {})})
+    return kept
 
 
 def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, seed: int = 11, cuts: int = 3, rounds: int = 2) -> dict:

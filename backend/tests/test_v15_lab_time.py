@@ -7,7 +7,6 @@ All bars here are SYNTHETIC."""
 from __future__ import annotations
 
 import json
-import math
 import subprocess
 import sys
 from pathlib import Path
@@ -91,7 +90,7 @@ BAD += [("vwap bp", {"entry": {"type": "vwap_dev", "bp": v}, "direction": "fade"
 BAD += [(f"exit.{k}", {"entry": T, "exit": {"at": "eod", k: v}}) for k in ("stop", "target", "trail") for v in (
     *({"kind": "pct", "value": x} for x in (inf, nan, True, 0, -1, None, "x")), *({"kind": "or", "value": 1, "minutes": x} for x in LENGTHS), *({"kind": "atr", "value": 1, "days": x} for x in (0, -1, 2.5, True, nan, None, 10 ** 6)), "0.5%")]
 BAD += [("exit.stop or_edge", {"entry": T, "exit": {"at": "eod", "stop": {"kind": "or_edge", "minutes": x}}}) for x in LENGTHS]
-BAD += [("shape", x) for x in ({"entry": "10:00"}, {"entry": T, "exit": "eod"}, {"entry": T, "filters": ["gap_bp"]})]
+BAD += [("shape", x) for x in ({"entry": T, "filters": 5}, {"entry": T, "filters": {"feature": "gap_bp", "min": 0}}, {"entry": "10:00"}, {"entry": T, "exit": "eod"}, {"entry": T, "filters": ["gap_bp"]})]
 
 
 @pytest.mark.parametrize("what", sorted({w for w, _ in BAD}))
@@ -240,6 +239,14 @@ BUILT_IN = [
 def test_no_later_bar_changes_what_a_built_in_rule_had_decided(market, sp):
     out = St.audit_spec(St.normalise(sp), market, sample=30, grouped=True)
     assert out["passed"] and out["with_entry"] > 20 and out["without_entry"] > 5, out
+
+
+def test_no_later_bar_changes_a_decision_of_any_spec_of_the_compatibility_set():
+    """Every entry type, every signal, every filter and every kind of exit, all sessions replayed with what followed the decision changed or gone."""
+    d = _data(D, 150)
+    for x in SPECS:
+        out = St.audit_spec(St.normalise(x["spec"]), d, sample=6, grouped=True)
+        assert out["passed"] and out["sessions_checked"] == 150, (x["spec"], out)
 
 
 def test_the_audit_catches_a_built_in_rule_once_its_timing_guard_is_taken_away(coin, monkeypatch):
@@ -425,7 +432,7 @@ SPECS = json.loads((Path(__file__).parent / "v15_lab_specs.json").read_text())
 
 def _data(mod, S: int = 260):
     nm = np.full(S, 390)
-    nm[[40, 121, 200]] = 210
+    nm[[i for i in (40, 121, 200) if i < S]] = 210
     div = np.zeros(S)
     div[[60, 125]] = 0.5
     return mod.from_arrays(days(S), {"SPY": walk(S, 21), "QQQ": walk(S, 22), "IWM": walk(S, 23)}, n_minutes=nm, vix_prev=15 + 5 * np.random.default_rng(9).random(S), dividends={"SPY": div})
@@ -472,4 +479,3 @@ def test_the_old_evaluator_and_this_one_give_the_same_trades_on_complete_random_
     finally:
         for k in [k for k in sys.modules if k.split(".")[0] == "oldlab"]:
             del sys.modules[k]
-    assert math.isfinite(1.0)
