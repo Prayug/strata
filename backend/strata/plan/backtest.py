@@ -1565,7 +1565,7 @@ def thin_words(f: dict, costs) -> str:
     return (f"On {n:,} of the {of:,} option fills the plan's slippage of {said} comes to less than one cent a share, the smallest step of an option's price, "
             f"so a real order would lose more there" + (f" ({odd:,} fills are between two whole cents, which no exchange takes)" if odd else "")
             + f". With at least one cent on every fill the same trades make {money(at)} instead of {money(net)}. The figures here keep the plan's own "
-              "arithmetic; to have the other one as the result, write 0.01 under \"Least slippage\" in Change it.")
+              "arithmetic; to have the other one as the result, write 0.01 under \"Least slippage\" in \"Change and run again\".")
 
 
 def beyond_max_loss(trades: list[dict]) -> list[tuple[float, dict]]:

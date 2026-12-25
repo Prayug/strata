@@ -91,6 +91,15 @@ def test_fills_under_a_cent_are_counted_and_weighed(tmp_path):
     assert free["figures"]["fills_under_a_cent"] is None and not any("one cent a share" in n for n in free["notes"]), "no slippage was asked for"
 
 
+def test_the_box_and_the_button_it_names_are_on_the_page(tmp_path):
+    """It sent the reader to "Change it", which no button of a result is called."""
+    from pathlib import Path
+    pages = Path(__file__).parents[2] / "frontend" / "src" / "app"
+    [said] = [n for n in call(tmp_path, CHEAP)["notes"] if "less than one cent a share" in n]
+    assert said.endswith('write 0.01 under "Least slippage" in "Change and run again".')
+    assert 'but("change", "Change and run again")' in (pages / "result" / "Actions.tsx").read_text() and 'label: "Least slippage"' in (pages / "plan" / "edit.ts").read_text()
+
+
 def test_a_plan_can_ask_for_at_least_a_cent(tmp_path):
     r = call(tmp_path / "a", {**CHEAP, "slippage_at_least": 0.01})
     [t] = r["_trades"]

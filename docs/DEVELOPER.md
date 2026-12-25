@@ -68,7 +68,7 @@ as it is typed `frontend/src/lib/typed.ts`; how old a result is, in words `front
 3. `backend/strata/plan/render.py`: how it is read back in English. A field that is not read back does not exist for the person asking.
 4. The first calculation, then the second (table above), without sharing code between them.
 5. `backend/strata/plan/guide.py`, so that Claude Code knows it; `docs/MCP.md` if a tool changes.
-6. `frontend/src/app/plan/edit.ts`: one entry gives it a box in *Change it*, its words in "what changed" and a unit test.
+6. `frontend/src/app/plan/edit.ts`: one entry gives it a box in *Change and run again*, its words in "what changed" and a unit test.
 
 **Correct a calculation.** Raise `ENGINE_VERSION` in `backend/strata/config.py` and write one line of its history there. Add an entry to `FIXES` in
 `backend/strata/plan/affected.py` that decides from a stored record whether the correction can change it: *yes*, *no*, or *cannot be told*. Old records
