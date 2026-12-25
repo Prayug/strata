@@ -56,6 +56,7 @@ one place for each thing and the tests that notice a mistake there.
 | [docs/MAC_APP.md](docs/MAC_APP.md) | the Mac application |
 | [docs/REFERENCE.md](docs/REFERENCE.md) | the specialist tools, the rule language, the engine's assumptions, commands, tests, known limits |
 | [docs/V14_REPORT.md](docs/V14_REPORT.md) | version 14: what changed, what was measured, what is open |
+| [docs/V15_KNOWN_ANSWERS.md](docs/V15_KNOWN_ANSWERS.md) | version 15: the 17 questions of *Check the numbers* worked out again, and the five answers that moved |
 | [docs/HISTORY.md](docs/HISTORY.md) | what versions 3 to 13 changed, as written then |
 
 ## Sections that moved
