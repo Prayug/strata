@@ -84,11 +84,14 @@ NOT_SAID = "a session of 0 in this row is a session without a trade or one whose
 MAX_FAILED_VALIDATIONS = 2  # attempts of a candidate's validation (or of its holdout) that ended without figures, failed or interrupted, before it is refused
 # the protocol versions whose splits and embargo are the same (lab/protocol.py at 215ff2a and 136da7b): their sessions are the same sessions
 SAME_SPLITS = ("aefeaad073ae", "6d8807573a71")
+SPLITS_OF_2026_12_11 = "a202408d89d4"  # the hash of those splits and that embargo, so that a later change of either is not taken for them
 
 
 def split_rule(fingerprint: str | None) -> str:
     """Which split rule a protocol fingerprint stands for: the protocols that share their splits and embargo share the sessions of a split."""
-    if fingerprint in SAME_SPLITS or fingerprint == P.fingerprint():
+    if fingerprint in SAME_SPLITS:
+        return SPLITS_OF_2026_12_11
+    if fingerprint == P.fingerprint():
         return hashlib.sha256(json.dumps([{a: {k: [str(x) for x in v] for k, v in s.items()} for a, s in P.SPLITS.items()}, P.EMBARGO_SESSIONS],
                                          sort_keys=True).encode()).hexdigest()[:12]
     return str(fingerprint)
@@ -135,7 +138,7 @@ class Registry:
     def __init__(self, path: Path | str | None = None, readonly: bool = False, archives: list[Path | str] | tuple = ()):
         """`readonly`: nothing is written, not even the folder (an old programme record is counted beside a new one, `combined`).
         `archives`: older records of the same search, read only, whose trials count beside this one's (stats.program_deflated, a finding's
-        `adjustment`): a new registry alone would forget everything tried before it."""
+        `adjustment`) and whose holdouts are seen (`register_candidate`): a new registry alone would forget everything tried before it."""
         self.archives = tuple(Path(a) for a in archives)
         self.path = Path(path) if path is not None else default_path()
         self.readonly = readonly
@@ -564,6 +567,8 @@ class Registry:
                     raise P.ProtocolError(f"This configuration's development trades are identical to those of the candidate {o['candidate']} (family {o['family']!r}): "
                                           "it is the same strategy spelled differently, and it is already a candidate.")
             spent = any(c["holdout_seen"] for c in cur) or any(c["holdout_seen"] for c in same)
+            for older in self.archives:  # a holdout seen in the record this one follows is seen: a new registry does not give it back
+                spent = spent or any(r["spec_hash"] == h or skeleton(r["spec"]) == sk for r in Registry(older, readonly=True).rows(split="holdout") if r.get("status") == "ok")
             row = self._append("candidates.jsonl", [{"event": "candidate", "candidate": f"c-{h}", "time": _now(), "family": family, "team": team, "spec": spec, "spec_hash": h,
                                                      "development_evaluation": dev[-1]["id"], "holdout_spent": spent, "note": note}])[0]
         return {**{k: v for k, v in row.items() if k not in ("seq", "prev", "event")}, "frozen": False, "holdout_seen": False}
@@ -676,9 +681,12 @@ def combined(paths: list[Path | str]) -> dict:
     """What several records hold together, counted without changing any of them: the old programme record beside the registries opened since. A
     configuration (spec hash) in two records is one configuration, and evaluations with the same trades on the same split are one set of trades,
     whatever they are called. Nothing is written, not even a folder."""
-    records, specs, trades, seen_in, first_name = [], set(), {}, {}, {}
-    rows_all = ok_all = 0
+    records: list[dict] = []
+    specs: set[str] = set()
+    trades: dict[tuple, set] = {}
+    seen_in: dict[str, list[str]] = {}
     renamed: dict[str, set] = {}
+    rows_all = ok_all = 0
     for p in paths:
         reg = Registry(p, readonly=True)
         if not (reg.path / "registry.jsonl").exists():

@@ -364,7 +364,12 @@ def _options_split(registry, dev: dict, split: str, audited: bool | None) -> dic
         reasons.append(f"{len(counted)} half-year{'s' if len(counted) != 1 else ''} of {split} with at least {OPTIONS['half_year_min_trades']} trades (needs {OPTIONS['half_years_positive']})")
     elif len(positive) < len(counted):
         reasons.append(f"positive in {len(positive)} of the {len(counted)} half-years with at least {OPTIONS['half_year_min_trades']} trades (every one is needed)")
-    un = m.get("unresolved") or {}
+    un = m.get("unresolved")
+    if un is None:  # an older row: the engine's figures count the exits it had no price for, or nothing does
+        stuck = (fig.get("exit_kinds") or {}).get("unavailable")
+        un = {"count": stuck, "worst_case_usd": 0.0 if stuck == 0 else None}
+        if stuck is None:
+            reasons.append("the record does not say whether positions were left without an exit price")
     if un.get("count"):
         worst = _f(un.get("worst_case_usd"))
         total = float(np.nansum(net)) * au
@@ -382,7 +387,7 @@ def _options_split(registry, dev: dict, split: str, audited: bool | None) -> dic
     stress = next((r for r in registry.rows(family=dev["family"], split=split) if r.get("variant_of") == dev["spec_hash"] and r.get("status") == "ok"), None)
     out.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, half_years=table, sessions=len(days), sessions_entered=entered, positions=trades,
                capital_at_risk_percent={"mean": float(np.mean(pct)), "trades": len(pct)} if pct else {"mean": None, "why": "the record gives no largest loss of a unit for its trades"},
-               session_states=m.get("session_states"), unresolved=un or None, per_lot=t["per_lot"], from_=t["source"],
+               session_states=m.get("session_states"), unresolved=un, per_lot=t["per_lot"], from_=t["source"],
                at_double_slippage={"evaluation": stress["id"], "mean_usd": _f(((stress.get("metrics") or {}).get("figures") or {}).get("average_pnl"))} if stress else None)
     return out
 

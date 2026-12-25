@@ -117,13 +117,14 @@ def stability(registry, family: str, spec: dict, axes: dict[str, list] | None = 
 
 def cost_stress(row: dict, registry=None) -> dict:
     """Mean per trade at 1x, 2x and 4x the protocol's costs (recorded with every evaluation), and whether it stays positive
-    at 2x (needed to be more than exploratory). An options plan's is in dollars: its average trade, and that of its recorded run at
-    twice the slippage (`registry` finds it), None when it was not run."""
+    at 2x (needed to be more than exploratory). An options plan has none in basis points; its average trade in dollars, and that of its
+    recorded run at twice the slippage (`registry` finds it; None when it was not run), stand under a name of their own."""
     m = row.get("metrics") or {}
     if (row.get("spec") or {}).get("kind") == "options_plan" and "mean_bp" not in m:
         avg = lambda r: ((r.get("metrics") or {}).get("figures") or {}).get("average_pnl")
         x2 = next((r for r in registry.rows(family=row.get("family"), split=row.get("split")) if r.get("variant_of") == row.get("spec_hash") and r.get("status") == "ok"), None) if registry else None
-        return {"unit": "dollars per trade", "1x": avg(row), "2x": avg(x2) if x2 else None, "positive_at_2x": bool(x2 and (avg(x2) or 0) > 0), "stress": "slippage only"}
+        return {"1x": None, "2x": None, "4x": None, "optimistic_same_bar": None, "positive_at_2x": bool(x2 and (avg(x2) or 0) > 0),
+                "usd_per_trade": {"1x": avg(row), "2x_slippage": avg(x2) if x2 else None}}
     out = {"1x": m.get("mean_bp"), "2x": m.get("mean_bp_2x"), "4x": m.get("mean_bp_4x"), "optimistic_same_bar": m.get("mean_bp_optimistic")}
     out["positive_at_2x"] = bool(out["2x"] is not None and out["2x"] > 0)
     return out
