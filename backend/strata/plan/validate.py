@@ -845,6 +845,7 @@ def _backtest(p: S.Backtest, out: list[Problem]) -> None:
         _rules(p, pos, who, out)
         _size(p, pos, who, out)
     _prices(p, out)
+    _costs(p, out)
 
 
 def _times(p: S.Backtest, out: list[Problem]) -> None:
@@ -996,6 +997,13 @@ def _rules(p: S.Backtest, pos: S.Position, who: str, out: list[Problem]) -> None
         if s is not None and s.multiple is not None and s.multiple < 1:
             add("exits.stop_loss.multiple", f"so the stop buys it back above the credit: `multiple` {s.multiple:g} would be a gain. "
                                             "For a stop at twice the credit write `multiple` 2")
+
+
+def _costs(p: S.Backtest, out: list[Problem]) -> None:
+    c = p.costs
+    if c.slippage_at_least and not c.slippage_percent:
+        out.append(Problem("costs.slippage_at_least", "a least slippage only counts beside a percentage, which can come to less than it on a cheap option: write the same "
+                                                      "amount as `slippage_dollars`, or give a `slippage_percent`"))
 
 
 def _size(p: S.Backtest, pos: S.Position, who: str, out: list[Problem]) -> None:

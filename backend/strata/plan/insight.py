@@ -253,6 +253,20 @@ def sub_tick_slippage(trades: list[dict], record: dict | None = None, break_even
                      "slippage_break_even_percent": break_even_percent, "basis": s["basis"]})
 
 
+def fills_under_a_cent(record: dict, trades: list[dict]) -> dict | None:
+    """The fills with less than a cent of slippage, and what the trades make with a cent on each (V15). Read from the trades, so an older result
+    says it too; the plan's own arithmetic stays the result."""
+    from types import SimpleNamespace
+
+    from strata.plan import backtest as B
+    c = (record.get("plan") or {}).get("costs")
+    if not isinstance(c, dict) or record.get("asset_class") == "future" or any(_num(t.get("pnl")) is None for t in trades):
+        return None
+    f = B.thin_fills(SimpleNamespace(slippage_percent=_num(c.get("slippage_percent")), slippage_dollars=_num(c.get("slippage_dollars"))), trades)
+    said = B.thin_words({**f, "net_pnl": sum(float(t["pnl"]) for t in trades)}, c)
+    return _finding("fills_under_a_cent", "caution", "Fills with less than a cent of slippage", said, f) if said else None
+
+
 PRICE_RULE_WORDS = {"stop_loss": "stop", "profit_target": "target", "trailing_stop": "trailing stop"}
 
 
@@ -360,6 +374,29 @@ def beyond_max_loss(trade: dict) -> dict | None:
     return out
 
 
+def beyond_max_gain(trade: dict) -> dict | None:
+    """The other side of `beyond_max_loss`, by the same rule (V15): a trade closed at prices that add up to more than its position can ever be
+    worth. {"beyond_dollars", "max_gain", "counted"}: engine 7.4.0 leaves the rest out of the trade's result (`gain_past_most`); a record made
+    before it `counted` it."""
+    most, gross, over = _num(trade.get("max_profit")), _num(trade.get("gross_pnl")), _num(trade.get("gain_past_most"))
+    if gross is None and _num(trade.get("pnl")) is not None:
+        gross = float(trade["pnl"]) + float(_num(trade.get("commissions")) or 0.0)
+    legs = [l for l in trade.get("legs") or [] if isinstance(l, dict)]
+    if most is None or gross is None or any(str(x.get("exit_reason") or "") in SETTLED for x in (trade, *legs)):
+        return None
+    counted = over is None
+    if counted:  # as the engine does it now: all legs closed at one moment, before their one expiration
+        if len({l.get("exit_ts") for l in legs}) > 1 or len({l.get("expiration") for l in legs if l.get("kind", "option") == "option"}) != 1:
+            return None
+        over = gross - most
+    return {"beyond_dollars": round(over, 2), "max_gain": round(most, 2), "counted": counted} if over > BEYOND_CENT else None
+
+
+def _beyond_gain_words(b: dict) -> str:
+    return (f"closed at prices {money(b['beyond_dollars'])} past its maximum gain of {money(b['max_gain'])} before commissions, "
+            + ("which are counted here" if b["counted"] else "which are left out"))
+
+
 BESIDE_SETTLEMENT = "options were settled at the official close and {} shares sold at the last minute's price"
 
 
@@ -424,8 +461,8 @@ def exit_words(trade: dict) -> str:
         words = f"{rule}, {label}"
     ue = unfilled_exit(trade)  # a stop or target reached and never carried out comes first: the trade then ended another way
     words = f"{ue['words']} ({words})" if ue else words
-    b = beyond_max_loss(trade)  # said on the row, never capped (users_r2 A13)
-    return f"{words}; {_beyond_words(b)}" if b else words
+    b, g = beyond_max_loss(trade), beyond_max_gain(trade)  # said on the row; the loss is never capped (users_r2 A13)
+    return f"{words}; {_beyond_words(b)}" if b else f"{words}; {_beyond_gain_words(g)}" if g else words
 
 
 def late_exits_finding(record: dict) -> dict | None:
@@ -476,6 +513,22 @@ def beyond_max_loss_finding(trades: list[dict]) -> dict | None:
     return _finding("beyond_max_loss", "caution", "Closes priced past the maximum loss", text,
                     {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "beyond_width": wide,
                      "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
+
+
+def beyond_max_gain_finding(trades: list[dict]) -> dict | None:
+    """The trades closed at prices past the most their position can make, with what that comes to and whether the figures hold it (V15)."""
+    hit = [(t, b) for t in trades for b in [beyond_max_gain(t)] if b]
+    if not hit:
+        return None
+    total, n, counted = sum(b["beyond_dollars"] for _, b in hit), len(hit), any(b["counted"] for _, b in hit)
+    worst_t, worst = max(hit, key=lambda x: x[1]["beyond_dollars"])
+    text = (f"{n:,} of the {len(trades):,} trade{'s' if len(trades) != 1 else ''} {'was' if n == 1 else 'were'} closed at prices past "
+            f"{'its' if n == 1 else 'their'} maximum gain, {money(total)} beyond it in all before commissions; the largest was the trade entered "
+            f"{day_words(str(worst_t.get('entry_date')))}, {_beyond_gain_words(worst)}. The legs' recorded trades were not made at the same moment, and no order for the whole position "
+            "could have had that price. " + ("This older result counts that money as gained; a new run leaves it out." if counted else
+                                             "That money is in no figure here. Losses past a maximum loss are counted in full, so of each the less flattering figure is kept."))
+    return _finding("beyond_max_gain", "caution", "Closes priced past the maximum gain", text,
+                    {"trades": n, "of": len(trades), "beyond_dollars": round(total, 2), "counted": counted, "largest": {"trade": worst_t.get("id"), "entry_date": worst_t.get("entry_date"), **worst}})
 
 
 FAR_LARGER = 3.0  # times the median number of units of a backtest's trades
@@ -771,6 +824,10 @@ def exit_detail(trade: dict) -> dict:
                  + (f" The trade ended {money(ue['beyond_level_dollars'])} beyond the stop's level (at recorded prices)."
                     if ue.get("beyond_level_dollars") else ""))
     bx = beyond_max_loss(trade)
+    gx = beyond_max_gain(trade)
+    if gx:  # V15: the same, on the other side
+        note += (f" It was {_beyond_gain_words(gx)}: the legs' recorded trades were not at the same moment, so no single order for the whole position could have had "
+                 "this price.")
     if bx:  # users_r2 A13: said in the trade's own words, the fill left as recorded
         note += (f" It was {_beyond_words(bx)}: the legs' recorded trades were not at the same moment, and slippage is "
                  "charged on each leg, so no single order for the whole position could have filled at this price. The fill is shown "
@@ -778,7 +835,7 @@ def exit_detail(trade: dict) -> dict:
     return {"kind": kind, "label": label, "requested_time": asked_at, "filled_time": filled_at,
             "delay_seconds": int(delay) if delay else 0, "price_age_seconds": int(age) if age is not None else None,
             "sessions_late": late, "age_recorded": bool(recorded or age is not None), "note": in_its_prices(note, [trade]), "fired_rule": rule,
-            "late_price_exit": late_exit(trade), "unfilled_price_exit": ue, "beyond_max_loss": bx}
+            "late_price_exit": late_exit(trade), "unfilled_price_exit": ue, "beyond_max_loss": bx, **({"beyond_max_gain": gx} if gx else {})}
 
 
 def exit_kinds(trades: list[dict]) -> list[dict]:
@@ -1173,21 +1230,23 @@ def break_even_finding(record: dict) -> dict | None:
            "net_at_guide_costs": (b["guide"] or {}).get("net"),
            "net_at_commission_break_even": b["commission"].get("net_there"), "net_at_slippage_break_even": b["slippage_percent"].get("net_there")}
     guide = ""
+    floor = f"${pl['slippage_at_least']:g} a share" if pl.get("slippage_at_least") else ""
     if b["guide"] is not None:
         g = b["guide"]
+        kept = f", with the plan's least slippage of {floor}," if floor else ""
         if g["net"] is None:
-            guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the result "
+            guide = (f" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage){kept} the result "
                      f"would need a new run: {g['why']}")
         else:
             made = f"made {money(g['net'])}" if round(g["net"], 2) > 0 else (f"lost {money(-g['net'])}" if round(g["net"], 2) < 0 else "made nothing")
-            guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the same "
+            guide = (f" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage){kept} the same "
                      f"trades would have {made}.")
     if b["loses_before_costs"]:
         lost = b["before_costs"] < 0
         text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if lost else 'made nothing'}, "
                 f"so there is no break-even cost: {'it loses before any cost' if lost else 'any cost at all turns them into a loss'}." + guide)
         return _finding("break_even", "caution", "It loses before any cost" if lost else "It makes nothing before any cost", text, num)
-    held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "")
+    held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "") + (f", at least {floor}" if floor else "")
     cm, sl = b["commission"], b["slippage_percent"]
     if cm.get("value") is not None:
         c_words = f"a commission of about ${cm['value']:,.2f} a contract each time one is bought or sold"
@@ -1205,14 +1264,14 @@ def break_even_finding(record: dict) -> dict | None:
     if c_words:
         parts.append(f"{c_words} (with the plan's slippage of {held_slip})")
     if s_words:
-        parts.append(f"{s_words} (with the plan's commission of {money(pl['commission_per_contract'])} a contract each side)")
+        parts.append(f"{s_words} (with the plan's commission of {money(pl['commission_per_contract'])} a contract each side)" + (f" and never less than {floor}" if floor else ""))
     text = f"{lead}Before any cost these trades made {money(b['before_costs'])}."
     parts = [x.replace(" (with the plan's slippage of 0.0%)", " (and no slippage)").replace(
         " (with the plan's commission of $0.00 a contract each side)", " (and no commission)") for x in parts]
     if parts:
         text += " They would still have broken even with " + ", or with ".join(parts) + "."
     held_comm = f"{money(pl['commission_per_contract'])} a contract each side"
-    for name, a, other in (("commission", cm, f"the plan's slippage of {held_slip}"), ("slippage", sl, f"the plan's commission of {held_comm}")):
+    for name, a, other in (("commission", cm, f"the plan's slippage of {held_slip}{',' if floor else ''}"), ("slippage", sl, f"the plan's commission of {held_comm}")):
         if a.get("none"):
             text += f" No break-even {name} is given: {other} alone already takes the whole profit."
         elif a.get("value") is None and not a.get("above_max") and a.get("why"):
@@ -1261,8 +1320,7 @@ def backtest(record: dict) -> dict:
                             {**c, "costs": took}))
     be = break_even_finding(record)
     tick = sub_tick_slippage(trades, record, ((be or {}).get("numbers") or {}).get("slippage_break_even_percent"))
-    if tick is not None:
-        out.append(tick)
+    out += [x for x in (tick, fills_under_a_cent(record, trades)) if x is not None]
     if be is not None:
         out.append(be)
     tb = trigger_basis_words(record)
@@ -1453,9 +1511,7 @@ def backtest(record: dict) -> dict:
     lx = late_exits_finding(record)
     if lx is not None:
         out.append(lx)
-    bx = beyond_max_loss_finding(trades)
-    if bx is not None:
-        out.append(bx)
+    out += [x for x in (beyond_max_loss_finding(trades), beyond_max_gain_finding(trades)) if x is not None]
     still_open = open_positions_finding(record)
     if still_open is not None:
         out.append(still_open)

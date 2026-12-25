@@ -16,6 +16,7 @@ export function costWords(plan: Plan | null | undefined): string | null {
   if (ok(com)) out.push(com === 0 ? "no commission" : `$${com.toFixed(2)} a contract each way`);
   if (ok(pc) && pc > 0) out.push(`${pc}% worse fills`);
   if (ok(d) && d > 0) out.push(`fills $${d} worse`);
+  if (ok(c.slippage_at_least) && c.slippage_at_least > 0) out.push(`at least $${c.slippage_at_least} a share`);
   if (ok(ticks) && ticks > 0) out.push(`${plural(ticks, "tick")} of slippage`);
   if (![pc, d, ticks].some((x) => ok(x) && x > 0) && [pc, d, ticks].some(ok)) out.push("no slippage");
   return out.length ? out.join(", ") : null;

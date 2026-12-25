@@ -899,6 +899,8 @@ class Costs(Node):
     commission_per_contract: float = Field(0.70, ge=0, le=10, description="Dollars per contract, each time it is bought or sold (commission and exchange fees together).")
     slippage_percent: float = Field(3.0, ge=0, le=25, description="Every option fill is this many percent worse than the recorded price it is taken from.")
     slippage_dollars: float = Field(0.0, ge=0, le=5, description="And this many dollars per share worse (0.05 is $5 a contract), on top of the percentage.")
+    slippage_at_least: float | None = Field(None, gt=0, le=1, description="But never less than this many dollars per share worse, however little the percentage comes to on a "
+                                            "cheap option. 0.01: at least one cent on every fill, the smallest step of an option's price. Left out: no such floor.")
 
 
 class Backtest(Node):

@@ -990,7 +990,7 @@ def compile(plan: S.Backtest, moments: list[dict], store=None) -> dict:  # noqa:
                       "trade_bar_slippage_pct": 0.0, "max_trade_age_seconds": MAX_AGE, "extra_slippage_pct": float(c.slippage_percent), "multi_leg_extra_pct": 0.0,
                       "no_entry_first_minutes": 0, "no_entry_last_minutes": 0, "auction_extra_pct": 0.0, "expiry_day_extra_pct": 0.0, "expiry_day_minutes": 60,
                       "early_assignment": False, "assignment_extrinsic_threshold": 0.05, "physical_settlement": "intrinsic",
-                      "slippage_percent_first": True, "ignore_displayed_size": True,
+                      "slippage_percent_first": True, "slippage_at_least": float(c.slippage_at_least or 0.0), "gain_ends_at_the_most": True, "ignore_displayed_size": True,
                       "exact_strike_offsets": True, "stock_ends_with_options": True, "expiring_legs_settle_at_close": True,
                       "pending_exits_end_with_session": True},
         "pricing": {"mode": PRICE_MODE[cov["mode"]]},
@@ -1158,6 +1158,8 @@ def read_back(plan: S.Backtest, config: dict, moments: list[dict] | None = None,
          f"the engine makes fills {_num(ex.extra_slippage_pct)}% (+{_num(ex.trade_bar_slippage_pct)}% on prints, +{_num(ex.multi_leg_extra_pct)}% a leg, +{_num(ex.auction_extra_pct)}%, "
          f"+{_num(ex.expiry_day_extra_pct)}%) worse; the plan says {_num(c.slippage_percent)}%")
     diff("costs.slippage_dollars", None if abs(ex.slippage_per_contract - c.slippage_dollars) < 1e-9 else f"the engine adds ${_num(ex.slippage_per_contract)} a share; the plan says ${_num(c.slippage_dollars)}")
+    diff("costs.slippage_at_least", None if abs(ex.slippage_at_least - (c.slippage_at_least or 0)) < 1e-9 else
+         f"the engine makes every fill at least ${_num(ex.slippage_at_least)} a share worse; the plan says ${_num(c.slippage_at_least or 0)}")
     diff("costs", None if ex.slippage_percent_first and ex.fill_model == "conservative" and ex.stock_slippage_bps == 0 and ex.stock_commission_per_share == 0 and ex.exercise_fee == 0 else
          "the engine's fills are not the recorded price made worse by the plan's percentage and then its dollars (fill model, order of the two, or stock and exercise costs)")
     diff("execution", None if ex.signal_interval_minutes == _interval(mode) and ex.latency_seconds == 0 and ex.max_fill_delay_minutes == 0 and ex.max_trade_age_seconds == MAX_AGE
@@ -1471,6 +1473,7 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
     ml = [t.get("max_loss") for t in trades]
     largest = None if (not trades or any(v is None for v in ml)) else max(float(t["max_loss"]) + _round_trip_commission(t) for t in trades)
     past = beyond_max_loss(trades)
+    most = [x for t in trades if (x := float(t.get("gain_past_most") or 0)) > BEYOND]
     reasons: dict = {}
     for t in trades:
         w = exit_words(t)
@@ -1499,6 +1502,8 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
         "max_drawdown_dollars": dd, "max_drawdown_percent": ddp,
         "largest_max_loss": largest, "largest_realized_loss": -min(losses) if losses else None,
         "trades_beyond_max_loss": len(past), "largest_loss_beyond_max": round(max(x for x, _ in past), 2) if past else None,
+        "trades_beyond_max_gain": len(most), "gain_beyond_max_left_out": round(sum(most), 2) if most else None,
+        **thin_fills(plan.costs, trades),
         "average_units": sum(float(t["units"]) for t in trades) / len(trades) if trades else None,
         "average_entry_cash_per_unit": cash_in, "average_exit_cash_per_unit": cash_out,
         "exit_reasons": reasons, "days_to_expiration_used": dte,
@@ -1515,7 +1520,52 @@ def figures(plan: S.Backtest, trades: list[dict], equity: list[tuple[str, float]
     return out
 
 
-BEYOND = 0.005  # a loss counts as beyond the maximum when it is more than half a cent past it
+BEYOND = 0.005  # a loss counts as beyond the maximum when it is more than half a cent past it, and a gain likewise
+CENT = 0.01  # the smallest step of an option's price
+
+
+def thin_fills(costs: S.Costs, trades: list[dict]) -> dict:
+    """Fills whose slippage is less than the smallest step of an option's price (V15): 3% of a price under $0.34 is less than a cent, which no real
+    order can lose. How many of the option fills made with slippage they are, how many of these fills are between two whole cents, and what the same
+    trades make in all when every fill is at least a cent worse than its recorded price (never below zero). The plan's own arithmetic stays the
+    headline; `costs.slippage_at_least` 0.01 makes this one it."""
+    fills = thin = odd = 0
+    net = 0.0
+    for t in trades:
+        more_in = more_out = 0.0
+        for l in t.get("legs") or []:
+            if l.get("kind", "option") != "option":
+                continue
+            shares = float(l.get("contracts") or 0) * float(l.get("multiplier") or 100)
+            for when, buys in (("entry", l.get("side") == "buy"), ("exit", l.get("side") != "buy")):
+                fill, took = l.get(f"{when}_price"), l.get(f"{when}_print") if l.get("price_source") == "trade_print" else l.get(f"{when}_{'ask' if buys else 'bid'}")
+                if fill is None or took is None or (when == "exit" and l.get("exit_reason") in SETTLED):
+                    continue  # a settlement is no order
+                fills += 1
+                odd += abs(fill * 100 - round(fill * 100)) > 1e-6
+                short = CENT - abs(fill - took)
+                if short > 1e-9:
+                    thin += 1
+                    more = (short if buys else min(short, fill)) * shares
+                    more_in, more_out = more_in + more * (when == "entry"), more_out + more * (when == "exit")
+        # what was left out past the most the position can be worth pays for a worse exit first
+        net += float(t["pnl"]) - more_in - max(0.0, more_out - float(t.get("gain_past_most") or 0))
+    if not (costs.slippage_percent or costs.slippage_dollars) or not trades:
+        return {"option_fills": fills, "fills_under_a_cent": None, "fills_between_cents": None, "net_pnl_at_least_a_cent": None}  # no slippage was asked for
+    return {"option_fills": fills, "fills_under_a_cent": thin, "fills_between_cents": odd, "net_pnl_at_least_a_cent": net if thin else None}
+
+
+def thin_words(f: dict, costs) -> str:
+    """The plain sentence about them, or ''. `costs`: the plan's, as a dict."""
+    n, of, net, at = f.get("fills_under_a_cent"), f.get("option_fills"), f.get("net_pnl"), f.get("net_pnl_at_least_a_cent")
+    if not n or net is None or at is None:
+        return ""
+    pc, more, odd = float(costs.get("slippage_percent") or 0), float(costs.get("slippage_dollars") or 0), int(f.get("fills_between_cents") or 0)
+    said = f"{pc:g}%" + (f" plus {money(more)}" if more else "")
+    return (f"On {n:,} of the {of:,} option fills the plan's slippage of {said} comes to less than one cent a share, the smallest step of an option's price, "
+            f"so a real order would lose more there" + (f" ({odd:,} fills are between two whole cents, which no exchange takes)" if odd else "")
+            + f". With at least one cent on every fill the same trades make {money(at)} instead of {money(net)}. The figures here keep the plan's own "
+              "arithmetic; to have the other one as the result, write 0.01 under \"Least slippage\" in Change it.")
 
 
 def beyond_max_loss(trades: list[dict]) -> list[tuple[float, dict]]:
@@ -2121,7 +2171,11 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         for t in trades:
             t["audit"] = per.get(t["id"], per.get(str(t["id"])))
         summ = audit_out.get("summary") or {}
-        mism = [f"{k}: {f[k]} against {summ.get(k)}" for k in ("trades", "winners", "losers", "trades_beyond_max_loss") if k in summ and summ.get(k) != f[k]]
+        mism = [f"{k}: {f[k]} against {summ.get(k)}" for k in ("trades", "winners", "losers", "trades_beyond_max_loss", "trades_beyond_max_gain", "fills_under_a_cent",
+                                                              "fills_between_cents") if k in summ and summ.get(k) != f[k]]
+        for k in ("gain_beyond_max_left_out", "net_pnl_at_least_a_cent"):
+            if k in summ and ((summ[k] is None) != (f[k] is None) or (f[k] is not None and abs(float(summ[k]) - float(f[k])) > 0.01 + 1e-9 * abs(float(f[k])))):
+                mism.append(f"{k}: {f[k]} against {summ[k]}")
         if "largest_loss_beyond_max" in summ:
             x, y = summ["largest_loss_beyond_max"], f["largest_loss_beyond_max"]
             if (x is None) != (y is None) or (x is not None and abs(float(x) - float(y)) > 0.01):
@@ -2164,15 +2218,15 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
                      "plan or the market. They are often the sessions on which the price moved most, since the band of strikes was downloaded "
                      "around an earlier price; fetch those contracts and run again to include them.")
     in_gap = sum(x["count"] for x in skipped if x["reason"] == STRIKE_IN_GAP)
-    if in_gap:  # V13 fix 4: inside the stored range, but no stored strike near enough; the rule may refuse a strike that exists
+    if in_gap:  # V13 fix 4, V15: inside the stored range, and nothing in the store shows that no nearer strike was listed (core/ladder.py)
         from strata.data.providers.sources import STRIKE_STEP
         known = (f"; near the price of {plan.symbol}, in the expirations of the coming week, one dollar, because the exchange lists every whole dollar there"
                  if plan.symbol in STRIKE_STEP else "")  # V14
         notes.append(f"On {in_gap} of the {len(mlist)} entry moments the strike the plan asks for falls in a gap of the strikes stored for that "
                      f"session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes{known}), "
-                     "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
-                     "than a different contract. On a ladder that mixes spacings (for example $0.50 and $1 strikes) this rule can also refuse a "
-                     "strike that is in fact the listed one; those moments are left out, never traded at another strike.")
+                     "or within half the smaller spacing of the strikes beside that place, or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
+                     "than a different contract. Where the strikes on both sides of the price stood next to each other on the provider's list of contracts, "
+                     "none is missing and the nearest is traded; here the store does not show that. The strike may still have been the listed one.")
     unsaid = (rec.get("coverage") or {}).get("entries_moment_not_recorded")
     if unsaid:
         notes.append(_not_recorded_note(unsaid, len(trades) + len(unresolved)))
@@ -2352,6 +2406,14 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
                    f"(the largest by {money(by)}, entered {worst['entry_date']}; the largest loss of any trade was {money(-min(float(t['pnl']) for t in trades))}): "
                    + why_beyond([t for _x, t in over], "they were closed before expiration at recorded prices, which are each leg's last trade (not made at the same moment), "
                                                        "made worse by the slippage in the plan") + "." + risk)
+    if k := f.get("trades_beyond_max_gain"):
+        off = float(f["gain_beyond_max_left_out"])
+        out.append(f"{k} of the {n} trades {'was' if k == 1 else 'were'} closed at prices that add up to more than the position can ever be worth, for example a spread at more "
+                   "than the distance between its strikes: each leg's last trade was made at another moment, and no order for the whole position could have had that price. "
+                   f"{'It counts' if k == 1 else 'They count'} only up to the most the position can be worth: {money(off)} is left out of every figure, and with it the net result "
+                   f"would be {money(float(f['net_pnl']) + off)}. A loss past the maximum is counted in full, so of each the less flattering figure is kept.")
+    if thin := thin_words(f, plan.costs.model_dump()):
+        out.append(thin)
     if trades and equity:
         # the account at an entry is the starting amount and what the trades closed by then made, the same day's among them
         ends = sorted((int(t["exit_ts"]), float(t["pnl"])) for t in trades)
@@ -2389,6 +2451,7 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
     c = plan.costs
     out.append(f"Costs: ${c.commission_per_contract:.2f} a contract each time it is bought or sold, and every option fill {c.slippage_percent:g}% worse than the recorded price "
                + (f"plus ${c.slippage_dollars:.2f} a share " if c.slippage_dollars else "")
+               + (f"and never less than ${c.slippage_at_least:g} a share worse " if c.slippage_at_least else "")
                + ("(the price of the last trade printed in the five minutes before the moment)." if cov["mode"] == "intraday" else
                   "(the ask when buying, the bid when selling)." if cov["mode"] == "end_of_day" else "(the model's ask when buying, bid when selling)."))
     if cov["mode"] == "end_of_day" and (plan.exits.profit_target or plan.exits.stop_loss):

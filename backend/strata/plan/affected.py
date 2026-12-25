@@ -616,6 +616,54 @@ def _listed_ladders(store, symbol: str) -> dict:
     return out
 
 
+_proofs: dict = {}  # (store root, symbol) -> (time read, {(session, expiration): its rows with how they came into the store}, the strikes known)
+
+
+def _shown(store, symbol: str, day: str, exp: str, right: str, spot: float):
+    """The strikes stored for one session, expiration and right, with what the store shows of them (strata.core.ladder, which the engine asks): a
+    correction does not call a strike wrong that the engine takes today. None when the store cannot say."""
+    from strata.core import ladder as LD
+    from strata.data.providers.sources import STRIKE_STEP
+    key = (str(getattr(store, "root", "")), symbol)
+    with _ladders_lock:
+        hit = _proofs.get(key)
+    if hit is None or time.monotonic() - hit[0] >= SESSIONS_KEPT_SECONDS:
+        try:
+            ds = store.option_dataset(symbol, "trade")
+            ix, defs = store.option_bar_index(symbol), store.read_contracts(ds)
+            rows = LD.evidence(ix, defs, store.read_listed(ds)).select("date", "expiration", "right", "strike", "above", "below", "made_up").sort("strike").partition_by("date", "expiration", as_dict=True)
+            hit = (time.monotonic(), {(str(d), str(e)): part for (d, e), part in rows.items()}, LD.known_strikes(ix, defs))
+        except Exception:  # noqa: BLE001  (no index, or one that does not name its contracts: nothing is shown)
+            hit = (time.monotonic(), {}, {})
+        with _ladders_lock:
+            _proofs[key] = hit
+    part = hit[1].get((day, exp))
+    if part is None:
+        return None
+    mine, other = part.filter(part["right"] == right), part.filter(part["right"] != right)
+    if mine.is_empty():
+        return None
+    near = (date.fromisoformat(exp) - date.fromisoformat(day)).days <= LD.SHORT_DAYS
+    return LD.Ladder(mine["strike"].to_numpy(), spot, STRIKE_STEP.get(symbol) if near else None, other["strike"].to_numpy(), mine["above"].to_numpy(),
+                     other["above"].to_numpy(), mine["made_up"].to_numpy(), [*LD.known_by(hit[2], date.fromisoformat(exp), date.fromisoformat(day)), *part["below"]])
+
+
+def _taken_today(now, want: float, n: int = 0, points: float = 0.0, from_leg: bool = False) -> float | None:
+    """The strike the engine takes today, over the strikes stored by now, for a leg named by a price, or by a number of listed strikes (or dollars)
+    from it or from another leg's strike. None where it takes none, and where the store cannot say. The strike a saved trade took is held
+    against it: strikes stored since then may show that a nearer one was listed all along (V15, review: such a trade was called right)."""
+    if now is None:
+        return None
+    ks = now.lk.tolist()
+    first = min(ks, key=lambda k: (abs(k - want), k))
+    if (abs(first - want) > 1e-6 if from_leg else now.nearer(want) is not None):
+        return None
+    i = ks.index(first) + n
+    if not 0 <= i < len(ks) or (n and now.crossing(first, ks[i]) is not None):
+        return None
+    return next((k for k in ks if abs(k - ks[i] - points) <= 1e-6), None)
+
+
 _halves: dict = {}  # (symbol, step) -> (the ladders read, those of them that hold a strike between the whole steps)
 
 
@@ -695,6 +743,8 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
                 continue  # beyond the stored range: a different rule (the band), not a hole
             if min(abs(k - want) for k in ks) <= step / 2 + 1e-9:
                 continue
+            if _taken_today(_shown(store, str(rec["symbol"]), day, str(l.get("expiration") or "")[:10], right, spot or want), want) == float(l["strike"]):
+                continue  # V15: the store shows that no nearer strike was listed; the engine takes this one
             below, above = max((k for k in ks if k < want), default=None), min((k for k in ks if k > want), default=None)
             found.append(f"trade {t.get('id')} ({rec['symbol']} {day} {str(t.get('entry_time') or '')[11:16]}, leg {l.get('id')}: {words} lies "
                          f"between the stored strikes {below:g} and {above:g}, each more than half their usual spacing ({step:g}) away; it "
@@ -824,6 +874,9 @@ def _nearer_listed(rec: dict, store=None) -> bool | None | str:
             if tg is None or tg[0] is None or abs(tg[0] - spot) > spot * NEAR_PCT / 100 or (date.fromisoformat(exp) - date.fromisoformat(day)).days > SHORT_DAYS:
                 continue
             off, room = abs(at[str(l.get("id"))] - tg[0] - points), abs(n) * step + (0 if from_leg else step / 2)
+            now = _shown(store, sym, day, exp, right, float(spot)) if off > room + 1e-9 and store is not None else None
+            if _taken_today(now, tg[0], n, points, from_leg) == at[str(l.get("id"))]:
+                continue  # V15: the store shows that no nearer strike was listed; the engine takes this one
             if off > room + 1e-9:
                 found.append(t)
                 named.append(f"{day} at {str(t.get('entry_time'))[11:16]}, leg {l.get('id')}: {tg[1]}{f' {n:+d} strikes' if n else f' {points:+g} dollars' if points else ''}, "
@@ -1305,6 +1358,60 @@ def _never_carried_out(rec: dict) -> bool | None:
     return None if any(rules - {t.get("exit_reason")} for t in ts) else False
 
 
+# ----------------------------------------------------------------------------- 7.4.0 (V15)
+def _gap_that_was_none(rec: dict, store=None) -> bool | None | str:
+    """Entries left out for a gap in the stored strikes where the store shows that there is none: on a day the record names, every two neighbours that
+    the price passed stood next to each other on the provider's list. Undecided for the days it does not name, and without a store."""
+    n = sum(k for why, k in _skipped(rec).items() if "falls in a gap" in why)
+    if not n or _source(rec) != "options":
+        return False
+    days = [str(d)[:10] for s in (rec.get("entries") or {}).get("skipped") or [] if "falls in a gap" in str(s.get("reason")) for d in s.get("examples") or []]
+    of = {(int((l.get("expiration") or {}).get("days") or 0), str(l.get("right") or "")[:1].upper()) for l in _legs(rec)}
+    if store is None or not days or not of:
+        return None
+    sym, none = str(rec.get("symbol")), []
+    for day in dict.fromkeys(days):
+        d = date.fromisoformat(day)
+        bars = store.read_minutes(sym, d, d)
+        if bars is None or bars.is_empty():
+            continue
+        low, high = float(bars["low"].min()), float(bars["high"].max())
+        ladders = [_shown(store, sym, day, (d + timedelta(days=ahead)).isoformat(), r, (low + high) / 2) for ahead, r in of]
+        if all(x is not None and (in_reach := x.lk[(x.lk >= x.lk[x.lk <= low].max(initial=x.lk[0])) & (x.lk <= x.lk[x.lk >= high].min(initial=x.lk[-1]))]).size
+               and x.crossing(in_reach[0], in_reach[-1]) is None for x in ladders):
+            none.append(day)
+    if not none:
+        return None
+    from strata.plan.insight import day_words
+    *more, last = [day_words(d) for d in none]
+    return (f"{n:,} of its entry moments {'was' if n == 1 else 'were'} left out because a strike nearer the price might have been missing from the stored prices. On "
+            f"{', '.join(more)}{' and ' if more else ''}{last} none was missing: the provider's own list of contracts goes from one stored strike to the next. "
+            "A new run takes such an entry, so its trades and every figure can change.")
+
+
+def _more_than_it_is_worth(rec: dict) -> bool | str:
+    """Trades closed at prices that add up to more than their position can ever be worth, counted as gains in full."""
+    from strata.plan import insight as I
+    of = [(t, b) for t in _trades(rec) if (b := I.beyond_max_gain(t)) and b["counted"]]
+    if not of:
+        return False
+    return (f"{_who([t for t, _b in of], _trades(rec))} closed at prices that add up to more than the position can ever be worth {_first([t for t, _b in of])}: each option at its own last "
+            f"trade, not made at the same moment. That was counted in full, {I.money(sum(b['beyond_dollars'] for _t, b in of))} more than any order for the whole position could have had. "
+            "A new run leaves it out, so its figures change by that much.")
+
+
+def _fills_under_a_cent(rec: dict) -> bool | str:
+    """Fills made less than a cent worse than the recorded price. The arithmetic of the plan stays; the report now says how many and what they weigh."""
+    from strata.plan import backtest as B
+    c = _plan(rec).get("costs")
+    if _source(rec) != "options" or not isinstance(c, dict) or not (c.get("slippage_percent") or c.get("slippage_dollars")):
+        return False
+    of = _trades(rec)
+    f = B.thin_fills(SimpleNamespace(slippage_percent=c.get("slippage_percent"), slippage_dollars=c.get("slippage_dollars")), of)
+    said = B.thin_words({**f, "net_pnl": sum(float(t.get("pnl") or 0) for t in of)}, c)
+    return f"{said} No figure changes; a new run says it on its page." if said else False
+
+
 @dataclass(frozen=True)
 class Fix:
     key: str                      # the audit finding it corrects
@@ -1546,6 +1653,12 @@ FIXES: tuple[Fix, ...] = (
         "Its two groups have days in common, and how often chance would part them that far was worked out as if they had none. The figures themselves stay.", changes="report"),
     Fix("options-dollars-before-a-split", "7.3.0", ("backtest",), _dollars_before_a_split,
         "A dollar amount in an entry condition is now meant in the shares of the day it is looked at; before a split it was read in today's, so other days were entered.", uses_store=True),
+    # 7.4.0 (V15): stored answers replayed against the raw prices (tests/test_v15_ladder.py, tests/test_v15_fills.py)
+    Fix("strike-gap-that-was-none", "7.4.0", ("backtest",), _gap_that_was_none,
+        "An entry left out because a nearer strike might be missing from the stored prices is now taken where the provider's own list of contracts shows that none is. Its trades and "
+        "every figure can change.", uses_store=True),
+    Fix("gain-past-the-most", "7.4.0", ("backtest",), _more_than_it_is_worth, "A gain past the most a position can be worth is no longer counted."),
+    Fix("fills-under-a-cent", "7.4.0", ("backtest",), _fills_under_a_cent, "How many fills had a slippage of less than a cent is now said.", changes="report"),
 )
 
 
@@ -2599,6 +2712,7 @@ def clear() -> None:
     with _ladders_lock:
         _ladders.clear()
         _halves.clear()
+        _proofs.clear()
     with _bars_lock:
         _bars.clear()
         _states.clear()

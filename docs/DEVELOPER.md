@@ -91,7 +91,11 @@ that Back, a link and reopening all work without more code.
 
 ## Rules that keep the numbers honest
 
-- **The two calculations share no code** beyond the plan, the calendar and the stored bars. A helper used by both can be wrong in both.
+- **The two calculations share no code** beyond the plan, the calendar and the stored bars. A helper used by both can be wrong in both. The one
+  exception is `backend/strata/core/ladder.py`, which says whether a strike is missing from the store: that is a fact about the stored bars, and
+  two copies of it had judged one day differently. Each calculation still chooses its strike by itself, and `backend/tests/test_v15_ladder.py` holds the rule
+  to ladders worked out by hand, and to what a made-up exchange really lists after downloads and questions put together at random: where both
+  calculations ask one rule, the check of the one by the other cannot find an error of the rule.
 - **Nothing in `backend/strata/lab` is edited in passing**: every evaluation it stores carries a hash over all its files, and one changed comment makes all of
   them look like the work of other code. Words for its pages live in `backend/strata/api/lab_words.py`.
 - **A file that cannot change a figure** is named in `NOT_CALCULATION` in `backend/strata/plan/worker.py`. Every other file of the calculation packages changes the

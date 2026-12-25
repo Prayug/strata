@@ -107,6 +107,9 @@ type Rule = [RegExp, (plan: Plan, path: PathKey, value: any) => Spec | null | un
 const ZONE = (z: unknown) => String(z || "America/New_York").split("/").pop()!.replace(/_/g, " ");
 const many = (n: number, list: any) => (Array.isArray(list) && list.length > 1 ? ` ${n + 1}` : "");
 
+/** 3% of an option at $0.20 is less than a cent, and options trade in whole cents: the least a fill may be worse. A plan does without it. */
+const LEAST = { label: "Least slippage", section: "Size and costs", main: true, before: "$", after: "a share", rule: 0.01 } as const;
+
 const RULES: Rule[] = [
   /* the entry and the exit in time */
   [/^entry\.at\[(\d+)\]\.clock$/, (p, path) => ({ label: `Enter at${many(Number(path[2]), p.entry.at)}`, section: "When", main: true, zone: getAt(p, path.slice(0, -1))?.zone })],
@@ -149,6 +152,7 @@ const RULES: Rule[] = [
   [/^costs\.commission_per_contract$/, () => ({ label: "Commission", section: "Size and costs", main: true, before: "$", after: "a contract" })],
   [/^costs\.slippage_percent$/, () => ({ label: "Slippage", section: "Size and costs", main: true, after: "% of each price" })],
   [/^costs\.slippage_dollars$/, (_p, _path, x) => ({ label: "Slippage, fixed", section: "Size and costs", main: x > 0, before: "$", after: "a share" })],
+  [/^costs\.slippage_at_least$/, (_p, path) => ({ ...LEAST, drop: path })],
   [/^entry\.max_open$/, () => ({ label: "Open at the same time", section: "Size and costs" })],
   /* option legs */
   [/^(positions\[\d+\]\.)?legs\[\d+\]\.(right|side|quantity|strike\..+|expiration\..+)$/, (p, path, x) => {
@@ -254,6 +258,8 @@ export function planFields(plan: Plan | null | undefined): PlanField[] {
     for (const [k, label, w] of [["profit_target", "Take profit at", "gain"], ["stop_loss", "Stop at", "loss"]] as const) {
       if (!plan.exits[k]) out.push({ paths: [["exits", k, "percent"]], key: `exits.${k}.percent`, label, section: "Exits", kind: "number", value: null, after: `% ${w}`, drop: ["exits", k], main: true });
     }
+    const least = ["costs", "slippage_at_least"];
+    if (plan.costs && !plan.costs.slippage_at_least) out.push({ ...LEAST, paths: [least], key: least.join("."), kind: "number", value: null, drop: least, main: plan.costs.slippage_percent > 0 });
   }
   // the smallest move that counts, for a question about the opening candle: a field also while the plan has none
   const least = smallest(plan);

@@ -15,6 +15,7 @@ security and session never overwrite or relabel each other:
       sessions.json                        options: per-session state (complete | partial) and row counts
       index.parquet                        option trade bars: one row per fully fetched (session, contract)
       asked.parquet                        option trade bars: when a contract of index.parquet was first asked for
+      listed.parquet                       option trade bars: the strikes the provider's list of contracts had next to a contract, and when
       contracts.parquet                    option contract definitions with the provider's own identifiers
       derived/iv.parquet                   ATM IV history derived from this option-quote dataset
       provenance.json                      per-file provenance (source request, fetch time)
@@ -41,7 +42,7 @@ import re
 import threading
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import polars as pl
@@ -112,6 +113,17 @@ ASKED_SCHEMA: dict[str, pl.DataType] = {
     "occ": pl.String,
     "asked_ts": pl.Int64,
     "fetched_at": pl.Datetime("us", "UTC"),
+}
+# What the provider's list of contracts said around a contract that was stored (V15): the strikes it had next below and next above it, for the same
+# expiration and right (empty where the list ended there), and when it was made (`listed_at`, the clock of the download). A question stores a few of the
+# strikes it was told of, so the stored ones cannot say by themselves whether one is missing between two of them (core/ladder.py). A file of
+# its own for the reason given above; a later list that says otherwise is one more row, because what was listed by then does not change what
+# was listed on an earlier session.
+LISTED_SCHEMA: dict[str, pl.DataType] = {
+    "occ": pl.String,
+    "below": pl.Float64,
+    "above": pl.Float64,
+    "listed_at": pl.Datetime("us", "UTC"),
 }
 # Two requests for one pair leave the earlier moment, whatever their order: by the open (0), then "not recorded", then the seconds of the
 # session. "Not recorded" comes before every second because the pair may have been known earlier; were it to give way to a later signal's
@@ -946,6 +958,47 @@ class MarketStore:
                 self.commit(key)  # here, because often nothing is downloaded after it that would
         return n
 
+    def note_listed(self, key: DatasetKey | None, contracts: Iterable, commit: bool = True) -> bool:
+        """Keep what the provider's list said around these contracts (LISTED_SCHEMA; sources.Contract with its `listed_at`), whether
+        their prices were stored before or not. Returns whether anything changed; like the moments it is part of the dataset's version, which
+        is written here unless the caller goes on to store prices. A later list that says the same is written only when a session of the
+        contract closed between the two: otherwise asking a question again would change the version, and every saved answer would be called out of date."""
+        from strata.core import calendar as cal
+        rows: dict[tuple, datetime] = {}
+        ends: dict[str, date] = {}
+        for c in contracts:
+            if c.listed_at is not None and (c.below is not None or c.above is not None):
+                k = (c.occ, c.below, c.above)
+                rows[k], ends[c.occ] = max(c.listed_at, rows.get(k, c.listed_at)), c.expiration
+        base = self.dataset_dir(key) if key is not None else None
+        if base is None or not rows or not (base / "index.parquet").exists():
+            return False
+        with self._lock:
+            old = self.read_listed(key)
+            had, closes = {(o, low, high): at for o, low, high, at in old.iter_rows()}, {}
+            for k, at in list(rows.items()):
+                if (was := had.get(k)) is not None:
+                    if was not in closes:  # the first session that closed after the earlier list was made
+                        d = next(d for d in (was.date() + timedelta(days=n) for n in range(15)) if cal.is_trading_day(d) and cal.session_bounds(d)[1] > was)
+                        closes[was] = d, cal.session_bounds(d)[1]
+                    if closes[was][0] > ends[k[0]] or closes[was][1] > at:
+                        del rows[k]
+            if not rows:
+                return False
+            new = pl.DataFrame([(*k, at) for k, at in rows.items()], schema=LISTED_SCHEMA, orient="row")
+            both = pl.concat([old, new]).sort("listed_at", maintain_order=True).unique(subset=["occ", "below", "above"], keep="last").sort("occ", "listed_at", "below", "above")
+            if both.equals(old):
+                return False
+            _atomic_parquet(both, base / "listed.parquet", compression="zstd")
+            self._dirty(key)
+            if commit:
+                self.commit(key)
+        return True
+
+    def read_listed(self, key: DatasetKey | None) -> pl.DataFrame:
+        p = self.dataset_dir(key) / "listed.parquet" if key is not None else None
+        return pl.read_parquet(p) if p is not None and p.exists() else pl.DataFrame(schema=LISTED_SCHEMA)
+
     def asked_stamp(self, key: DatasetKey | None) -> int | None:
         """For whoever keeps what it worked out from the moments: changes when they do (the index file does not)."""
         try:
@@ -1055,7 +1108,7 @@ class MarketStore:
         files = sorted((base / "data").rglob("*.parquet")) if (base / "data").exists() else []
         # sessions.json holds which sessions are whole and which only partly present: a session marked partial is not priced,
         # so the marks are part of what a result depends on and belong to the dataset's version
-        for extra in ("index.parquet", "asked.parquet", "contracts.parquet", "derived/iv.parquet", "sessions.json"):
+        for extra in ("index.parquet", "asked.parquet", "listed.parquet", "contracts.parquet", "derived/iv.parquet", "sessions.json"):
             if (base / extra).exists():
                 files.append(base / extra)
         return files
@@ -1146,8 +1199,8 @@ class MarketStore:
         heads = {k.id: (h.get("version") or None) for k, h in read.items()}
         if not heads or any(v is None for v in heads.values()) or any((self.dataset_dir(k) / "DIRTY").exists() for k in keys):
             return {}  # something was written since the last manifest: the caller commits first
-        if any("asked.parquet" not in h.get("files", {}) and (self.dataset_dir(k) / "asked.parquet").exists() for k, h in read.items()):
-            return {}  # the last one is Strata 13's, which does not list the moments: two states of them would have one version
+        if any(f not in h.get("files", {}) and (self.dataset_dir(k) / f).exists() for k, h in read.items() for f in ("asked.parquet", "listed.parquet")):
+            return {}  # the last one is an older Strata's, which does not list the moments or the lists: two states of them would have one version
         return {"symbol": sym, "version": self._symbol_version(sym, heads), "datasets": heads}
 
     def dataset_version(self, sym: str) -> str:

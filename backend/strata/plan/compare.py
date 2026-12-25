@@ -118,7 +118,7 @@ def costs_setting(record: dict) -> dict:
         return _future_costs(record)
     c = (record.get("plan") or {}).get("costs") or {}
     return {"commission_per_contract": _num(c.get("commission_per_contract")), "slippage_percent": _num(c.get("slippage_percent")),
-            "slippage_dollars": _num(c.get("slippage_dollars"))}
+            "slippage_dollars": _num(c.get("slippage_dollars")), **({"slippage_at_least": least} if (least := _num(c.get("slippage_at_least"))) else {})}
 
 
 # ----------------------------------------------------------------------------- how large each of them trades
@@ -306,14 +306,26 @@ def affordable_at(record: dict, commission_per_contract: float, slippage_percent
     ok, why, _ = _account_use(record, pnls)
     if ok:
         return True, ""
-    return False, f"At {_cost_words({'commission_per_contract': commission_per_contract, 'slippage_percent': slippage_percent, 'slippage_dollars': slippage_dollars})}: {why[0].lower()}{why[1:]}"
+    at = {**costs_setting(record), "commission_per_contract": commission_per_contract, "slippage_percent": slippage_percent, "slippage_dollars": slippage_dollars}
+    return False, f"At {_cost_words(at)}: {why[0].lower()}{why[1:]}"
 
 
 # ----------------------------------------------------------------------------- recalculating
-def fill(price: float, side: int, slippage_percent: float, slippage_dollars: float) -> float:
+def fill(price: float, side: int, slippage_percent: float, slippage_dollars: float, at_least: float = 0.0) -> float:
     """The engine's fill with the percentage first: a buy (side +1) pays print * (1 + pct/100) + dollars, a sell receives
-    max(0, print * (1 - pct/100) - dollars)."""
+    max(0, print * (1 - pct/100) - dollars); each `at_least` dollars a share worse where the plan says so, unless no slippage is asked for."""
+    worse = slippage_percent / 100.0 * price + slippage_dollars
+    if at_least and worse < at_least and (slippage_percent or slippage_dollars):
+        return max(0.0, price + side * at_least)
     return max(0.0, price * (1 + side * slippage_percent / 100.0) + side * slippage_dollars)
+
+
+def _most_worth(t: dict) -> float:
+    """The most a position can be worth when its options end, for a trade that the engine closed at no more than that (7.4.0); else no limit."""
+    legs = t.get("legs") or []
+    if "gain_past_most" not in t or _num(t.get("max_profit")) is None or any((l.get("exit_reason") or "") in SETTLED for l in legs) or len({l.get("exit_ts") for l in legs}) > 1:
+        return math.inf
+    return float(t["max_profit"]) - float(t["entry_cash"])
 
 
 def trade_row(t: dict) -> dict:
@@ -334,12 +346,13 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
     fills (a settled leg at its settlement value, with no slippage and no commission), commission per contract on every buy
     and sell; net = entry cash + exit cash - commissions."""
     entry_cash = exit_cash = comm = slip = before = 0.0
+    least = float(t.get("slippage_at_least") or 0)
     for l in t.get("legs") or []:
         sign = 1 if l.get("side") == "buy" else -1
         q = abs(float(l.get("contracts") or 0))
         mult = float(l.get("multiplier") or 100)
         p_in = float(l["entry_print"])
-        f_in = fill(p_in, sign, slippage_percent, slippage_dollars)
+        f_in = fill(p_in, sign, slippage_percent, slippage_dollars, least)
         entry_cash -= sign * q * mult * f_in
         slip += abs(f_in - p_in) * q * mult
         comm += q * commission_per_contract
@@ -347,11 +360,13 @@ def recost_trade(t: dict, commission_per_contract: float, slippage_percent: floa
             p_out = f_out = float(l.get("exit_price") or 0)
         else:
             p_out = float(l["exit_print"])
-            f_out = fill(p_out, -sign, slippage_percent, slippage_dollars)
+            f_out = fill(p_out, -sign, slippage_percent, slippage_dollars, least)
             slip += abs(f_out - p_out) * q * mult
             comm += q * commission_per_contract
         exit_cash += sign * q * mult * f_out
         before += sign * q * mult * (p_out - p_in)
+    if (over := exit_cash - _most_worth(t)) > 0.005:  # more than the position can ever be worth: left out, as the engine does
+        exit_cash, before = exit_cash - over, before - over
     pnl = entry_cash + exit_cash - comm
     return {"n": t.get("id"), "date": t.get("entry_date"), "closed": closed_on(t), "position": t.get("strategy"), "pnl": 0.0 if abs(pnl) < 1e-9 else pnl,  # cash that comes out even is no gain
             "before_costs": before, "commissions": comm, "slippage": slip}
@@ -368,7 +383,7 @@ def turned(rec: dict, percent: float, dollars: float) -> int:
     n = 0
     for t in _trades(rec):
         cash = sum((-1 if l.get("side") == "buy" else 1) * abs(float(l.get("contracts") or 0)) * float(l.get("multiplier") or 100)
-                   * fill(float(l["entry_print"]), 1 if l.get("side") == "buy" else -1, percent, dollars) for l in t.get("legs") or [])
+                   * fill(float(l["entry_print"]), 1 if l.get("side") == "buy" else -1, percent, dollars, float(t.get("slippage_at_least") or 0)) for l in t.get("legs") or [])
         n += (cash > 0) != credit
     return n
 
@@ -796,7 +811,8 @@ def _cost_words(c: dict) -> str:
         n = c["slippage_ticks"]
         return f"${(c.get('commission_per_contract') or 0):.2f} a contract a side and {n:g} tick{'' if n == 1 else 's'} of slippage"
     return (f"${(c.get('commission_per_contract') or 0):.2f} a contract and {(c.get('slippage_percent') or 0):g}% slippage"
-            + (f" plus ${c['slippage_dollars']:.2f} a share" if c.get("slippage_dollars") else ""))
+            + (f" plus ${c['slippage_dollars']:.2f} a share" if c.get("slippage_dollars") else "")
+            + (f", at least ${c['slippage_at_least']:g} a share" if c.get("slippage_at_least") else ""))
 
 
 def _sets(records: list[dict]) -> dict:
@@ -850,10 +866,10 @@ def cost_grid(records: list[dict], oks: dict | None = None, common: list[str] | 
         shared[r["result_id"]] = cells_common
         if why_not:
             empty[r["result_id"]] = f"{len(why_not)} of the cells are left empty, because they need a new run. {why_not[0]}"
-    extra = any(costs_setting(r)["slippage_dollars"] for r in ok)
+    own = " and ".join(w for k, w in (("slippage_dollars", "each test's own slippage in dollars a share"), ("slippage_at_least", "each test's own least slippage")) if any(costs_setting(r).get(k) for r in ok))
     out = {"slippage_percent": list(GRID_SLIPPAGE), "commission": list(GRID_COMMISSION), "net": net,
             "how": ("Recalculated from the recorded prices of each trade at each commission and slippage, without running the tests again"
-                    + (", keeping each test's own slippage in dollars a share." if extra else "."))}
+                    + (f", keeping {own}." if own else "."))}
     if keep is not None:
         out["common"] = shared
     if empty:
@@ -895,6 +911,8 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
         if costs and not done:
             why_not = why_not or why
             notes.append(f"{names[r['result_id']]} is shown at its own costs: {why_not[0].lower()}{why_not[1:]}")
+    if costs and (least := [(names[it["id"]], it["costs_setting"].get("slippage_at_least")) for it in items if it["recosted"]]) and len({x for _, x in least}) > 1:
+        notes.append("Not all of them pay the same at these costs: " + ", ".join(f"{n} keeps its own least slippage of ${x:g} a share" if x else f"{n} has no least slippage" for n, x in least) + ".")
     every = sorted({str(x["date"]) for rs in rows.values() for x in rs})
     sets_of = [{str(x["date"]) for x in rs} for rs in rows.values()]
     common = sorted(set.intersection(*sets_of)) if sets_of else []

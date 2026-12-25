@@ -27,6 +27,7 @@
   {"name": "the strike", "plan": "call", "set": [[["legs", 0, "strike", "points"], 2.0]], "says": ["strike, away from the money 0 → 2 points"]},
   {"name": "the account and the size", "plan": "call", "set": [[["account", "capital"], 25000.0], [["size", "value"], 2.0]], "says": ["contracts a trade 1 → 2", "account $100,000 → $25,000"]},
   {"name": "a stop in percent, where there was none", "plan": "call", "set": [[["exits", "stop_loss"], {"percent": 50.0}]], "says": ["stop at none → 50% loss"]},
+  {"name": "a least slippage, where there was none", "plan": "call", "set": [[["costs", "slippage_at_least"], 0.01]], "says": ["least slippage none → $0.01 a share"]},
   {"name": "no stop any more", "plan": "spread", "set": [[["exits", "stop_loss"], null]], "says": ["stop at 100% loss → none"]},
   {"name": "another stop", "plan": "spread", "set": [[["exits", "stop_loss", "percent"], 200.0]], "says": ["stop at 100% → 200% loss"]},
   {"name": "the width of a spread", "plan": "spread", "set": [[["legs", 1, "strike", "points"], -10.0]], "says": ["bought put: width from the other leg -5 → -10 points"]},

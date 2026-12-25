@@ -335,7 +335,7 @@ def test_a_stored_result_is_marked_exactly_when_a_worst_a_best_or_a_close_cannot
     assert close.startswith("On 1 close (on 2024-06-26) the account stood where its open positions could not have brought it") and "the largest fall of the account" in close
     # the day it is closed on is what it made, whatever that was; and the current engine's own results are not asked
     assert said(stored_spread(-250.0, 50.0, [["2024-06-28", 9000.0]])) is False
-    assert not [s for _, s in A.corrections(stored_spread(-710.0, engine_version="7.3.0"))]
+    assert not [s for _, s in A.corrections(stored_spread(-710.0, engine_version=A.current()))]
     assert any("held to what its options can be worth together" in s for _, s in A.corrections(stored_spread(-710.0)))
 
 

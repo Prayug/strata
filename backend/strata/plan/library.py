@@ -698,9 +698,10 @@ BEHIND_NEW_YORK = {"Los Angeles": 3, "Denver": 2, "Chicago": 1}
 ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
-def _plan_key(plan: dict) -> str:
+def _plan_key(plan: dict, series: bool = True) -> str:
     """The same text for two results of one plan: the plan as this version writes it (a field added since has its default in both),
-    without the words that say what was assumed. "" for a record without a plan."""
+    without the words that say what was assumed. "" for a record without a plan. Without `series`: for a futures plan, whichever stored
+    series it was calculated on. The one that was chosen is written into the plan, so a question that names none would never find its answer."""
     if not plan:
         return ""
     try:
@@ -711,7 +712,8 @@ def _plan_key(plan: dict) -> str:
             plan = plan_json(PLAN.validate_python(plan))
     except Exception:  # noqa: BLE001  (a plan this version no longer reads is compared as it was written)
         pass
-    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
+    left_out = ("assumptions",) if series else ("assumptions", "series")
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k not in left_out}, sort_keys=True).encode()).hexdigest()
 
 
 def _none_counted(rec: dict) -> dict:
@@ -808,7 +810,8 @@ def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
          "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "net": _net_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
-         "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
+         "same": _plan_key(plan), "on_any_series": _plan_key(plan, series=False) if rec.get("asset_class") == "future" else None,
+         "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
          "code": rec.get("code_fingerprint"), "stored": sig[1]}
     _facts_of_file[str(p)] = (*sig, f)
     return f
@@ -826,6 +829,8 @@ def _cost_phrases(me: dict, other: dict) -> list[str]:
     if slip(a) != slip(b):
         d, pc = slip(a)
         out.append(" + ".join(([f"slippage {pc:g}%"] if pc else []) + ([f"slippage {_cents(d)} a share"] if d else [])) or "no slippage")
+    if (least := float(a.get("slippage_at_least") or 0)) != float(b.get("slippage_at_least") or 0):
+        out.append(f"slippage of at least {_cents(least)} a share" if least else "no least slippage")
     ca, cb = float(a.get("commission_per_contract") or 0), float(b.get("commission_per_contract") or 0)
     if ca != cb:
         out.append(f"commission ${ca:.2f} a contract" if ca else "no commission")
@@ -1627,9 +1632,9 @@ def _backtest_card(rec: dict, ans: dict) -> tuple[dict, dict | None, str | None]
     return {"lead": str(ans.get("lead") or ""), "short": [], "figure": None}, picture, (points[0] if points else None)
 
 
-def _costs_of(plan: dict) -> tuple[float, float, float]:
+def _costs_of(plan: dict) -> tuple[float, float, float, float]:
     c = plan.get("costs") if isinstance(plan.get("costs"), dict) else {}
-    keys = ("commission_per_contract", "slippage_percent", "slippage_dollars")
+    keys = ("commission_per_contract", "slippage_percent", "slippage_dollars", "slippage_at_least")
     return tuple(round(float(_num(c.get(k)) or 0.0), 6) for k in keys)  # type: ignore[return-value]
 
 
@@ -1735,8 +1740,8 @@ def result_card(rid: str) -> dict:
     return {**_card_and_facts(rid)[0], "stale": stale_of(rid), "subtitle": subtitles().get(rid, "")}
 
 
-def _cost_words(c: tuple[float, float, float]) -> str:
-    com, pct_, dol = c
+def _cost_words(c: tuple[float, ...]) -> str:
+    com, pct_, dol, least = (*c, 0.0)[:4]
     if not any(c):
         return "with no costs"
     bits = []
@@ -1746,6 +1751,8 @@ def _cost_words(c: tuple[float, float, float]) -> str:
         bits.append(f"{pct_:g}% slippage")
     if dol:
         bits.append(f"${dol:,.2f} a share of slippage")
+    if least:
+        bits.append(f"at least ${least:g} a share")
     return "at " + " and ".join(bits) + ("" if pct_ or dol else " and no slippage")
 
 
@@ -1763,14 +1770,14 @@ def comparison_offer(facts: list[dict], most: int = 12) -> dict | None:
     for f in facts:
         if f.get("kind") != "backtest" or not f.get("confirmed") or f.get("uses") or not f.get("id"):
             continue
-        k = (f.get("symbol"), f.get("start"), f.get("end"), tuple(f.get("costs") or (0.0, 0.0, 0.0)))
+        k = (f.get("symbol"), f.get("start"), f.get("end"), (*(f.get("costs") or (0.0, 0.0, 0.0)), 0.0)[:4])
         s = sets.setdefault(k, {})
         s.setdefault(f["rule"], f)
     good = {k: list(v.values()) for k, v in sets.items() if len(v) >= 2}
     if not good:
         return None
     free = [k for k in good if not any(k[3])]
-    key = max(free or good, key=lambda k: (len(good[k]), -k[3][1], -k[3][2], -k[3][0], max(str(f["created"]) for f in good[k])))
+    key = max(free or good, key=lambda k: (len(good[k]), -k[3][1], -k[3][2], -k[3][3], -k[3][0], max(str(f["created"]) for f in good[k])))
     chosen = sorted(good[key], key=lambda f: (str(f["created"]), str(f["id"])))
     sym, start, end, costs = key
     rules = {f["rule"] for f in chosen}
@@ -1790,7 +1797,7 @@ def comparison_offer(facts: list[dict], most: int = 12) -> dict | None:
     if n > most:
         note = (note + " " if note else "") + f"At most {most} can be compared at once: the first {most} made are offered."
     return {"ids": [f["id"] for f in shown], "count": len(shown), "of": n, "symbol": sym, "start": start, "end": end,
-            "costs": {"commission_per_contract": costs[0], "slippage_percent": costs[1], "slippage_dollars": costs[2]},
+            "costs": {"commission_per_contract": costs[0], "slippage_percent": costs[1], "slippage_dollars": costs[2], **({"slippage_at_least": costs[3]} if costs[3] else {})},
             "no_costs": not any(costs), "what": what, "note": note}
 
 

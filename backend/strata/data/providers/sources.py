@@ -179,6 +179,10 @@ class Contract:
     first_trade: date | None = None
     # not part of the definition: when this request asked for the contract on the session it is listed under (store.ASKED_SCHEMA)
     asked_ts: int | None = field(default=None, compare=False)
+    # nor these: the strikes that the provider's list had next to this one, and when that list was made (store.LISTED_SCHEMA)
+    below: float | None = field(default=None, compare=False)
+    above: float | None = field(default=None, compare=False)
+    listed_at: datetime | None = field(default=None, compare=False)
 
     def row(self, underlying: str) -> dict:
         return {"occ": self.occ, "root": self.root, "underlying": underlying, "expiration": self.expiration,
@@ -205,6 +209,28 @@ def parse_occ(sym: str) -> tuple[str, date, str, float]:
 def contract_from_occ(sym: str, source: str = "constructed", **kw) -> Contract:
     root, exp, right, strike = parse_occ(sym)
     return Contract(sym, root, exp, strike, right, adjusted=bool(re.search(r"\d$", root)), source=source, **kw)
+
+
+def as_listed(contracts: list[Contract]) -> list[Contract]:
+    """The contracts of ONE answer to a request for the provider's list, each with the strikes the list had next to it. To be taken before any
+    of them is left out. A name the application put together itself is on no list."""
+    now, ladders = datetime.now(timezone.utc), {}
+    for c in contracts:
+        ladders.setdefault((c.root, c.expiration, c.right), set()).add(c.strike)
+    beside = {}
+    for k, v in ladders.items():
+        ks = sorted(v)
+        beside.update({(*k, x): (low, high) for low, x, high in zip([None, *ks], ks, [*ks[1:], None])})
+    out = []
+    for c in contracts:
+        low, high = beside[(c.root, c.expiration, c.right, c.strike)]
+        out.append(c if not c.source or c.source.startswith("constructed") else replace(c, below=low, above=high, listed_at=c.listed_at or now))
+    return out
+
+
+def _made_at(cached: Path) -> datetime:
+    """When the listing kept in this file was made: an answer read again later knows nothing of what was listed since."""
+    return datetime.fromtimestamp(cached.stat().st_mtime, tz=timezone.utc)
 
 
 def moments_of(wanted: dict[date, list[Contract]]) -> dict[tuple[date, str], int | None]:
@@ -888,6 +914,10 @@ class OptionBarSource(Source):
                "pairs_failed": 0, "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
         asked = moments_of(wanted)
         self.store.note_asked(self.store.option_dataset(sym, "trade", self.name), {k: t for k, t in asked.items() if k in have})
+        told = [c for cs in wanted.values() for c in cs if c.listed_at is not None]
+        noted = self.store.option_dataset(sym, "trade", self.name) is not None  # the first download has no dataset to keep it in before its first batch
+        if noted:
+            self.store.note_listed(self.store.option_dataset(sym, "trade", self.name), told)
         todo: dict[date, list[Contract]] = {}
         for d, cs in wanted.items():
             if d < first or d > last:
@@ -951,6 +981,9 @@ class OptionBarSource(Source):
                     rep["pairs_unavailable"] += len([p for p in want if p not in status])
                     defs = pl.DataFrame([c.row(sym) for c in contracts], infer_schema_length=None)
                     self.store.write_option_bars(sym, self.name, bars, rows, defs, source=f"{self.label} 1-minute option bars", **self.desc(limitations=TRADE_LIMITS + self.extra_limits()))
+                    if not noted:
+                        self.store.note_listed(self.store.option_dataset(sym, "trade", self.name), told, commit=False)
+                        noted = True
                     rep["bars"] += bars.height
                     written.update(r["date"] for r in rows)
             whole = True
@@ -981,7 +1014,7 @@ class OptionBarSource(Source):
     def bulk_contracts(self, client, sym: str, d: date, band_pct: float = 2.0, max_dte: int = 7) -> list[Contract]:
         lo, hi, _ = session_strikes(self.store, sym, d, band_pct, STRIKE_STEP.get(sym, 1.0))
         # chosen from the previous close and the open: known before any decision of the session
-        return [replace(c, asked_ts=0) for c in self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi)]
+        return [replace(c, asked_ts=0) for c in as_listed(self.list_contracts(client, sym, d, d, d + timedelta(days=max_dte), lo, hi))]
 
     def bulk_wanted(self, sym: str, start: date, end: date, band_pct: float = 2.0, max_dte: int = 7) -> dict[date, list[Contract]]:
         first, last = self.bars_window()
@@ -1301,7 +1334,7 @@ class Alpaca(OptionBarSource):
                         raw[c["symbol"]] = c
             ck.parent.mkdir(parents=True, exist_ok=True)
             ck.write_text(json.dumps(raw))
-        out = [self.parse_contract(c) for c in raw.values()]
+        out = [replace(self.parse_contract(c), listed_at=_made_at(ck)) for c in raw.values()]
         out = [c for c in out if c.right in rights and c.expiration >= as_of and not c.adjusted]
         if not out and exp_to < today - timedelta(days=30) and sym in STRIKE_STEP:
             # definitions of long-expired contracts may no longer be listed: OCC symbols are deterministic, so
@@ -1629,7 +1662,7 @@ class Massive(OptionBarSource):
                         raw[c["ticker"]] = c
             ck.parent.mkdir(parents=True, exist_ok=True)
             ck.write_text(json.dumps(raw))
-        out = [self.parse_contract(c) for c in raw.values()]
+        out = [replace(self.parse_contract(c), listed_at=_made_at(ck)) for c in raw.values()]
         return sorted([c for c in out if c.right in rights and c.expiration >= as_of and not c.adjusted], key=lambda c: (c.expiration, c.right, c.strike))
 
     def batches(self, todo):

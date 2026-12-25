@@ -120,4 +120,4 @@ def test_affected_does_not_mark_a_7_2_3_record():
     # apply to it, and neither do the 7.2.4 ones (this record is not sized by the loss at the stop and has no trade)
     AF.clear()
     assert AF.engine_reasons(_rec("7.2.3", {"stop_loss": {"percent": 50}}, {"slippage_percent": 3.0, "slippage_dollars": 0.0})) == [
-        "It was calculated by engine 7.2.3; the current engine is 7.3.0."]
+        "It was calculated by engine 7.2.3; the current engine is 7.4.0."]

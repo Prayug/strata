@@ -11,7 +11,7 @@ export type OlderRow = Answer & {
   now?: Answer; differs?: boolean | null; words?: string | null;                                 // done: the later answer and what differs (null: nothing to compare)
   apart?: string[]; listed?: boolean;                                                            // what is not the same, the first changes the reading; whether days or trades are listed
 };
-export type KnownRow = { id: string; group: "odds" | "options" | "futures"; question: string; should: string; is: string | null; state: "same" | "differs" | "withheld" | "open" | "lacking"; lacks: string | null; failed: string | null;
+export type KnownRow = { id: string; group: "odds" | "options" | "futures"; question: string; should: string; was?: string; moved?: string; is: string | null; state: "same" | "differs" | "withheld" | "open" | "lacking"; lacks: string | null; failed: string | null;
   result: { id: string; href: string; created: string } | null };
 export type Older = { rows: OlderRow[]; saved: number; can_change: number; open: number; /** out of date, and the same again if run as they stand */ kept?: number;
   /** of can_change: made by a version that did not keep which prices it used */ untold?: number; /** the figures stand, a new run says more about them */ report?: number; seconds: number };

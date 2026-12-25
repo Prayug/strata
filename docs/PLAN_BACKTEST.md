@@ -21,7 +21,7 @@ moments (section 2), values and conditions (sections 3 to 5) for its entry condi
 | `exits` | how it ends | required |
 | `size` | how many units each trade takes | 1 contract |
 | `account` | `capital`, `reinvest`, `daily_loss_limit` | $100,000, reinvesting, no limit |
-| `costs` | `commission_per_contract`, `slippage_percent`, `slippage_dollars` | $0.70, 3%, $0 |
+| `costs` | `commission_per_contract`, `slippage_percent`, `slippage_dollars`, `slippage_at_least` | $0.70, 3%, $0, no least slippage (the field is then not written, so the plan's id is that of the same plan before V15) |
 | `prices` | `"auto"`, `"intraday"`, `"end_of_day"` or `"modeled"` | `"auto"` |
 | `early_close` | `"keep_times"`, `"skip_day"` or `"exit_at_close"`: what the plan does on a session that closes early (section 7) | `"keep_times"` (the field is then not written, so the plan's id is that of the same plan before V12) |
 | `assumptions` | what the request left open and how it was filled in, shown with the result | none |
@@ -260,23 +260,36 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   same words whether or not other contracts of that expiration had traded then.
 - A hole in the listed strikes is never filled (V13, review E1). The index of a session can skip strikes inside its range
   (a second download band, $5 strikes beyond a $1 band: SPY 2025-04-10 lists the calls 490 to 496, then 524 to 566).
-  The usual spacing of a ladder is the median distance between its neighbouring listed strikes, and near the money, for SPY, QQQ and IWM,
-  the exchange's own (next point). The underlying's price
+  The usual spacing of a ladder is the median distance between its neighbouring listed strikes; beside two equal finer steps, that finer one
+  (V15: $1 strikes inside $5 wings, for any symbol); and near the money, for SPY, QQQ and IWM, the exchange's own (next point). The underlying's price
   for `atm`, the target of a `percent_otm`, and a `fixed` strike each need a listed strike within half that spacing, and
   `strikes` n (from the money or from another leg) may not count across two neighbours further apart than that spacing.
   Otherwise the moment gives no trade, with the reason "falls in a gap of the strikes stored for this session ... a nearer
   strike may exist that is not stored" (section 4). Before, the nearest listed strike was taken however far away it was
-  (the 524 call as "at the money" with SPY at 514.61), and the audit, which shares the written rule but not the code,
-  confirmed it; it now checks the hole on every trade.
-- Why the rule refuses when in doubt (V13, fix 4, the lead's ruling): the store's index lists the strikes that were asked
-  for and fetched, not every strike the exchange listed, so a hole can be a strike that was never downloaded or a strike
-  that does not exist. The engine cannot tell the two apart, and trading the neighbour would put a different contract in
-  the result under the plan's name; skipping the moment leaves it out and says so. So the reason says that a nearer
-  strike MAY exist that is not stored, never that it was never downloaded.
+  (the 524 call as "at the money" with SPY at 514.61), and the audit confirmed it; it now checks the hole on every trade.
+- **What shows that no strike is missing (V15, engine 7.4.0, `backend/strata/core/ladder.py`).** The provider's list of contracts names every
+  strike between its two ends. A download keeps, for each contract it stores, the strikes that the list had next to it and when the list was
+  made (`listed.parquet`; the first list made after a session had closed speaks for that session). So two stored strikes that stood next to
+  each other on the list have nothing listed between them, however far apart they are and whatever other strikes the expiration has, and the
+  nearer of them is traded; and a strike the list had beside a stored one, and that is not stored, is missing, for any symbol. A contract whose name the application put
+  together itself says so (`source` in the definitions) and shows nothing.
+- **What was stored before V15 has no such list.** The moment a contract was fetched (`fetched_at`) does not say which list named it: a question
+  keeps a run of strikes around each leg and each entry and fetches them all together, and two of those runs can have a hole between them. Only
+  the download of a whole band shows something, because it kept every contract it was told of. It is known by its shape: full batches of 100 and
+  a rest within minutes, nothing of it asked for at a moment of the session, and at least three expirations that end at the same two strikes
+  for calls and puts, 3.5% of the price or more apart. Two neighbours of one such band have nothing between them when another expiration of it
+  has a strike there, or when no whole dollar near the money (elsewhere: no usual step) lies between them. Anything else is judged by the
+  rules below. This is a conclusion and not a record: downloading a session again from the Data page puts the list in its place.
+- A strike the store knows of (from the other right, or asked for by this moment of the session or on an earlier one) and does not hold here is
+  missing whatever else is shown. Until 7.3.0 a half dollar anywhere in the expiration made the rule ask for half dollars around the price as
+  well: 570 of the 573 at-the-money strikes it refused on the stored data were the nearest listed ones.
+- Where the store does not show it, the rules below decide, and in doubt they refuse (V13, fix 4, the lead's ruling): a hole can be a strike
+  that was never downloaded or a strike that does not exist, and trading the neighbour would put a different contract in the result under the
+  plan's name. Skipping the moment leaves it out and says so, with the words that a nearer strike MAY exist that is not stored.
 - **Near the money the exchange's own step is used (V14).** For SPY, QQQ and IWM, within 3% of the share's price and up to a week from
-  the expiration, every whole dollar is listed. So a whole dollar missing there is a hole however thin the stored ladder is: with 547 and 550
-  stored alone the median is three dollars, and 550 used to pass for "at the money" with SPY at 548.69 (2025-03-31). Such a moment is now
-  no trade. The other way round, a run of neighbouring whole dollars with no half dollar around it counts as complete although the same
+  the expiration, every whole dollar is listed. So a whole dollar missing there is a hole however thin the stored ladder is, unless the
+  list or a whole band shows that it was not listed: on 2025-03-31 SPY had 547 and 550 and nothing between, and at 548.69 the 550 put is "at the money".
+  The other way round, a run of neighbouring whole dollars with no half dollar around it counts as complete although the same
   ladder lists half dollars elsewhere: IWM on 2024-03-01 lists 197 to 200 by $0.50, then whole dollars and multiples of $2.50, and at
   204.43 the 204 put, which V13 refused, is bought. Further out, for longer expirations and for every other symbol, the median rule holds.
 
@@ -289,7 +302,12 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
 - **Slippage**: a fill is the recorded price `p` made worse by the percentage first and the dollars after it:
   `p * (1 + s * slippage_percent / 100) + s * slippage_dollars`, with `s` = +1 when buying and -1 when selling, never
   below 0. With 3% and $0.05: a print of $0.96 is bought at `0.96 * 1.03 + 0.05 = $1.0388`; a print of $0.51 is sold
-  at `0.51 * 0.97 - 0.05 = $0.4447`.
+  at `0.51 * 0.97 - 0.05 = $0.4447`. With `slippage_at_least` (V15) a fill is never less than that many dollars a share worse than `p`:
+  at 3% and 0.01 a print of $0.20 is bought at $0.21, not $0.206. Without it the plan's own arithmetic stands, and the result says how many
+  fills were less than a cent worse, how many are between two whole cents, and what the same trades make with a cent on each (section 11).
+- **No more than the position is worth (V15)**: closing a position of one expiration cannot bring in more than it can ever be worth. The
+  recorded trades of its legs were not made at one moment and can add up to more; the rest is left out of the trade's result
+  (`gain_past_most`), counted and said. The other way round nothing is taken off a loss.
 - **Commissions**: `commission_per_contract` for every contract each time it is bought or sold. Nothing is charged per
   order, and nothing when an option expires or is settled.
 - Slippage and commissions apply to options only. Shares are filled at the underlying's own price, with no cost.
@@ -684,6 +702,9 @@ Money is in dollars, after commissions and slippage unless said otherwise. A "un
 | `largest_realized_loss` | the largest loss of one trade, as a positive number |
 | `trades_beyond_max_loss` | trades that lost more than their maximum loss plus their commissions (by more than half a cent) |
 | `largest_loss_beyond_max` | the largest such excess, in dollars |
+| `trades_beyond_max_gain`, `gain_beyond_max_left_out` | trades closed at prices past the most their position can ever be worth (by more than half a cent), and the dollars left out for it |
+| `option_fills`, `fills_under_a_cent`, `fills_between_cents` | option orders filled; those less than one cent a share worse than their recorded price, and those between two whole cents (null without slippage) |
+| `net_pnl_at_least_a_cent` | what the same trades make when every fill is at least one cent a share worse; null when no fill was under a cent |
 | `average_units` | mean units a trade |
 | `average_entry_cash_per_unit` | mean cash to open one unit, all legs together, at the fills, before commissions: positive received (a credit), negative paid (a debit) |
 | `average_exit_cash_per_unit` | the same for closing or settling one unit |
@@ -698,7 +719,9 @@ Money is in dollars, after commissions and slippage unless said otherwise. A "un
 The maximum loss is the most a position can lose AT EXPIRATION. A position closed before expiration is closed at each
 leg's own last recorded trade, which were not made at the same moment, made worse by the slippage, and can lose more.
 Such trades are counted (`trades_beyond_max_loss`) and said in a note; a trade held to expiration that lost more fails
-the audit.
+the audit. For the same reason a close can add up to more than the position can ever be worth. No order for the whole
+position could have had that price, so this gain ends at the most it can be worth, and the note says what was left out.
+Of both sides the less flattering figure is kept.
 
 **While a trade is open** it stands at each leg's last recorded price: its worst and best while open (`mae`, `mfe`), the
 account's value at each close, the largest fall, and the balance a percent size is taken from all rest on that. Those prices

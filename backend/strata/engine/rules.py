@@ -632,7 +632,7 @@ class RuleStrategy(Strategy):
         # the value of the open legs at recorded prices when the stop fires: trigger P&L = rec_cash + value = -level
         at_stop_value = abs(level + rec_cash)
         pct, per = ex.extra_slippage_pct / 100.0, ex.slippage_per_contract
-        exit_slip = per * contracts + pct * at_stop_value
+        exit_slip = max(per * contracts + pct * at_stop_value, ex.slippage_at_least * contracts)
         if not ex.slippage_percent_first:
             exit_slip += pct * per * contracts  # execution.fill_price scales the per-share slippage by the percentage too
         return level + entry_slip + exit_slip

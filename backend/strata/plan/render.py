@@ -1161,7 +1161,8 @@ def costs(c: S.Costs) -> str:
     com = f"{money(c.commission_per_contract)} commission per contract each time it is bought or sold" if c.commission_per_contract else "no commission"
     if c.slippage_percent or c.slippage_dollars:
         bits = ([f"{_pct(c.slippage_percent)}"] if c.slippage_percent else []) + ([f"{money(c.slippage_dollars)} a share ({money(round(c.slippage_dollars * 100, 6))} a contract)"] if c.slippage_dollars else [])
-        slip = f"every option fill {join(bits, 'plus')} worse than the recorded price it is taken from"
+        slip = f"every option fill {join(bits, 'plus')} worse than the recorded price it is taken from" + (
+            f", and never less than {money(c.slippage_at_least)} a share worse" if c.slippage_at_least else "")
     else:
         slip = "option fills at the recorded prices, with no slippage"
     return f"{com}; {slip}"
