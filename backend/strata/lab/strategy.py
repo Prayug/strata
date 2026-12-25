@@ -1276,7 +1276,7 @@ def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int =
     sig = Signal(CUSTOM[name])
     who, own = sig.describe(), Signal._feed(_NAMELESS, params or {}, hashlib.sha256(), {})
     who = {"name": name, **who, "in_params": own, **({"outside": OUTSIDE[name]} if name in OUTSIDE else {})}
-    key = ("signal", who["sha"], json.dumps(params, sort_keys=True, default=str), sym, content_key(data), rounds, sample, OUTSIDE.get(name))
+    key = ("signal", who["sha"], json.dumps(params, sort_keys=True, default=str), sym, content_key(data), rounds, sample, OUTSIDE.get(name), seed)  # a seed asked for is a new audit; without one the first result stands
     kept = _audits.get(key)
     if kept is not None:
         return {**kept, "kept": True}
