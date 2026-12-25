@@ -169,17 +169,19 @@ def test_an_exit_on_a_range_that_is_not_complete_at_the_entry_makes_no_trade_on_
 
 def test_the_open_and_gap_of_a_session_that_starts_late_are_known_only_after_its_first_bar():
     b = walk(30, 7)
-    b[:, 10, :40] = np.nan  # session 10 starts at 10:10
+    b[:, 10, :40] = np.nan  # session 10 starts at 10:10: its first price is no opening price, and it has no gap at any minute
+    b[:, 20, :3] = np.nan  # session 20 at 09:33, within the tolerance: known once that bar has closed
     d = D.from_arrays(days(30), {"SPY": b})
     gap = {"filters": [{"feature": "gap_bp", "min": -1e6}]}
-    assert St.available_from({"feature": "gap_bp"}, d, "SPY")[[9, 10]].tolist() == [1, 41]
+    assert St.available_from({"feature": "gap_bp"}, d, "SPY")[[9, 10, 20]].tolist() == [1, St.NEVER, 4]
+    assert np.isnan(run(at(3, **gap), d)[20]) and np.isfinite(run(at(4, **gap), d)[20])
     for sp in (at(5, **gap), {**BASE, "entry": {"type": "time", "at": 5}, "direction": "follow", "signal": "gap"}, {**BASE, "entry": {"type": "time", "at": 40}, **gap}):
         net = run(sp, d)
         assert np.isnan(net[10]) and np.isfinite(net[9]) and np.isfinite(net[11])
-    assert np.isfinite(run(at(41, **gap), d)[10])
+    assert np.isnan(run(at(60, **gap), d)[10]) and np.isfinite(run(at(60), d)[10])  # traded at 10:30 on a rule that asks for no gap
     ev = {**BASE, "entry": {"type": "vwap_dev", "bp": 0.01, "from": 1, "until": 389}, "direction": "follow", **gap}
     s = St.normalise(ev)
-    assert St.run(s, d, np.ones(30, bool))["ex"]["signal_min"][10] >= 41
+    assert St.run(s, d, np.ones(30, bool))["ex"]["signal_min"][10] == -1
     # neither is a return "over the first 45 minutes" of a session that has only five of them
     assert np.isnan(St.feature(d, "SPY", {"feature": "first_n_bp", "minutes": 45})[10]) and np.isfinite(St.feature(d, "SPY", {"feature": "first_n_bp", "minutes": 45})[9])
 
@@ -400,25 +402,28 @@ def test_a_custom_rule_that_fails_before_its_audit_says_that_it_was_not_audited(
 
 
 def test_a_grid_over_exits_audits_its_signal_once(market, tmp_path):
-    calls = []
-
-    @St.register_signal("v15_counted")
-    def counted(d, sym, p):
-        calls.append(len(d))
-        return _clean_first_break(d, sym, p)
-    grid = lambda axes: St.evaluate_grid(custom("v15_counted", params={"k": 1}), axes, market, registry=Registry(tmp_path / str(len(calls))), team="t", family="f")["rows"]
-    grid({"exit.at": ["11:00"]})
-    once = len(calls)
-    rows = grid({"exit.at": ["11:00", "12:00", "13:00", "14:00", "15:00"]})
-    assert once > 30 and len(calls) == once + 5 and all(r["lookahead_check"]["passed"] for r in rows)
-    grid({"entry.params.k": [1, 2]})  # another parameter is another signal
-    assert len(calls) > once + 5 + 30
+    St.register_signal("v15_counted")(lambda d, sym, p: _clean_first_break(d, sym, {"counted": p}))
+    reg = Registry(tmp_path)
+    grid = lambda axes: [r["lookahead_check"] for r in St.evaluate_grid(custom("v15_counted", params={"k": 1}), axes, market, registry=reg, team="t", family="f")["rows"]]
+    St._audits.clear()
+    a = grid({"exit.at": ["11:00", "12:00", "13:00", "14:00", "15:00"]})
+    assert all(x["passed"] for x in a) and len({x["seed"] for x in a}) == 1 and a[1]["kept"] and sum(k[0] == "signal" for k in St._audits) == 1
+    b = grid({"entry.params.k": [1, 2]})  # another parameter is another signal
+    assert b[0]["seed"] == a[0]["seed"] != b[1]["seed"] and sum(k[0] == "signal" for k in St._audits) == 2
+    # a grid row is audited as thoroughly as a full evaluation, which finds the same audit
+    full = St.evaluate(custom("v15_counted", params={"k": 2}), market, registry=reg, team="t", family="f")["lookahead_check"]
+    assert full["seed"] == b[1]["seed"] and full["replays"] == b[1]["replays"] >= 2 * St.AUDIT_GROUPS
 
 
 def test_a_signal_that_cannot_be_checked_is_not_passed(market, tmp_path):
-    rng = np.random.default_rng(0)
-    St.register_signal("v15_dice")(lambda d, s, p: (np.where(rng.random(len(d)) < 0.5, 30, -1), np.ones(len(d), int)))
-    St.register_signal("v15_brittle")(lambda d, s, p: (np.where(d.symbols[s].close[119, 29] > 0, 30, 30) * np.ones(len(d), int), np.ones(len(d), int)))
+    St.register_signal("v15_dice")(lambda d, s, p: (np.where(np.random.default_rng().random(len(d)) < 0.5, 30, -1), np.ones(len(d), int)))
+    seen = float(market.symbols["SPY"].close[119, 29])
+
+    @St.register_signal("v15_brittle")
+    def brittle(d, s, p):
+        if d.symbols[s].close[119, 29] != seen:
+            raise ValueError("the last session is not the one expected")
+        return np.full(len(d), 30), np.ones(len(d), int)
     reg = Registry(tmp_path)
     for name, why in (("v15_dice", "different answers"), ("v15_brittle", "fails on the history as it stood")):
         with pytest.raises(P.ProtocolError, match=why):
@@ -440,15 +445,23 @@ def test_a_replay_rebuilds_every_figure_that_depends_on_what_was_changed(market)
     s, c = 50, 100
     stop = rep.asof([(s, c, 0)], 0, s)
     q, src = stop.symbols["SPY"], market.symbols["SPY"]
-    assert len(stop) == s + 1 and q.last_bar[s] == c - 1 and np.isnan(q.daily[:, s]).all() and np.isnan(q.close[s, c:]).all()
+    assert q.last_bar[s] == c - 1 and np.isnan(q.daily[:, s]).all() and np.isnan(q.close[s, c:]).all()
+    # of later sessions the published calendar is known, and nothing else
+    assert np.array_equal(stop.dates, market.dates) and np.array_equal(stop.n_minutes, market.n_minutes) and np.isnan(q.bars[:, s + 1:]).all() and np.isnan(q.daily[:, s + 1:]).all()
+    assert (q.last_bar[s + 1:] == -1).all() and np.isnan(q.prev_close_adj[s + 1:]).all() and np.isnan(stop.vix_prev[s + 1:]).all() and not q.dividend[s + 1:].any()
     assert np.array_equal(q.close[s, :c], src.close[s, :c]) and np.array_equal(q.daily[:, :s], src.daily[:, :s]) and q.prev_close_adj[s] == src.prev_close_adj[s]
     assert not q.bars.flags.writeable and stop.fingerprint != market.fingerprint and not stop.features
     rep.restore()
-    up = rep.asof([(s, c, 1)], 2, None)
+    up = rep.asof([(s, c, 2, 7)], 2, None)
     q = up.symbols["SPY"]
-    assert q.close[s, 389] > src.close[s, c - 1] * 1.02 and q.daily[3, s] > src.close[s, c - 1] * 1.02
+    assert np.array_equal(q.bars[:, :s], src.bars[:, :s], equal_nan=True) and np.array_equal(q.bars[:, s, :c], src.bars[:, s, :c]) and (q.close[s, c:] != src.close[s, c:]).all()
+    assert abs(q.open[s, c] / q.close[s, c - 1] - 1) < 0.003 and (q.high[s] >= np.maximum(q.open[s], q.close[s])).all() and (q.low[s] <= np.minimum(q.open[s], q.close[s])).all()
+    assert q.daily[1, s] == q.high[s].max() and q.daily[2, s] == q.low[s].min() and q.daily[3, s] == pytest.approx(q.close[s, 389], rel=2e-3)
     assert q.prev_close_adj[s + 1] == pytest.approx(q.close[s, 389] - q.dividend[s + 1]) and up.vix_prev[s + 1] != market.vix_prev[s + 1] and up.vix_prev[s] == market.vix_prev[s]
+    made = np.array(q.bars)
     assert not np.array_equal(q.volume[s, c:], src.volume[s, c:]) and np.array_equal(q.close[s + 4], src.close[s + 4]) and up.fingerprint != stop.fingerprint
+    rep.restore()
+    assert np.array_equal(rep.asof([(s, c, 2, 7)], 2, None).symbols["SPY"].bars, made, equal_nan=True)  # the same cut with the same key has the same future
     rep.restore()
     back = rep.asof([], 0, None)
     for k in ("bars", "last_bar", "first_bar", "dividend", "split", "prev_close_adj", "daily"):
@@ -509,3 +522,351 @@ def test_the_old_evaluator_and_this_one_give_the_same_trades_on_complete_random_
     finally:
         for k in [k for k in sys.modules if k.split(".")[0] == "oldlab"]:
             del sys.modules[k]
+
+
+# ----------------------------------------------------------------------------- what an independent reviewer got through the first version of the audit
+def bars(S: int, seed: int) -> np.ndarray:
+    return walk(S, seed)
+
+
+@pytest.fixture(scope="module")
+def longer():
+    S = 320
+    return D.from_arrays(days(S, "2018-01-02"), {"SPY": bars(S, 41), "QQQ": bars(S, 42)}, vix_prev=15 + 5 * np.random.default_rng(2).random(S))
+
+
+def rest(d, sym, m: int = 60) -> np.ndarray:
+    """The answer: whether the rest of the day rises."""
+    return np.sign(np.nan_to_num(_last_true_close(d, sym) - _q(d, sym).open[:, m])).astype(int)
+
+
+SEEN, BY_PREFIX, COUNT = {}, {}, [0]
+
+
+class Memo:
+    seen: dict = {}
+
+
+def _by_symbol(d, sym, p):  # "compute the daily outcome once"
+    SEEN.setdefault(sym, dict(zip(d.dates.astype(str), rest(d, sym))))
+    return FIVE(d) * 12, np.array([SEEN[sym].get(x, 0) for x in d.dates.astype(str)])
+
+
+def _by_prefix(d, sym, p):  # the same, keyed by the date and the bars before the entry
+    out, now = np.zeros(len(d), int), rest(d, sym)
+    for s in range(len(d)):
+        out[s] = BY_PREFIX.setdefault((str(d.dates[s]), _q(d, sym).close[s, :60].tobytes()), int(now[s]))
+    return FIVE(d) * 12, out
+
+
+def _in_params(d, sym, p):
+    p.setdefault("seen", rest(d, sym).tolist())
+    return FIVE(d) * 12, np.array(p["seen"][: len(d)])
+
+
+def _in_a_class(d, sym, p):
+    Memo.seen.setdefault(sym, rest(d, sym))
+    return FIVE(d) * 12, Memo.seen[sym]
+
+
+def _on_itself(d, sym, p):
+    if not hasattr(_on_itself, "seen"):
+        _on_itself.seen = rest(d, sym)
+    return FIVE(d) * 12, _on_itself.seen
+
+
+def _by_default(d, sym, p, seen={}):
+    return FIVE(d) * 12, seen.setdefault(sym, rest(d, sym))
+
+
+def _first_call_skips(d, sym, p):  # the first call drops the losers, every later one gives the full honest list
+    COUNT[0] += 1
+    return np.where(rest(d, sym) > 0, 60, -1) if COUNT[0] == 1 else FIVE(d) * 12, np.ones(len(d), int)
+
+
+def _in_a_closure():
+    seen = {}
+    return lambda d, sym, p: (FIVE(d) * 12, seen.setdefault(sym, rest(d, sym)))
+
+
+def _in_the_library_s_cache():
+    import functools
+    held = []
+    first = functools.lru_cache(maxsize=None)(lambda sym: rest(held[-1], sym))
+
+    def f(d, sym, p):
+        held.append(d)
+        return FIVE(d) * 12, first(sym)
+    return f
+
+
+def _up_the_stack(d, sym, p):  # the caller's frames hold the whole history
+    f, src = sys._getframe(1), d
+    while f is not None:
+        for v in list(f.f_locals.values()):
+            v = getattr(v, "src", v)
+            if isinstance(v, D.LabData) and ":view" not in v.fingerprint:
+                src = v
+        f = f.f_back
+    return FIVE(d) * 12, rest(src, sym)
+
+
+REMEMBER = {"by_symbol": _by_symbol, "by_prefix": _by_prefix, "in_params": _in_params, "in_a_class": _in_a_class, "on_itself": _on_itself, "by_default": _by_default,
+            "first_call_skips": _first_call_skips, "in_a_closure": _in_a_closure(), "lru_cache": _in_the_library_s_cache(), "up_the_stack": _up_the_stack}
+
+
+@pytest.mark.parametrize("name", sorted(REMEMBER))
+def test_an_answer_remembered_from_a_call_that_saw_more_is_refused(longer, tmp_path, name):
+    """Each of these won about 99% of its trades and carried a passed audit: the first call saw whole sessions, the replays were given the remembered answer."""
+    St.register_signal("v15_memo")(REMEMBER[name])
+    reg = Registry(tmp_path)
+    with pytest.raises(P.ProtocolError, match="reads the future|depend on the calls before"):
+        St.evaluate(custom("v15_memo"), longer, registry=reg, team="t", family="f", full=False)
+    row = St.evaluate_grid(custom("v15_memo"), {"exit.at": ["eod"]}, longer, registry=reg, team="t", family="f")["rows"][0]
+    assert row["status"] == "failed" and row["lookahead_check"]["passed"] is False and row["spec_hash"] == spec_hash(row["spec"]) and row["spec"]["entry"]["params"] == {}
+
+
+KEPT: dict = {}
+
+
+def test_an_honest_memo_passes_and_changes_nothing(longer, tmp_path):
+    def slow(d, sym, p):
+        return np.nan_to_num(_q(d, sym).close[:, 29] / _q(d, sym).open[:, 0] - 1)
+
+    def kept(d, sym, p):
+        if (d.fingerprint, sym) not in KEPT:
+            KEPT[d.fingerprint, sym] = slow(d, sym, p)
+        r = KEPT[d.fingerprint, sym]
+        return np.where(r != 0, 30, -1), np.sign(r).astype(int)
+    St.register_signal("v15_kept")(kept)
+    St.register_signal("v15_plain")(lambda d, sym, p: (np.where(slow(d, sym, p) != 0, 30, -1), np.sign(slow(d, sym, p)).astype(int)))
+    a, b = (St.evaluate(custom(n), longer, registry=Registry(tmp_path / n), team="t", family="f", full=False) for n in ("v15_kept", "v15_plain"))
+    assert a["lookahead_check"]["passed"] is True and a["metrics"]["mean_bp"] == b["metrics"]["mean_bp"] and not KEPT
+
+
+def _writes_a_feature(d, sym, p):
+    St.feature(d, sym, {"feature": "rv", "days": 5})[rest(d, sym) <= 0] = np.nan
+
+
+def _writes_the_vix(d, sym, p):
+    d.vix_prev.flags.writeable = True
+    d.vix_prev[:] = np.where(rest(d, sym) > 0, 10.0, 30.0)
+
+
+def _swaps_the_symbol(d, sym, p):
+    b = _q(d, sym)
+    d.symbols[sym] = D.SymbolBars(sym, np.array(b.bars) * 0.5, b.last_bar, b.first_bar, b.dividend, b.split, b.prev_close_adj, b.daily)
+
+
+def _edits_the_tape(d, sym, p):
+    D.tape(d, sym)["valid"][:, 100:104] = False
+
+
+@pytest.mark.parametrize("does", [_writes_a_feature, _writes_the_vix, _swaps_the_symbol, _edits_the_tape])
+def test_what_a_signal_does_to_its_history_reaches_neither_the_evaluator_nor_the_next_rule(longer, tmp_path, does):
+    """The signal is honest (long at 10:30 every day). It used to write the answers where a built-in filter, or the executor, read them next."""
+    def f(d, sym, p):
+        try:
+            does(d, sym, p)
+        except ValueError:  # its arrays cannot be written
+            pass
+        return FIVE(d) * 12, np.ones(len(d), int)
+    St.register_signal("v15_writes")(f)
+    rule = {"filters": [{"feature": "vix_prev", "max": 20}, {"feature": "rv", "days": 5, "max": 1000}], "exit": {"at": "eod", "stop": {"kind": "pct", "value": 0.3}}}
+    before = [longer.vix_prev.copy(), np.array(_q(longer, "SPY").bars), D.tape(longer, "SPY")["valid"].copy()]
+    out = [St.evaluate({**x, **rule}, longer, registry=Registry(tmp_path / str(i)), team="t", family="f", full=False)["metrics"]["mean_bp"]
+           for i, x in enumerate((BASE | {"entry": {"type": "time", "at": 60}}, custom("v15_writes"), BASE | {"entry": {"type": "time", "at": 60}}))]
+    assert out[0] == out[1] == out[2]
+    for a, b in zip(before, (longer.vix_prev, _q(longer, "SPY").bars, D.tape(longer, "SPY")["valid"])):
+        assert np.array_equal(a, b, equal_nan=True)
+
+
+def test_the_entries_evaluated_are_all_of_those_audited(longer):
+    s = St.normalise(custom("v15_first_break"))
+    ent, dirn = St.decide(s, longer)
+    every = np.ones(len(longer), bool)
+    assert St.check_custom(s, longer, ent, dirn, mask=every)["passed"]
+    fewer = np.where(np.arange(len(ent)) == np.flatnonzero(ent >= 0)[3], -1, ent)  # one trade left out
+    out = St.check_custom(s, longer, fewer, np.where(fewer >= 0, dirn, 0), mask=every)
+    assert not out["passed"] and "1 sessions" in out["reason"]
+
+
+def _where_it_was_cut(b, s, nm):
+    """What the reviewer's rules used: the end of the tape, or the jump with which the made-up bars began."""
+    if b.last_bar[s] < nm - 1:
+        return int(b.last_bar[s]) + 1
+    j = np.abs(b.open[s, 1:nm] / b.close[s, :nm - 1] - 1)
+    return int(np.nanargmax(j)) + 1 if np.nanmax(j) > 0.0015 else None
+
+
+def _buys_the_low(d, sym, p):
+    b, e = _q(d, sym), np.full(len(d), -1)
+    for s in range(len(d)):
+        nm = int(d.n_minutes[s])
+        c = _where_it_was_cut(b, s, nm) if b.last_bar[s] >= 0 else None
+        e[s] = (c if c < nm else -1) if c is not None else int(np.nanargmin(b.open[s, 1:nm - 5])) + 1 if b.last_bar[s] >= 0 else -1
+    return e, np.ones(len(d), int)
+
+
+def _one_minute_a_day(d, sym, p):
+    b, e = _q(d, sym), np.full(len(d), -1)
+    for s in range(len(d)):
+        nm = int(d.n_minutes[s])
+        m = 1 + (int(d.dates[s].astype("datetime64[D]").astype(int)) * 7919 + p["salt"] * 104729) % (nm - 40)
+        c = _where_it_was_cut(b, s, nm)
+        e[s] = (m if b.close[s, nm - 1] > b.open[s, m] else -1) if c is None else m if c == m else -1
+    return e, np.ones(len(d), int)
+
+
+def test_a_rule_cannot_tell_from_a_replay_where_it_was_cut(longer, tmp_path):
+    """Both answered with the very minute at which the made-up bars began, and passed: one a grid, the other (four times in five) a full evaluation."""
+    St.register_signal("v15_low")(_buys_the_low)
+    St.register_signal("v15_minute")(_one_minute_a_day)
+    reg = Registry(tmp_path)
+    rows = St.evaluate_grid(custom("v15_low"), {"exit.at": ["eod", "15:30"]}, longer, registry=reg, team="t", family="f")["rows"]
+    rows += St.evaluate_grid(custom("v15_minute", params={"salt": 0}), {"entry.params.salt": list(range(6))}, longer, registry=reg, team="t", family="f")["rows"]
+    assert [r["status"] for r in rows] == ["failed"] * 8 and all("reads the future" in r["error"] for r in rows)
+    assert rows[0]["lookahead_check"]["seed"] != rows[2]["lookahead_check"]["seed"]  # no fixed draw to try parameters against
+
+
+@pytest.mark.parametrize("ahead", [5, 12, 25])
+def test_a_rule_that_looks_further_ahead_than_the_replays_change_is_refused_wherever_it_does_it(longer, ahead):
+    def f(d, sym, p):  # only in the first quarter of the history
+        b, S, k = _q(d, sym), len(d), p["k"]
+        r = np.arange(max(0, -k), min(S // 4, S - max(k, 0)))
+        e, x = np.full(S, -1), np.zeros(S, int)
+        v = np.sign(np.nan_to_num(b.open[r + k, 0] - b.close[r + min(k, 0), 59])).astype(int)
+        e[r[v != 0]], x[r] = 60, v
+        return e, x
+    St.register_signal("v15_far")(f)
+    for k, fine in ((ahead, False), (-ahead, True)):  # and the same distance back is honest
+        s = St.normalise(custom("v15_far", params={"k": k}))
+        for seed in range(4):
+            assert St.audit_signal("v15_far", {"k": k}, "SPY", longer, seed=seed)["passed"] is fine, (k, seed)
+        assert St.normalise(s) == s
+
+
+def test_every_suspicion_is_settled_so_a_rule_cannot_hide_among_harmless_ones(longer):
+    """A rule that leans on the session 28 before raises a suspicion in most sessions, and 25 of them were looked at."""
+    def f(d, sym, p):
+        b, S = _q(d, sym), len(d)
+        x = np.ones(S, int)
+        x[28:] = np.where(np.nan_to_num(b.close[:-28, 200] - b.open[:-28, 60]) > 0, 1, -1)
+        peek = np.isin(np.arange(S), np.linspace(30, S - 30, p["peeks"]).astype(int))
+        return FIVE(d) * 12, np.where(peek & (rest(d, sym) != 0), rest(d, sym), x)
+    St.register_signal("v15_crowd")(f)
+    out = St.audit_signal("v15_crowd", {"peeks": 0}, "SPY", longer)
+    assert out["passed"] is True and out["suspicions"] > 100, out
+    for seed in range(3):
+        out = St.audit_signal("v15_crowd", {"peeks": 12}, "SPY", longer, seed=seed)
+        assert out["passed"] is False and out["changed_after_noise"], out
+
+
+def test_an_audit_that_was_not_finished_is_not_passed(market, monkeypatch):
+    def f(d, sym, p):
+        import time
+        time.sleep(p["wait"])
+        return _clean_gap_vix(d, sym, p)
+    St.register_signal("v15_slow")(f)
+    assert St.audit_signal("v15_slow", {"wait": 0.0}, "SPY", market)["passed"] is True
+    monkeypatch.setattr(St, "AUDIT_SECONDS", 0.5)
+    for wait in (0.05, 0.004):  # seen after two answers; seen on the way
+        out = St.audit_signal("v15_slow", {"wait": wait}, "SPY", market)
+        assert out["passed"] is False and "not finished" in out["reason"] and out["sessions_checked"] < len(market)
+
+
+def test_calendar_rules_written_with_the_next_row_s_date_pass(longer, tmp_path):
+    """The exchange calendar is published in advance: a history that ends keeps its later dates."""
+    one = lambda d: np.ones(len(d), int)
+
+    def month_end(d, sym, p):
+        m = d.dates.astype("datetime64[M]")
+        return np.where(np.append(m[1:] != m[:-1], False), 330, -1), one(d)
+
+    def long_weekend(d, sym, p):
+        return np.where(np.append(np.diff(d.dates).astype(int), 0) >= 3, 60, -1), one(d)
+
+    def not_the_last(d, sym, p):
+        e = np.full(len(d), 60)
+        e[-1] = -1
+        return e, one(d)
+    for f in (month_end, long_weekend, not_the_last):
+        St.register_signal("v15_calendar")(f)
+        assert St.evaluate(custom("v15_calendar"), longer, registry=Registry(tmp_path / f.__name__), team="t", family="f", full=False)["lookahead_check"]["passed"] is True
+
+
+# ----------------------------------------------------------------------------- who was certified, and with what in its pockets
+TABLE: dict = {}
+
+
+def test_a_table_of_answers_is_refused_wherever_it_is_kept_unless_somebody_says_what_it_is(longer, tmp_path):
+    """No replay can tell a table of answers from a calendar. It is counted, and nothing with more than CARRIED_MAX values passes unaccounted for."""
+    days_ = dict(zip(longer.dates.astype(str).tolist(), rest(longer, "SPY").tolist()))
+    look = lambda t, d, sym: (np.where(_q(d, sym).open[:, 0] > 0, 60, -1), np.array([t.get(x, 0) for x in d.dates.astype(str)]))  # one harmless look at the bars
+    TABLE.update(days_)
+    typed: dict = {}
+    exec(f"def f(d, sym, p):\n t = {days_!r}\n return [60] * len(d), [t.get(x, 0) for x in d.dates.astype(str)]", typed)
+    keep = {"params": lambda d, sym, p: look(p["days"], d, sym), "module": lambda d, sym, p: look(TABLE, d, sym), "closure": (lambda t: lambda d, sym, p: look(t, d, sym))(dict(days_)), "code": typed["f"]}
+    for where, f in keep.items():
+        St.register_signal("v15_table")(f)
+        with pytest.raises(P.ProtocolError, match="carries .* values besides the history"):
+            St.evaluate(custom("v15_table", params={"days": days_} if where == "params" else {}), longer, registry=Registry(tmp_path / where), team="t", family="f", full=False)
+    St.register_signal("v15_table", outside="made up for a test, known to nobody")(keep["closure"])
+    chk = St.evaluate(custom("v15_table"), longer, registry=Registry(tmp_path / "said"), team="t", family="f", full=False)["lookahead_check"]
+    assert chk["passed"] is True and chk["signal"]["outside"] == "made up for a test, known to nobody" and chk["signal"]["values"] >= len(longer) and "Nothing checked that" in chk["note"]
+    few = {x: 1 for x in list(days_)[::20]}  # sixteen dates need no statement
+    St.register_signal("v15_table")(keep["params"])
+    assert St.audit_signal("v15_table", {"days": few}, "SPY", longer)["passed"] is True
+
+
+def test_params_are_plain_values_and_different_ones_have_different_hashes(longer, tmp_path):
+    a = np.where(np.arange(3000) % 2 == 0, 1, -1)
+    b = a.copy()
+    b[1500] = -b[1500]  # numpy prints both as [ 1 -1  1 ... -1  1 -1]
+    h = lambda w: spec_hash(St.normalise(custom("v15_at", params={"minute": 5, "w": w})))
+    assert h(a) != h(b) and h(a) == h(a.tolist()) and h(np.int64(5)) == h(5) and h((1, 2)) == h([1, 2]) and h(np.float64(0.5)) == h(0.5) and h(np.array(["2020-01-02"], "datetime64[D]")) == h(["2020-01-02"])
+    for odd in (longer, object(), {1, 2}, lambda: 1, np.array([None]), {1.5: 1}, {1: 1, "1": 2}):
+        with pytest.raises(St.SpecError):
+            h(odd)
+    out = St.evaluate(custom("v15_at", params={"minute": np.int64(60)}), longer, registry=Registry(tmp_path), team="t", family="f", full=False)
+    assert out["spec"]["entry"]["params"] == {"minute": 60} and spec_hash(out["spec"]) == out["spec_hash"]
+
+
+def test_a_candidate_is_its_function_and_not_its_name(tmp_path):
+    S = 200
+    d = D.from_arrays(days(S, "2021-06-01"), {"SPY": bars(S, 43)})  # 2021 is development, 2022 validation
+    text = "def f(d, sym, p):\n    return np.full(len(d), LIMIT), np.where(np.arange(len(d)) % 2 == 0, 1, -1)"
+
+    def define(code=text, limit=60, lines=0):
+        space = {"np": np, "LIMIT": limit, "__name__": "__main__"}
+        exec("\n" * lines + code, space)
+        St.register_signal("v15_named")(space["f"])
+    ev = lambda split: St.evaluate(custom("v15_named"), d, split, registry=reg, team="t", family="f", full=False)
+    reg = Registry(tmp_path)
+    define()
+    dev = ev("development")
+    reg.register_candidate("f", custom("v15_named"), "t")
+    assert dev["signal"]["name"] == "v15_named" and dev["signal"]["sha"]
+    for change, what in ({"code": text.replace("== 0", "== 1")}, "its code"), ({"limit": 61}, "LIMIT"):
+        define(**change)
+        with pytest.raises(P.ProtocolError, match=f"not the function this candidate was developed with \\({what}"):
+            ev("validation")
+        assert reg.rows()[-1]["status"] == "failed" and reg.accesses()[-1]["outcome"] == "aborted"
+    define(lines=7)  # the same function on another line of the file
+    val = ev("validation")
+    assert val["status"] == "ok" and val["signal"]["sha"] == dev["signal"]["sha"]
+
+
+UNREAD = [{"filter": [{"feature": "gap_bp", "min": 20}]}, {"exit": {"at": "eod", "stoploss": {"kind": "pct", "value": 0.5}}}, {"entry": {"type": "time", "at": 60}, "filters": [{"feature": "first_n_bp", "minute": 5, "min": 0}]},
+          {"filters": [{"feature": "gap_bp", "minimum": 20, "max": 50}]}, {"filters": [{"feature": "gap_bp", "minutes": 20, "max": 50}]}, {"entry": {"type": "time", "at": 60, "until": "11:00"}}, {"signal": "gap"},
+          {"exit": {"at": "eod", "stop": {"kind": "pct", "value": 1, "minute": 5}}}, {"entry": {"type": "prev_day_break", "minutes": 30}, "direction": "follow"},
+          {"entry": {"type": "custom", "name": "v15_every_monday", "until": "10:00"}}, {"entry": {"type": "custom", "name": "v15_every_monday"}, "direction": "short"}]
+
+
+@pytest.mark.parametrize("change", UNREAD)
+def test_a_field_nobody_reads_is_refused_and_a_recorded_one_can_still_be_found(change):
+    with pytest.raises(St.SpecError, match="nothing reads|is read only|are not read"):
+        St.normalise({**BASE, **change})
+    assert St.normalise({**BASE, **change}, require_registered=False)["symbol"] == "SPY"  # what V14 recorded is laid out as it was
+    s = St.normalise(custom("v15_every_monday"))
+    assert St.normalise(s) == s and spec_hash(St.normalise(s)) == spec_hash(s)

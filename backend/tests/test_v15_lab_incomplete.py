@@ -1,9 +1,9 @@
 """Sessions whose tape has holes, stops early or lacks the exit price must never look like clean completed trades, and must never be dropped quietly.
 
 An independent check of merged V14 found that a full session with bars 0 to 30 only turned a 15:30 exit into an "end of day" exit on the 10:00 bar, inside
-the mean. The rule since V15 (HOLE_TOLERANCE, five minutes): a price printed within it is used and the trade counted as tolerated; without one the trade is
-`truncated`, `delayed` or `unpriceable`, is in no mean, and stands beside the mean with its date, its last price and what it could have made. All bars here
-are SYNTHETIC."""
+the mean. The rule since V15 (HOLE_TOLERANCE, five minutes): a price printed within it is used and the trade counted as tolerated; an exit due during a longer
+halt is made at the first price after it, in the mean and flagged (`delayed`); with no later price at all the trade is `truncated` or `unpriceable`, is in no
+mean, and stands beside the mean with its date, its last price and what it could have made. All bars here are SYNTHETIC."""
 from __future__ import annotations
 
 import numpy as np
@@ -80,18 +80,18 @@ def test_the_loss_a_truncated_tape_hides_is_shown_beside_the_mean_with_bounds(tm
     assert t[day[4]]["bp_worst"] < t[day[4]]["bp_at_last_price"] < t[day[4]]["bp_best"]
 
 
-@pytest.mark.parametrize("gap,reason,status", [(0, "time", "clean"), (1, "time", "tolerated"), (TOL, "time", "tolerated"), (TOL + 1, "delayed", "unresolved"), (25, "delayed", "unresolved")])
-def test_an_exit_printed_a_little_late_is_used_and_counted_and_one_printed_much_later_is_not(tmp_path, gap, reason, status):
+@pytest.mark.parametrize("gap,reason,status", [(0, "time", "clean"), (1, "time", "tolerated"), (TOL, "time", "tolerated"), (TOL + 1, "delayed", "delayed_exit"), (25, "delayed", "delayed_exit")])
+def test_a_late_exit_is_made_at_the_first_price_there_is_and_counted_by_how_late_it_was(tmp_path, gap, reason, status):
     b = walk(5, 2)
     b[:, 2, DUE:DUE + gap] = np.nan
     m, t, day = evaluated(b, LONG, tmp_path)
     row = t[day[2]]
-    assert (row["reason"], row["status"]) == (reason, status) and m["trades"] == (5 if reason == "time" else 4) and m["tape"]["tolerated"] == (status == "tolerated")
-    if reason == "time":
-        assert row["exit_min"] == DUE + gap and row["exit_px"] == b[0, 2, DUE + gap] and m["tape"]["unresolved"] == {"trades": 0}
-    else:
-        assert row["net_bp"] is None and row["last_min"] == DUE - 1 and row["last_px"] == b[3, 2, DUE - 1] and (row["later_min"], row["later_px"]) == (DUE + gap, b[0, 2, DUE + gap])
-        assert row["bp_worst"] <= min(row["bp_at_last_price"], row["bp_at_later_price"]) and row["bp_best"] >= max(row["bp_at_last_price"], row["bp_at_later_price"])
+    assert (row["reason"], row["status"]) == (reason, status) and m["trades"] == 5 and m["tape"]["tolerated"] == (status == "tolerated")
+    assert row["exit_min"] == DUE + gap and row["exit_px"] == b[0, 2, DUE + gap] and m["tape"]["unresolved"] == {"trades": 0} and row["missing_minutes"] == gap
+    assert m["mean_bp"] == pytest.approx(np.mean([x["net_bp"] for x in t.values()]))
+    if reason == "delayed":
+        assert m["exits"]["delayed"] == 1 and m["tape"]["delayed_exit"] == {"trades": 1, "dates": [day[2]]}
+        assert m["tape"]["mean_bp_without"] == pytest.approx(np.mean([t[x]["net_bp"] for x in day if x != day[2]]))
 
 
 @pytest.mark.parametrize("missing,reason", [(0, "eod"), (1, "eod"), (TOL, "eod"), (TOL + 1, "truncated")])
@@ -230,3 +230,67 @@ def test_a_broken_session_leaves_the_split_s_average_path_and_the_trailing_windo
     mask = np.ones(80, bool)
     assert np.allclose(St.drift_baseline(d, "SPY", mask), St.drift_baseline(whole, "SPY", mask & (np.arange(80) != 70)))
     assert np.isfinite(St.atr(d, "SPY", 14)[71]) and np.isfinite(St.feature(d, "SPY", {"feature": "rv", "days": 20})[75])
+
+
+# ----------------------------------------------------------------------------- what an independent reviewer found in the first version
+def test_a_rule_whose_exit_is_due_in_a_halt_keeps_the_days_that_fell_during_it(tmp_path):
+    """One session in five falls 4% during a halt over the exit minute. Those trades were taken out of the mean, the stored vector and every p-value."""
+    S = 60
+    b = flat(S)
+    b[:4, :, DUE:] *= 1.001
+    b[:4, 4::5, DUE + 8:] *= 0.96
+    b[:, 4::5, DUE - 8:DUE + 8] = np.nan
+    d, reg = D.from_arrays(days(S), {"SPY": b}), Registry(tmp_path)
+    out = St.evaluate(LONG, d, registry=reg, team="t", family="f", trades=True)
+    m, net = out["metrics"], np.array([t["net_bp"] for t in out["trades"]], float)
+    assert m["trades"] == S and m["mean_bp"] == pytest.approx(net.mean()) and m["mean_bp"] < -60 and m["worst_day_bp"] < -380 and np.isfinite(reg.vector(out)[0]).sum() == S
+    assert m["tape"]["delayed_exit"]["trades"] == 12 and m["tape"]["mean_bp_without"] == pytest.approx(net[net > -100].mean()) and m["report"]["net"]["p_one_sided"] > 0.5
+    from strata.lab import controls as C
+    table = C.outcomes(St.normalise(LONG), d, np.array([15]), np.arange(S))  # the controls meet the same halts at the same prices
+    assert np.allclose(table[0, 0], net)
+
+
+@pytest.mark.parametrize("volume", [0.0, np.nan])
+def test_a_feed_that_repeats_its_last_price_with_nothing_traded_has_stopped(tmp_path, volume):
+    b = walk(6, 21)
+    b[:4, 2, 150:] = b[3, 2, 149]
+    b[4, 2, 150:] = volume  # frozen at noon
+    b[:4, 3, 200] = b[3, 3, 199]
+    b[4, 3, 200] = volume  # one quiet minute
+    b[:4, 4, 250:300] = b[3, 4, 249]  # fifty minutes at one price, with trades: a real price
+    b[4, 5, 220:260] = volume  # no volume and a moving price: still a price
+    m, t, day = evaluated(b, LONG, tmp_path)
+    assert t[day[2]]["status"] == "unresolved" and t[day[2]]["last_min"] == 149 and m["trades"] == 5
+    assert [t[day[i]]["status"] for i in (0, 1, 3, 4, 5)] == ["clean", "clean", "tolerated", "clean", "clean"]
+    d = D.from_arrays(days(6), {"SPY": b})
+    assert D.tape(d, "SPY")["last"][2] == 149 and np.isnan(St.daily_from_minutes(d, "SPY")["close"][2]) and not D.tape(d, "SPY")["prev_ok"][3]
+    # whether a minute counts is known when it has passed: nothing later changes it
+    cut = b.copy()
+    cut[:, 2, 180:] = np.nan
+    assert np.array_equal(D.tape(D.from_arrays(days(6), {"SPY": cut}), "SPY")["valid"][2, :180], D.tape(d, "SPY")["valid"][2, :180])
+
+
+def test_many_small_holes_are_a_thin_tape_not_a_tolerated_one(tmp_path):
+    """Five minutes in six are missing, never more than five in a row: a stop hit in one of them cannot be seen."""
+    b = walk(6, 22)
+    b[:, 2, np.arange(M) % 6 != 0] = np.nan
+    b[:, 3, 40:200:10] = np.nan  # 16 single minutes of 345: under a twentieth
+    m, t, day = evaluated(b, LONG, tmp_path)
+    assert [t[x]["status"] for x in day] == ["clean", "clean", "thin", "tolerated", "clean", "clean"] and m["trades"] == 6
+    assert m["tape"]["thin"] == {"trades": 1, "dates": [day[2]]} and m["tape"]["missing_minutes"]["missing"] == t[day[2]]["missing_minutes"] + 16 and t[day[2]]["missing_minutes"] > 280
+    assert m["tape"]["mean_bp_without"] == pytest.approx(np.mean([t[x]["net_bp"] for x in day if x != day[2]]))
+
+
+def test_a_session_that_starts_late_is_not_a_clean_one(tmp_path):
+    b = walk(6, 23)
+    b[:, 2, :10] = np.nan
+    b[:, 3, :3] = np.nan
+    m, t, day = evaluated(b, LONG, tmp_path)
+    assert t[day[2]]["status"] == "late_start" and t[day[3]]["status"] == "clean" and m["tape"]["late_start"] == {"trades": 1, "dates": [day[2]]} and m["trades"] == 6
+
+
+def test_a_bar_whose_high_is_below_its_low_is_no_price(tmp_path):
+    b = walk(4, 24)
+    b[1, 1, 100:140], b[2, 1, 100:140] = b[2, 1, 100:140] * 0.97, b[1, 1, 100:140] * 1.03
+    m, t, day = evaluated(b, LONG, tmp_path)
+    assert t[day[1]]["status"] == "held_through_hole" and t[day[1]]["missing_minutes"] == 40 and m["tape"]["clean"] == 3
