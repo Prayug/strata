@@ -1770,14 +1770,14 @@ def comparison_offer(facts: list[dict], most: int = 12) -> dict | None:
     for f in facts:
         if f.get("kind") != "backtest" or not f.get("confirmed") or f.get("uses") or not f.get("id"):
             continue
-        k = (f.get("symbol"), f.get("start"), f.get("end"), tuple(f.get("costs") or (0.0, 0.0, 0.0)))
+        k = (f.get("symbol"), f.get("start"), f.get("end"), (*(f.get("costs") or (0.0, 0.0, 0.0)), 0.0)[:4])
         s = sets.setdefault(k, {})
         s.setdefault(f["rule"], f)
     good = {k: list(v.values()) for k, v in sets.items() if len(v) >= 2}
     if not good:
         return None
     free = [k for k in good if not any(k[3])]
-    key = max(free or good, key=lambda k: (len(good[k]), -k[3][1], -k[3][2], -k[3][0], max(str(f["created"]) for f in good[k])))
+    key = max(free or good, key=lambda k: (len(good[k]), -k[3][1], -k[3][2], -k[3][3], -k[3][0], max(str(f["created"]) for f in good[k])))
     chosen = sorted(good[key], key=lambda f: (str(f["created"]), str(f["id"])))
     sym, start, end, costs = key
     rules = {f["rule"] for f in chosen}

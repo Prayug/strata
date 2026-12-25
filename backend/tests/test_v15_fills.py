@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from strata.engine import engine as E
-from strata.plan import affected as AF, compare as CP, insight as I, render, schema as S, validate as V, words as W
+from strata.plan import affected as AF, compare as CP, insight as I, library as L, render, schema as S, validate as V, words as W
 from strata.plan.result import plan_json
 from tests import fix_a_fixture as fx
 from tests.test_v14_options import D, leg, one_day
@@ -120,3 +120,13 @@ def test_an_older_result_says_how_many_of_its_fills_were_under_a_cent(tmp_path):
     r = call(tmp_path, CHEAP)
     r["engine_version"] = "7.3.0"
     assert [(level, "make $8.00 instead of $8.50" in s) for level, s in AF.corrections(r)][1:] == [("report", True)]
+
+
+def test_a_least_slippage_is_a_cost_setting_of_its_own():
+    """Runs with and without it are not set side by side as if they had cost the same; of two such sets the one nearer to the recorded prices is offered."""
+    of = lambda i, rule, costs: {"kind": "backtest", "confirmed": True, "id": i, "rule": rule, "symbol": "SPY", "start": "2024-01-02", "end": "2024-06-28", "costs": costs, "created": i}  # noqa: E731
+    plain, least = (0.7, 3.0, 0.0), (0.7, 3.0, 0.0, 0.01)
+    got = L.comparison_offer([of("a", "1", least), of("b", "2", least), of("c", "1", plain), of("d", "2", plain)])
+    assert got["ids"] == ["c", "d"] and "slippage_at_least" not in got["costs"] and "at 1 other cost setting;" in got["note"]
+    got = L.comparison_offer([of("a", "1", least), of("b", "2", least), of("c", "1", plain)])
+    assert got["ids"] == ["a", "b"] and got["costs"]["slippage_at_least"] == 0.01 and "at least $0.01 a share" in got["what"]
