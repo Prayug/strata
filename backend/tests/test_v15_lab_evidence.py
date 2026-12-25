@@ -420,3 +420,16 @@ def test_only_the_audit_that_looks_at_every_session_passes_a_signal(tmp_path):
     assert say({"kind": "replay", "audited": False, "passed": False, "reason": "not audited: the evaluation failed"})[0] is None
     assert say({"passed": False})[0] is False and say({"kind": "replay", "audited": True, "passed": False})[0] is False
 
+
+
+def test_a_refusal_by_the_older_check_on_validation_does_not_turn_its_pass_on_development_into_a_failure(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    s = {"symbol": "SPY", "entry": {"type": "custom", "name": "x"}}
+    row = dict(team="T", family="f", spec=s, spec_hash=spec_hash(s), split="development", status="ok", metrics={})
+    z = np.zeros((1, 2, 50))
+    dev = reg.record([{**row, "lookahead_check": {"passed": True}}], z)[0]
+    reg.record([{**row, "split": "validation", "status": "failed", "lookahead_check": {"passed": False}}], z)
+    ok, basis = LB.lookahead_of(reg, dev)
+    assert ok is None and "one passed in part" in basis  # not audited; it read "failed" while the pass of a part was simply left out
+    other = reg.record([{**row, "family": "g", "spec": {**s, "n": 1}, "spec_hash": "another", "split": "validation", "lookahead_check": {"passed": False}}], z)[0]
+    assert LB.lookahead_of(reg, other)[0] is False  # positive control: its own failure stands

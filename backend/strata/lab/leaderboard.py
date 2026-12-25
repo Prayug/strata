@@ -317,6 +317,9 @@ def lookahead_of(registry, row: dict) -> tuple[bool | None, str]:
     passed = next((r["id"] for r in others if said(r)), None)
     if failed and passed:
         return None, f"of the checks of the same rules one failed ({failed}) and one passed ({passed}), and nothing says which version of the signal this evaluation ran"
+    part = next((r["id"] for r in (row, *registry.rows(spec=row.get("spec_hash"))) if r.get("split") == row.get("split") and (r.get("lookahead_check") or {}).get("passed")), None) if failed else None
+    if part and not (sha and registry.get(failed).get("signal_sha") == sha):  # a pass of a part is no pass, and it is enough to leave a failure of another run open
+        return None, f"of the checks of the same rules one failed ({failed}) and one passed in part ({part}), and nothing says which version of the signal this evaluation ran"
     if failed or passed:
         return bool(passed), f"the check recorded with evaluation {failed or passed} of the same rules" + (" failed" if failed else "")
     if any((r.get("lookahead_check") or {}).get("passed") for r in (row, *registry.rows(spec=row.get("spec_hash")))):
