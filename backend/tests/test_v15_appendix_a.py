@@ -76,6 +76,8 @@ def test_a_signal_that_reads_todays_close_is_refused_alone(flat, reg, peek, clea
     row = reg.rows()[-1]
     assert row["status"] == "failed" and "metrics" not in row and row["lookahead_check"]["audited"] is True and row["lookahead_check"]["passed"] is False
     assert np.isnan(np.asarray(reg.vector(row), float)).all() and LB.lookahead_of(reg, row)[0] is False
+    v = E15.verdict(reg, row["id"])  # and it says why there are no figures, not that the evidence is thin
+    assert v["verdict"] == "failed a look-ahead check" and "before any figure" in v["reasons"][0] and v["splits"] == {}
     ok = St.evaluate(custom(clean), flat, registry=reg, team="t", family="g")  # clean control: figures of the same kind, read when they are known
     assert ok["status"] == "ok" and ok["lookahead_check"]["passed"] is True and ok["metrics"]["trades"] == N and ok["metrics"]["win_rate"] < 1
 
@@ -86,8 +88,10 @@ def test_a_signal_that_reads_todays_close_is_refused_in_a_grid(flat, reg, peek, 
     grid = lambda name, fam: St.evaluate_grid(custom(name), {"entry.params.k": [1, 2]}, flat, registry=reg, team="t", family=fam)["rows"]
     for r in grid(peek, "f"):
         assert r["status"] == "failed" and "metrics" not in r and r["lookahead_check"]["audited"] is True and r["lookahead_check"]["passed"] is False
+        assert E15.verdict(reg, r["id"])["verdict"] == "failed a look-ahead check"
     for r in grid(clean, "g"):  # clean control
         assert r["status"] == "ok" and r["lookahead_check"]["kind"] == "replay" and r["lookahead_check"]["passed"] is True and r["metrics"]["win_rate"] < 1
+        assert E15.verdict(reg, r["id"])["verdict"] not in ("failed a look-ahead check", "not audited")
 
 
 def test_a_row_without_a_recorded_check_is_never_read_as_passed(flat, reg):

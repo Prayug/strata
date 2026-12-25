@@ -335,8 +335,12 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
         out["splits"]["holdout"].update(independent=False, spent=spent)
     best = next((s for s in SPLIT_ORDER if s in out["splits"] and not (s == "holdout" and spent)), None)
     out["basis"] = best
-    out["verdict"] = out["splits"][best]["verdict"] if best else "insufficient evidence"
-    out["reasons"] = out["splits"][best]["reasons"] if best else ["no evaluation with figures is recorded"]
+    if best:
+        out["verdict"], out["reasons"] = out["splits"][best]["verdict"], out["splits"][best]["reasons"]
+    elif audited is False:  # the audit runs before the evaluation: a rule that reads the future has no figures, and that is why
+        out["verdict"], out["reasons"] = "failed a look-ahead check", [f"refused before any figure was worked out: {out['look_ahead']['basis']}"]
+    else:
+        out["verdict"], out["reasons"] = "insufficient evidence", ["no evaluation with figures is recorded"]
     if out["verdict"] == "positive net value":  # said of the whole record only when each split later than development says it
         val = (out["splits"].get("validation") or {}).get("verdict")
         if best == "validation":
