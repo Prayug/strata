@@ -29,7 +29,7 @@ class Evidence:
     dev_p: float | None = None  # one-sided, session-clustered bootstrap, net of costs
     dev_excess_p: float | None = None  # the same for the return in excess of drift
     placebo_p: float | None = None
-    lookahead_ok: bool = True
+    lookahead_ok: bool | None = None  # None: no look-ahead check is recorded, which is never a pass (`lookahead_of`)
     family_p: float | None = None  # this configuration's own family-wise adjusted p on development (max-statistic over the family's bootstrap)
     stable: bool | None = None
     dev_mean_bp_2x: float | None = None
@@ -43,15 +43,29 @@ class Evidence:
     holdout_spent: bool = False  # registered after a holdout of its family was seen
     frozen: bool = False
     prospective: bool = False
+    options: dict | None = None  # an options plan's evidence, in dollars, by its own protocol (evidence15.verdict): no field above holds dollars
+    verdict_15: dict | None = None  # evidence version 15 in short (basis, verdict, reasons): the class alone does not say whether there is a positive net value
+
+
+NOT_COMPARED = "not compared with the market's drift: no result in excess of it is recorded, and a missing comparison is not a pass"
+NOT_AUDITED = "not audited: no look-ahead check of its signal is recorded, and a missing check is not a pass"
 
 
 def classify(e: Evidence) -> tuple[str, list[str]]:
     """The protocol's classes, in order. Returns (class, reasons). Where the protocol leaves a case open the cautious
     reading is used: a validation or holdout result of the opposite sign rejects the candidate; 'survived' needs the
-    stricter of the two validation thresholds (Benjamini-Hochberg-adjusted p < 0.05)."""
+    stricter of the two validation thresholds (Benjamini-Hochberg-adjusted p < 0.05).
+
+    The class keeps the meaning it had when the protocol was written, so that old records read as they were written: "Survived
+    historical validation" says that the holdout had the validation's sign and an interval that holds its estimate, which a holdout
+    of 0.01 bp with an interval from -3 to +4 bp does. Whether there is evidence of positive net value is another question, answered
+    by `evidence15.verdict` (a finding's `evidence_15`)."""
     why: list[str] = []
-    if not e.lookahead_ok:
+    if e.lookahead_ok is False:
         return "Rejected", ["failed a look-ahead check"]
+    if e.options is not None:
+        from strata.lab.evidence15 import options_class
+        return options_class(e)
     if e.dev_mean_bp is None or e.dev_mean_bp <= 0:
         return "Rejected", ["not positive on development after costs"]
     if e.dev_trades < P.MIN_TRADES:
@@ -62,8 +76,15 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
         return "Rejected", [f"indistinguishable from the market's drift on development (p = {e.dev_excess_p})"]
     if e.placebo_p is not None and e.placebo_p >= P.PLACEBO_LEVEL:
         return "Rejected", [f"no better than matched random entries (placebo p = {e.placebo_p})"]
+    undone = []
     if e.placebo_p is None:  # a grid row has no placebo; the protocol rejects on a failed placebo, so an unrun one cannot pass
-        return "Inconclusive", ["the matched random-entry placebo was not run (a grid or quick evaluation): evaluate this configuration with its full report"]
+        undone.append("the matched random-entry placebo was not run (a grid or quick evaluation): evaluate this configuration with its full report")
+    if e.dev_excess_p is None:  # the same for the comparison with drift
+        undone.append(NOT_COMPARED)
+    if e.lookahead_ok is None:  # and for the look-ahead check
+        undone.append(NOT_AUDITED)
+    if undone:
+        return "Inconclusive", undone
     if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:
         return "Inconclusive", [f"not significant after the family-wise correction (this configuration's max-statistic adjusted p = {e.family_p})"]
     if e.stable is not True:
@@ -100,7 +121,11 @@ def classify(e: Evidence) -> tuple[str, list[str]]:
 def validation_passed(e: Evidence) -> tuple[bool, list[str]]:
     """The validation half of the protocol, from figures: a positive mean on at least MIN_TRADES_VALIDATION trades, a
     Benjamini-Hochberg-adjusted one-sided p below VALIDATION_P, and VALIDATION_YEARS_POSITIVE positive years (each with at
-    least MIN_TRADES_YEAR trades). The holdout is offered only when this holds (spend_holdout reads it, not a class name)."""
+    least MIN_TRADES_YEAR trades). The holdout is offered only when this holds (spend_holdout reads it, not a class name).
+    An options plan's validation is one year in dollars: its own protocol says when it passed (evidence15.options_validation)."""
+    if e.options is not None:
+        from strata.lab.evidence15 import options_validation
+        return options_validation(e.options)
     why = []
     if e.val_mean_bp is None:
         return False, ["not taken to validation"]
@@ -139,6 +164,7 @@ class Finding:
     classification_reasons: list[str] = field(default_factory=list)
     reproduce: str = ""
     adjustment: dict = field(default_factory=dict)  # what the program-wide figures were computed over (registries, candidates, trials) and the deflated Sharpe
+    evidence_15: dict = field(default_factory=dict)  # evidence version 15: positive net value or not, against zero and against the benchmark (evidence15.verdict)
     limitations: str = ("Earlier versions of Strata and its user have looked at all of these years for other questions; the holdout "
                         "is untouched by this program, not by all eyes. Prospective paper validation is the only clean test.")
     written: str = ""
@@ -151,8 +177,12 @@ def _slug(s: str) -> str:
 def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, evidence: Evidence, development_id: str, validation_id: str | None = None,
           holdout_id: str | None = None, sensitivity: dict | None = None, failure_modes: list[str] | None = None, reviewer_assessment: str = "", fid: str | None = None) -> Finding:
     """A finding around recorded evaluations: the figures are copied from the registry rows, the trial counts are the
-    registry's, and the class is `classify(evidence)`."""
-    dev = registry.get(development_id)
+    registry's (with the older records it follows), and the class is `classify(evidence)`. The three evaluations are of one configuration of one family,
+    each on its own split: anything else is refused, because the finding would show another rule's figures as its own."""
+    dev = _of(registry, development_id, "development", family)
+    for i, split in ((validation_id, "validation"), (holdout_id, "holdout")):
+        if i:
+            _of(registry, i, split, family, dev["spec_hash"])
     pick = lambda r: None if r is None else {"id": r["id"], "split": r["split"], "metrics": r.get("metrics"), "time": r["time"]}
     val = registry.get(validation_id) if validation_id else None
     ho = registry.get(holdout_id) if holdout_id else None
@@ -160,30 +190,55 @@ def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, 
     rep = (dev.get("metrics") or {}).get("report") or {}
     adjustment = program_adjustment(registry, dev)
     f = Finding(id=fid or _slug(f"{family}-{dev['spec_hash']}"), hypothesis=hypothesis, rules=dev["spec"], mechanism=mechanism, family=family, team=team,
-                configurations_tested_family=registry.trials(family), configurations_tested_program=registry.trials(), development=pick(dev), validation=pick(val), holdout=pick(ho),
+                configurations_tested_family=registry.trials(family), configurations_tested_program=adjustment["trials_program"], development=pick(dev), validation=pick(val), holdout=pick(ho),
                 sample_sizes={k: (r or {}).get("metrics", {}).get("trades") if r else None for k, r in (("development", dev), ("validation", val), ("holdout", ho))},
                 uncertainty={"development_ci_bp": (rep.get("net") or {}).get("ci"), "development_p": (rep.get("net") or {}).get("p_one_sided"), "placebo": rep.get("placebo")},
                 sensitivity=sensitivity or {}, failure_modes=failure_modes or [], reviewer_assessment=reviewer_assessment, evidence=asdict(evidence), classification=cls,
                 classification_reasons=why, reproduce=f"python -m strata.lab rerun {development_id} --registry {registry.path}", adjustment=adjustment,
-                written=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                evidence_15=evidence_15(registry, dev), written=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     return f
+
+
+def _of(registry, eval_id: str, split: str, family: str, shash: str | None = None) -> dict:
+    """The evaluation of this id, when it is what the caller says it is; a ProtocolError otherwise."""
+    row = registry.get(eval_id)
+    wrong = [w for w, bad in ((f"on {row.get('split')}, not on {split}", row.get("split") != split), (f"of the family {row.get('family')!r}, not {family!r}", row.get("family") != family),
+                              ("of other rules", shash is not None and row.get("spec_hash") != shash)) if bad]
+    if wrong:
+        raise P.ProtocolError(f"The evaluation {eval_id} is {' and '.join(wrong)}: its figures are not this configuration's.")
+    return row
+
+
+def evidence_15(registry, dev: dict) -> dict:
+    """The verdict of evidence version 15 beside the class. A verdict that cannot be worked out says why; it is never left out as if it were good."""
+    from strata.lab import evidence15 as E15
+    try:
+        return E15.verdict(registry, dev["id"])
+    except Exception as e:  # noqa: BLE001 - said, not invented
+        return {"evidence_version": E15.VERSION, "verdict": "insufficient evidence", "reasons": [f"the verdict could not be worked out: {type(e).__name__}: {e}"[:300]]}
 
 
 def program_adjustment(registry, dev: dict) -> dict:
     """What the program-wide figures of a finding were computed over: the registries (one, or a merged program record), the
     candidates in the Benjamini-Hochberg step, the distinct configurations (trials), and the deflated Sharpe ratio of the
-    development evaluation with that trial count (intraday evaluations only)."""
+    development evaluation with that trial count (intraday evaluations only). `not_counted`: records of the same program that are known and in none of it."""
     from strata.lab import stats as LS
+    from strata.lab.evidence15 import scope_of
     prog = getattr(registry, "program", None)
     out = {"scope": "merged program record" if prog else "this registry only", "registries": (prog or {}).get("sources") or [str(registry.path)],
            "trials_program": registry.trials(), "rows_program": registry.count(),
-           "candidates_in_adjustment": max((v["candidates_in_adjustment"] for v in LS.validation_bh(registry).values()), default=0)}
+           "candidates_in_adjustment": max((v["candidates_in_adjustment"] for v in LS.validation_bh(registry).values()), default=0),
+           "holdouts_in_adjustment": len(registry.program_holdouts()), "not_counted": scope_of(registry)["not_counted"]}
     if dev.get("asset") == "underlying" and dev.get("status") == "ok":
         try:
             ds = LS.program_deflated(registry, dev["id"])
             out["deflated_sharpe"] = {k: (float(v) if isinstance(v, (int, float)) else v) for k, v in ds.items()}
         except Exception as e:  # noqa: BLE001 - a figure that cannot be computed is reported as such, not invented
             out["deflated_sharpe"] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    older = registry.older()
+    if older:  # this registry follows older records: the search is all of them (registry.combined counts the same)
+        out.update(scope="this registry and the older records it follows", registries=[*(str(r.path) for r in older), str(registry.path)], trials_program=registry.program_trials(),
+                   rows_program=registry.count() + sum(r.count() for r in older), trials_this_registry=registry.trials(), rows_this_registry=registry.count())
     return out
 
 
@@ -194,6 +249,7 @@ def save(registry, f: Finding) -> str:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(asdict(f), indent=1, default=str))
     os.replace(tmp, p)
+    registry.note_finding(p)
     return str(p)
 
 
@@ -206,7 +262,9 @@ def listing(registry) -> list[dict]:
     out = []
     for p in sorted(folder.glob("*.json")) if folder.exists() else []:
         d = json.loads(p.read_text())
-        out.append({"id": d["id"], "hypothesis": d["hypothesis"], "class": d["classification"], "family": d["family"], "trials_family": d["configurations_tested_family"],
+        e15 = d.get("evidence_15") or {}
+        out.append({"id": d["id"], "hypothesis": d["hypothesis"], "class": d["classification"], "verdict_15": e15.get("verdict") or "not worked out: the finding was written before evidence version 15",
+                    "verdict_basis": e15.get("basis"), "family": d["family"], "trials_family": d["configurations_tested_family"],
                     "trials_program": d["configurations_tested_program"]})
     order = {c: i for i, c in enumerate(reversed(P.CLASSES))}
     return sorted(out, key=lambda d: order.get(d["class"], 99))
@@ -227,29 +285,95 @@ def register_prospective(registry, candidate: str, by: str) -> dict:
     return registry.note_prospective(candidate, {"first_session": first, "by": by, "spec_hash": c["spec_hash"], "registered": datetime.now(timezone.utc).isoformat(timespec="seconds")})
 
 
+def lookahead_of(registry, row: dict) -> tuple[bool | None, str]:
+    """Whether the signal of a recorded evaluation was checked for look-ahead, and what says so: (True, False, or None when nothing does; words).
+    A registered Python signal is a program: only a recorded check says anything about it, its own evaluation's or that of another evaluation of the
+    same rules whose signal was the same program (`signal_sha`). A pass counts only from the replay audit (`"kind": "replay"`): the check before it looked at the
+    sessions the signal traded and at none it stayed out of, and passed ten of ten signals that chose their days by what came later. Such a pass reads as "not
+    audited"; a failure of either check is a failure. Of those, the checks made on the same split speak for it: until
+    2026-12-11 the check itself refused honest signals on validation, and those refusals say nothing about development. One that failed beside one that
+    passed leaves it open. The lab's own entries hold no program of a team: the evaluator knows the minute at which each of their inputs is known and
+    enters after it."""
+    spec = row.get("spec") if isinstance(row.get("spec"), dict) else {}
+    said = lambda r: _audit_of(r.get("lookahead_check"))
+    if said(row) is not None:
+        return said(row), f"the check recorded with evaluation {row.get('id')}"
+    if spec.get("kind") == "options_plan":
+        return True, "an options plan holds no signal program: the plan engine reads the prices known at each entry moment"
+    if spec.get("kind") == "pair":
+        legs = [lookahead_of(registry, {"spec": leg}) for leg in spec.get("legs") or []]
+        return (True, "both legs are the lab's own clock entries") if legs and all(ok for ok, _ in legs) else (None, "a leg of the pair has no recorded check")
+    entry = spec.get("entry") if isinstance(spec.get("entry"), dict) else {}
+    if not entry.get("type"):
+        return None, "the record does not name its entry rule"
+    if entry["type"] != "custom":
+        return True, "one of the lab's own entries, entered only after the minute its inputs are known"
+    sha = row.get("signal_sha")
+    # a check speaks for the program it ran: where one of the two rows does not name its program, only a failure is taken from it
+    others = [r for r in registry.rows(spec=row.get("spec_hash")) if r["id"] != row.get("id") and said(r) is not None
+              and (r.get("signal_sha") == sha or (not said(r) and not (sha and r.get("signal_sha"))))]
+    others = [r for r in others if r.get("split") == row.get("split")] or others
+    failed = next((r["id"] for r in others if said(r) is False), None)
+    passed = next((r["id"] for r in others if said(r)), None)
+    if failed and passed:
+        return None, f"of the checks of the same rules one failed ({failed}) and one passed ({passed}), and nothing says which version of the signal this evaluation ran"
+    part = next((r["id"] for r in (row, *registry.rows(spec=row.get("spec_hash"))) if r.get("split") == row.get("split") and (r.get("lookahead_check") or {}).get("passed")), None) if failed else None
+    if part and not (sha and registry.get(failed).get("signal_sha") == sha):  # a pass of a part is no pass, and it is enough to leave a failure of another run open
+        return None, f"of the checks of the same rules one failed ({failed}) and one passed in part ({part}), and nothing says which version of the signal this evaluation ran"
+    if failed or passed:
+        return bool(passed), f"the check recorded with evaluation {failed or passed} of the same rules" + (" failed" if failed else "")
+    if any((r.get("lookahead_check") or {}).get("passed") for r in (row, *registry.rows(spec=row.get("spec_hash")))):
+        return None, "audited only in part: the check recorded for it never looked at the sessions the signal stayed out of, or ran another version of the signal"
+    return None, f"its signal is the program {entry.get('name')!r}, and no look-ahead check of it is recorded"
+
+
+def _audit_of(check) -> bool | None:
+    """What a recorded look-ahead check says: False when it failed, True when the replay audit passed, None when it says nothing (not run, or a pass of the
+    check used before the replay audit, which is a pass of a part)."""
+    if not isinstance(check, dict) or check.get("passed") is None or check.get("audited") is False:
+        return None
+    if not check["passed"]:
+        return False
+    return True if check.get("kind") == "replay" and check.get("audited") is True else None
+
+
 def evidence_from(registry, family: str, development_id: str, stability: dict | None = None) -> Evidence:
+    from strata.lab import stats as LS
+    with LS.remembering(registry):  # the class and the verdict read the same family test
+        return _evidence_from(registry, family, development_id, stability)
+
+
+def _evidence_from(registry, family: str, development_id: str, stability: dict | None) -> Evidence:
     """The Evidence of a configuration, read from the registry: its development evaluation (a full one carries the
-    bootstrap and placebo; otherwise the bootstrap is computed from the stored vector and the placebo is left unknown), the
-    family's SPA p-value, and, when it is a candidate, its latest validation and holdout evaluations."""
+    bootstrap and placebo; otherwise the bootstrap is computed from the stored vector and the placebo is left unknown), its own
+    family-wise p (the largest of it under every family name it was tried under), and, when it is a candidate, its FIRST validation and holdout
+    evaluations with figures: a later one is a rerun and replaces nothing. An options plan is read in dollars by its own protocol (`Evidence.options`)."""
     import numpy as np
 
     from strata.lab import stats as LS
-    dev = registry.get(development_id)
+    dev = _of(registry, development_id, "development", family)
     m = dev.get("metrics") or {}
     rep = m.get("report") or {}
+    family_p, _ = LS.searched_family_p(registry, family, dev)
+    audited, _ = lookahead_of(registry, dev)
+    if registry.unit_of(dev) == "usd" and "mean_bp" not in m:
+        from strata.lab import evidence15 as E15
+        c = registry.candidate_of(family, dev["spec_hash"]) or {}
+        v = E15.verdict(registry, development_id)
+        return Evidence(dev_trades=int(m.get("trades") or 0), lookahead_ok=audited, family_p=family_p, stable=(stability or {}).get("stable"),
+                        holdout_spent=bool(c.get("holdout_spent")), frozen=bool(c.get("frozen")), prospective=bool(c.get("prospective")),
+                        options=v, verdict_15=_short(v))
     vec = np.asarray(registry.vector(dev), float)
     net = rep.get("net") or LS.bootstrap_mean(vec[0])
     exc = rep.get("excess") or LS.bootstrap_mean(vec[1], seed=8)
-    ft = LS.family_test(registry, family)
     e = Evidence(dev_mean_bp=m.get("mean_bp"), dev_trades=int(m.get("trades") or 0), dev_p=net.get("p_one_sided"), dev_excess_p=exc.get("p_one_sided"),
-                 placebo_p=(rep.get("placebo") or {}).get("p"), lookahead_ok=(dev.get("lookahead_check") or {}).get("passed", True),
-                 family_p=LS.own_family_p(ft, registry, family, dev), stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
+                 placebo_p=(rep.get("placebo") or {}).get("p"), lookahead_ok=audited, family_p=family_p, stable=(stability or {}).get("stable"), dev_mean_bp_2x=m.get("mean_bp_2x"))
     c = registry.candidate_of(family, dev["spec_hash"])
     if c:
         e.holdout_spent, e.frozen, e.prospective = bool(c.get("holdout_spent")), bool(c.get("frozen")), bool(c.get("prospective"))
         val = [r for r in registry.rows(family=family, split="validation", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if val:
-            vm = val[-1]["metrics"]
+            vm = val[0]["metrics"]
             e.val_mean_bp = vm.get("mean_bp")
             e.val_trades = int(vm.get("trades") or 0)
             # a year counts only with enough trades to say anything: one winning trade is not a positive year
@@ -257,6 +381,11 @@ def evidence_from(registry, family: str, development_id: str, stability: dict | 
             e.val_p_bh = LS.validation_bh(registry).get(c["candidate"], {}).get("p_bh")
         ho = [r for r in registry.rows(family=family, split="holdout", spec=dev["spec_hash"]) if r.get("status") == "ok"]
         if ho:
-            hb = LS.bootstrap_mean(np.asarray(registry.vector(ho[-1])[0], float))
+            hb = LS.bootstrap_mean(np.asarray(registry.vector(ho[0])[0], float))
             e.holdout_mean_bp, e.holdout_ci, e.holdout_trades = hb["mean"], hb["ci"], int(hb["trades"])
+    e.verdict_15 = _short(evidence_15(registry, dev))
     return e
+
+
+def _short(v: dict) -> dict:
+    return {k: v.get(k) for k in ("basis", "verdict", "reasons")}

@@ -37,7 +37,7 @@ import numpy as np
 
 from strata.lab import leaderboard as LB
 from strata.lab import protocol as P
-from strata.lab.registry import GENESIS, Registry, canonical, spec_hash
+from strata.lab.registry import GENESIS, Registry, canonical, spec_hash, trades_sha
 
 DEFAULTS = {"families": 8, "configurations": 4_000, "seconds": 300.0, "candidates_per_family": 3}
 HARD_CAPS = {"families": 12, "configurations": 10_000, "seconds": 900.0, "candidates_per_family": P.MAX_CANDIDATES_PER_FAMILY}
@@ -98,6 +98,7 @@ class Lab:
     def registry(self) -> Registry:
         if self._registry is None:
             self._registry = Registry(self.root)
+            self._registry.dates = self.calendar  # the session dates its rows are lined up by (stats.align), where a calendar is stored
         return self._registry
 
     def exists(self) -> bool:
@@ -321,12 +322,13 @@ def start(lab: Lab, question: Any, title: Any, symbols: Any = None, limits: Any 
 
 
 # ----------------------------------------------------------------------------- the grid: regions by the protocol's rule
-def regions(means: np.ndarray, ok: np.ndarray) -> dict:
+def regions(means: np.ndarray, ok: np.ndarray, trades: list | None = None) -> dict:
     """The protocol's neighbourhood rule over a whole grid, by index arithmetic. `means` and `ok` have the grid's shape
     (one axis per parameter, in expand order). A configuration is STABLE when it is positive after costs, at least 60% of
     its valid immediate neighbours (one step along one axis) are positive, and its mean is at most twice their median (the
-    median being positive). Stable configurations that are neighbours form a region. Returns per-configuration flags and
-    the regions, largest first."""
+    median being positive). Stable configurations that are neighbours form a region. `trades`: what tells one configuration's trades from another's (a hash
+    each, in the grid's flat order): a neighbour with the same trades is the configuration itself, spelled with a parameter that never binds, and does not count
+    towards its stability (robust.stability). Returns per-configuration flags and the regions, largest first."""
     shape = means.shape
     flat_m, flat_ok = means.ravel(), ok.ravel()
     n = flat_m.size
@@ -345,9 +347,10 @@ def regions(means: np.ndarray, ok: np.ndarray) -> dict:
                     kk = int(np.ravel_multi_index(tuple(t), shape))
                     if flat_ok[kk]:
                         nbrs[k].append(kk)
-        if flat_m[k] <= 0 or not nbrs[k]:
+        others = [b for b in nbrs[k] if trades is None or trades[k] is None or trades[b] != trades[k]]
+        if flat_m[k] <= 0 or not others:
             continue
-        v = flat_m[nbrs[k]]
+        v = flat_m[others]
         med = float(np.median(v))
         stable[k] = bool(np.mean(v > 0) >= P.STABILITY_MIN_POSITIVE and med > 0 and flat_m[k] <= P.STABILITY_MAX_RATIO * med)
     seen = np.zeros(n, bool)
@@ -489,7 +492,8 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
         shape = tuple(len(v) for v in axes.values())
         ok = np.array([r.get("status") == "ok" and (r.get("metrics") or {}).get("trades", 0) > 0 for r in rows])
         means = np.array([(r.get("metrics") or {}).get("mean_bp", np.nan) if o else np.nan for r, o in zip(rows, ok)], float)
-        reg = regions(means.reshape(shape), ok.reshape(shape))
+        made = [trades_sha(lab.registry.trade_vector(r)) if o else None for r, o in zip(rows, ok)]
+        reg = regions(means.reshape(shape), ok.reshape(shape), made)
         if reg["regions"]:
             ci = reg["regions"][0]["centre"]
             which = "the centre of the largest stable region"
@@ -511,7 +515,8 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
         ev = {"event": "family", "name": nm, "family": fam, "hypothesis": hyp, "mechanism": mech, "refutation": ref, "base": nb, "axes": axes, "grid_key": key,
               "configurations": n, "valid": int(ok.sum()), "invalid": int(sum(1 for r in rows if r.get("status") == "invalid")), "positive_after_costs": positive,
               "first_id": rows[0]["id"] if rows else None, "last_id": rows[-1]["id"] if rows else None, "grid_seq": res["grid"]["seq"],
-              "family_p": {"spa_p": _r(ft.get("spa_p"), 4), "rc_p": _r(ft.get("rc_p"), 4), "best_evaluation": ft.get("best_evaluation"), "trials": ft.get("trials")},
+              "family_p": {"spa_p": _r(ft.get("spa_p"), 4), "rc_p": _r(ft.get("rc_p"), 4), "best_evaluation": ft.get("best_evaluation"), "trials": ft.get("trials"),
+                           "p_rule": ft.get("p_rule"), "p_version": ft.get("p_version"), **({"error": ft["error"]} if ft.get("error") else {})},
               "regions": reg_out, "stable_configurations": int(reg["stable"].sum()), "regions_total": len(reg["regions"]),
               "centre": {"id": centre["id"], "which": which, "parameters": _params(centre["spec"], axes), "spec_hash": centre["spec_hash"]} if centre else None,
               "seconds": round(seconds, 2)}
@@ -592,7 +597,7 @@ def _assessment(cls: str, why: list[str], ev: LB.Evidence, stab: dict, n_family:
     """The lab's own check of the figures, in words. It is mechanical, written by the program from the recorded figures: it
     is not an independent reviewer's judgement, and says so."""
     parts = [f"Automatic check by the lab from the recorded figures (not an independent human review). Class {cls}: {'; '.join(why)}."]
-    parts.append(f"{n_family} configurations of this family were evaluated; the family-wise SPA p-value of its best is {_r(ev.family_p, 4)} (level {P.FAMILY_LEVEL}).")
+    parts.append(f"{n_family} evaluations of this family are recorded; this configuration's own family-wise adjusted p-value is {_r(ev.family_p, 4)} (level {P.FAMILY_LEVEL}).")
     if ev.dev_trades:
         parts.append(f"Development: {ev.dev_trades} trades, {_r(ev.dev_mean_bp, 2)} bp per trade after costs, one-sided p {_r(ev.dev_p, 4)}; in excess of drift p {_r(ev.dev_excess_p, 4)}; "
                      f"placebo p {_r(ev.placebo_p, 4)}; {_r(ev.dev_mean_bp_2x, 2)} bp at 2x costs.")
@@ -602,6 +607,15 @@ def _assessment(cls: str, why: list[str], ev: LB.Evidence, stab: dict, n_family:
         parts.append(f"Validation: {_r(ev.val_mean_bp, 2)} bp per trade, Benjamini-Hochberg-adjusted p {_r(ev.val_p_bh, 4)}, positive in {ev.val_years_positive} of 3 years.")
     parts.append("Holdout: not evaluated." if ev.holdout_mean_bp is None else f"Holdout (evaluated once): {_r(ev.holdout_mean_bp, 2)} bp, interval {_r(ev.holdout_ci, 2)}.")
     return " ".join(parts)
+
+
+def _fifteen(v: dict) -> str:
+    """Evidence version 15 in one sentence: whether there is evidence of positive net value, said apart from the class. The sentence stands in the reviewer's
+    assessment, which the assistant reads, and holdout figures do not reach the assistant: a verdict that rests on the holdout is named and not quoted."""
+    if (v.get("splits") or {}).get("holdout") or v.get("basis") == "holdout":
+        return f"Evidence version {v.get('evidence_version')}: its verdict takes in the holdout and is shown on the finding's own page."
+    basis = f" on {v['basis']}" if v.get("basis") else ""
+    return f"Evidence version {v.get('evidence_version')}{basis}: {v.get('verdict')} ({'; '.join(v.get('reasons') or [])})."
 
 
 def _failure_modes(refutation: str, ev: LB.Evidence, stab: dict) -> list[str]:
@@ -653,18 +667,21 @@ def conclude(lab: Lab, investigation: Any) -> dict:
             extra = {"investigation": inv, "investigation_title": st["title"], "question": st["question"], "refutation": f["refutation"], "candidate": best["candidate"],
                      "holdout_status": "not evaluated: the user may spend it once from the findings page, for a validated candidate" if best["candidate"] else "no validated candidate",
                      "grid": {"base": f["base"], "axes": f["axes"], "configurations": f["configurations"]}, "data_fingerprint": st["data_fingerprint"], "synthetic_data": st["synthetic"],
+                     "evidence_version": fnd.evidence_15.get("evidence_version"),
                      "judged": [{"candidate": j["candidate"], "development_id": j["development_id"], "validation_id": j["validation_id"], "class": j["class"], "reasons": j["reasons"]} for j in judged]}
+            fnd.reviewer_assessment = f"{fnd.reviewer_assessment} {_fifteen(fnd.evidence_15)}"
             save_finding(reg, fnd, extra)
             findings.append(fid)
             classes[nm] = fnd.classification
             dm, dci = ev.dev_mean_bp, (fnd.uncertainty or {}).get("development_ci_bp")
-            words = (f"- {nm} ({f['configurations']} configurations; family-wise SPA p {_r(ev.family_p, 3)}): {fnd.classification}, because {'; '.join(fnd.classification_reasons)}. "
+            words = (f"- {nm} ({f['configurations']} configurations; its own family-wise p {_r(ev.family_p, 4)}): {fnd.classification}, because {'; '.join(fnd.classification_reasons)}. "
                      f"{'Candidate' if best['candidate'] else 'Its reported configuration'} made {_r(dm, 2)} bp per trade after costs on development over {ev.dev_trades} trades "
                      f"(95% interval {_r(dci, 2)})")
             if ev.val_mean_bp is not None:
-                words += f"; on validation {_r(ev.val_mean_bp, 2)} bp (adjusted p {_r(ev.val_p_bh, 3)}, positive in {ev.val_years_positive} of 3 years)"
-            lines.append(words + ".")
+                words += f"; on validation {_r(ev.val_mean_bp, 2)} bp (adjusted p {_r(ev.val_p_bh, 4)}, positive in {ev.val_years_positive} of 3 years)"
+            lines.append(f"{words}. {_fifteen(fnd.evidence_15)}")
             per_family.append({"family": nm, "class": fnd.classification, "reasons": fnd.classification_reasons, "finding": fid,
+                               "evidence_15": {k: fnd.evidence_15.get(k) for k in ("evidence_version", "basis", "verdict", "reasons")},
                                "candidates": [{"candidate": j["candidate"], "class": j["class"]} for j in judged if j["candidate"]]})
         remain = [p for p in per_family if _class_rank(p["class"]) >= _class_rank("Exploratory")]
         b = budget(st)
@@ -691,6 +708,7 @@ def save_finding(reg: Registry, f: LB.Finding, extra: dict) -> str:
     tmp = p.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps({**asdict(f), **extra}, indent=1, default=str))
     os.replace(tmp, p)
+    reg.note_finding(p)
     return str(p)
 
 
@@ -763,6 +781,7 @@ def spend_holdout(lab: Lab, finding_id: str, confirm: Any, review: Any = None, t
     f = LB.build(reg, hypothesis=d["hypothesis"], mechanism=d["mechanism"], family=d["family"], team=d["team"], evidence=ev, development_id=dev_id,
                  validation_id=(d.get("validation") or {}).get("id"), holdout_id=ho["id"], sensitivity={**(d.get("sensitivity") or {}), "cost_stress": cost_stress(reg.get(dev_id))},
                  failure_modes=d.get("failure_modes") or [], reviewer_assessment=_assessment(*LB.classify(ev), ev, stab, reg.count(d["family"])), fid=finding_id)
+    f.reviewer_assessment = f"{f.reviewer_assessment} {_fifteen(f.evidence_15)}"
     keep = {k: v for k, v in d.items() if k not in f.__dataclass_fields__}
     keep.update(holdout_status=f"evaluated once on {ho['time']} (evaluation {ho['id']}); it is not evaluated again", holdout_review=rv)
     save_finding(reg, f, keep)
@@ -772,7 +791,7 @@ def spend_holdout(lab: Lab, finding_id: str, confirm: Any, review: Any = None, t
             lab.append(inv, {"event": "holdout", "finding": finding_id, "candidate": cid, "evaluation": ho["id"], "class": f.classification})
         _write_state(lab, inv)
     return {"finding": finding_id, "candidate": cid, "holdout": _brief_eval(ho), "class_before": d.get("classification"), "class": f.classification,
-            "reasons": f.classification_reasons}
+            "reasons": f.classification_reasons, "evidence_15": {k: f.evidence_15.get(k) for k in ("evidence_version", "basis", "verdict", "reasons")}}
 
 
 def rerun(lab: Lab, eval_id: str) -> dict:

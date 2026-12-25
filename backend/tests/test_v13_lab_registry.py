@@ -167,9 +167,14 @@ def test_a_frozen_candidate_changed_and_put_forward_under_another_family_name_ha
         St.evaluate(changed, data, "holdout", registry=reg, team="officer", family="f-renamed", role="evaluation_officer")
     assert reg.accesses()[-1]["outcome"] == "refused"
     # a different structure (another entry type) in another family is a new hypothesis: its holdout is not spent
-    new = {**SPEC, "entry": {"type": "or_break", "minutes": 30}}
+    # V15: this rule went long on a break upwards, and on these prices held the first rule's position on 45 of its 45 sessions (correlation 0.98): another
+    # structure in name only, whose holdout the first one's has shown. It now follows the break to either side, which is another strategy.
+    new = {**SPEC, "entry": {"type": "or_break", "minutes": 30}, "direction": "follow"}
     St.evaluate(new, data, registry=reg, team="A", family="g", full=False)
     assert not reg.register_candidate("g", new, "A")["holdout_spent"]
+    same = {**SPEC, "entry": {"type": "or_break", "minutes": 30}}
+    St.evaluate(same, data, registry=reg, team="A", family="h", full=False)
+    assert reg.register_candidate("h", same, "A")["holdout_spent"]
 
 
 def test_an_edited_registry_line_breaks_the_chain(data, tmp_path):
@@ -231,7 +236,8 @@ def test_heat_map_reads_a_two_axis_grid(data, tmp_path):
 
 
 def test_classification_follows_the_protocol_in_order():
-    good = dict(dev_mean_bp=3.0, dev_trades=500, dev_p=0.001, dev_excess_p=0.01, placebo_p=0.01, family_p=0.01, stable=True, dev_mean_bp_2x=1.5)
+    # V15: `lookahead_ok=True` is now said. The test left it out and relied on a missing look-ahead check counting as a passed one, which was wrong.
+    good = dict(dev_mean_bp=3.0, dev_trades=500, dev_p=0.001, dev_excess_p=0.01, placebo_p=0.01, lookahead_ok=True, family_p=0.01, stable=True, dev_mean_bp_2x=1.5)
     assert LB.classify(LB.Evidence(**{**good, "dev_mean_bp": -1.0}))[0] == "Rejected"
     assert LB.classify(LB.Evidence(**{**good, "dev_trades": 80}))[0] == "Inconclusive"
     assert LB.classify(LB.Evidence(**{**good, "dev_excess_p": 0.2}))[0] == "Rejected"
@@ -279,7 +285,9 @@ def test_options_plans_run_on_the_split_period_after_the_embargo_and_are_recorde
     class FakeToolkit:  # stands in for the plan engine: returns one synthetic trade
         def __init__(self):
             self.plans = []
-            self.results = SimpleNamespace(load=lambda rid: {"_trades": [{"entry_date": "2024-03-01", "pnl": 12.5}]})
+            # V15: dated inside the period it was asked for. The fake gave a trade of 2024 for the validation of 2025, which was dropped without a word;
+            # a trade outside the split is now refused.
+            self.results = SimpleNamespace(load=lambda rid: {"_trades": [{"entry_date": {"2024": "2024-03-01", "2025": "2025-03-03"}[self.plans[-1]["period"]["start"][:4]], "pnl": 12.5}]})
 
         def tool_run_backtest(self, plan):
             self.plans.append(plan)
@@ -290,7 +298,8 @@ def test_options_plans_run_on_the_split_period_after_the_embargo_and_are_recorde
     plan = {"kind": "backtest", "symbol": "SPY", "legs": [], "entry": {"at": ["09:45"]}, "exits": {"time": "11:00"}}
     row = LO.run_plan(plan, "development", registry=reg, team="E", family="o", toolkit=tk)
     assert tk.plans[0]["period"] == {"start": "2024-01-18", "end": "2024-12-31"} and row["metrics"]["trades"] == 1
-    assert float(np.nansum(reg.vector(row))) / 2 == pytest.approx(12.5)
+    # V15: the test halved the sum because the dollars were stored twice, the second time under the name of an excess over drift. They are stored once.
+    assert float(np.nansum(reg.vector(row)[0])) == pytest.approx(12.5) and not np.isfinite(reg.vector(row)[1]).any()
     LO.run_plan(plan, "development", registry=reg, team="E", family="o", toolkit=tk, slippage_mult=2.0)
     assert tk.plans[1]["costs"]["slippage_percent"] == pytest.approx(6.0)
     with pytest.raises(P.ProtocolError):

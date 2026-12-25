@@ -136,7 +136,8 @@ def test_a_handful_of_trades_gets_no_bootstrap_p_value():
     assert LS.bootstrap_mean(x, draws=500)["p_one_sided"] is not None
 
 
-GOOD = dict(dev_mean_bp=6.0, dev_trades=500, dev_p=0.01, dev_excess_p=0.01, placebo_p=0.01, family_p=0.01, stable=True, dev_mean_bp_2x=5.0,
+# V15: `lookahead_ok=True` is now said; left out, it used to count as a passed look-ahead check, which was wrong
+GOOD = dict(dev_mean_bp=6.0, dev_trades=500, dev_p=0.01, dev_excess_p=0.01, placebo_p=0.01, lookahead_ok=True, family_p=0.01, stable=True, dev_mean_bp_2x=5.0,
             val_mean_bp=5.5, val_p_bh=0.0001, val_years_positive=2, val_trades=200, holdout_mean_bp=5.5, holdout_ci=[1.0, 10.0], holdout_trades=120)
 
 

@@ -138,7 +138,8 @@ def test_reclassify_writes_old_class_new_class_and_the_rule_for_every_finding_th
     stored = a.record(rows, np.stack([Mx.T, Mx.T], axis=1))
     # the finding as the OLD rules wrote it: every member of the family inherited the best's SPA p
     spa = LS.family_test(a, "grid")["spa_p"]
-    old = LB.Evidence(dev_mean_bp=float(Mx[:, noise].mean()), dev_trades=800, dev_p=0.01, dev_excess_p=0.01, placebo_p=0.01, family_p=spa, stable=None, dev_mean_bp_2x=1.0)
+    # V15: the old rules wrote `lookahead_ok: true` for an entry of the lab's own; said here, because a missing check no longer reads as a passed one
+    old = LB.Evidence(dev_mean_bp=float(Mx[:, noise].mean()), dev_trades=800, dev_p=0.01, dev_excess_p=0.01, placebo_p=0.01, lookahead_ok=True, family_p=spa, stable=None, dev_mean_bp_2x=1.0)
     assert spa < P.FAMILY_LEVEL and LB.classify(old)[0] == "Exploratory"
     (a.path / "findings").mkdir()
     (a.path / "findings" / "noise.json").write_text(json.dumps({"id": "noise", "classification": "Exploratory", "classification_reasons": ["stability not established"],
