@@ -698,9 +698,10 @@ BEHIND_NEW_YORK = {"Los Angeles": 3, "Denver": 2, "Chicago": 1}
 ISO_DAY = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
-def _plan_key(plan: dict) -> str:
+def _plan_key(plan: dict, series: bool = True) -> str:
     """The same text for two results of one plan: the plan as this version writes it (a field added since has its default in both),
-    without the words that say what was assumed. "" for a record without a plan."""
+    without the words that say what was assumed. "" for a record without a plan. Without `series`: for a futures plan, whichever stored
+    series it was calculated on. The one that was chosen is written into the plan, so a question that names none would never find its answer."""
     if not plan:
         return ""
     try:
@@ -711,7 +712,8 @@ def _plan_key(plan: dict) -> str:
             plan = plan_json(PLAN.validate_python(plan))
     except Exception:  # noqa: BLE001  (a plan this version no longer reads is compared as it was written)
         pass
-    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k != "assumptions"}, sort_keys=True).encode()).hexdigest()
+    left_out = ("assumptions",) if series else ("assumptions", "series")
+    return hashlib.sha256(json.dumps({k: v for k, v in plan.items() if k not in left_out}, sort_keys=True).encode()).hexdigest()
 
 
 def _none_counted(rec: dict) -> dict:
@@ -808,7 +810,8 @@ def _record_facts(p: Path, sig, rec: Any = None) -> dict | None:
          "created": str(rec.get("created") or ""), "title": W.title(plan) if plan else "", "figure": _lead_of(rec), "net": _net_of(rec), "short": _short_of(rec), "counts": _counts_days(rec), "took": _took(rec), "parts": parts, "costs": plan.get("costs") if isinstance(plan.get("costs"), dict) else {},
          "size": plan.get("size") if isinstance(plan.get("size"), dict) else {},
          "random_seed": plan.get("seed") if plan.get("direction") == "random" else None,
-         "same": _plan_key(plan), "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
+         "same": _plan_key(plan), "on_any_series": _plan_key(plan, series=False) if rec.get("asset_class") == "future" else None,
+         "status": rec.get("status"), "engine": rec.get("engine_version"), "data": rec.get("data_fingerprint"),
          "code": rec.get("code_fingerprint"), "stored": sig[1]}
     _facts_of_file[str(p)] = (*sig, f)
     return f

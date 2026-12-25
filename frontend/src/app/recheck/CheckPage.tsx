@@ -122,7 +122,7 @@ function KnownOnes({ c }: { c: Checkup }) {
           {k.rows.filter((r) => r.group === g).map((r) => (
             <div role="row" key={r.id} data-testid="known-row" data-id={r.id} data-state={r.state}>
               <span role="cell" className="chk-q">{r.result ? <Link to={r.result.href}>{r.question}</Link> : r.question}</span>
-              <span role="cell" data-as="Should be">{r.should}</span>
+              <span role="cell" data-as="Should be">{r.should}{r.was && <details className="q" data-testid="known-moved"><summary>Until version 15: {r.was}</summary>{r.moved}</details>}</span>
               <span role="cell">{r.is ? <><b className="chk-mark" data-state={r.state}>{MARK[r.state]}</b>{r.state === "same" ? "" : <> {r.is}</>}</>
                 : r.failed ? <b className="chk-bad">It could not be calculated: {r.failed}</b> : <span className="q">{r.lacks ?? MARK[r.state]}</span>}</span>
             </div>
@@ -134,7 +134,7 @@ function KnownOnes({ c }: { c: Checkup }) {
   return (
     <section aria-labelledby="chk-known" data-testid="check-known">
       <h2 id="chk-known">Questions with a known answer</h2>
-      <p>Strata 13 answered these {int(k.rows.length)} questions on {date(k.recorded)}, and a separate program worked each one out again from the raw price files. The few days on which the two differed were found and explained. The dates asked about are fixed, so on the same prices the same numbers must come out.</p>
+      <p>Strata 13 answered these {int(k.rows.length)} questions on {date(k.recorded)}, and a separate program worked each one out again from the raw price files. The few days on which the two differed were found and explained. The dates asked about are fixed, so on the same prices the same numbers must come out.{k.rows.some((r) => r.was) && ` ${int(k.rows.filter((r) => r.was).length)} of the answers moved with a correction of the calculation since; the earlier one stands beside each, with the reason.`}</p>
       <p data-testid="check-known-lead">{knownLead(k)}</p>
       {k.open > 0 && <p className="chk-go"><Start what="known" main={!c.older.open} busy={!!c.running} testid="check-known-run">{k.open === 1 ? "Ask it" : `Ask ${k.open === k.rows.length ? "all" : "these"} ${int(k.open)}`}</Start></p>}
       {(k.differs > 0 || k.withheld > 0) && <p className="q">A number that differs has a cause: stored prices that were corrected since, or a mistake in Strata. Open its result to see the days it counted.</p>}

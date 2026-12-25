@@ -55,8 +55,10 @@ def _by_plan() -> dict[str, list[dict]]:
     items = L._all()[0]
     passed = L._earlier_looks(items)
     for e in items:
-        if e["kind"] in ("study", "backtest") and e["_id"] not in passed and (same := _facts(e["_id"]).get("same")):
-            out.setdefault(same, []).append(e)
+        if e["kind"] in ("study", "backtest") and e["_id"] not in passed:
+            f = _facts(e["_id"])
+            for same in {f.get("same"), f.get("on_any_series")} - {None, ""}:
+                out.setdefault(same, []).append(e)
     for es in out.values():
         es.sort(key=lambda e: (str(e["created"]), _facts(e["_id"]).get("stored") or 0, e["_id"]))  # two of one second: in the order they were stored
     return out
@@ -162,7 +164,7 @@ def known_answers() -> dict:
     if _known.get("at") != (str(KNOWN), at):
         doc = json.loads(KNOWN.read_text())
         for a in doc["answers"]:
-            a["same"] = L._plan_key(a["plan"])
+            a["same"] = L._plan_key(a["plan"], series=bool(a["plan"].get("series")))  # a known futures question names no series
         _known.update(at=(str(KNOWN), at), doc=doc)
     return _known["doc"]
 
@@ -228,6 +230,8 @@ def known(have: dict, futures: Callable[[], list[dict]]) -> dict:
         last = next((e for e in reversed(by.get(a["same"]) or []) if _level(e) is None), None)
         row = {"id": a["id"], "group": a["group"], "question": a["question"], "should": _filled(a["says"], a["expect"]), "is": None, "result": None,
                "lacks": None, "failed": None}
+        if a.get("was"):  # the answer moved with a correction of the calculation: the earlier one stays beside it, with the reason
+            row["was"], row["moved"] = _filled(a["says"], {**dict.fromkeys(a["expect"]), **a["was"]}), a["moved"]
         if last is not None:
             rec = L.record(last["_id"])
             if I.confirmed(rec) or I.no_result(rec):

@@ -421,12 +421,19 @@
    "says": "up first {first}, down first {second}, neither {neither}",
    "expect": {
     "first": 240,
+    "second": 954,
+    "same_minute": 0,
+    "neither": 1554
+   },
+   "was": {
+    "first": 240,
     "second": 955,
     "same_minute": 0,
     "neither": 1555
    },
+   "moved": "Two days are left out since version 13: on 2 Feb 2016 and on 5 May 2021 several minutes in a row have no stored price, so it cannot be told which of the two prices came first.",
    "where": [
-    "docs/v13_evidence/recalculation/studies/COMPARISON.md"
+    "docs/V15_KNOWN_ANSWERS.md"
    ],
    "needs": [
     "daily",
@@ -580,10 +587,15 @@
    "says": "{trades} trades, {net}",
    "expect": {
     "trades": 720,
+    "net": -10179.84
+   },
+   "was": {
+    "trades": 720,
     "net": -9418.39
    },
+   "moved": "The target and the stop are now held against the recorded prices, before slippage is taken off, and the age of a price counts from the start of its minute. Both were corrected in version 13; many trades close at another minute since.",
    "where": [
-    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+    "docs/V15_KNOWN_ANSWERS.md"
    ],
    "needs": [
     "minutes",
@@ -630,10 +642,15 @@
    "says": "{trades} trades, {net}",
    "expect": {
     "trades": 719,
+    "net": -10369.38
+   },
+   "was": {
+    "trades": 719,
     "net": -10351.92
    },
+   "moved": "The age of a price counts from the start of its minute since version 13, so one trade, on 19 Jan 2024, is closed at 10:49 instead of 10:35.",
    "where": [
-    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+    "docs/V15_KNOWN_ANSWERS.md"
    ],
    "needs": [
     "minutes",
@@ -693,10 +710,15 @@
    "says": "{trades} trades, {net}",
    "expect": {
     "trades": 712,
+    "net": -13529.31
+   },
+   "was": {
+    "trades": 712,
     "net": -13470.14
    },
+   "moved": "The age of a price counts from the start of its minute since version 13, so two trades, on 10 Oct 2025 and on 3 Mar 2026, are closed at another minute.",
    "where": [
-    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+    "docs/V15_KNOWN_ANSWERS.md"
    ],
    "needs": [
     "minutes",
@@ -762,10 +784,15 @@
    "says": "{trades} trades, {net}",
    "expect": {
     "trades": 704,
+    "net": -6240.26
+   },
+   "was": {
+    "trades": 704,
     "net": -4782.96
    },
+   "moved": "The target and the stop are now held against the recorded prices, before slippage is taken off, and the age of a price counts from the start of its minute. Both were corrected in version 13; most trades close at another minute since.",
    "where": [
-    "docs/v13_evidence/recalculation/backtests/COMPARISON.md"
+    "docs/V15_KNOWN_ANSWERS.md"
    ],
    "needs": [
     "minutes",
