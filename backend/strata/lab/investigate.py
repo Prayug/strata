@@ -37,7 +37,7 @@ import numpy as np
 
 from strata.lab import leaderboard as LB
 from strata.lab import protocol as P
-from strata.lab.registry import GENESIS, Registry, canonical, spec_hash
+from strata.lab.registry import GENESIS, Registry, canonical, spec_hash, trades_sha
 
 DEFAULTS = {"families": 8, "configurations": 4_000, "seconds": 300.0, "candidates_per_family": 3}
 HARD_CAPS = {"families": 12, "configurations": 10_000, "seconds": 900.0, "candidates_per_family": P.MAX_CANDIDATES_PER_FAMILY}
@@ -322,12 +322,13 @@ def start(lab: Lab, question: Any, title: Any, symbols: Any = None, limits: Any 
 
 
 # ----------------------------------------------------------------------------- the grid: regions by the protocol's rule
-def regions(means: np.ndarray, ok: np.ndarray) -> dict:
+def regions(means: np.ndarray, ok: np.ndarray, trades: list | None = None) -> dict:
     """The protocol's neighbourhood rule over a whole grid, by index arithmetic. `means` and `ok` have the grid's shape
     (one axis per parameter, in expand order). A configuration is STABLE when it is positive after costs, at least 60% of
     its valid immediate neighbours (one step along one axis) are positive, and its mean is at most twice their median (the
-    median being positive). Stable configurations that are neighbours form a region. Returns per-configuration flags and
-    the regions, largest first."""
+    median being positive). Stable configurations that are neighbours form a region. `trades`: what tells one configuration's trades from another's (a hash
+    each, in the grid's flat order): a neighbour with the same trades is the configuration itself, spelled with a parameter that never binds, and does not count
+    towards its stability (robust.stability). Returns per-configuration flags and the regions, largest first."""
     shape = means.shape
     flat_m, flat_ok = means.ravel(), ok.ravel()
     n = flat_m.size
@@ -346,9 +347,10 @@ def regions(means: np.ndarray, ok: np.ndarray) -> dict:
                     kk = int(np.ravel_multi_index(tuple(t), shape))
                     if flat_ok[kk]:
                         nbrs[k].append(kk)
-        if flat_m[k] <= 0 or not nbrs[k]:
+        others = [b for b in nbrs[k] if trades is None or trades[k] is None or trades[b] != trades[k]]
+        if flat_m[k] <= 0 or not others:
             continue
-        v = flat_m[nbrs[k]]
+        v = flat_m[others]
         med = float(np.median(v))
         stable[k] = bool(np.mean(v > 0) >= P.STABILITY_MIN_POSITIVE and med > 0 and flat_m[k] <= P.STABILITY_MAX_RATIO * med)
     seen = np.zeros(n, bool)
@@ -490,7 +492,8 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
         shape = tuple(len(v) for v in axes.values())
         ok = np.array([r.get("status") == "ok" and (r.get("metrics") or {}).get("trades", 0) > 0 for r in rows])
         means = np.array([(r.get("metrics") or {}).get("mean_bp", np.nan) if o else np.nan for r, o in zip(rows, ok)], float)
-        reg = regions(means.reshape(shape), ok.reshape(shape))
+        made = [trades_sha(lab.registry.trade_vector(r)) if o else None for r, o in zip(rows, ok)]
+        reg = regions(means.reshape(shape), ok.reshape(shape), made)
         if reg["regions"]:
             ci = reg["regions"][0]["centre"]
             which = "the centre of the largest stable region"
@@ -607,7 +610,10 @@ def _assessment(cls: str, why: list[str], ev: LB.Evidence, stab: dict, n_family:
 
 
 def _fifteen(v: dict) -> str:
-    """Evidence version 15 in one sentence: whether there is evidence of positive net value, said apart from the class."""
+    """Evidence version 15 in one sentence: whether there is evidence of positive net value, said apart from the class. The sentence stands in the reviewer's
+    assessment, which the assistant reads, and holdout figures do not reach the assistant: a verdict that rests on the holdout is named and not quoted."""
+    if (v.get("splits") or {}).get("holdout") or v.get("basis") == "holdout":
+        return f"Evidence version {v.get('evidence_version')}: its verdict takes in the holdout and is shown on the finding's own page."
     basis = f" on {v['basis']}" if v.get("basis") else ""
     return f"Evidence version {v.get('evidence_version')}{basis}: {v.get('verdict')} ({'; '.join(v.get('reasons') or [])})."
 
@@ -702,6 +708,7 @@ def save_finding(reg: Registry, f: LB.Finding, extra: dict) -> str:
     tmp = p.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_text(json.dumps({**asdict(f), **extra}, indent=1, default=str))
     os.replace(tmp, p)
+    reg.note_finding(p)
     return str(p)
 
 

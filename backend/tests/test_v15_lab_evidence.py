@@ -167,6 +167,9 @@ def bars():
     return D.from_arrays(dates, {"SPY": np.stack([o, np.maximum(o, c) * 1.0003, np.minimum(o, c) * 0.9997, c, np.full_like(c, 1000.0)])}, label="SYNTHETIC v15 eng b")
 
 
+REPLAY = {"kind": "replay", "audited": True, "passed": True}  # what the audit writes that also looks at the sessions a signal stays out of
+
+
 def test_a_missing_check_never_passes_and_a_recorded_one_does(bars, tmp_path):
     assert LB.Evidence().lookahead_ok is None
     cls, why = LB.classify(LB.Evidence(**{**GOOD, "lookahead_ok": None}))
@@ -187,8 +190,8 @@ def test_a_missing_check_never_passes_and_a_recorded_one_does(bars, tmp_path):
     said = reg.record([{**row, "family": "g", "lookahead_check": None}], np.stack([x, x - 0.1])[None])[0]
     assert LB.lookahead_of(reg, said)[0] is None
     # positive control: the check of the full evaluation, by the lab itself, counts for the grid row of the same rules
-    full = St.evaluate(honest, bars, registry=reg, team="T", family="h", full=False)
-    assert full["lookahead_check"]["passed"] is True and LB.lookahead_of(reg, full)[0] is True
+    full = reg.record([{**row, "family": "h", "lookahead_check": REPLAY}], np.stack([x, x - 0.1])[None])[0]
+    assert LB.lookahead_of(reg, full)[0] is True
     ok, basis = LB.lookahead_of(reg, reg.get(bare["id"]))
     assert ok is True and full["id"] in basis
 
@@ -216,7 +219,7 @@ def test_a_check_refused_on_validation_says_nothing_about_development_and_two_th
     grid = reg.record([row], z)[0]
     reg.record([{**row, "split": "validation", "status": "failed", "lookahead_check": {"passed": False}}], z)
     assert LB.lookahead_of(reg, grid)[0] is False  # nothing else is known of these rules: the cautious reading
-    good = reg.record([{**row, "lookahead_check": {"passed": True}}], z)[0]
+    good = reg.record([{**row, "lookahead_check": REPLAY}], z)[0]  # a pass of the check before the replay audit is a pass of a part, and no longer counts
     ok, basis = LB.lookahead_of(reg, grid)
     assert ok is True and good["id"] in basis
     reg.record([{**row, "status": "failed", "lookahead_check": {"passed": False}}], z)
@@ -230,7 +233,7 @@ def test_a_check_of_another_version_of_the_signal_is_not_a_check_of_this_one(tmp
     s = {"symbol": "SPY", "entry": {"type": "custom", "name": "x"}}
     row = dict(team="T", family="f", spec=s, spec_hash=spec_hash(s), split="development", status="ok", metrics={})
     z = np.zeros((1, 2, 50))
-    reg.record([{**row, "signal_sha": "old", "lookahead_check": {"passed": True}}], z)
+    reg.record([{**row, "signal_sha": "old", "lookahead_check": REPLAY}], z)
     new = reg.record([{**row, "signal_sha": "new"}], z)[0]
     assert LB.lookahead_of(reg, new)[0] is None
     same = reg.record([{**row, "signal_sha": "old"}], z)[0]
@@ -276,3 +279,144 @@ def test_the_verdict_can_be_read_without_writing_anything(lived):
     E15.verdict(Registry(reg.path, readonly=True), dev)
     assert before == {f.name: f.stat().st_size for f in reg.path.iterdir() if f.is_file()}
     assert SimpleNamespace(**E15.verdict(reg, dev)).protocol == "shares-15"
+
+
+# ----------------------------------------------------------------------------- the review of 2026-12-24: ways a rule without value came out as "positive"
+def share_row(reg, family, spec, split, net, exc, **k):
+    s = St.normalise(spec)
+    m = {"trades": int(np.isfinite(net).sum()), "mean_bp": float(np.nanmean(net)), "mean_bp_2x": float(np.nanmean(net)) - 1, "by_year": {}}
+    row = dict(team="T", family=family, role="research", asset="underlying", spec=s, spec_hash=spec_hash(s), split=split, status="ok", data_fingerprint="synthetic", protocol=P.fingerprint(), metrics=m)
+    return reg.record([{**row, **k}], np.stack([net, exc])[None])[0]
+
+
+def three_splits(reg, spec=SPEC, family="f", mean=6.0, less=lambda x: x - 0.5, seed=1, upto=3):
+    """A rule that made the same on every split, registered after development. Returns its development evaluation."""
+    dev = None
+    for i, split in enumerate(("development", "validation", "holdout")[:upto]):
+        x = trades(mean, 20.0, n=600, seed=seed + i)
+        r = share_row(reg, family, spec, split, x, less(x))
+        if dev is None:
+            dev = r
+            reg.register_candidate(family, spec, "T")
+    return dev
+
+
+@pytest.mark.parametrize("less, why", [(lambda x: x, "repeats its net result"), (lambda x: x * 1.000001, "repeats its net result"), (lambda x: x + 1.0, "result before its costs"),
+                                       (lambda x: 0.8 * x, "multiple of its net result")], ids=["net", "net times 1.000001", "gross", "a share of the net"])
+def test_an_excess_that_compares_with_nothing_is_no_benchmark(tmp_path, less, why):
+    reg = Registry(tmp_path / "lab")
+    dev = three_splits(reg, less=less)
+    v = E15.verdict(reg, dev["id"])
+    assert v["verdict"] != "positive net value" and why in v["splits"]["holdout"]["against_benchmark"]["why"]
+    # nor does it pass as a matched control given by hand
+    good = three_splits(Registry(tmp_path / "two"), seed=1)
+    two = Registry(tmp_path / "two")
+    assert E15.verdict(two, good["id"])["verdict"] == "positive net value"  # positive control: the same amount off every trade is what a clock rule's benchmark is
+    with pytest.raises(ValueError, match="compares the rule with nothing"):
+        E15.verdict(two, good["id"], matched={"name": "x", "excess": {"holdout": less(two.trade_vector("e0000003"))}})
+
+
+def test_the_comparison_with_the_benchmark_is_corrected_for_the_other_candidates_too(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    minute = lambda k: {**SPEC, "entry": {"type": "time", "at": 30 + k}, "filters": [{"feature": f, w: 0.0} for f, w in (("gap_bp", "min"), ("prev_return_bp", "max"), ("streak", "min"))[:k % 4]],
+                        "direction": "long" if k < 12 else "short"}
+    lucky = None
+    for k in range(12):
+        x = trades(6.0, 20.0, n=600, seed=k)
+        e = trades(1.75 if k == 0 else 0.0, 20.0, n=600, seed=50 + k)  # against its benchmark the first is good luck: p about 0.02 alone, among twelve nothing
+        share_row(reg, f"f{k}", minute(k), "development", x, x - 0.5)
+        if k % 4 < 4 and len([c for c in reg.candidates() if c["spec"]["filters"] == St.normalise(minute(k))["filters"]]) < 3:
+            reg.register_candidate(f"f{k}", minute(k), "T")
+        r = share_row(reg, f"f{k}", minute(k), "validation", x, e)
+        lucky = lucky or r
+    dev = reg.rows(family="f0", split="development")[0]
+    val = E15.verdict(reg, dev["id"])["splits"]["validation"]
+    b = val["against_benchmark"]
+    assert b["p_one_sided"] < 0.05 < b["p_adjusted"] and val["verdict"] == "positive, not better than the benchmark"
+
+
+def test_a_correction_that_is_due_and_missing_is_not_replaced_by_the_raw_p(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    x = trades(6.0, 20.0, n=600)
+    dev = share_row(reg, "f", SPEC, "development", x, x - 0.5)
+    share_row(reg, "f", SPEC, "validation", x, x - 0.5)  # nobody put it forward
+    v = E15.verdict(reg, dev["id"])
+    assert v["verdict"] == "insufficient evidence" and "no candidate line" in v["reasons"][0]
+
+
+def test_the_corrections_reach_into_the_older_record_and_a_wrong_path_is_refused(tmp_path):
+    old = Registry(tmp_path / "old")
+    g = np.random.default_rng(8)
+    for k in range(30):
+        s = {**SPEC, "entry": {"type": "time", "at": 40 + k}, "direction": "long" if k % 2 else "short", "exit": {"at": "15:00"}}
+        n = St.normalise(s)
+        for split in ("development", "validation", "holdout"):
+            p = {"p_one_sided": (k + 1) / 31}  # stored with the row, as a full evaluation stores it
+            share_row(old, f"o{k}", s, split, g.normal(0, 20, 600), g.normal(0, 20, 600), metrics={"trades": 600, "mean_bp": 0.0, "by_year": {}, "report": {"net": p, "excess": p}})
+        old._append("candidates.jsonl", [{"event": "candidate", "candidate": f"c-{spec_hash(n)}", "time": "t", "family": f"o{k}", "team": "T", "spec": n, "spec_hash": spec_hash(n),
+                                          "development_evaluation": old.rows(family=f"o{k}")[0]["id"], "holdout_spent": False}])
+    mine = {**SPEC, "entry": {"type": "or_break", "minutes": 30}, "direction": "follow"}
+    alone, follows = Registry(tmp_path / "alone"), Registry(tmp_path / "follows", archives=[old.path])
+    a, b = (three_splits(r, mine, mean=2.2, less=lambda x: x - 0.05) for r in (alone, follows))
+    va, vb = E15.verdict(alone, a["id"]), E15.verdict(follows, b["id"])
+    assert "over 31 candidates" in vb["splits"]["validation"]["correction"] and "over 31 strategies" in vb["splits"]["holdout"]["correction"]
+    assert vb["splits"]["holdout"]["p_adjusted"] == pytest.approx(min(1.0, 31 * va["splits"]["holdout"]["p_adjusted"]))
+    assert va["verdict"] == "positive net value" != vb["verdict"] and not vb["verdict"].startswith("positive")
+    assert "follows no older record" in va["reasons"][-1]  # and the one that counts itself alone says so
+    again = Registry(tmp_path / "follows")  # whoever opens it later is not told, and counts the older record all the same
+    assert [p.resolve() for p in again.archives] == [old.path.resolve()] and E15.verdict(again, b["id"])["verdict"] == vb["verdict"]
+    f = LB.build(again, hypothesis="h", mechanism="m", family="f", team="T", evidence=LB.evidence_from(again, "f", b["id"]), development_id=b["id"])
+    assert f.configurations_tested_program == 31 == f.adjustment["trials_program"]
+    with pytest.raises(FileNotFoundError, match="holds no registry.jsonl"):
+        Registry(tmp_path / "typo", archives=[tmp_path / "odl"])
+    (tmp_path / "old").rename(tmp_path / "gone")
+    lost = E15.verdict(Registry(tmp_path / "follows"), b["id"])
+    assert lost["verdict"] == "insufficient evidence" and lost["corrections_over"]["not_counted"]
+
+
+def test_a_spent_holdout_is_not_read_as_evidence(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    three_splits(reg)
+    late = three_splits(reg, {**SPEC, "exit": {"at": "15:05"}}, family="later", seed=20)
+    v = E15.verdict(reg, late["id"])
+    assert v["basis"] == "validation" and v["verdict"] == "positive on validation; holdout not evaluated" and "its holdout is spent" in " ".join(v["reasons"])
+    assert v["splits"]["holdout"]["independent"] is False
+
+
+def test_the_evaluations_of_a_finding_are_the_ones_it_says_they_are(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    dev = three_splits(reg, upto=2)
+    other = share_row(reg, "g", {**SPEC, "entry": {"type": "time", "at": "11:00"}}, "validation", trades(9.0, 20.0, n=600), trades(9.0, 20.0, n=600))
+    ev = LB.evidence_from(reg, "f", dev["id"])
+    ok = LB.build(reg, hypothesis="h", mechanism="m", family="f", team="T", evidence=ev, development_id=dev["id"], validation_id="e0000002")  # positive control
+    assert ok.validation["id"] == "e0000002" and ev.verdict_15["basis"] == "validation" and ev.verdict_15["verdict"] == ok.evidence_15["verdict"]
+    for ask in (lambda: LB.build(reg, hypothesis="h", mechanism="m", family="f", team="T", evidence=ev, development_id=dev["id"], validation_id=other["id"]),
+                lambda: LB.evidence_from(reg, "f", "e0000002"), lambda: LB.evidence_from(reg, "g", dev["id"]), lambda: E15.verdict(reg, "e0000002")):
+        with pytest.raises(P.ProtocolError):
+            ask()
+
+
+def test_a_class_needs_the_comparison_with_drift_and_the_listing_shows_the_verdict_beside_it(tmp_path):
+    assert LB.classify(LB.Evidence(**GOOD))[0] == "Survived historical validation"  # positive control
+    cls, why = LB.classify(LB.Evidence(**{**GOOD, "dev_excess_p": None}))
+    assert cls == "Inconclusive" and "not compared with the market's drift" in why[0]
+    reg = Registry(tmp_path / "lab")
+    dev = three_splits(reg)
+    LB.save(reg, LB.build(reg, hypothesis="h", mechanism="m", family="f", team="T", evidence=LB.evidence_from(reg, "f", dev["id"]), development_id=dev["id"], fid="x"))
+    assert LB.listing(reg)[0]["verdict_15"] == "positive net value" and LB.listing(reg)[0]["verdict_basis"] == "holdout"
+    from strata.lab.investigate import _fifteen
+    said = _fifteen(E15.verdict(reg, dev["id"]))
+    assert "bp" not in said and "holdout" in said  # the assistant reads this sentence: no figure of the holdout stands in it
+
+
+def test_only_the_audit_that_looks_at_every_session_passes_a_signal(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    s = {"symbol": "SPY", "entry": {"type": "custom", "name": "x"}}
+    row = dict(team="T", family="f", spec=s, spec_hash=spec_hash(s), split="development", status="ok", metrics={})
+    z = np.zeros((1, 2, 50))
+    say = lambda c: LB.lookahead_of(reg, reg.record([{**row, "family": str(c), "spec": {**s, "n": str(c)}, "spec_hash": spec_hash({**s, "n": str(c)}), "lookahead_check": c}], z)[0])
+    assert say(REPLAY)[0] is True
+    assert say({"passed": True})[0] is None and "only in part" in say({"passed": True, "again": 1})[1]
+    assert say({"kind": "replay", "audited": False, "passed": False, "reason": "not audited: the evaluation failed"})[0] is None
+    assert say({"passed": False})[0] is False and say({"kind": "replay", "audited": True, "passed": False})[0] is False
+

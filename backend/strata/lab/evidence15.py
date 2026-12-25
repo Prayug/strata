@@ -14,8 +14,9 @@ interval from -3 to +4 does that, and shows nothing. This file answers the other
 
 A verdict is "positive net value" only when the estimate is above zero and above the benchmark, both with their intervals above zero, reaches the
 meaningful size, has enough trades, and was audited for look-ahead. Nothing qualifies for being consistent with a range. Validation is judged after
-Benjamini-Hochberg over every candidate, the holdout after Bonferroni over every strategy whose holdout was evaluated; development is never independent
-evidence, because the configuration was chosen on it. Every resampled p-value is (1+k)/(1+n) (`stats.P_RULE`).
+Benjamini-Hochberg over every candidate, the holdout after Bonferroni over every strategy whose holdout was evaluated, against zero and against the benchmark
+alike, in this registry and the older records it follows; a correction that is due and cannot be worked out leaves "insufficient evidence". Development is
+judged after its family's search and is never independent evidence, because the configuration was chosen on it. Every resampled p-value is (1+k)/(1+n) (`stats.P_RULE`).
 
 Options plans have their own protocol (`OPTIONS`), fixed on 2026-12-24 before any options result was judged by it: dollars per one-lot and percent of
 the capital at risk, half-years instead of years, their own minimum numbers of trades, and "insufficient evidence" when one year of option data cannot
@@ -27,7 +28,6 @@ be traded, or the legs were not at the same minutes, is counted and is not a pai
 """
 from __future__ import annotations
 
-import hashlib
 import math
 from typing import Any
 
@@ -43,11 +43,18 @@ MEANINGFUL_BP = {k: 2 * v for k, v in P.COST_BP.items()}  # SPY 1.0, QQQ 1.0, IW
 MIN_TRADES = {"development": P.MIN_TRADES, "validation": P.MIN_TRADES_VALIDATION, "holdout": P.MIN_TRADES_HOLDOUT}
 
 OPTIONS: dict[str, Any] = {
-    "version": "options-15", "fixed": "2026-12-24",
+    "version": "options-15.1", "fixed": "2026-12-24",
+    "amended": "2026-12-24, after a review on made-up trades and before any recorded options result was judged by it: `rare_loss`, `costs`, and positions without a result booked at "
+               "their largest loss",
     "units": "net dollars per one-lot of the plan (one unit of its legs) for each session it entered, and percent of the capital at risk (the most one unit can lose)",
     "min_trades": {"development": 100, "validation": 50, "holdout": 30},
     "half_year_min_trades": 15, "half_years_positive": 2,
     "meaningful_size": "the plan's own average costs of a one-lot trade, paid once more",
+    "costs": "at least the application's standard costs (strata.plan.schema.Costs): a plan that sets its own below them is not judged as positive",
+    "rare_loss": "a plan that wins small amounts and once in a while loses everything looks good until the loss comes, and no resampling of its trades shows one that has not come yet. "
+                 "With fewer than 5 trades that lost 90% or more of what they could, the mean must stay above zero when such losses are as frequent as the upper 95% bound of their "
+                 "count (Clopper-Pearson). Where the largest loss of a trade is not recorded or not limited, nothing bounds it",
+    "rare_loss_seen_enough": 5, "rare_loss_share": 0.9,
     "benchmark": "none is recorded for an options plan: its result is compared with zero only, and never called drift-adjusted"}
 
 # from the weakest to the strongest
@@ -89,12 +96,13 @@ def compare(x, *, boot: dict | None = None, seed: int = 7, meaningful: float | N
 
 
 def judge(split: str, net, excess, *, unit: str, meaningful: float | None, audited: bool | None, min_trades: int, boots: dict | None = None, p_adjusted: float | None = None,
-          benchmark: str = "", benchmark_missing: str = "", extra_reasons: list[str] | None = None) -> dict:
+          p_benchmark: float | None = None, benchmark: str = "", benchmark_missing: str = "", extra_reasons: list[str] | None = None) -> dict:
     """One split's verdict and every figure it rests on. `net`, `excess`: per-session values, NaN where no trade; `excess` None when no benchmark is
-    recorded (`benchmark_missing` says why)."""
+    recorded (`benchmark_missing` says why). `p_adjusted`, `p_benchmark`: the p against zero and against the benchmark after the split's correction.
+    `extra_reasons`: what stands in the way of a positive verdict (a correction that is due and could not be worked out, too few half-years, ...)."""
     boots = boots or {}
     zero = compare(net, boot=boots.get("net"), meaningful=meaningful, p_adjusted=p_adjusted)
-    bench = None if excess is None else compare(excess, boot=boots.get("excess"), seed=8, meaningful=meaningful)
+    bench = None if excess is None else compare(excess, boot=boots.get("excess"), seed=8, meaningful=meaningful, p_adjusted=p_benchmark)
     m = zero["mean"]
     size = {"size": meaningful, "unit": unit, "estimate_reaches_it": None if meaningful is None else m is not None and m >= meaningful,
             "interval_reaches_it": None if meaningful is None else zero["ci_95"][0] is not None and zero["ci_95"][0] >= meaningful}
@@ -128,9 +136,9 @@ def judge(split: str, net, excess, *, unit: str, meaningful: float | None, audit
     if bench["reading"] != "above zero":
         b = bench
         return {**out, "verdict": "positive, not better than the benchmark",
-                "reasons": [f"{say}; against its benchmark {_say(b['mean'], unit)} ({_say(b['ci_95'][0], unit)} to {_say(b['ci_95'][1], unit)}, one-sided p {_p(b['p_one_sided'])})"]}
+                "reasons": [f"{say}; against its benchmark {_say(b['mean'], unit)} ({_say(b['ci_95'][0], unit)} to {_say(b['ci_95'][1], unit)}, one-sided p {_p(b.get('p_adjusted', b['p_one_sided']))})"]}
     if split == "development":
-        return {**out, "verdict": "positive on development only", "reasons": [f"{say}: it was chosen on these sessions, which is not independent evidence"]}
+        return {**out, "verdict": "positive on development only", "reasons": [f"{say}, family-wise p {_p(zero.get('p_adjusted', zero['p_one_sided']))}: it was chosen on these sessions, which is not independent evidence"]}
     return {**out, "verdict": "positive net value", "reasons": [f"{say}, above zero and above its benchmark" + ("" if size["interval_reaches_it"] else "; its size is not established to be meaningful")]}
 
 
@@ -151,16 +159,70 @@ def _first(registry, dev: dict, split: str) -> dict | None:
     return next((r for r in registry.rows(family=dev["family"], split=split, spec=dev["spec_hash"]) if r.get("status") == "ok"), None)
 
 
-def _adjusted(registry, dev: dict, split: str) -> tuple[float | None, str]:
-    """The split's p after its correction for everything tried beside it, and what the correction was over."""
+def scope_of(registry) -> dict:
+    """Which records the corrections count: a merged programme, this registry with the older ones it follows, or this registry alone. `not_counted`: the
+    older records it follows that are not there, and the program's own record when this registry neither is it nor follows it."""
+    older = registry.older()
+    lost, home = list(registry.absent), registry.uncounted()
+    words = ("the merged program record" if registry.program is not None else "this registry") + (
+        f" and the {len(older)} older record{'s' if len(older) != 1 else ''} it follows" if older else "" if registry.program is not None or getattr(registry, "closed", None) is not None
+        else " only: it follows no older record, and nothing tried elsewhere is counted")
+    return {"words": words, "older_records": [str(r.path) for r in older], "not_counted": [*lost, *([home] if home else [])], "alone": not older and registry.program is None and getattr(registry, "closed", None) is None}
+
+
+def _adjusted(registry, dev: dict, split: str) -> tuple[float | None, str, str]:
+    """The split's p after its correction for everything tried beside it, what the correction was over, and, when it is due and cannot be worked out, why:
+    a p without its correction is not taken in its place."""
+    lost = f"the older record it follows is not there ({', '.join(registry.absent)}): the correction for what was tried in it cannot be worked out" if registry.absent else ""
     if split == "validation":
         c = registry.candidate_of(dev["family"], dev["spec_hash"])
         bh = LS.validation_bh(registry).get((c or {}).get("candidate"), {}) if c else {}
-        return bh.get("p_bh"), f"Benjamini-Hochberg over {bh.get('candidates_in_adjustment', 0)} candidates"
+        n = bh.get("candidates_in_adjustment", 0)
+        p = bh.get("p_bh")
+        gone = "" if p is not None else ("no candidate line is recorded for it: a validation is corrected over the candidates put forward, and nothing says this was one" if not c
+                                         else "its p after the correction over the candidates could not be worked out")
+        return p, f"Benjamini-Hochberg over {n} candidate{'s' if n != 1 else ''}", lost or gone
     if split == "holdout":
-        n = max(1, len(registry.holdout_specs()))
-        return None, f"Bonferroni over {n} strateg{'y' if n == 1 else 'ies'} whose holdout was evaluated"
-    return None, "none: this configuration was chosen on development (its family-wise p is the class's)"
+        n = len(registry.program_holdouts() | {dev["spec_hash"]})
+        return None, f"Bonferroni over {n} strateg{'y' if n == 1 else 'ies'} whose holdout was evaluated", lost
+    p, elsewhere = LS.searched_family_p(registry, dev["family"], dev)
+    n = registry.trials(dev["family"])
+    over = f"family-wise over the {n} configuration{'s' if n != 1 else ''} of its family (max-statistic)" + (f", and as it was tried in {', '.join(sorted(elsewhere))}" if elsewhere else "")
+    return p, over, "" if p is not None else "its p after the correction for its family's search could not be worked out"
+
+
+def _spent(registry, dev: dict) -> str:
+    """Why the holdout of this configuration is not independent evidence, or "": it was registered after a holdout of the same strategy had been seen, by its
+    own team or, in a merged record, by another."""
+    c = registry.candidate_of(dev["family"], dev["spec_hash"])
+    if not c:
+        return ""
+    if c.get("holdout_spent"):
+        return "it was registered after the holdout of its family, of its rules at other values or of nearly the same trades had been seen"
+    if registry.program is not None:
+        from strata.lab.merge import program_checks
+        pc = LS._memo(registry, ("program_checks",), lambda: program_checks(registry))["by_candidate"].get(c["candidate"], {})
+        if pc.get("holdout_spent_by_another_team"):
+            return "another team had seen the holdout of the same strategy before it was registered"
+    return ""
+
+
+def not_a_benchmark(net, second, cost: float) -> str:
+    """Why a second vector is no comparison with a benchmark, or "". What it takes off each trade's net result is the benchmark it implies. Nothing at all,
+    the rule's own costs handed back, or a share of the result itself is not something else's result. The same amount off every trade can be one: a rule
+    of fixed minutes has one average move."""
+    net, second = np.asarray(net, float), np.asarray(second, float)
+    t = np.isfinite(net) & np.isfinite(second)
+    if not t.any():
+        return ""
+    x, b = net[t], net[t] - second[t]
+    if np.all(np.abs(b) <= 1e-3 + 1e-3 * np.abs(x)):
+        return "it repeats its net result"
+    if cost > 0 and np.all(np.minimum(np.abs(b + cost), np.abs(b + cost + 0.5)) <= 0.02 * cost):  # 0.5 bp more on a stop fill
+        return "it is the result before its costs"
+    if x.size >= 10 and x.std() > 0 and b.std() > 1e-6 and abs(np.corrcoef(x, b)[0, 1]) >= 0.999:
+        return "it is a multiple of its net result"
+    return ""
 
 
 def _boots(row: dict) -> dict:
@@ -172,12 +234,20 @@ def verdict(registry, dev_id: str, matched: dict | None = None) -> dict:
     """Evidence version 15 of a configuration: every split it was evaluated on, and the verdict on the most independent of them. Reads the registry only.
     `matched`: {"name": words, "excess": {split: [sessions] of each trade's net less its matched control's}}, a benchmark closer to the rule than the
     stored one (a control entered by the same policy); it takes the stored one's place on the splits it covers."""
+    with LS.remembering(registry):
+        return LS._memo(registry, ("verdict", dev_id), lambda: _verdict(registry, dev_id, None)) if matched is None else _verdict(registry, dev_id, matched)
+
+
+def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
     from strata.lab.leaderboard import lookahead_of
     from strata.lab.registry import code_fingerprint, unit_of
     dev = registry.get(dev_id)
+    if dev.get("split") != "development":  # every figure would be told as another split's
+        raise P.ProtocolError(f"{dev_id} is an evaluation on {dev.get('split')}: a verdict is asked for by the development evaluation, and finds the others itself.")
     audited, basis = lookahead_of(registry, dev)
     out: dict[str, Any] = {"evidence_version": VERSION, "p_rule": LS.P_RULE, "bootstrap": {"draws": P.BOOT_DRAWS, "mean_block": P.BOOT_MEAN_BLOCK, "unit": "session"}, "code": code_fingerprint(),
-                           "family": dev.get("family"), "spec_hash": dev.get("spec_hash"), "look_ahead": {"passed": audited, "basis": basis}, "splits": {}}
+                           "family": dev.get("family"), "spec_hash": dev.get("spec_hash"), "look_ahead": {"passed": audited, "basis": basis},
+                           "corrections_over": scope_of(registry), "splits": {}}
     if unit_of(dev) == "usd":
         out["protocol"] = OPTIONS["version"]
         out["splits"] = {s: r for s in ("development", "validation", "holdout") if (r := _options_split(registry, dev, s, audited)) is not None}
@@ -189,24 +259,36 @@ def verdict(registry, dev_id: str, matched: dict | None = None) -> dict:
             row = _first(registry, dev, s)
             if row is None:
                 continue
-            p_adj, over = _adjusted(registry, dev, s)
+            p_adj, over, undone = _adjusted(registry, dev, s)
             net = registry.trade_vector(row)
-            exc, missing = _excess(registry, row, net)
+            exc, missing = _excess(registry, row, net, m)
             boots, bench = _boots(row), "the symbol's average move between the same two minutes over the split's sessions, times the direction"
             if s in ((matched or {}).get("excess") or {}):
                 exc, bench = np.asarray(matched["excess"][s], float), str(matched.get("name") or "a matched control")
                 if exc.shape != net.shape or not np.array_equal(np.isfinite(exc), np.isfinite(net)):
                     raise ValueError(f"the matched control's excess on {s} is not one value for each of the rule's trades")
+                if (no := not_a_benchmark(net, exc, m)):
+                    raise ValueError(f"the matched control's excess on {s} compares the rule with nothing: {no}")
                 boots.pop("excess", None)
+            boots["net"] = boots.get("net") or LS.bootstrap_mean(net)
+            p_bench = None
+            if exc is not None:
+                boots["excess"] = boots.get("excess") or LS.bootstrap_mean(exc, seed=8)
+                p_bench = boots["excess"].get("p_one_sided")
+            if s == "validation":  # chosen among candidates, and compared with the benchmark among them too
+                p_bench = LS.benchmark_bh(registry, dev["spec_hash"], p_bench)
             if s == "holdout":
-                b = boots.get("net") or LS.bootstrap_mean(net)
-                boots["net"] = b
-                p_adj = None if b.get("p_one_sided") is None else min(1.0, b["p_one_sided"] * max(1, len(registry.holdout_specs())))
-            r = judge(s, net, exc, unit="bp of the amount traded", meaningful=m, audited=audited, min_trades=MIN_TRADES[s], boots=boots, p_adjusted=p_adj,
-                      benchmark=bench if exc is not None else "", benchmark_missing=missing)
-            r.update(evaluation=row["id"], correction=over, p_adjusted=p_adj)
+                n = len(registry.program_holdouts() | {dev["spec_hash"]})
+                p_adj = None if boots["net"].get("p_one_sided") is None else min(1.0, boots["net"]["p_one_sided"] * n)
+                p_bench = None if p_bench is None else min(1.0, p_bench * n)
+            r = judge(s, net, exc, unit="bp of the amount traded", meaningful=m, audited=audited, min_trades=MIN_TRADES[s], boots=boots, p_adjusted=p_adj, p_benchmark=p_bench,
+                      benchmark=bench if exc is not None else "", benchmark_missing=missing, extra_reasons=[undone] if undone else None)
+            r.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, p_benchmark_adjusted=p_bench)
             out["splits"][s] = r
-    best = next((s for s in SPLIT_ORDER if s in out["splits"]), None)
+    spent = _spent(registry, dev) if "holdout" in out["splits"] else ""
+    if spent:  # its figures stand, and it is not read as what no one had seen
+        out["splits"]["holdout"].update(independent=False, spent=spent)
+    best = next((s for s in SPLIT_ORDER if s in out["splits"] and not (s == "holdout" and spent)), None)
     out["basis"] = best
     out["verdict"] = out["splits"][best]["verdict"] if best else "insufficient evidence"
     out["reasons"] = out["splits"][best]["reasons"] if best else ["no evaluation with figures is recorded"]
@@ -222,6 +304,10 @@ def verdict(registry, dev_id: str, matched: dict | None = None) -> dict:
         x = out["splits"][best]["against_zero"]["mean"]
         if d is not None and x is not None and d * x < 0:
             out["reasons"] = [*out["reasons"], f"the opposite sign of development ({_say(d, out['splits'][best]['unit'])})"]
+    if spent:
+        out["reasons"] = [*out["reasons"], f"its holdout is spent and is not read as evidence ({out['splits']['holdout']['verdict']} there): {spent}"]
+    if out["corrections_over"]["alone"] and out["verdict"].startswith("positive"):
+        out["reasons"] = [*out["reasons"], f"its corrections count {out['corrections_over']['words']}"]
     return out
 
 
@@ -233,14 +319,14 @@ def _meaningful(spec: dict) -> tuple[float, str]:
     return MEANINGFUL_BP.get(sym, 2.0), f"one more round trip of the protocol's costs of {sym}"
 
 
-def _excess(registry, row: dict, net: np.ndarray) -> tuple[np.ndarray | None, str]:
-    """The paired excess over the benchmark of a share row, or why there is none: a second vector that repeats the first is not a benchmark."""
+def _excess(registry, row: dict, net: np.ndarray, cost: float) -> tuple[np.ndarray | None, str]:
+    """The paired excess over the benchmark of a share row, or why there is none (`not_a_benchmark`)."""
     v = np.asarray(registry.vector(row), float)
     if v.shape[0] < 2 or not np.isfinite(v[1]).any():
         return None, "no comparison with a benchmark is recorded for it"
     t = np.isfinite(net)
-    if t.any() and np.array_equal(np.nan_to_num(v[1][t]), np.nan_to_num(net[t])):
-        return None, "its second vector repeats its net result: no comparison with a benchmark is recorded"
+    if (no := not_a_benchmark(net, v[1], cost)):
+        return None, f"its second vector is no comparison with a benchmark: {no}"
     return np.where(t, v[1], np.nan), ""
 
 
@@ -257,17 +343,53 @@ def _options_table(registry, row: dict) -> dict:
     if isinstance(t, dict) and t.get("date"):
         units = [_f(u) or 1.0 for u in t["units"]]
         risk = [_f(x) for x in t["max_loss"]]
-        return {"date": list(t["date"]), "usd": [float(p) / u for p, u in zip(t["pnl"], units)],
-                "percent": [100 * float(p) / r if r and r > 0 else None for p, r in zip(t["pnl"], risk)], "per_lot": True, "source": "trade table"}
+        k = [i for i, p in enumerate(t["pnl"]) if _f(p) is not None]  # a trade without a result is in `unresolved`, not here as 0
+        pick = lambda xs: [xs[i] for i in k]
+        return {"date": pick(list(t["date"])), "usd": [float(p) / u for p, u in zip(pick(t["pnl"]), pick(units))], "risk": [r / u if r and r > 0 else None for r, u in zip(pick(risk), pick(units))],
+                "percent": [100 * float(p) / r if r and r > 0 else None for p, r in zip(pick(t["pnl"]), pick(risk))], "per_lot": True, "source": "trade table"}
     days = registry.sessions_of(row)
     v = registry.trade_vector(row)
     if days is None:
-        return {"date": [], "usd": [], "percent": [], "per_lot": False, "source": "the row names no sessions"}
+        return {"date": [], "usd": [], "risk": [], "percent": [], "per_lot": False, "source": "the row names no sessions"}
     au = _f((m.get("figures") or {}).get("average_units"))
     k = [i for i in range(len(v)) if np.isfinite(v[i])]
     how = "one unit a trade" if au == 1.0 else f"divided by its average size of {au:g} units" if au else "its size is not recorded: the dollars are of the plan as run"
-    return {"date": [days[i] for i in k], "usd": [float(v[i]) / (au or 1.0) for i in k], "percent": [None] * len(k), "per_lot": au == 1.0 if au else None,
+    return {"date": [days[i] for i in k], "usd": [float(v[i]) / (au or 1.0) for i in k], "risk": [None] * len(k), "percent": [None] * len(k), "per_lot": au == 1.0 if au else None,
             "source": f"the session totals of an older row ({how})"}
+
+
+def upper_share(k: int, n: int, level: float = 0.95) -> float:
+    """The upper bound of a share of which `k` of `n` were seen (Clopper-Pearson, one-sided): the share at which so few would be seen 1 - level of the time."""
+    if k >= n:
+        return 1.0
+    seen = lambda p: sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+    lo, hi = k / n, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if seen(mid) > 1 - level else (lo, mid)
+    return hi
+
+
+def rare_loss(usd: list[float], risk: list[float | None]) -> tuple[dict, str]:
+    """What a loss of everything that has hardly been seen yet could do to the mean (`OPTIONS["rare_loss"]`): the figures, and why they stand in the way of
+    a positive result, or ""."""
+    n = len(usd)
+    if not n:
+        return {}, ""
+    unknown = sum(1 for r in risk if r is None)
+    if unknown:
+        return {"trades_without_a_recorded_largest_loss": unknown}, (f"the largest loss of {unknown} of its {n} trades is not recorded or not limited: a rare large loss that has not come yet cannot be bounded")
+    k = sum(1 for u, r in zip(usd, risk) if u <= -OPTIONS["rare_loss_share"] * r)
+    out = {"full_losses": k, "trades": n}
+    if k >= OPTIONS["rare_loss_seen_enough"]:
+        return out, ""
+    mean, all_, top = float(np.mean(usd)), float(np.mean(risk)), upper_share(k, n)
+    worst = mean - (top - k / n) * (mean + all_)
+    out.update(upper_95_share=round(top, 5), mean_at_that_share=round(worst, 4), average_largest_loss=round(all_, 2))
+    if mean > 0 >= worst:
+        return out, (f"it lost everything it could in {k} of {n} trades, which leaves room for {100 * top:.1f}% of them (upper 95% bound): with that many losses of {_say(all_, 'dollars')} "
+                     f"its mean would be {_say(worst, 'dollars')}")
+    return out, ""
 
 
 def _positive(verdict: str) -> bool:
@@ -301,10 +423,10 @@ def options_class(e) -> tuple[str, list[str]]:
         return "Inconclusive", [*dev["reasons"], by]
     if dev["verdict"] == "insufficient evidence":
         return "Inconclusive", [*dev["reasons"], by]
+    if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:  # before the readings that follow: they carry the same correction (`_adjusted`)
+        return "Inconclusive", [f"not significant after the family-wise correction (this configuration's max-statistic adjusted p = {e.family_p})", by]
     if not _positive(dev["verdict"]):
         return "Rejected", [f"{dev['verdict']} on development: {'; '.join(dev['reasons'])}", by]
-    if e.family_p is None or e.family_p >= P.FAMILY_LEVEL:
-        return "Inconclusive", [f"not significant after the family-wise correction (this configuration's max-statistic adjusted p = {e.family_p})", by]
     why = []
     if dev["verdict"] == "positive, smaller than a meaningful size":
         why.append("smaller than one more round trip of its own costs on development")
@@ -364,30 +486,50 @@ def _options_split(registry, dev: dict, split: str, audited: bool | None) -> dic
         reasons.append(f"{len(counted)} half-year{'s' if len(counted) != 1 else ''} of {split} with at least {OPTIONS['half_year_min_trades']} trades (needs {OPTIONS['half_years_positive']})")
     elif len(positive) < len(counted):
         reasons.append(f"positive in {len(positive)} of the {len(counted)} half-years with at least {OPTIONS['half_year_min_trades']} trades (every one is needed)")
+    p_adj, over, undone = _adjusted(registry, dev, split)
+    if undone:
+        reasons.append(undone)
+    b = LS.bootstrap_mean(net)
+    if split == "holdout":
+        p_adj = None if b["p_one_sided"] is None else min(1.0, b["p_one_sided"] * len(registry.program_holdouts() | {dev["spec_hash"]}))
+    if meaningful is None:
+        reasons.append("the record holds no costs for it, so no meaningful size can be said")
+    from strata.lab.options import costs_below
+    if (low := costs_below((row.get("spec") or {}).get("plan"))):
+        reasons.append(f"it was run at costs below the application's standard ({low})")
+    rare, room = rare_loss(t["usd"], t["risk"])
+    if room:
+        reasons.append(room)
     un = m.get("unresolved")
     if un is None:  # an older row: the engine's figures count the exits it had no price for, or nothing does
         stuck = (fig.get("exit_kinds") or {}).get("unavailable")
         un = {"count": stuck, "worst_case_usd": 0.0 if stuck == 0 else None}
         if stuck is None:
             reasons.append("the record does not say whether positions were left without an exit price")
+    booked = None
     if un.get("count"):
-        worst = _f(un.get("worst_case_usd"))
-        total = float(np.nansum(net)) * au
-        if worst is None or total + worst <= 0:
-            reasons.append(f"{un['count']} position{'s' if un['count'] != 1 else ''} never got an exit price; "
-                           + ("their loss could not be bounded" if worst is None else f"had each lost all it could, the total would be {_say(total + worst, 'dollars')}"))
-    p_adj, over = _adjusted(registry, dev, split)
-    if split == "holdout":
-        b = LS.bootstrap_mean(net)
-        p_adj = None if b["p_one_sided"] is None else min(1.0, b["p_one_sided"] * max(1, len(registry.holdout_specs())))
-    if meaningful is None:
-        reasons.append("the record holds no costs for it, so no meaningful size can be said")
+        s_ = "s" if un["count"] != 1 else ""
+        at_loss = [(x.get("date"), _f(x.get("max_loss")), _f(x.get("units")) or 1.0) for x in un.get("positions") or []]
+        if len(at_loss) != un["count"] or any(w is None for _, w, _ in at_loss) or any(d not in at for d, _, _ in at_loss):
+            reasons.append(f"{un['count']} position{s_} never got an exit price; " + ("their loss could not be bounded" if _f(un.get("worst_case_usd")) is None else
+                           "the record does not say on which days, so the plan cannot be judged with their losses in it"))
+        else:  # judged again with each of them at the most it could lose, on its own day
+            net2 = net.copy()
+            for d, w, u in at_loss:
+                net2[at[d]] = (net2[at[d]] if np.isfinite(net2[at[d]]) else 0.0) - abs(w) / u
+            b2 = LS.bootstrap_mean(net2)
+            up = p_adj / b["p_one_sided"] if p_adj is not None and b["p_one_sided"] else 1.0
+            booked = compare(net2, boot=b2, meaningful=meaningful, p_adjusted=None if b2["p_one_sided"] is None else min(1.0, b2["p_one_sided"] * up))
+            if booked["reading"] != "above zero":
+                lo, hi = booked["ci_95"]
+                reasons.append(f"{un['count']} position{s_} never got an exit price; had each lost all it could, the mean would be {_say(booked['mean'], 'dollars')} "
+                               f"({_say(lo, 'dollars')} to {_say(hi, 'dollars')})")
     out = judge(split, net, None, unit="dollars per one-lot", meaningful=meaningful, audited=audited, min_trades=need, p_adjusted=p_adj,
                 benchmark_missing=OPTIONS["benchmark"], extra_reasons=reasons)
-    stress = next((r for r in registry.rows(family=dev["family"], split=split) if r.get("variant_of") == dev["spec_hash"] and r.get("status") == "ok"), None)
+    stress = registry.stress_of({"family": dev["family"], "split": split, "spec_hash": dev["spec_hash"]})
     out.update(evaluation=row["id"], correction=over, p_adjusted=p_adj, half_years=table, sessions=len(days), sessions_entered=entered, positions=trades,
                capital_at_risk_percent={"mean": float(np.mean(pct)), "trades": len(pct)} if pct else {"mean": None, "why": "the record gives no largest loss of a unit for its trades"},
-               session_states=m.get("session_states"), unresolved=un, per_lot=t["per_lot"], from_=t["source"],
+               session_states=m.get("session_states"), unresolved=un, with_unresolved_at_their_loss=booked, rare_loss=rare, per_lot=t["per_lot"], from_=t["source"],
                at_double_slippage={"evaluation": stress["id"], "mean_usd": _f(((stress.get("metrics") or {}).get("figures") or {}).get("average_pnl"))} if stress else None)
     return out
 
@@ -524,8 +666,12 @@ def evaluate_pair_grid(leg_a: dict, leg_b: dict, axes: dict[str, list], data, *,
 
 def pair_of_legs(registry, id_a: str, id_b: str) -> dict:
     """The pair of two recorded legs (an older record kept them as two evaluations), read from their vectors and judged as one: half of the gross amount
-    in each, only the sessions both traded. Nothing is recorded; the two rows stay two trials of the record that made them."""
+    in each, only the sessions both traded. The legs must be a pair by the rules of `pair_spec`, one bought and one sold. Nothing is recorded, so nothing counts how
+    many pairs were read this way: it is a reading of old rows, never evidence. A pair to be judged is evaluated as one (`evaluate_pair`)."""
     a, b = registry.get(id_a), registry.get(id_b)
+    pair_spec(a.get("spec") or {}, b.get("spec") or {})
+    if {(x.get("spec") or {}).get("direction") for x in (a, b)} != {"long", "short"}:
+        raise ValueError("a pair read from two rows is one leg bought and one sold: two legs on the same side are two trades, not a pair")
     if registry.provenance(a) != registry.provenance(b) or registry.unit_of(a) != "bp":
         raise LS.Unalignable("the legs are not on the same sessions and data, or are not share rules: they are not one pair")
     na, nb = registry.trade_vector(a), registry.trade_vector(b)
@@ -536,13 +682,14 @@ def pair_of_legs(registry, id_a: str, id_b: str) -> dict:
     r = judge(str(a.get("split")), net, exc if np.isfinite(exc).any() else None, unit="bp of the gross amount traded", meaningful=m, audited=None if any(
         (x.get("spec") or {}).get("entry", {}).get("type") == "custom" and not (x.get("lookahead_check") or {}).get("passed") for x in (a, b)) else True,
               min_trades=MIN_TRADES.get(str(a.get("split")), P.MIN_TRADES), benchmark="the pair's average move between the same minutes over the split's sessions", benchmark_missing="no excess is recorded")
+    if _positive(r["verdict"]):
+        r.update(verdict="insufficient evidence", reasons=[*r["reasons"], "read from two recorded legs, with no correction for the other pairs that could be read this way: a reading, not evidence"])
+    r.update(independent=False)
     return {"legs": [id_a, id_b], "sessions_one_leg_only": int((np.isfinite(na) ^ np.isfinite(nb)).sum()), "evidence_version": VERSION, **r}
 
 
 def signal_sha(fn) -> str | None:
-    """A hash of a custom signal's source, so that a check recorded for one version of it is not read as a check of another."""
-    import inspect
-    try:
-        return hashlib.sha256(inspect.getsource(fn).encode()).hexdigest()[:16]
-    except (OSError, TypeError):
-        return None
+    """A hash of the program a custom signal is (`registry.program_sha`), which every row of a custom signal carries: a check recorded for one version of it
+    is not read as a check of another."""
+    from strata.lab.registry import program_sha
+    return program_sha(fn)

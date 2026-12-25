@@ -17,7 +17,7 @@ from strata.lab import robust as RB
 from strata.lab import stats as LS
 from strata.lab import strategy as St
 from strata.lab.registry import Registry, same_trades, spec_hash
-from tests.test_v11_backtest import CALL, DAYS, FREE, store  # noqa: F401 - `store` is the fixture: a hand-written option store
+from tests.test_v11_backtest import CALL, DAYS, store  # noqa: F401 - `store` is the fixture: a hand-written option store
 
 PLAN = {"kind": "backtest", "symbol": "SPY", "legs": [], "entry": {"at": ["10:00"]}, "exits": {"time": "15:00"}}
 
@@ -71,7 +71,7 @@ def test_a_break_even_trade_is_a_trade_and_a_day_without_one_is_not_a_result_of_
     st = row["metrics"]["session_states"]
     assert [st["by_session"][i] for i in (3, 5, 8, 9, 11, 12)] == ["T", "T", "T", "U", "R", "N"] and len(st["by_session"]) == len(ds)
     assert st["counts"] == {"T": 3, "U": 1, "R": 1, "N": len(ds) - 5} and st["not_evaluable"] == 4 and st["rejected_because"][0]["count"] == 1
-    assert row["metrics"]["trades"] == 4 and row["metrics"]["sessions_entered"] == 3 and row["metrics"]["unresolved"] == {"count": 1, "worst_case_usd": -300.0}
+    assert row["metrics"]["trades"] == 4 and row["metrics"]["sessions_entered"] == 3 and row["metrics"]["unresolved"] == {"count": 1, "worst_case_usd": -300.0, "positions": [{"date": ds[9], "max_loss": 300.0, "units": None}]}
     assert reg.sessions_of(row) == ds and reg.verify()["intact"] is True and reg.verify()["session_dates"]["intact"] is True
 
 
@@ -117,22 +117,23 @@ def test_an_older_row_reads_as_the_same_trades(tmp_path):
 
 # ----------------------------------------------------------------------------- overlap and sameness
 def test_plans_that_never_traded_or_were_idle_together_are_not_the_same_trades(tmp_path):
+    # the plans here and in the next test differed by a note, which no engine reads: that is one plan spelled twice, and is now recognised as such
     n = len(days())
     assert same_trades(np.zeros((2, n)), np.zeros((2, n))) is False
     reg = Registry(tmp_path / "lab")
     x, y = np.zeros(n), np.zeros(n)
-    a = old_row(reg, x, spec=LO.candidate_spec({**PLAN, "note": "a"}))
-    old_row(reg, y, spec=LO.candidate_spec({**PLAN, "note": "b"}))
+    a = old_row(reg, x, spec=LO.candidate_spec({**PLAN, "prices": "intraday"}))
+    old_row(reg, y, spec=LO.candidate_spec({**PLAN, "prices": "end_of_day"}))
     assert a["metrics"]["trades"] == 0
-    reg.register_candidate("o", LO.candidate_spec({**PLAN, "note": "a"}), "E")
-    reg.register_candidate("o", LO.candidate_spec({**PLAN, "note": "b"}), "E")  # was refused as "the same strategy spelled differently"
+    reg.register_candidate("o", LO.candidate_spec({**PLAN, "prices": "intraday"}), "E")
+    reg.register_candidate("o", LO.candidate_spec({**PLAN, "prices": "end_of_day"}), "E")  # was refused as "the same strategy spelled differently"
     one, two = np.zeros(n), np.zeros(n)
     one[[4, 9]] = two[[4, 9]] = 15.0, -8.0
-    old_row(reg, one, "p", LO.candidate_spec({**PLAN, "note": "c"}))
-    old_row(reg, two, "q", LO.candidate_spec({**PLAN, "note": "d"}))
-    reg.register_candidate("p", LO.candidate_spec({**PLAN, "note": "c"}), "E")
+    old_row(reg, one, "p", LO.candidate_spec({**PLAN, "early_close": "skip_day"}))
+    old_row(reg, two, "q", LO.candidate_spec({**PLAN, "early_close": "exit_at_close"}))
+    reg.register_candidate("p", LO.candidate_spec({**PLAN, "early_close": "skip_day"}), "E")
     with pytest.raises(P.ProtocolError, match="same strategy spelled differently"):  # positive control: the same trades are found
-        reg.register_candidate("q", LO.candidate_spec({**PLAN, "note": "d"}), "E")
+        reg.register_candidate("q", LO.candidate_spec({**PLAN, "early_close": "exit_at_close"}), "E")
 
 
 @pytest.mark.parametrize("theirs, spent", [(range(100, 110), False), (range(5, 14), True)], ids=["other days", "nine of its ten days"])
@@ -141,7 +142,7 @@ def test_the_owners_plan_loses_its_final_test_for_shared_trades_and_not_for_shar
     src = Registry(tmp_path / "A" / "registry")
     a = np.zeros(n)
     a[5:15] = np.arange(1, 11) * 3.0
-    first = {**PLAN, "note": "first"}
+    first = {**PLAN, "prices": "intraday"}
     old_row(src, a, "fa", LO.candidate_spec(first))
     src.register_candidate("fa", LO.candidate_spec(first), "A")
     old_row(src, a, "fa", LO.candidate_spec(first), split="holdout", role="evaluation_officer")
@@ -149,7 +150,7 @@ def test_the_owners_plan_loses_its_final_test_for_shared_trades_and_not_for_shar
     own = OL.Beside(tmp_path / "own", Registry(tmp_path / "closed"))
     b = np.zeros(n)
     b[list(theirs)] = np.arange(1, 1 + len(theirs)) * 3.0
-    mine = {**PLAN, "note": "mine"}
+    mine = {**PLAN, "prices": "end_of_day"}
     run(own, Engine([{"entry_date": d, "pnl": float(b[i])} for i, d in enumerate(days()) if b[i]]), family="fb", plan=mine)
     c = own.register_candidate("fb", LO.candidate_spec(mine), "owner")
     assert bool(c.get("holdout_spent")) is spent and bool(c.get("overlap")) is spent
@@ -172,7 +173,7 @@ def test_a_winning_plan_is_judged_in_dollars_and_not_rejected_for_having_no_basi
     reg = Registry(tmp_path / "lab")
     row = run(reg, Engine(winning("development")))
     ev = LB.evidence_from(reg, "o", row["id"])
-    assert ev.dev_mean_bp is None and ev.options["protocol"] == "options-15"  # no field named bp holds dollars
+    assert ev.dev_mean_bp is None and ev.options["protocol"] == "options-15.1"  # no field named bp holds dollars
     d = ev.options["splits"]["development"]
     assert d["verdict"] == "positive against zero; no benchmark recorded" and d["unit"] == "dollars per one-lot"
     assert d["against_benchmark"]["reading"] == "not recorded" and "never called drift-adjusted" in d["against_benchmark"]["why"]
@@ -240,8 +241,8 @@ def test_positions_without_an_exit_price_cannot_make_a_plan_look_better(tmp_path
     assert naked["verdict"] == "insufficient evidence" and "could not be bounded" in naked["reasons"][-1]
 
 
-@pytest.mark.parametrize("kinds, verdict", [({"unavailable": 0}, "positive against zero; no benchmark recorded"), ({"unavailable": 3}, "insufficient evidence"), (None, "insufficient evidence")])
-def test_an_older_row_that_does_not_say_what_was_left_open_is_not_taken_as_nothing_left_open(tmp_path, kinds, verdict):
+@pytest.mark.parametrize("kinds, said", [({"unavailable": 0}, False), ({"unavailable": 3}, True), (None, True)])
+def test_an_older_row_that_does_not_say_what_was_left_open_is_not_taken_as_nothing_left_open(tmp_path, kinds, said):
     reg = Registry(tmp_path / "lab")
     ds = days()
     x = np.zeros(len(ds))
@@ -250,7 +251,9 @@ def test_an_older_row_that_does_not_say_what_was_left_open_is_not_taken_as_nothi
     fig = {"average_units": 1.0, "total_costs": 400.0, **({"exit_kinds": kinds} if kinds else {})}
     row = reg.record([{k: v for k, v in {**row, "family": "p", "metrics": {**row["metrics"], "figures": fig}}.items() if k not in ("id", "seq", "prev", "time", "vector")}], np.stack([x, x])[None])[0]
     v = E15.verdict(reg, row["id"])
-    assert v["verdict"] == verdict and v["splits"]["development"]["sessions_entered"] == len(ds[::2])
+    # the first case was called positive: an older row does not say how much a trade could lose either, so a rare large loss cannot be bounded (rare_loss)
+    assert v["verdict"] == "insufficient evidence" and v["splits"]["development"]["sessions_entered"] == len(ds[::2])
+    assert "largest loss" in v["reasons"][0] and any("without an exit price" in r or "never got an exit price" in r for r in v["reasons"]) is said
 
 
 def test_the_slippage_stress_is_a_diagnostic_and_neither_a_trial_nor_a_column(tmp_path):
@@ -271,6 +274,10 @@ def test_the_slippage_stress_is_a_diagnostic_and_neither_a_trial_nor_a_column(tm
     with pytest.raises(P.ProtocolError, match="not a registered candidate"):
         run(reg, eng, "validation", slippage_mult=2.0)
     reg.register_candidate("o", LO.candidate_spec(PLAN), "E")
+    with pytest.raises(P.ProtocolError, match="after the plan's own evaluation"):  # it was allowed first: a look at a validation that nothing counted
+        run(reg, eng, "validation", slippage_mult=2.0)
+    eng.trades = winning("development") + winning("validation", seed=2)
+    run(reg, eng, "validation")
     assert run(reg, eng, "validation", slippage_mult=2.0)["variant_of"] == row["spec_hash"]
 
 
@@ -396,7 +403,7 @@ def test_the_real_engine_fills_the_same_fields(store, tmp_path, monkeypatch):  #
     first, last = min(DAYS), max(DAYS) + timedelta(days=7)
     monkeypatch.setattr(LO, "split_period", lambda split: (first, last))
     kit = T.Toolkit(store=store, results=tmp_path / "plan_results", runner=Inline(store.root), db_path=tmp_path / "app.db", runs_dir=tmp_path / "results")
-    plan = {"kind": "backtest", "symbol": "SPY", "legs": [CALL], "entry": {"at": ["10:00"]}, "exits": {"time": "15:55"}, "costs": FREE}
+    plan = {"kind": "backtest", "symbol": "SPY", "legs": [CALL], "entry": {"at": ["10:00"]}, "exits": {"time": "15:55"}}  # it ran at no costs, which the lab no longer accepts
     reg = Registry(tmp_path / "lab")
     row = run(reg, kit, plan=plan)
     m, ds = row["metrics"], [d.isoformat() for d in cal.trading_days(first, last)]
@@ -410,3 +417,97 @@ def test_the_real_engine_fills_the_same_fields(store, tmp_path, monkeypatch):  #
     assert np.nansum(reg.trade_vector(row)) == pytest.approx(m["figures"]["net_pnl"], abs=0.01)
     v = E15.verdict(reg, row["id"])
     assert v["verdict"] == "insufficient evidence" and v["splits"]["development"]["capital_at_risk_percent"]["trades"] == len(DAYS)
+
+
+# ----------------------------------------------------------------------------- the review of 2026-12-24
+def test_a_plan_is_not_run_under_the_name_of_a_stress_nor_at_costs_of_its_own(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    eng = Engine(winning("development"), cost=10.0)
+    for m in (1.0000001, 0.01, 3.0):
+        with pytest.raises(P.ProtocolError, match="twice the slippage"):
+            run(reg, eng, slippage_mult=m)
+    with pytest.raises(P.ProtocolError, match="after the plan's own evaluation"):
+        run(reg, eng, slippage_mult=2.0)
+    for costs in ({"slippage_percent": 0}, {"commission_per_contract": 0.1}):
+        with pytest.raises(P.ProtocolError, match="below the application's standard"):
+            run(reg, eng, plan={**PLAN, "costs": costs})
+    assert reg.count() == 0
+    run(reg, eng)  # positive controls: the plan itself, its stress, and a plan at higher costs
+    assert run(reg, eng, slippage_mult=2.0)["variant"]["slippage_mult"] == 2.0 and run(reg, eng, plan={**PLAN, "costs": {"slippage_percent": 5.0}})["status"] == "ok"
+
+
+def test_a_look_recorded_as_a_variant_is_counted_and_no_smaller_stress_is_read_as_twice_the_costs(tmp_path):
+    """Rows an earlier version let in: 60 plans, each run only at 1.0000001 times its slippage, and a plan 'stressed' at a hundredth of it."""
+    reg = Registry(tmp_path / "lab")
+    g, n = np.random.default_rng(3), len(days())
+    for i in range(60):
+        s = LO.candidate_spec({**PLAN, "n": i})
+        old_row(reg, g.normal(0, 60, n), spec={**s, "x": 1}, variant_of=spec_hash(s), variant={"kind": "cost_stress", "slippage_mult": 1.0000001})
+    assert reg.trials("o") == 60 and LS.family_test(reg, "o")["columns"] == 60
+    row = run(reg, Engine(winning("development")), family="p")
+    old_row(reg, np.full(n, 90.0), family="p", spec={"k": 2}, variant_of=row["spec_hash"], variant={"kind": "cost_stress", "slippage_mult": 0.01})
+    assert RB.cost_stress(row, reg)["positive_at_2x"] is False and E15.verdict(reg, row["id"])["splits"]["development"]["at_double_slippage"] is None
+
+
+def test_positions_left_open_are_judged_at_their_loss_on_their_own_days(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    ds = days()
+    won = [t for t in winning("development", mean=8.0, sd=6.0, risk=90.0) if t["entry_date"] not in ds[10:200:12]]
+    stuck = [{"entry_date": d, "max_loss": 90.0, "units": 1} for d in ds[10:200:12]]  # their total is small beside the gains: the sum stays positive
+    row = run(reg, Engine(won, unresolved=stuck))
+    d = E15.verdict(reg, row["id"])["splits"]["development"]
+    assert sum(t["pnl"] for t in won) - 90 * len(stuck) > 0 and d["verdict"] == "insufficient evidence" and "had each lost all it could" in d["reasons"][-1]
+    assert d["with_unresolved_at_their_loss"]["trades"] == len(ds)
+    clean = E15.verdict(reg, run(reg, Engine(won), family="c", plan={**PLAN, "prices": "intraday"})["id"])
+    assert clean["verdict"] == "positive against zero; no benchmark recorded"  # positive control
+
+
+def test_a_trade_without_a_result_is_not_a_result_of_zero(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    ts = winning("development")
+    for t in ts[::2]:
+        t["pnl"] = float("nan")
+    eng = Engine(ts)
+    m = run(reg, eng)["metrics"]
+    assert m["unresolved"]["count"] == len(ts[::2]) and m["sessions_entered"] == len(ts) - len(ts[::2]) and m["trade_table"]["pnl"][0] is None
+    assert m["session_states"]["counts"]["U"] == len(ts[::2])
+
+
+def test_a_loss_that_has_not_come_yet_is_not_taken_as_one_that_cannot(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    small = winning("development", mean=5.0, sd=4.0, risk=900.0)  # wins a little nearly every day and can lose 900: nothing says how often it will
+    d = E15.verdict(reg, run(reg, Engine(small))["id"])["splits"]["development"]
+    assert d["against_zero"]["reading"] == "above zero" and d["verdict"] == "insufficient evidence" and "upper 95% bound" in d["reasons"][0]
+    fine = E15.verdict(reg, run(reg, Engine(winning("development")), family="b", plan={**PLAN, "prices": "intraday"})["id"])
+    assert fine["verdict"] == "positive against zero; no benchmark recorded"  # positive control: with the bound's share of full losses it still wins
+    assert E15.upper_share(0, 100) == pytest.approx(1 - 0.05 ** 0.01) and E15.upper_share(3, 100) == pytest.approx(0.0757, abs=2e-3)
+    none = E15.rare_loss([1.0, 2.0], [None, 5.0])[1]
+    assert "not recorded or not limited" in none and E15.rare_loss([-5.0] * 6 + [9.0] * 90, [5.0] * 96)[1] == ""  # losses that were seen are in the average
+
+
+def test_the_best_of_a_search_is_not_a_positive_plan(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    # forty plans that come out as chance has it, from 1.6 standard errors below zero to 2.2 above: the last looks good alone
+    for i, t in enumerate([*np.linspace(-1.6, 1.6, 39), 2.2]):
+        ts = winning("development", mean=90 * t / len(days()) ** 0.5, sd=90.0, risk=400.0, seed=i)
+        best = run(reg, Engine(ts), plan={**PLAN, "entry": {"at": [f"10:{i:02d}"]}})
+    d = E15.verdict(reg, best["id"])["splits"]["development"]
+    assert d["against_zero"]["p_one_sided"] < 0.05 <= d["p_adjusted"] and d["verdict"] == "not distinguishable from zero" and "40 configurations" in d["correction"]
+
+
+def test_two_legs_read_together_are_a_reading_and_never_evidence(two, tmp_path):
+    reg = Registry(tmp_path / "lab")
+    n = 600
+    x = np.random.default_rng(2).normal(0, 20, n)
+    x = 6 + 20 * (x - x.mean()) / x.std()
+    ids = {}
+    for name, leg in (("a", LEG("QQQ", "long")), ("b", LEG("SPY", "short")), ("later", LEG("SPY", "short", "11:00")), ("same side", LEG("SPY", "long"))):
+        s = St.normalise(leg)
+        ids[name] = reg.record([{"team": "T", "family": name, "role": "research", "asset": "underlying", "spec": s, "spec_hash": spec_hash(s), "split": "validation", "status": "ok",
+                                 "data_fingerprint": "synthetic", "protocol": P.fingerprint(), "metrics": {"trades": n}}], np.stack([x, x - 0.4])[None])[0]["id"]
+    v = E15.pair_of_legs(reg, ids["a"], ids["b"])
+    assert v["against_zero"]["reading"] == "above zero" and v["verdict"] == "insufficient evidence" and "a reading, not evidence" in v["reasons"][-1] and v["independent"] is False
+    for other in ("a", "later", "same side"):
+        with pytest.raises(ValueError):
+            E15.pair_of_legs(reg, ids["a"], ids[other])
+
