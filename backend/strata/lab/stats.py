@@ -380,18 +380,20 @@ def program_deflated(registry, eval_id: str) -> dict:
     return {**out, "trials": trials, "rows": registry.count(), **({"trials_counted_over": [*(str(reg.path) for reg in older), str(registry.path)]} if older else {})}
 
 
-def benchmark_of(registry, row: dict) -> dict:
+def benchmark_of(registry, row: dict, load: bool = True) -> dict:
     """What the verdict of version 15 compares a share evaluation with: {"excess": [sessions] or None, "boot": its stored bootstrap or None, "seed", "basis", "words"}.
     The average path of the sessions BEFORE each trade when the row holds it (`Registry.trailing`): the comparison then knows nothing that was not known at the time. A row
-    written without it has the average path of its whole split only, later sessions included; the class reads that one in every row, as it did when it was written."""
-    rep = (row.get("metrics") or {}).get("report") or {}
-    x = registry.trailing(row)
-    if x is not None and np.isfinite(x).any():
-        return {"excess": x, "boot": rep.get("excess_trailing"), "seed": TRAILING_SEED, "basis": "earlier sessions",
-                "words": "the symbol's average move between the same two minutes over the sessions before each trade, times the direction"}
-    v = np.asarray(registry.vector(row), float)
-    x = v[1] if v.shape[0] > 1 and np.isfinite(v[1]).any() else None
-    return {"excess": x, "boot": rep.get("excess"), "seed": EXCESS_SEED, "basis": "whole split",
+    written without it has the average path of its whole split only, later sessions included; the class reads that one in every row, as it did when it was written.
+    `load=False` answers from the row alone (`excess` None): a record can be read without its vector files as far as its stored figures go."""
+    m = row.get("metrics") or {}
+    rep = m.get("report") or {}
+    if "excess_trailing" in ((row.get("vector") or {}).get("holds") or ()) and m.get("excess_trailing_trades") != 0:
+        x = registry.trailing(row) if load else None
+        if not load or np.isfinite(x).any():
+            return {"excess": x, "boot": rep.get("excess_trailing"), "seed": TRAILING_SEED, "basis": "earlier sessions",
+                    "words": "the symbol's average move between the same two minutes over the sessions before each trade, times the direction"}
+    v = np.asarray(registry.vector(row), float) if load else None
+    return {"excess": v[1] if v is not None and v.shape[0] > 1 and np.isfinite(v[1]).any() else None, "boot": rep.get("excess"), "seed": EXCESS_SEED, "basis": "whole split",
             "words": "the symbol's average move between the same two minutes over the split's sessions, later ones included, times the direction"}
 
 
@@ -420,10 +422,10 @@ def _validation_ps(registry) -> tuple[dict[str, dict], dict[str, float], dict[st
                 p = (rep.get("net") or {}).get("p_one_sided") if enough else None
                 if p is None and enough:
                     p = bootstrap_mean(reg.trade_vector(rows[0]), draws=P.BOOT_DRAWS)["p_one_sided"]
-                bm = benchmark_of(reg, rows[0]) if enough and (c.get("spec") or {}).get("kind") != "options_plan" else {}
-                q = (bm.get("boot") or {}).get("p_one_sided")
-                if q is None and bm.get("excess") is not None:
-                    q = bootstrap_mean(bm["excess"], draws=P.BOOT_DRAWS, seed=bm["seed"])["p_one_sided"]
+                if enough and (c.get("spec") or {}).get("kind") != "options_plan":
+                    q = (benchmark_of(reg, rows[0], load=False)["boot"] or {}).get("p_one_sided")
+                    if q is None and (bm := benchmark_of(reg, rows[0]))["excess"] is not None:
+                        q = bootstrap_mean(bm["excess"], draws=P.BOOT_DRAWS, seed=bm["seed"])["p_one_sided"]
             if rows or h in tried:
                 enter(zero, h, p)
                 if not (c.get("spec") or {}).get("kind") == "options_plan":  # nothing compares an options plan with a benchmark

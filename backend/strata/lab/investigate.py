@@ -328,7 +328,7 @@ def regions(means: np.ndarray, ok: np.ndarray, trades: list | None = None) -> di
     its valid immediate neighbours (one step along one axis) are positive, and its mean is at most twice their median (the
     median being positive). Stable configurations that are neighbours form a region. `trades`: what tells one configuration's trades from another's (a hash
     each, in the grid's flat order): a neighbour with the same trades is the configuration itself, spelled with a parameter that never binds, and does not count
-    towards its stability (robust.stability). Returns per-configuration flags and the regions, largest first."""
+    towards its stability (robust.stability); `different_trades` says how many of a region's configurations are different rules. Returns per-configuration flags and the regions, largest first."""
     shape = means.shape
     flat_m, flat_ok = means.ravel(), ok.ravel()
     n = flat_m.size
@@ -371,7 +371,7 @@ def regions(means: np.ndarray, ok: np.ndarray, trades: list | None = None) -> di
         # the centre: the member with most stable neighbours inside the region; ties go to the one nearest the region's median
         med = float(np.median(flat_m[comp]))
         centre = max(comp, key=lambda a: (sum(1 for b in nbrs[a] if b in inside), -abs(flat_m[a] - med)))
-        out.append({"members": sorted(comp), "size": len(comp), "centre": int(centre), "median_bp": med, "min_bp": float(flat_m[comp].min()), "max_bp": float(flat_m[comp].max())})
+        out.append({"members": sorted(comp), "size": len(comp), "different_trades": len({trades[a] for a in comp}) if trades is not None else len(comp), "centre": int(centre), "median_bp": med, "min_bp": float(flat_m[comp].min()), "max_bp": float(flat_m[comp].max())})
     out.sort(key=lambda r: (-r["size"], -r["median_bp"]))
     return {"stable": stable.reshape(shape), "regions": out}
 
@@ -512,7 +512,7 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
             centre = full
         ft = LS.family_test(lab.registry, fam)
         seconds = time.perf_counter() - t0
-        reg_out = [{"size": r["size"], "median_bp": _r(r["median_bp"]), "range_bp": [_r(r["min_bp"]), _r(r["max_bp"])], "centre_evaluation": rows[r["centre"]]["id"],
+        reg_out = [{"size": r["size"], "different_trades": r["different_trades"], "median_bp": _r(r["median_bp"]), "range_bp": [_r(r["min_bp"]), _r(r["max_bp"])], "centre_evaluation": rows[r["centre"]]["id"],
                     "centre_parameters": _params(rows[r["centre"]]["spec"], axes)} for r in reg["regions"][:3]]
         positive = int(np.sum(ok & (np.nan_to_num(means, nan=-1) > 0)))
         ev = {"event": "family", "name": nm, "family": fam, "hypothesis": hyp, "mechanism": mech, "refutation": ref, "base": nb, "axes": axes, "grid_key": key,
@@ -530,7 +530,7 @@ def run_family(lab: Lab, investigation: Any, name: Any, hypothesis: Any, mechani
             "stable_regions": reg_out, "stable_configurations": ev["stable_configurations"], "regions_total": ev["regions_total"],
             "centre": {"which": which, "parameters": ev["centre"]["parameters"] if centre else None, "spec": centre["spec"] if centre else None,
                        **(_brief_eval(centre) if centre else {})},
-            "trials": {"family": lab.registry.count(fam), "program": lab.registry.count()}, "seconds": round(seconds, 2), "budget": budget(st),
+            "trials": {"family": lab.registry.count(fam), "program": lab.registry.count(), "different_configurations": {"family": lab.registry.trials(fam), "program": lab.registry.trials()}}, "seconds": round(seconds, 2), "budget": budget(st),
             "note": "Development only (2016-2021). Classes are decided by lab_conclude, not here."}
 
 
@@ -700,7 +700,7 @@ def conclude(lab: Lab, investigation: Any) -> dict:
         lab.append(inv, {"event": "conclusion", "findings": findings, "classes": classes, "summary": summary})
     _write_state(lab, inv)
     return {"investigation": inv, "summary": summary, "families": per_family, "findings": findings,
-            "trials": {"investigation": st["configurations_used"], "program": reg.count()}, "holdout": "not offered to the assistant; the user spends it from the findings page"}
+            "trials": {"investigation": st["configurations_used"], "program": reg.count(), "different_configurations": {"program": reg.trials()}}, "holdout": "not offered to the assistant; the user spends it from the findings page"}
 
 
 def save_finding(reg: Registry, f: LB.Finding, extra: dict) -> str:

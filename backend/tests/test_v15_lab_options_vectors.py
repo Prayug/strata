@@ -173,7 +173,7 @@ def test_a_winning_plan_is_judged_in_dollars_and_not_rejected_for_having_no_basi
     reg = Registry(tmp_path / "lab")
     row = run(reg, Engine(winning("development")))
     ev = LB.evidence_from(reg, "o", row["id"])
-    assert ev.dev_mean_bp is None and ev.options["protocol"] == "options-15.1"  # no field named bp holds dollars
+    assert ev.dev_mean_bp is None and ev.options["protocol"] == "options-15.2"  # no field named bp holds dollars
     d = ev.options["splits"]["development"]
     assert d["verdict"] == "positive against zero; no benchmark recorded" and d["unit"] == "dollars per one-lot"
     assert d["against_benchmark"]["reading"] == "not recorded" and "never called drift-adjusted" in d["against_benchmark"]["why"]

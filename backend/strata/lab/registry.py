@@ -722,8 +722,9 @@ class Registry:
         """[sessions]: net return in excess of what the symbol's average path over the sessions BEFORE each trade earned between the same two minutes, NaN without a
         trade or with too few sessions before it. None for a row that was written without it."""
         row = self.get(row) if isinstance(row, str) else row
-        b = np.load(self._vector_folder(row) / Path(row["vector"]["file"]).name, mmap_mode="r")[row["vector"]["index"]]
-        return np.asarray(b[2], float) if b.shape[0] > 2 else None
+        if "excess_trailing" not in (row["vector"].get("holds") or ()):
+            return None
+        return np.asarray(np.load(self._vector_folder(row) / Path(row["vector"]["file"]).name, mmap_mode="r")[row["vector"]["index"]][2], float)
 
     def _vector_folder(self, row: dict) -> Path:
         return (self.path / "vectors" / row["vector"]["file"]).parent

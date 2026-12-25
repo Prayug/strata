@@ -24,7 +24,7 @@ makes money after costs, and more than its benchmark. The two stand side by side
 | `registry.py` | the append-only registry: `registry.jsonl` (one chained line per evaluation), `vectors/*.npy` (per session: the net return, its excess over the split's average path and, since version 15, its excess over the average path of earlier sessions) with `dates-*.json` (the sessions they belong to), `follows.json` (the older records it follows), `candidates.jsonl`, `access.jsonl` (every request for validation / holdout / prospective, allowed or refused), `grids.jsonl`. `verify()` checks the hash chain. |
 | `stats.py` | session-clustered stationary bootstrap (mean block 5, 10,000 draws), drift-adjusted excess, matched random-entry placebo (1,000 draws), White's reality check and Hansen's SPA over a family, Benjamini-Hochberg, deflated Sharpe ratio, by-year table, top-5-days removed. |
 | `controls.py` | what the same entries, the same exits or the same side make without the rule's timing: matched entries, a random side, always long, always short, each with the rule's own exits replayed on the drawn session. |
-| `evidence15.py` | the verdict of evidence version 15 (`verdict`), the options protocol in dollars (`options-15.1`), two symbols as one portfolio (`evaluate_pair`). |
+| `evidence15.py` | the verdict of evidence version 15 (`verdict`), the options protocol in dollars (`options-15.2`), two symbols as one portfolio (`evaluate_pair`). |
 | `merge.py` | several registries into one program record, and `reclassify`. |
 | `robust.py` | the neighbourhood rule (>= 60% of immediate neighbours positive after costs and own result <= 2x their median), cost stress (1x/2x/4x and the optimistic same-bar bound), cross-symbol transfer, heat-map data. |
 | `leaderboard.py` | the finding record (every field of section 20 of the brief), `classify(Evidence)` (the protocol's classes as one function), storage of findings beside the registry, `register_prospective`. |
@@ -191,9 +191,9 @@ Minimum evidence for a class above Exploratory (protocol.py; the protocol text n
   In Benjamini-Hochberg a configuration put forward by two teams (same spec hash) is one hypothesis. A finding now stores
   `adjustment`: its scope (one registry, or a merged program record and its sources), the trials and rows of the program, the
   candidates in the Benjamini-Hochberg step and the deflated Sharpe ratio of its development evaluation with that trial count.
-- Options (M1, changed in version 15): an options plan is judged in dollars per one-lot by a protocol of its own (`evidence15.OPTIONS`, `options-15.1`): its validation is one calendar year, so both
+- Options (M1, changed in version 15): an options plan is judged in dollars per one-lot by a protocol of its own (`evidence15.OPTIONS`, `options-15.2`): its validation is one calendar year, so both
   of its half-years must be positive where a share rule needs two years; a session without a trade is not a result of 0; positions that never got an exit price are judged at the most they could lose;
-  a loss of everything that has hardly been seen yet bounds the result; nothing compares it with a benchmark, which it says. `reclassify` adds this verdict (`evidence_15`) beside the class the team wrote.
+  until 20 losses of everything were seen, the mean must hold with such losses as frequent as the upper 95% bound of their count; nothing compares it with a benchmark, which it says. `reclassify` adds this verdict (`evidence_15`) beside the class the team wrote.
 
 ### Evidence version 15: the verdict
 

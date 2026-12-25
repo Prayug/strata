@@ -253,7 +253,7 @@ def reclassify(path: Path | str) -> dict:
     res = {"written": _now(), "code": code_fingerprint(), "protocol": P.fingerprint(), "registry": str(reg.path), "sources": [s["name"] for s in reg.program["sources"]],
            "trials_program": reg.trials(), "rows_program": reg.count(), "candidates_in_adjustment": max((v["candidates_in_adjustment"] for v in bh.values()), default=0),
            "validation_bh": bh, "program_checks": {k: v for k, v in checks.items() if k != "by_candidate"}, "findings": len(out), "changed": [o for o in out if o.get("changed")], "all": out,
-           "evidence_version": 15, "p_rule": LS.P_RULE, "p_version": LS.P_RULE_VERSION,
+           "evidence_version": 15, "classes_are": LB.CLASS_IS, "p_rule": LS.P_RULE, "p_version": LS.P_RULE_VERSION,
            "minimum_evidence": {"development_trades": P.MIN_TRADES, "validation_trades": P.MIN_TRADES_VALIDATION, "holdout_trades": P.MIN_TRADES_HOLDOUT,
                                 "trades_per_counted_year": P.MIN_TRADES_YEAR, "trades_for_a_p_value": P.MIN_TRADES_FOR_P}}
     (reg.path / "reclassification.json").write_text(json.dumps(res, indent=1, default=str))

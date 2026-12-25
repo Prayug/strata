@@ -43,18 +43,19 @@ MEANINGFUL_BP = {k: 2 * v for k, v in P.COST_BP.items()}  # SPY 1.0, QQQ 1.0, IW
 MIN_TRADES = {"development": P.MIN_TRADES, "validation": P.MIN_TRADES_VALIDATION, "holdout": P.MIN_TRADES_HOLDOUT}
 
 OPTIONS: dict[str, Any] = {
-    "version": "options-15.1", "fixed": "2026-12-24",
+    "version": "options-15.2", "fixed": "2026-12-24",
     "amended": "2026-12-24, after a review on made-up trades and before any recorded options result was judged by it: `rare_loss`, `costs`, and positions without a result booked at "
-               "their largest loss",
+               "their largest loss. 15.2, the same day and still before any: the bound on rare losses is asked for until 20 of them were seen, not 5 (on 1,000 made-up plans without an "
+               "edge a line, 5.7% of those that lose all once in 20 trades were called positive, and 3.5% now; a plan that earns loses nothing by it)",
     "units": "net dollars per one-lot of the plan (one unit of its legs) for each session it entered, and percent of the capital at risk (the most one unit can lose)",
     "min_trades": {"development": 100, "validation": 50, "holdout": 30},
     "half_year_min_trades": 15, "half_years_positive": 2,
     "meaningful_size": "the plan's own average costs of a one-lot trade, paid once more",
     "costs": "at least the application's standard costs (strata.plan.schema.Costs): a plan that sets its own below them is not judged as positive",
     "rare_loss": "a plan that wins small amounts and once in a while loses everything looks good until the loss comes, and no resampling of its trades shows one that has not come yet. "
-                 "With fewer than 5 trades that lost 90% or more of what they could, the mean must stay above zero when such losses are as frequent as the upper 95% bound of their "
+                 "With fewer than 20 trades that lost 90% or more of what they could, the mean must stay above zero when such losses are as frequent as the upper 95% bound of their "
                  "count (Clopper-Pearson). Where the largest loss of a trade is not recorded or not limited, nothing bounds it",
-    "rare_loss_seen_enough": 5, "rare_loss_share": 0.9,
+    "rare_loss_seen_enough": 20, "rare_loss_share": 0.9,
     "benchmark": "none is recorded for an options plan: its result is compared with zero only, and never called drift-adjusted"}
 
 # from the weakest to the strongest
@@ -241,9 +242,11 @@ def _with_open_trades(registry, row: dict, net: np.ndarray, exc: np.ndarray | No
     if not n:
         return None, ""
     said = f"{n} trade{'s' if n != 1 else ''} never got a usable exit price and {'are' if n != 1 else 'is'} in no mean; "
-    at, day = un.get("at_worst") or [], {d: i for i, d in enumerate(registry.sessions_of(row) or [])}
-    if len(at) != n or any(_f(w) is None for _, w in at):
+    at, day, mean = un.get("at_worst") or [], {d: i for i, d in enumerate(registry.sessions_of(row) or [])}, _f(un.get("mean_bp_worst"))
+    if mean is None or any(_f(w) is None for _, w in at):
         return {"trades": n}, said + "how bad they could have been is not known"
+    if len(at) != n:
+        return {"trades": n, "mean_with_them": mean}, said + f"with each at the worst the tape allows the mean would be {_say(mean, 'bp')}, and the record does not name them one by one, so nothing can be said about its range"
     if any(str(d) not in day for d, _ in at):
         return {"trades": n}, said + "the record does not say which of its sessions they belong to, so the rule cannot be judged with them in it"
     x, y = net.copy(), None if exc is None else exc.copy()
@@ -344,6 +347,8 @@ def _verdict(registry, dev_id: str, matched: dict | None) -> dict:
         x = out["splits"][best]["against_zero"]["mean"]
         if d is not None and x is not None and d * x < 0:
             out["reasons"] = [*out["reasons"], f"the opposite sign of development ({_say(d, out['splits'][best]['unit'])})"]
+    if out["verdict"].startswith("positive") and isinstance((unsaid := (out["splits"].get(best) or {}).get("trades_without_an_exit_price")), str):
+        out["reasons"] = [*out["reasons"], f"trades without an exit price: {unsaid}"]
     if spent:
         out["reasons"] = [*out["reasons"], f"its holdout is spent and is not read as evidence ({out['splits']['holdout']['verdict']} there): {spent}"]
     if out["corrections_over"]["alone"] and out["verdict"].startswith("positive"):

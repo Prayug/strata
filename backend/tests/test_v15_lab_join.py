@@ -161,6 +161,17 @@ def test_trades_without_an_exit_price_stand_in_the_way_unless_the_result_holds_w
     assert d["verdict"] == verdict and d["trades_without_an_exit_price"] == 12 and words in " ".join(d["reasons"])
 
 
+def test_more_open_trades_than_a_row_names_are_not_judged_and_an_older_row_says_that_it_does_not_know(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    net, exc = exact(8), exact(7, seed=2)
+    many = put(reg, "many", spec(0), net, exc, trailing=exc, tape={"unresolved": {"trades": 300, "mean_bp_worst": 5.0}})
+    d = E15.verdict(reg, many["id"])["splits"]["development"]
+    assert d["verdict"] == "insufficient evidence" and "does not name them one by one" in d["reasons"][0]
+    none, old = put(reg, "none", spec(1), net, exc, trailing=exc, tape={"unresolved": {"trades": 0}}), put(reg, "old", spec(2), net, exc)
+    v, w = E15.verdict(reg, none["id"]), E15.verdict(reg, old["id"])  # controls: none left open, and a row written before they were told apart
+    assert v["verdict"] == w["verdict"] == "positive on development only" and "exit price" not in " ".join(v["reasons"]) and "before they were told apart" in " ".join(w["reasons"])
+
+
 def test_trades_without_an_exit_price_count_on_validation_and_on_the_holdout_too():
     good = dict(dev_mean_bp=6.0, dev_trades=500, dev_p=0.01, dev_excess_p=0.01, placebo_p=0.01, lookahead_ok=True, family_p=0.01, stable=True, dev_mean_bp_2x=5.0, val_mean_bp=2.0, val_p_bh=0.01,
                 val_years_positive=2, val_trades=200, holdout_mean_bp=1.0, holdout_ci=[0.5, 3.0], holdout_trades=120)
@@ -277,3 +288,30 @@ def test_a_finding_without_a_verdict_says_so_and_one_without_the_holdout_gives_i
     e15 = {"verdict": "negative", "basis": "validation", "reasons": ["-3.00 bp per trade on validation"], "splits": {}}
     p.write_text(json.dumps({**d, "evidence_15": e15, "holdout": None}))
     assert T.lab_finding(lab, f.id)["verdict_15"] == {"verdict": "negative", "basis": "validation", "reasons": e15["reasons"]}
+
+
+def test_a_region_says_how_many_different_rules_it_holds():
+    """An axis that changes nothing makes every rule of a region several times; the size alone would show it as several times as wide."""
+    from strata.lab.investigate import regions
+    m = np.full((2, 3), 2.0)
+    r = regions(m, np.ones_like(m, bool), ["a", "b", "c", "a", "b", "c"])["regions"][0]
+    assert (r["size"], r["different_trades"]) == (6, 3)
+    r = regions(m, np.ones_like(m, bool), list("abcdef"))["regions"][0]  # control: six rules
+    assert (r["size"], r["different_trades"]) == (6, 6)
+
+
+def test_a_plan_without_an_edge_and_with_rare_full_losses_is_called_positive_no_more_often_than_one_test_would():
+    """Made-up plans whose true mean is 0: they win a little and lose all they can once in 20 trades. Five full losses were enough for the first rule to trust the resampled range."""
+    risk = 990.0
+    x = np.full(250, 0.05 * risk / 0.95)
+    x[::36] = -risk  # 7 of 250, where 12 or 13 are to be expected
+    figures, why = E15.rare_loss(list(x), [risk] * 250)
+    assert figures["full_losses"] == 7 and x.mean() > 0 and "leaves room for" in why
+    rng, called = np.random.default_rng(20), 0
+    for _ in range(400):
+        net = np.where(rng.random(250) < 0.05, -risk, 0.05 * risk / 0.95) + rng.normal(0, 5, 250)
+        b = LS.bootstrap_mean(net, draws=400)
+        called += b["ci"][0] > 0 and not E15.rare_loss(list(net), [risk] * 250)[1]
+    assert called / 400 < 0.06
+    earns = np.where(np.random.default_rng(3).random(250) < 0.05, -risk, 0.05 * risk / 0.95 + 120)  # control: a plan that earns is not stopped by it
+    assert E15.rare_loss(list(earns), [risk] * 250)[1] == ""

@@ -85,6 +85,7 @@ FEATURES = ("gap_bp", "first_n_bp", "rel_strength_bp", "or_width_bp", "prev_retu
 STOP_KINDS = ("pct", "or", "atr", "or_edge")  # or_edge: a stop AT the far side of the opening range (its low for a long)
 REASONS = ("none", "stop", "target", "time", "eod", "delayed", "truncated", "unpriceable")
 DELAYED, UNRESOLVED = 5, 6  # an exit at the first price after a halt; reasons from UNRESOLVED on have no usable exit price: in no mean, reported beside it
+AT_WORST_MAX = 250  # unresolved trades a row names one by one with their worst case; a rule with more of them is not judged at all
 THIN_SHARE = 0.05  # a trade whose tape lacks more than this share of the minutes it was held (and more than HOLE_TOLERANCE) is flagged as thin
 MAX_DAYS = 2520  # the longest trailing window, in sessions: ten years
 RANGE_MIN_SHARE = 0.8  # an opening range needs at least this share of its bars (rounded up), or it is not known
@@ -1503,7 +1504,9 @@ def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
         b = _bounds(spec, data, r, rows)
         total, n = float(net[done].sum()), int(done.sum())
         mean = lambda k: None if any(t[k] is None for t in b) else (total + sum(t[k] for t in b)) / (n + len(b))
-        out["unresolved"].update(at_worst=[[t["date"], None if t["bp_worst"] is None else round(t["bp_worst"], 3)] for t in b],  # each of them, for the verdict to judge the rule with them in it
+        if len(b) <= AT_WORST_MAX:  # each of them, for the verdict to judge the rule with them in it
+            out["unresolved"]["at_worst"] = [[t["date"], None if t["bp_worst"] is None else round(t["bp_worst"], 3)] for t in b]
+        out["unresolved"].update(
                                  reasons={k: sum(t["reason"] == k for t in b) for k in REASONS[UNRESOLVED:] if any(t["reason"] == k for t in b)}, dates=when(open_),
                                  mean_bp_at_last_price=mean("bp_at_last_price"), mean_bp_worst=mean("bp_worst"), mean_bp_best=mean("bp_best"), detail=b[:detail],
                                  rule=("In no mean. At the last price: closed at the last bar before the due exit. Worst and best: that price moved by the most adverse and most favourable "
