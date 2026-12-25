@@ -193,3 +193,35 @@ def test_asking_again_on_a_later_day_leaves_what_was_known_of_the_day_before(tmp
     assert max(first)[1] == max(first)[0] + 1, "the strike beyond the last stored one is known to be listed"
     assert w.store.note_listed(ds, [replace(c, listed_at=evening(D, 1)) for c in words]) and w.store.read_listed(ds).height == 2 * len(words)
     assert known() == first
+
+
+# ------------------------------------------------------------------------------------------------ 4. an answer is told of a new list
+def saved(w: World, r: dict) -> dict:
+    r = {**r, "symbol": "SPY", "engine_version": ENGINE_VERSION, "created": datetime.now(timezone.utc).isoformat()}
+    return {**r, "period_data": AF.period_data(r, MarketStore(w.store.root))}
+
+
+def test_a_saved_answer_is_told_when_only_the_list_changed(tmp_path, monkeypatch):
+    """Nothing is listed between 544 and 559, which a library filled before V15 cannot show. Asked for the band again, the application stores no price and
+    keeps the list, and the day that was left out is traded. The saved answer said nothing of it."""
+    w = World(tmp_path, monkeypatch, lambda d, i: 551.40, grid=lambda e: [*rng(500, 544), *rng(559, 600)])
+    w.band()
+    w.as_before_v15()
+    w.store.rebuild_manifest("SPY")
+    old = saved(w, of(w.store, D, "put"))
+    AF.clear()
+    assert answer(old) == ("empty", [GAP]) and AF.stale(old, MarketStore(w.store.root)) is None
+    prices = {p: p.read_bytes() for p in w.store.dataset_dir(w.store.option_dataset("SPY", "trade")).rglob("data/*/*.parquet")}
+    w.band()
+    AF.clear()
+    assert prices and all(p.read_bytes() == b for p, b in prices.items())
+    new = saved(w, of(w.store, D, "put"))
+    got = AF.stale(old, MarketStore(w.store.root))
+    assert answer(new) == ("confirmed", [544]) and got["level"] == "data", got
+    assert got["reasons"] == ["The stored option prices of SPY in November 2024 are not what they were when this was calculated."]
+    # what is asked again and says the same marks nothing, and neither does a list of another day's contracts
+    w.band()
+    ds, other = w.store.option_dataset("SPY", "trade"), SRC.occ_symbol("SPY", END, "P", 550.0)
+    assert w.store.note_listed(ds, [SRC.Contract(other, "SPY", END, 550.0, "P", source=LIST, below=545.0, above=555.0, listed_at=evening(D))])
+    AF.clear()
+    assert AF.stale(new, MarketStore(w.store.root)) is None

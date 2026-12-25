@@ -1958,10 +1958,14 @@ def _mixed(x):
 def _asked_for(store, key) -> list[tuple[str, int, int, int]]:
     """The list of contracts of a dataset of option trades, a row for each session and moment at which contracts were first asked for
     (the store's `asked_ts`; 0: by the open, or not recorded): (session, moment, a number for which contracts, a number for that and
-    for when each was fetched). Worked out once for each version of the list."""
+    for when each was fetched). Which strikes the provider's list had beside a contract on that session is part of which contract it is, where a
+    list was kept: the engine takes or refuses a strike by it, and it can become known without any price being stored (V15). Worked out once for each
+    version of the list."""
     def work() -> list[tuple[str, int, int, int]]:
         import numpy as np
         import polars as pl
+
+        from strata.core import ladder as LD
         ix = store.option_bar_index(key.symbol, dataset=key)
         if ix.is_empty():
             return []
@@ -1969,9 +1973,15 @@ def _asked_for(store, key) -> list[tuple[str, int, int, int]]:
         x = ix.select(pl.col("date").cast(pl.Date).alias("day"), whole("asked_ts", pl.col("asked_ts")).alias("asked"),
                       whole("fetched_at", pl.col("fetched_at").dt.epoch("us")).alias("fetched"),
                       (pl.col("expiration").cast(pl.Int32).cast(pl.Int64) * 2**34 + (pl.col("strike") * 1000).round().cast(pl.Int64) * 2
-                       + (pl.col("right") == "C").cast(pl.Int64)).alias("contract")).sort("day", "asked")
+                       + (pl.col("right") == "C").cast(pl.Int64)).alias("contract"), pl.lit(0).alias("beside"))
+        listed = store.read_listed(key)
+        if not listed.is_empty() and {"occ", "fetched_at"} <= set(ix.columns):
+            mills = lambda c: (pl.col(c).fill_null(0) * 1000).round().cast(pl.Int64)  # noqa: E731
+            x = x.with_columns(LD.list_says(ix.with_row_index("_i"), listed).sort("_i").select((mills("_below") * 2**31 + mills("_above")).alias("beside")).to_series())
+        x = x.sort("day", "asked")
         d, a = x["day"].cast(pl.Int32).to_numpy(), x["asked"].to_numpy()
-        which = _mixed(x["contract"].to_numpy().astype(np.uint64))
+        beside = x["beside"].to_numpy().astype(np.uint64)
+        which = _mixed(x["contract"].to_numpy().astype(np.uint64) ^ np.where(beside > 0, _mixed(beside), np.uint64(0)))
         fetched = _mixed(which ^ _mixed(x["fetched"].to_numpy().astype(np.uint64)))
         first = np.flatnonzero(np.r_[True, (d[1:] != d[:-1]) | (a[1:] != a[:-1])])
         return list(zip(map(str, x["day"].gather(first).to_list()), a[first].tolist(), np.add.reduceat(which, first).tolist(), np.add.reduceat(fetched, first).tolist()))

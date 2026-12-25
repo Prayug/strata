@@ -274,6 +274,15 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   each other on the list have nothing listed between them, however far apart they are and whatever other strikes the expiration has, and the
   nearer of them is traded; and a strike the list had beside a stored one, and that is not stored, is missing, for any symbol. A contract whose name the application put
   together itself says so (`source` in the definitions) and shows nothing.
+- **Which session a list speaks for.** A list names what was listed on a session and what has been listed since. That two strikes stood next to each
+  other on it therefore holds for every earlier session. A strike it names that is not stored counts as missing only when nothing can have been
+  listed in between: the list was made before the contract was downloaded for that session, or the contract had expired by then. Otherwise a question about
+  Tuesday, when new strikes had been added, would take Monday's entry away. Massive is asked for its list as of a date; that one says nothing
+  of a later session. Every list is kept beside the earlier ones, so asking again changes nothing for a session that had one.
+- **When only the list changes.** Asking for stored contracts again downloads no price and can still show that a strike is, or is not, missing. A saved result
+  whose sessions it concerns is then told that the stored option data is not what it was, even where the answer turns out the same.
+- `listed.parquet`, or the file of the moments (`asked.parquet`), that cannot be read counts as not there: strikes and moments are then judged as in
+  a library filled by an older version, and the next download writes the file anew.
 - **What was stored before V15 has no such list.** The moment a contract was fetched (`fetched_at`) does not say which list named it: a question
   keeps a run of strikes around each leg and each entry and fetches them all together, and two of those runs can have a hole between them. Only
   the download of a whole band shows something, because it kept every contract it was told of. It is known by its shape: full batches of 100 and
