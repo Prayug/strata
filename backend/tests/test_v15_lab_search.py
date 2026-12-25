@@ -310,3 +310,177 @@ def test_the_same_trades_hash_the_same_and_a_break_even_trade_is_a_trade():
     y = x.copy()
     y[20] = 0.0
     assert trades_sha(x) == trades_sha(x + 1e-6) and trades_sha(x) != trades_sha(y) and trades_sha(np.full(50, np.nan)) is None
+
+
+# ----------------------------------------------------------------------------- the review of 2026-12-24: ways around the count, the caps and the holdout
+def test_a_validation_that_failed_is_in_the_correction_and_two_teams_share_the_larger_p(moody, tmp_path):
+    reg, c, validate = moody
+    x = np.random.default_rng(1).normal(2, 10, 300)
+    put(reg, "good", spec(5), x)
+    reg.register_candidate("good", spec(5), "T")
+    put(reg, "good", spec(5), x, split="validation")
+    alone = LS.validation_bh(reg)[f"c-{spec_hash(spec(5))}"]
+    with pytest.raises(RuntimeError):
+        validate(fail=True)
+    bh = LS.validation_bh(reg)
+    both = bh[f"c-{spec_hash(spec(5))}"]
+    assert (alone["candidates_in_adjustment"], both["candidates_in_adjustment"]) == (1, 2) and both["p_bh"] == pytest.approx(2 * alone["p_bh"]) and bh[c["candidate"]]["p_bh"] is None
+    # one rule validated by two teams on two data revisions: one hypothesis, and the better of its two p-values is not the one that counts
+    teams = [Registry(tmp_path / t / "registry") for t in "AB"]
+    for t, mean in zip(teams, (4.0, 0.3)):
+        for split in ("development", "validation"):
+            put(t, "f", spec(7), np.random.default_rng(2).normal(mean, 10, 300), split=split)
+            if split == "development":
+                t.register_candidate("f", spec(7), "T")
+    ps = [next(iter(LS.validation_bh(t).values()))["p"] for t in teams]
+    MG.merge([t.path for t in teams], tmp_path / "m")
+    m = LS.validation_bh(Registry(tmp_path / "m"))
+    assert ps[0] < 0.01 < ps[1] and {v["p_bh"] for v in m.values()} == {max(ps)} and len(m) == 2
+
+
+def test_rules_that_raised_are_part_of_the_search(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    x = np.random.default_rng(3).normal(1.3, 10, 300)
+    put(reg, "f", spec(0), x)
+    alone = LS.family_test(reg, "f")
+    for i in range(1, 100):
+        reg.record([{**row("f", spec(i), np.full(300, np.nan)), "status": "failed"}], np.full((1, 2, 300), np.nan))
+    ft = LS.family_test(reg, "f")
+    assert alone["spa_p"] < 0.05 and ft["columns"] == 1 and ft["without_figures"] == 99 and ft["spa_p"] == pytest.approx(min(1.0, 100 * alone["spa_p"]), rel=0.02)
+    reg.record([{**row("g", spec(0), x), "status": "invalid"}], np.full((1, 2, 300), np.nan))  # positive control: a spec refused before it ran shows nothing to choose from
+    put(reg, "g", spec(1), x)
+    assert LS.family_test(reg, "g")["spa_p"] == alone["spa_p"]
+
+
+def test_a_renamed_family_is_found_by_nearly_the_same_trades(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    M = np.random.default_rng(5).normal(0, 10, (600, 60))
+    k = int(M.mean(axis=0).argmax())
+    for i in range(60):
+        put(reg, "search", spec(i), M[:, i])
+    near = M[:, k] + np.random.default_rng(6).normal(0, 0.5, 600)  # an exit a minute later
+    near[::50] = np.nan  # and a filter that hardly binds
+    again = put(reg, "a new idea", spec(k, "15:01"), near)
+    p, elsewhere = LS.searched_family_p(reg, "a new idea", again)
+    assert [t["twin"] for t in reg.twins(again)] == ["nearly the same trades"] and elsewhere["search"] == p > 0.05
+    half = M[:, k].copy()
+    half[::2] = np.nan  # positive control: a filter that takes away half of the trades makes another rule
+    assert reg.twins(put(reg, "filtered", spec(k, "15:02"), half)) == []
+    qqq = St.normalise({**spec(k), "symbol": "QQQ"})
+    assert reg.twins(put(reg, "another symbol", qqq, near + np.random.default_rng(7).normal(0, 0.5, 600))) == []
+
+
+@pytest.mark.parametrize("change", [{"idea": "blue"}, {"exit": {"at": "15:05"}}, {"filters": [{"feature": "gap_bp", "min": -1e9}]}, {"entry": {"type": "or_break", "minutes": 30}}],
+                         ids=["a key nothing reads", "five minutes later", "a filter that never binds", "another entry type"])
+@pytest.mark.parametrize("where", ["here", "in the older record"])
+def test_a_holdout_that_was_seen_is_seen_for_nearly_the_same_trades(tmp_path, change, where):
+    x = np.random.default_rng(4).normal(1.2, 10, 600)
+    first = Registry(tmp_path / "first")
+    put(first, "f", spec(0), x)
+    first.register_candidate("f", spec(0), "T")
+    put(first, "f", spec(0), x, split="holdout", role="evaluation_officer")
+    reg = first if where == "here" else Registry(tmp_path / "new", archives=[first.path])
+    s = St.normalise({**spec(0), **change})
+    put(reg, "another name", s, x + np.random.default_rng(5).normal(0, 1, 600))
+    assert reg.register_candidate("another name", s, "T")["holdout_spent"] is True
+    fresh = St.normalise({**spec(0), "direction": "short", "filters": [{"feature": "gap_bp", "max": 0.0}]})
+    put(reg, "another rule", fresh, np.random.default_rng(6).normal(1, 10, 600))
+    assert reg.register_candidate("another rule", fresh, "T")["holdout_spent"] is False  # positive control
+
+
+def test_the_limit_of_candidates_is_not_escaped_by_a_key_nothing_reads_or_times_in_words(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    plan = lambda i: {"kind": "options_plan", "plan": {"kind": "backtest", "symbol": "SPY", "entry": {"at": [f"10:{i:02d}"]}, "exits": {"time": "15:00"}, "assumptions": [f"idea {i}"]}}
+    for name, make in (("share", lambda i: {**spec(i), "idea": f"i{i}"}), ("options", plan)):
+        for i in range(P.MAX_CANDIDATES_PER_FAMILY + 1):
+            s = make(i)
+            k = {"asset": "options", "unit": "usd", "vector_rule": "usd15"} if name == "options" else {}
+            put(reg, f"{name}-{i}", s, np.random.default_rng(i).normal(1, 10, 200), **k)
+            if i < P.MAX_CANDIDATES_PER_FAMILY:
+                reg.register_candidate(f"{name}-{i}", s, "T")
+        with pytest.raises(P.ProtocolError, match="one hypothesis family"):
+            reg.register_candidate(f"{name}-{P.MAX_CANDIDATES_PER_FAMILY}", s, "T")
+
+
+def test_a_signal_rewritten_under_its_name_is_another_trial_and_not_covered_by_the_old_check(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    s = {"symbol": "SPY", "entry": {"type": "custom", "name": "v15_rewritten"}, "direction": "long", "exit": {"at": "15:00"}}
+    ids = []
+    for k in range(5):
+        St.register_signal("v15_rewritten")(lambda d, sym, params, k=k: (np.full(len(d), 30), np.full(len(d), k)))
+        ids.append(put(reg, "f", s, np.random.default_rng(k).normal(0, 10, 300), **({"lookahead_check": {"kind": "replay", "audited": True, "passed": True}} if k == 0 else {})))
+    assert len({r["signal_sha"] for r in ids}) == 5 == reg.trials("f") == LS.family_test(reg, "f")["columns"]
+    assert LB.lookahead_of(reg, ids[0])[0] is True and LB.lookahead_of(reg, ids[4])[0] is None
+    St.register_signal("v15_rewritten")(lambda d, sym, params, k=0: (np.full(len(d), 30), np.full(len(d), k)))
+    same = put(reg, "g", s, np.random.default_rng(0).normal(0, 10, 300))  # positive control: the same program, defined again, is covered by its check
+    assert same["signal_sha"] == ids[0]["signal_sha"] and LB.lookahead_of(reg, same)[0] is True and reg.trials() == 5
+
+
+def test_more_spellings_of_one_flat_rule_do_not_lower_the_hurdle(tmp_path):
+    reg = Registry(tmp_path / "lab")
+    M = np.random.default_rng(3).normal(0, 10, (600, 40))
+    best = max((put(reg, "f", spec(i), M[:, i]) for i in range(40)), key=lambda r: r["metrics"]["mean_bp"])
+    was = LS.program_deflated(reg, best["id"])
+    flat = np.random.default_rng(9).normal(0, 0.1, 600)
+    for i in range(200):
+        put(reg, "g", {**spec(0), "idea": i}, flat)
+    now = LS.program_deflated(reg, best["id"])
+    assert now["trials"] == 240 and now["expected_max_sharpe_annual"] >= was["expected_max_sharpe_annual"] and now["dsr"] <= was["dsr"]
+
+
+def test_a_neighbour_with_the_same_trades_is_not_a_neighbour(tmp_path):
+    from strata.lab import robust as RB
+    from strata.lab.investigate import regions
+    reg = Registry(tmp_path / "lab")
+    level = {29: 0.2, 30: 2.0, 31: 0.3}
+    noise = np.random.default_rng(1).normal(0, 1, 400)
+    noise -= noise.mean()
+    rows = [put(reg, "f", St.normalise({**spec(0), "entry": {"type": "time", "at": at}}), noise + m) for at, m in level.items()]
+    base = St.normalise({**spec(0), "entry": {"type": "time", "at": 30}})
+    reg.record_grid("f", "T", "development", base, {"entry.at": [29, 30, 31]}, [r["id"] for r in rows])
+    before = RB.stability(reg, "f", base)
+    assert before["stable"] is False and before["neighbours"] == 2  # a peak
+    idle = lambda v: St.normalise({**base, "filters": [{"feature": "gap_bp", "min": v}]})
+    grid = [put(reg, "f", idle(v), noise + 2.0) for v in (-3e9, -2e9, -1e9)]
+    reg.record_grid("f", "T", "development", idle(-2e9), {"filters.0.min": [-3e9, -2e9, -1e9]}, [r["id"] for r in grid])
+    st = RB.stability(reg, "f", idle(-2e9))
+    assert st["stable"] is None and st["same_trades"] == 2
+    means = np.array([[2.0, 2.0, 2.0]])
+    assert not regions(means, np.isfinite(means), ["a", "a", "a"])["regions"] and regions(means, np.isfinite(means), ["a", "b", "c"])["regions"]
+
+
+def test_verify_sees_a_cut_record_changed_vectors_and_rewritten_findings(tmp_path):
+    teams = [Registry(tmp_path / t / "registry") for t in "AB"]
+    for k, t in enumerate(teams):
+        for i in range(6):
+            put(t, f"f{k}", spec(i + 10 * k), np.random.default_rng(i).normal(1, 10, 200))
+    dev = teams[0].rows()[0]
+    LB.save(teams[0], LB.build(teams[0], hypothesis="h", mechanism="m", family="f0", team="T", evidence=LB.evidence_from(teams[0], "f0", dev["id"]), development_id=dev["id"], fid="x"))
+    MG.merge([t.path for t in teams], tmp_path / "m")
+    m = lambda: Registry(tmp_path / "m", readonly=True).verify()
+    assert m()["intact"] is True and m()["findings"]["checked"] == 1  # positive control
+    f, h = tmp_path / "m" / "registry.jsonl", tmp_path / "m" / "registry.jsonl.head"
+    raw, head = f.read_bytes(), h.read_text()
+    f.write_bytes(b"".join(raw.splitlines(keepends=True)[:8]))
+    h.unlink()
+    assert m()["intact"] is False and "B: 2 lines, 6 when it was merged" in m()["registry.jsonl"]["unlike_program_json"][0]
+    f.write_bytes(raw)
+    h.write_text(head)
+    note = tmp_path / "m" / "findings" / "A" / "x.json"
+    kept = note.read_text()
+    note.write_text(kept.replace('"classification": "', '"classification": "Not '))
+    assert m()["intact"] is False and m()["findings"]["changed"] == ["A/x"]
+    note.write_text(kept)
+    # an older row carries no hash of its vector: it is held against the mean and the number of trades it states
+    old = Registry(tmp_path / "old")
+    put(old, "f", spec(0), np.random.default_rng(1).normal(1, 10, 200))
+    line = json.loads((old.path / "registry.jsonl").read_text())
+    del line["vector"]["sha256"]
+    (old.path / "registry.jsonl").write_text(json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n")
+    (old.path / "registry.jsonl.head").unlink()
+    v = Registry(old.path).verify()
+    assert v["intact"] is True and v["vectors"]["held_against_their_own_figures"] == 1 and len(v["not_covered"]) == 2
+    file = old.path / "vectors" / line["vector"]["file"]
+    np.save(file, np.load(file) + 25.0)
+    assert Registry(old.path).verify()["intact"] is False
+

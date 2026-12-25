@@ -26,8 +26,8 @@ from typing import Any
 import numpy as np
 
 from strata.lab import investigate as I
-from strata.lab.registry import CHAINED, Registry
-from strata.lab.stats import per_day_sharpe
+from strata.lab.registry import CHAINED, Registry, instruments
+from strata.lab.stats import distinct_sharpes
 
 NAME = "your own record"
 NEARLY = 0.8      # of the trades of one of two rules: from here on the final years of one say what those of the other would
@@ -184,26 +184,14 @@ class Beside(Registry):
         return {**own, "closed": closed, "intact": own["intact"] and closed["intact"]}
 
     def sharpes(self) -> list[float]:
-        """The per-day Sharpe ratio of every distinct intraday configuration that produced returns, in either record."""
-        first: dict[str, dict] = {}
-        for r in self.rows():
-            if r.get("status") == "ok" and r.get("asset") == "underlying":
-                first.setdefault(r["spec_hash"], r)
-        files: dict[tuple, list[int]] = {}
-        for r in first.values():
-            files.setdefault((bool(r.get("team_registry")), r["vector"]["file"]), []).append(r["vector"]["index"])
-        out: list[float] = []
-        for (closed, name), rows in files.items():
-            block = np.load((self.closed if closed else self).path / "vectors" / name, mmap_mode="r")
-            out.extend(per_day_sharpe(np.asarray(block[i][0], float)) for i in rows)
-        return out
+        """The per-day Sharpe ratio of every distinct set of trades an intraday configuration made, in either record (stats.distinct_sharpes)."""
+        return distinct_sharpes(self.rows(), lambda r: self._vector_folder(r) / r["vector"]["file"].rsplit("/", 1)[-1])
 
 
 def _what(spec: Any) -> tuple:
-    """The instrument and the direction of a rule."""
-    s = spec if isinstance(spec, dict) else {}
-    plan = s.get("plan") if isinstance(s.get("plan"), dict) else {}
-    return s.get("kind") == "options_plan", s.get("symbol") or plan.get("symbol"), s.get("side") or s.get("direction") or plan.get("direction")
+    """The instrument of a rule. Not its direction: "follow" on a break upwards is "long" in another word, and a word would tell two spellings of one
+    rule apart. Whether two rules took the same trades is read from the trades."""
+    return instruments(spec)
 
 
 class _Kept(dict):

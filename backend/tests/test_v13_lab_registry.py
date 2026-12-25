@@ -167,9 +167,14 @@ def test_a_frozen_candidate_changed_and_put_forward_under_another_family_name_ha
         St.evaluate(changed, data, "holdout", registry=reg, team="officer", family="f-renamed", role="evaluation_officer")
     assert reg.accesses()[-1]["outcome"] == "refused"
     # a different structure (another entry type) in another family is a new hypothesis: its holdout is not spent
-    new = {**SPEC, "entry": {"type": "or_break", "minutes": 30}}
+    # V15: this rule went long on a break upwards, and on these prices held the first rule's position on 45 of its 45 sessions (correlation 0.98): another
+    # structure in name only, whose holdout the first one's has shown. It now follows the break to either side, which is another strategy.
+    new = {**SPEC, "entry": {"type": "or_break", "minutes": 30}, "direction": "follow"}
     St.evaluate(new, data, registry=reg, team="A", family="g", full=False)
     assert not reg.register_candidate("g", new, "A")["holdout_spent"]
+    same = {**SPEC, "entry": {"type": "or_break", "minutes": 30}}
+    St.evaluate(same, data, registry=reg, team="A", family="h", full=False)
+    assert reg.register_candidate("h", same, "A")["holdout_spent"]
 
 
 def test_an_edited_registry_line_breaks_the_chain(data, tmp_path):

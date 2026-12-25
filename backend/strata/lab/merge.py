@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from strata.lab import protocol as P
-from strata.lab.registry import CHAINED, Registry, canonical, code_fingerprint
+from strata.lab.registry import CHAINED, FINDINGS, Registry, canonical, code_fingerprint
 
 
 def _now() -> str:
@@ -53,12 +53,16 @@ def merge(sources: list[Path | str], into: Path | str) -> dict:
         raise ValueError("the same registry was given twice")
     raw: dict[str, dict[str, list[bytes]]] = {}
     checks: dict[str, dict] = {}
+    follows: dict[Path, None] = {}  # the older records the teams followed: the merged record follows them too
     for s, n in zip(srcs, names):
         if not (s / "registry.jsonl").exists():
             raise ValueError(f"{s} holds no registry.jsonl")
         reg = Registry(s)
         if reg.program is not None:
             raise ValueError(f"{s} is itself a merged record: merge the team registries")
+        if reg.absent:
+            raise P.ProtocolError(f"The registry of {n} follows an older record that is not there ({', '.join(reg.absent)}): merged without it, its corrections would be too small.")
+        follows.update({r.path.resolve(): None for r in reg.older()})
         with reg._locked():  # a snapshot: a team still writing waits for us, and we do not read half a line
             checks[n] = reg.verify()
             raw[n] = {name: [ln for ln in ((s / name).read_bytes().splitlines() if (s / name).exists() else []) if ln.strip()] for name in CHAINED}
@@ -96,7 +100,9 @@ def merge(sources: list[Path | str], into: Path | str) -> dict:
             shutil.copytree(s / "vectors", into / "vectors" / n, ignore=shutil.ignore_patterns(".*"))
         if (s / "findings").exists():
             shutil.copytree(s / "findings", into / "findings" / n, ignore=shutil.ignore_patterns("*.tmp", ".*"))
-    reg = Registry(into)
+        if (s / FINDINGS).exists():  # the hashes of the findings as each team saved them
+            shutil.copy2(s / FINDINGS, into / "findings" / n / FINDINGS)
+    reg = Registry(into, archives=[p for p in follows if p not in srcs])
     reg._merge_writing = True
     with reg._locked():
         for name in CHAINED:
@@ -123,7 +129,8 @@ RULES = {
     "holdout_trades": f"H5: minimum evidence, at least {P.MIN_TRADES_HOLDOUT} holdout trades",
     "dev_p": f"H5: no bootstrap p-value below {P.MIN_TRADES_FOR_P} trades",
     "dev_excess_p": f"H5: no bootstrap p-value below {P.MIN_TRADES_FOR_P} trades",
-    "lookahead_ok": "V15: a look-ahead check that is not recorded is not a pass (a registered signal without one is not audited)",
+    "lookahead_ok": "V15: a look-ahead check that is not recorded is not a pass (a registered signal without one is not audited), and neither is a pass of the check used before "
+                    "the replay audit, which never looked at the sessions a signal stayed out of",
     "stable": f"L3: the neighbourhood rule needs a positive own mean and at least {P.STABILITY_MIN_NEIGHBOURS} recorded neighbours",
     "holdout_spent": "H1/H3: a holdout is spent by a recorded holdout of the same configuration or skeleton in any family or team before the candidate was registered, "
                      "or by a candidate of another team with identical development trades",
