@@ -469,6 +469,7 @@ CARRIED_MAX = 64  # values a signal may carry (params, constants, tables its cod
 CALENDAR: dict[str, str] = {}  # the calendar a signal is said to go by (register_signal(..., calendar=...))
 CALENDAR_MAX = 16  # values a rule that is said to go by the calendar may carry
 CALENDAR_MOVES = (10_227, 146_097)  # 28 and 400 years in days: the same weekdays, days of the month and leap years, so a calendar answers the same there; a table of single years or days does not
+KNOWS_T = 2.5  # what a signal answered on two markets with other prices earns on the real one: from this t on, both times, it knows the days and not the prices
 FIXED_AGREEMENT = 0.5  # beyond chance (Cohen's kappa): from here on the answers of a signal on a market with other prices are the same ones, not other ones
 
 
@@ -1350,20 +1351,21 @@ def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, group
     if ok and elsewhere and fired.size:
         body = np.flatnonzero((nm == MINUTES) & (np.arange(S) >= min(60, S // 10)))
         out["same_every_day"] = bool(body.size >= 30 and (e0[body] == e0[body[0]]).all() and (d0[body] == d0[body[0]]).all() and e0[body[0]] >= 0)
-        found = []
+        found, other = [], []
         for k in range(2):
             then = rep.asof([(s, 0, int(h), rounds + 1 + k) for s, h in enumerate(rng.choice([1, -1], S))], 0, None)
             rep.vix[:] = rng.permutation(rep.vix)
             try:
                 e, d = ask(then)
                 found.append(_alike(e0[body], d0[body], e[body], d[body]))
+                other.append((e, d))
                 out["reads_its_data"] = bool(out.get("reads_its_data") or (e != e0).any() or (d != d0).any())
             except Exception:  # noqa: BLE001 - it cannot take such a market: nothing is known, and `reads_its_data` stands
                 break
             finally:
                 rep.restore()
         if len(found) == 2:
-            out.update(agreement_on_other_prices=round(min(found), 3), fixed_pattern=min(found) >= FIXED_AGREEMENT and not out["same_every_day"])
+            out.update(agreement_on_other_prices=round(min(found), 3), fixed_pattern=min(found) >= FIXED_AGREEMENT and not out["same_every_day"], _other=other)
     out["seconds"] = round(time.perf_counter() - t0, 3)
     return out
 
@@ -1504,7 +1506,20 @@ def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, s
         out["inputs"] = audit_inputs(spec, data, ent)
         if not out["inputs"]["passed"]:
             out.update(passed=False, reason=f"a filter or an exit reads a figure not known at the entry: {', '.join(out['inputs']['changed'][:3])}")
+    if out["passed"] and mask is not None and a.get("_other") and not out.get("same_every_day"):
+        out["knows_the_days"] = _knows_the_days(spec, data, mask, a["_other"])
     return out
+
+
+def _knows_the_days(spec: dict, data: LabData, mask: np.ndarray, others: list) -> bool:
+    """Whether what a signal answered on markets with other prices still earns on the real one, over the average session between the same minutes: a rule that reads the
+    day from its prices knows nothing about these days there, and one that carries the days, in a table mixed with a real look at the prices, does. No figure is kept."""
+    for e, d in others:
+        x = run(spec, data, mask, _via=_EVALUATOR, entries=(e, d))["excess"][mask]
+        x = x[np.isfinite(x)]
+        if x.size < 30 or not x.std() > 0 or x.mean() / (x.std(ddof=1) / math.sqrt(x.size)) < KNOWS_T:
+            return False
+    return True
 
 
 def _refusal(name: str, chk: dict) -> str:

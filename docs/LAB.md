@@ -124,7 +124,8 @@ Returns are in basis points of the entry notional; net dollars per $10,000 trade
    of, and such a pass reads as "not audited". A signal's identity is a hash of its code and of all it carries (`signal_sha`); a check made of one version says nothing about another, a changed
    signal is another trial, and a candidate whose signal was changed is not evaluated on a later split.
 9. No replay can tell a table of answers from knowledge of the day. So a signal is also asked, twice, on a market of which only the dates and the lengths of the sessions are left. If its answers there are
-   the same ones (agreement beyond chance, Cohen's kappa, of 0.5 or more on both: `fixed_pattern`), if they never react to a price (`reads_its_data`), or if it reads a table declared with
+   the same ones (agreement beyond chance, Cohen's kappa, of 0.5 or more on both: `fixed_pattern`), if they never react to a price (`reads_its_data`), if what it answered there still earns on the real
+   prices, over the average session (t of 2.5 or more both times: `knows_the_days`, which finds a table mixed with a real look at the prices), or if it reads a table declared with
    `register_signal(name, outside="...")`, its verdict is at best "cannot be judged by the audit: the program carries fixed values" and its class "Inconclusive". More than 64 values must be declared to be
    evaluated at all. Counted are numbers, long whole numbers bit by bit, long words, tables in the code, in params, and in any module the code names, whatever that module is called; with `globals()` and its
    like everything the module holds. A program that looks into the calls around it is refused.
@@ -456,11 +457,11 @@ reproduced every figure and the per-session vector exactly, and was itself recor
 - The placebo makes the real trades' entry minutes and sides on random sessions and replays the rule's own stop, target, trail and clock exits there (version 15; before, the exit minutes of the real days were
   moved with the entries, and a stop looked like an edge). A pair's placebo has clock exits only, as pairs do.
 - The look-ahead audit sees what a custom signal does with the history it is given, not what it reads elsewhere (look-ahead guards 9 and 10). Known ways past the labels, left open:
-  - a table whose answers are mixed with a real look at the prices, so that fewer than about half of them stay the same on other prices (up to 64 values need no statement), or which is keyed by the bars themselves;
-  - a file, a database or a web page read while the signal runs: neither seen nor counted;
+  - a table that decides only a few of its days (up to 64 values need no statement), too few to show in what its answers on other prices still earn, or one that is keyed by the bars themselves;
+  - a file, a database or a web page read while the signal runs is neither seen nor counted; its answers are found only as those of a table are (guard 9);
   - a calendar chosen by trying many: the calendar check says that a rule goes by the calendar, not that it was the only one tried (each registered try counts as a trial, one tried outside does not);
   - the best of a scan, moved by a few minutes and registered under another family name, is not always recognised as the same search (3 of 8 made-up markets of noise; one of them still reads "positive, not better than the benchmark");
-  - a matched control handed to the verdict by hand (`verdict(..., matched=...)`) and `stable` are taken as given, and a finding file edited by hand is only noticed by `verify`;
+  - a matched control handed to the verdict by hand (`verdict(..., matched=...)`) and `stable` are taken as given, and so is a finding written by hand and not through `build` (a file edited after it was saved is noticed by `verify`);
   - rows written before this repair carry no `same_every_session` and no answer of the second market: a clock rule of theirs is compared with the average session as before, a custom signal reads "cannot be judged"
     until it is evaluated again. The identity of a signal is counted anew, so a candidate with a custom signal is developed again before its next split.
 - Trades filled after a halt stay in the mean, flagged with their dates and with the mean without them (`metrics.tape`). A feed that repeats its last price with a made-up volume is not told from a real one.

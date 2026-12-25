@@ -82,6 +82,28 @@ def test_a_table_of_a_few_answers_is_never_called_positive_and_a_rule_that_reads
     assert chk["reads_its_data"] is True and chk["fixed_pattern"] is False and (cls, word) == ("Survived historical validation", "positive net value")
 
 
+def test_a_table_mixed_with_a_real_look_at_the_prices_is_found_by_what_it_still_earns(market, tmp_path):
+    b = market.symbols["SPY"]
+    up = (b.open[:, 330] > b.open[:, 30]).tolist()
+    words = [sum(1 << i for i, x in enumerate(up[k:k + 52]) if x) for k in range(0, S, 52)]  # the answers of 260 days in five numbers
+
+    def mixed(d, sym, p):  # two days in five from the numbers, the others by the first half hour
+        at, side = _first_half_hour(d, sym, p)
+        i = (d.dates.astype("datetime64[D]") - np.datetime64("2018-01-02")).astype(int)
+        n = np.array([np.busday_count("2018-01-02", x) for x in d.dates.astype("datetime64[D]")])
+        told = np.array([1 if 0 <= k < len(words) * 52 and (words[k // 52] >> (k % 52)) & 1 else -1 for k in n])
+        return at, np.where(n % 5 < 2, told, side) * np.where(i < 0, -1, 1)
+    said = {}
+    for name, f in (("v15_mixed", mixed), ("v15_plain", _first_half_hour)):
+        St.register_signal(name)(f)
+        rule = {"symbol": "SPY", "entry": {"type": "custom", "name": name}, "exit": {"at": "15:00"}}
+        said[name] = St.evaluate(rule, market, registry=Registry(tmp_path / name), team="T", family="f", full=False)
+    bad, good = said["v15_mixed"], said["v15_plain"]
+    assert bad["signal"]["values"] < 20 and bad["lookahead_check"]["fixed_pattern"] is False  # few values, and more than half of its answers change with the prices
+    assert bad["lookahead_check"]["knows_the_days"] is True and "still earns on the real prices" in E15.carried(None, bad)
+    assert good["lookahead_check"]["knows_the_days"] is False and E15.carried(None, good) == ""  # control
+
+
 def test_a_table_from_outside_is_said_to_be_one_whatever_it_is_called(market, tmp_path):
     table = {x: 1 if i % 3 else -1 for i, x in enumerate(market.dates.astype(str).tolist())}
     f = lambda d, sym, p: (np.where(_first_half_hour(d, sym, p)[1] > 0, 30, -1), np.array([table.get(x, 0) for x in d.dates.astype(str)]))

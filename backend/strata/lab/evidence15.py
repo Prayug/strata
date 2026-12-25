@@ -132,6 +132,8 @@ def carried(registry, row: dict) -> str:
             continue
         if chk.get("fixed_pattern"):
             return "its answers were nearly the same when every price of the history was replaced: they come from the dates or from values it carries, not from the market"
+        if chk.get("knows_the_days"):
+            return "what it answered when every price of the history was replaced still earns on the real prices: it knows the days, from the dates or from values it carries"
         if chk.get("reads_its_data") is not True:
             return "nothing shows that its entries react to the prices it is given: they come from the dates or from values it carries"
     return ""

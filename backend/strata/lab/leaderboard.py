@@ -257,7 +257,10 @@ def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, 
     pick = lambda r: None if r is None else {"id": r["id"], "split": r["split"], "metrics": r.get("metrics"), "time": r["time"]}
     val = registry.get(validation_id) if validation_id else None
     ho = registry.get(holdout_id) if holdout_id else None
-    evidence = evidence_from(registry, family, development_id, {"stable": evidence.stable})
+    from strata.lab import stats as LS
+    with LS.remembering(registry):  # the class and the verdict read the same family test
+        evidence = evidence_from(registry, family, development_id, {"stable": evidence.stable})
+        fifteen = evidence_15(registry, dev)
     cls, why = classify(evidence)
     rep = (dev.get("metrics") or {}).get("report") or {}
     adjustment = program_adjustment(registry, dev)
@@ -267,7 +270,7 @@ def build(registry, *, hypothesis: str, mechanism: str, family: str, team: str, 
                 uncertainty={"development_ci_bp": (rep.get("net") or {}).get("ci"), "development_p": (rep.get("net") or {}).get("p_one_sided"), "placebo": rep.get("placebo")},
                 sensitivity=sensitivity or {}, failure_modes=failure_modes or [], reviewer_assessment=reviewer_assessment, evidence=asdict(evidence), classification=cls,
                 classification_reasons=why, reproduce=f"python -m strata.lab rerun {development_id} --registry {registry.path}", adjustment=adjustment,
-                evidence_15=evidence_15(registry, dev), written=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+                evidence_15=fifteen, written=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     return f
 
 

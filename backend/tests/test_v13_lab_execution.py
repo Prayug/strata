@@ -27,8 +27,15 @@ def bar(b, s, m, o, h, lo, c):
     b[0, s, m], b[1, s, m], b[2, s, m], b[3, s, m] = o, h, lo, c
 
 
+def whole(b):
+    """The same bars with every open and close inside its high and low: a test sets the one price it is about, and version 15 leaves out a bar that opens or closes outside its range."""
+    b = b.copy()
+    b[1], b[2] = np.fmax(b[1], np.fmax(b[0], b[3])), np.fmin(b[2], np.fmin(b[0], b[3]))
+    return b
+
+
 def one(spec: dict, b: np.ndarray, n_minutes=None, s: int = 1, use_numba: bool = True):
-    data = D.from_arrays(days(b.shape[1]), {"SPY": b}, n_minutes=n_minutes)
+    data = D.from_arrays(days(b.shape[1]), {"SPY": whole(b)}, n_minutes=n_minutes)
     spec = St.normalise(spec)
     r = St.run(spec, data, np.ones(len(data), bool), use_numba=use_numba)
     ex = r["ex"]
@@ -139,7 +146,7 @@ def test_gap_signal_direction_and_costs_for_iwm():
     b[:4, 0] = 100.0
     b[:4, 1] = 99.0  # session 1 opens 100 bp below the previous close: fade -> long
     b[0, 1, 90] = 99.99
-    data = D.from_arrays(days(3), {"IWM": b})
+    data = D.from_arrays(days(3), {"IWM": whole(b)})
     s = St.normalise({"symbol": "IWM", "entry": {"type": "time", "at": "10:00"}, "direction": "fade", "signal": "gap", "exit": {"at": "11:00"}})
     r = St.run(s, data, np.ones(3, bool))
     assert r["ex"]["direction"][1] == 1
