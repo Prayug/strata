@@ -184,7 +184,7 @@ def run_plan(plan: dict, split: str, *, registry, team: str, family: str, role: 
         rid = brief.get("result_id")
         rec = toolkit.results.load(rid) if rid else {}
         vec = session_vector(rec, days)
-        m = {"status": brief.get("status"), "figures": brief.get("figures"), "headline": brief.get("headline"), "result_id": rid, "trades": int(len(rec.get("_trades") or rec.get("trades") or [])),
+        m = {"status": brief.get("status"), "figures": brief.get("figures"), "headline": brief.get("headline"), "result_id": rid, "calculation": rec.get("engine_version"), "trades": int(len(rec.get("_trades") or rec.get("trades") or [])),
              "sessions_entered": int(np.isfinite(vec).sum()), "net_usd": float(np.nansum(vec)), "session_states": session_states(rec, days, stored_sessions(toolkit, p)), "trade_table": trade_table(rec),
              "unresolved": unresolved(rec), "benchmark": None, "seconds": round(time.perf_counter() - t0, 3)}
         base["data_fingerprint"] = (rec.get("data") or {}).get("fingerprint") if isinstance(rec.get("data"), dict) else None

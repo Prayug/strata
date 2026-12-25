@@ -440,6 +440,8 @@ reproduced every figure and the per-session vector exactly, and was itself recor
   many fills that concerns and what the same trades make with a cent on each (`fills_under_a_cent`, `net_pnl_at_least_a_cent`); no verdict reads them yet. A plan is
   judged with that cent when it asks for it (`costs.slippage_at_least` 0.01): that is another configuration, and it counts as one. The cost stress doubles every
   slippage a plan has, that one too.
+- The row of an options plan names the calculation that made its figures (`metrics.calculation`): `code` is the lab's own source only, and calculation 7.4.0
+  takes trades that 7.3.0 refused. A row without it is from before this field. Nothing refuses yet to weigh rows of two calculations together.
 - The prospective hand-off records the frozen candidate in the lab registry and evaluates it on stored sessions after
   2026-12-10; it does not create a `research.forward` experiment (that module freezes engine strategy configurations, not
   lab specs).

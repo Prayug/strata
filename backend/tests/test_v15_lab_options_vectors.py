@@ -471,6 +471,7 @@ def test_every_cost_a_plan_can_name_is_understood_by_the_lab():
 def test_twice_the_slippage_is_twice_on_every_fill_of_the_real_engine(store, tmp_path, monkeypatch):  # noqa: F811
     from datetime import timedelta
 
+    from strata.config import ENGINE_VERSION
     from strata.plan import toolkit as T
     from strata.plan.worker import Inline
     monkeypatch.setattr(LO, "split_period", lambda split: (min(DAYS), max(DAYS) + timedelta(days=7)))
@@ -484,6 +485,8 @@ def test_twice_the_slippage_is_twice_on_every_fill_of_the_real_engine(store, tmp
     assert len(once) == 2 * len(DAYS) and {p * 0.03 < 0.05 for p, _ in once} == {True, False}  # fills that the least decides, and fills that the percentage does
     assert [x for _, x in once] == pytest.approx([max(0.05, 0.03 * p) for p, _ in once])
     assert twice == [(p, pytest.approx(2 * x)) for p, x in once]
+    # a row's `code` is the lab's own source; its figures come from the application's calculation, and 7.4.0 takes trades that 7.3.0 refused
+    assert [r["metrics"]["calculation"] for r in reg.rows()] == [ENGINE_VERSION] * 2
 
 
 def test_a_look_recorded_as_a_variant_is_counted_and_no_smaller_stress_is_read_as_twice_the_costs(tmp_path):
