@@ -26,32 +26,52 @@ input is not known by then is not traded. Previous sessions are read for trailin
 yesterday's VIX) only. The execution kernel never looks at a bar before it is reached.
 
 Lengths and times are checked before anything is indexed: whole minutes inside the session, whole days, finite numbers. Zero,
-negative, fractional, boolean, NaN and infinite values, "9:75" and "09:3x" are a SpecError.
+negative, fractional, boolean, NaN and infinite values, "9:75" and "09:3x" are a SpecError. So is a field nothing would read
+("stoploss", "minute" for "minutes"): the rule evaluated is the rule written, or nothing is.
+
+Custom signals. A signal is a function of the history it is given, the symbol and its params, and of nothing else. It is asked
+on private copies, each time from the state it had at the start (`Signal`): what it writes or remembers reaches neither the
+evaluator nor its next answer. The entries that are evaluated are the ones the look-ahead audit was given (`audit_signal`). Its
+code and whatever else it carries are recorded with the row (`signal`), and a candidate is evaluated after development only
+with the function it was developed with.
 
 Incomplete tapes (data.tape). A fill or a clock exit may wait up to HOLE_TOLERANCE minutes for the next bar, and the last bar
 may be that many minutes before the close: harmless holes, counted. Beyond that a trade is not a clean one:
-  delayed      the first price after the due exit came later than that (a halt, or a hole in the data)
+  delayed      the first price after the due exit came later than that (a halt, or a hole in the data). Whoever held the position
+               got out there, so that price is the exit: in the mean, in every test, counted and dated. Leaving these trades out
+               would drop the days that fell during a halt
   truncated    the tape stops before the exit was due: no later price exists
   unpriceable  bars exist after the due exit, but none with a usable price
-Such a trade is UNRESOLVED: it has no net figure, it is in no mean, and `metrics["tape"]` says beside the mean how many there are,
-when, the last price known, and what the mean would be with them at that price, at worst and at best (`_bounds`). Trades held
-through a longer hole and closed on time, and fills that came late, keep their real prices, stay in the mean and are listed.
+The last two are UNRESOLVED: no net figure, in no mean, and `metrics["tape"]` says beside the mean how many there are, when, the
+last price known, and what the mean would be with them at that price, at worst and at best (`_bounds`). Trades held through a
+longer hole and closed on time, fills that came late, and trades whose tape lacks more than THIN_SHARE of the minutes held (a stop
+hit in one of them cannot be seen) keep their real prices, stay in the mean and are listed, with the mean without them.
 """
 from __future__ import annotations
 
+import collections
 import copy
+import functools
 import hashlib
 import itertools
+import json
 import math
+import os
 import re
+import secrets
+import sys
+import sysconfig
+import threading
 import time
+import types
 import warnings
+from datetime import date
 from typing import Callable
 
 import numpy as np
 
 from strata.lab import protocol as P
-from strata.lab.data import HOLE_TOLERANCE, MINUTES, LabData, Replay, content_key, missing_before, tape
+from strata.lab.data import HOLE_TOLERANCE, MINUTES, LabData, Replay, content_key, missing_before, seal, tape
 
 try:  # numba makes the per-bar walk a few milliseconds over the whole history; the pure-numpy path gives the same numbers
     from numba import njit
@@ -64,7 +84,8 @@ SIGNALS = ("gap", "first_n", "rel_strength", "prev_return")
 FEATURES = ("gap_bp", "first_n_bp", "rel_strength_bp", "or_width_bp", "prev_return_bp", "streak", "rv", "vix_prev")
 STOP_KINDS = ("pct", "or", "atr", "or_edge")  # or_edge: a stop AT the far side of the opening range (its low for a long)
 REASONS = ("none", "stop", "target", "time", "eod", "delayed", "truncated", "unpriceable")
-UNRESOLVED = 5  # reasons from here on have no usable exit price: they are in no mean and are reported beside it
+DELAYED, UNRESOLVED = 5, 6  # an exit at the first price after a halt; reasons from UNRESOLVED on have no usable exit price: in no mean, reported beside it
+THIN_SHARE = 0.05  # a trade whose tape lacks more than this share of the minutes it was held (and more than HOLE_TOLERANCE) is flagged as thin
 MAX_DAYS = 2520  # the longest trailing window, in sessions: ten years
 RANGE_MIN_SHARE = 0.8  # an opening range needs at least this share of its bars (rounded up), or it is not known
 NEVER = 10_000  # "known from minute NEVER": not known in this session
@@ -95,6 +116,51 @@ def _whole(v, what: str, lo: int, hi: int, unit: str = "minutes") -> int:
     if not lo <= n <= hi:
         raise SpecError(f"{what} is {n} {unit}: it must be from {lo} to {hi}")
     return n
+
+
+def _plain(v, what: str):
+    """A value as the record can hold it, exactly: numbers, text, dates, true/false, lists and tables of them. numpy arrays become lists (the text of a long
+    one is cut with "...", so two different ones had one hash); any other object is refused: its text does not say what it is."""
+    if v is None or type(v) in (bool, int, float, str, date) or isinstance(v, np.datetime64):
+        return v
+    if isinstance(v, (np.bool_, np.integer, np.floating, np.str_)):
+        return v.item() if not isinstance(v, np.str_) else str(v)
+    if isinstance(v, np.ndarray) and v.dtype != object:
+        return [_plain(x, what) for x in v.tolist()] if v.dtype.kind in "biufU" else [str(x) for x in v.ravel()] if v.dtype.kind == "M" and v.ndim == 1 else _plain(object(), what)
+    if type(v) in (list, tuple):
+        return [_plain(x, what) for x in v]
+    if type(v) is dict and all(isinstance(k, (str, int, np.integer)) and not isinstance(k, bool) for k in v) and len({str(k) for k in v}) == len(v):
+        return {str(k) if isinstance(k, np.str_) else int(k) if isinstance(k, np.integer) else k: _plain(x, f"{what}.{k}") for k, x in v.items()}
+    raise SpecError(f"{what} holds a {type(v).__module__}.{type(v).__name__}: a spec is recorded, and identified, by plain values only (numbers, text, dates, true/false, lists, tables)")
+
+
+_FIELDS = {"spec": ("kind", "symbol", "entry", "direction", "signal", "signal_minutes", "other", "filters", "exit", "overnight"), "exit": ("at", "stop", "target", "trail"),
+           "time": ("type", "at"), "or_break": ("type", "side", "from", "until", "minutes"), "prev_day_break": ("type", "side", "from", "until"),
+           "vwap_dev": ("type", "side", "from", "until", "bp"), "custom": ("type", "name", "params", "from", "until")}
+_WITH = {"first_n_bp": ("minutes",), "rel_strength_bp": ("minutes", "other"), "or_width_bp": ("minutes",), "rv": ("days",), "pct": ("value",), "or": ("value", "minutes"), "atr": ("value", "days"), "or_edge": ("minutes", "value")}
+
+
+def _unread(d: dict, known: tuple, what: str) -> None:
+    odd = [k for k in d if k not in known]
+    if odd:
+        raise SpecError(f"{what}: nothing reads {', '.join(repr(k) for k in odd)}, so the rule evaluated would not be the rule written (known here: {', '.join(known)})")
+
+
+def _check_fields(s: dict) -> None:
+    """Refuse what no part of the evaluator would read: a misspelt field changes the hash and not the rule. Called on a spec that is otherwise valid."""
+    e, dirn = s["entry"], s["direction"]
+    _unread(s, _FIELDS["spec"], "spec")
+    _unread(e, _FIELDS[e["type"]], f"a {e['type']} entry")
+    _unread(s["exit"], _FIELDS["exit"], "exit")
+    for f in s["filters"]:
+        _unread(f, ("feature", "min", "max", *_WITH.get(f["feature"], ())), f"filter {f['feature']}")
+    for k in ("stop", "target", "trail"):
+        if k in s["exit"]:
+            _unread(s["exit"][k], ("kind", *_WITH[s["exit"][k]["kind"]]), f"exit.{k} of kind {s['exit'][k]['kind']}")
+    if s.get("signal") and not (e["type"] == "time" and dirn in ("follow", "fade")):
+        raise SpecError(f"signal {s['signal']!r} is read only by a clock entry with direction follow or fade; this one is {e['type']}, {dirn}")
+    if e["type"] == "custom" and (dirn != "long" or (e["from"], e["until"]) != (1, 360)):
+        raise SpecError("a custom signal returns its own entry minutes and directions: direction, entry.from and entry.until are not read (put them in its params)")
 
 
 def _number(v, what: str, positive: bool = False, text: bool = False) -> float:
@@ -140,11 +206,12 @@ def known_at(f: dict) -> int:
 
 def available_from(f: dict, data: LabData, sym: str) -> np.ndarray:
     """[S] the first fill minute at which a feature is known in EACH session (NEVER: not in this one). `known_at` is the same for every session; a session
-    whose first bar comes at minute 40 has no open, and no gap, before minute 41, and a range longer than a shortened session is never complete in it."""
+    whose tape starts more than HOLE_TOLERANCE minutes late has no open and no gap (the price of 10:10 is not an opening price), and a range longer than a
+    shortened session is never complete in it."""
     n = known_at(f)
     if f["feature"] == "gap_bp":
-        first = tape(data, sym)["first"]
-        return np.where(first >= 0, first + 1, NEVER)
+        q = tape(data, sym)
+        return np.where(q["open_ok"], q["first"] + 1, NEVER)
     return np.where(n < data.n_minutes, n, NEVER) if n else np.zeros(len(data), np.int64)
 
 
@@ -152,10 +219,10 @@ def normalise(spec: dict, require_registered: bool = True) -> dict:
     """Check a spec and fill its defaults. The result is what is hashed and recorded: two specs that mean the same thing
     get the same hash. `require_registered=False` lays out a custom signal's spec without its function being registered in
     this process (a research team's signal lives in the process that ran it): enough to find recorded configurations and
-    their neighbours by hash, never enough to evaluate one."""
+    their neighbours by hash, never enough to evaluate one. Only then are fields nobody reads let through: they are part of what was recorded."""
     if not isinstance(spec, dict):
         raise SpecError("a spec is an object")
-    s = copy.deepcopy(spec)
+    s = _plain(spec, "the spec") if require_registered else copy.deepcopy(spec)
     if s.get("kind", "intraday") != "intraday":
         raise SpecError("not an intraday spec")
     s["kind"] = "intraday"
@@ -257,6 +324,8 @@ def normalise(spec: dict, require_registered: bool = True) -> dict:
     s["overnight"] = bool(s.get("overnight", False))
     if s["overnight"]:
         raise SpecError("overnight holding is not implemented in this version of the lab")
+    if require_registered:
+        _check_fields(s)
     return s
 
 
@@ -270,13 +339,13 @@ def _feat(data: LabData, key, fn):
 def daily_from_minutes(data: LabData, sym: str) -> dict:
     """Each session's open, high, low and close from its own minute bars, and the previous session's (dividend-adjusted
     close). Known only after the session closes (the open: once its first bar has); read here for later sessions.
-    What an incomplete tape does not say is NaN: no close when the tape stops early, no high or low when it starts late or stops early, no previous close
+    What an incomplete tape does not say is NaN: no open when the tape starts late, no close when it stops early, no high or low in either case, no previous close
     when the row before is not the previous exchange session or its own tape stopped early (a close from 10:00, or from three sessions ago, is not
     yesterday's close). `whole` and `return_ok` say where the range and the one-day return are known."""
     def f():
         b, q = data.symbols[sym], tape(data, sym)
         r = np.arange(len(data))
-        o = np.where(q["first"] >= 0, b.open[r, np.maximum(q["first"], 0)], np.nan)
+        o = np.where(q["open_ok"], b.open[r, np.maximum(q["first"], 0)], np.nan)
         c = np.where(q["close_ok"], b.close[r, np.maximum(q["last"], 0)], np.nan)
         whole = q["open_ok"] & q["close_ok"]
         h = np.where(whole, np.max(np.where(q["valid"], b.high, -np.inf), axis=1), np.nan)
@@ -392,16 +461,268 @@ def vwap(data: LabData, sym: str) -> np.ndarray:
 
 # ----------------------------------------------------------------------------- signals
 CUSTOM: dict[str, Callable] = {}
+OUTSIDE: dict[str, str] = {}  # what a signal is said to know besides the history it is given (register_signal(..., outside=...))
+CARRIED_MAX = 64  # values a signal may carry (params, constants, tables its code reads) without saying what they are
 
 
-def register_signal(name: str):
+def register_signal(name: str, outside: str | None = None):
     """Register a custom signal: fn(data: LabData, symbol: str, params: dict) -> (entry_minute[S] int, direction[S] +1/-1/0).
-    Entry minute -1 = no trade, and so is direction 0. `data` may be a history cut short or changed after a moment: the signal is replayed on such
-    histories before any figure of it counts, alone or in a grid (see `check_custom`)."""
+    Entry minute -1 = no trade, and so is direction 0. It is a function of what it is given and of nothing else: it is asked on private copies, each time from
+    the state it has now (`Signal`), on histories cut short or changed after a moment, before any figure of it counts (`audit_signal`).
+    `outside`: what it knows besides the history, and when that was known ("FOMC dates, published a year ahead"). A signal that carries a table of more than
+    CARRIED_MAX values (in its params, its constants or the names its code reads) must say so: the answers for single days can be written into a table, and no
+    replay can tell. The statement is recorded with every evaluation; nothing checks it."""
     def deco(fn):
         CUSTOM[name] = fn
+        OUTSIDE.pop(name, None)
+        if str(outside or "").strip():
+            OUTSIDE[name] = str(outside).strip()
         return fn
     return deco
+
+
+_LIBRARY = tuple({os.path.realpath(p) + os.sep for p in (sys.prefix, sys.base_prefix, *(sysconfig.get_paths().get(k) for k in ("stdlib", "platstdlib", "purelib", "platlib"))) if p})
+_ATOMS = (bool, int, float, complex, str, bytes, np.generic, date, type(None), type(...), range, slice)
+_LRU = type(functools.lru_cache(lambda: None))
+
+
+def _own(g: dict) -> bool:
+    """Whether a module (by its namespace) is the researcher's: not the standard library, an installed package or Strata."""
+    name, file = str(g.get("__name__") or ""), g.get("__file__")
+    if name.split(".")[0] in ("strata", "builtins"):
+        return False
+    return name == "__main__" or (not os.path.realpath(file).startswith(_LIBRARY) if file else name.split(".")[0] not in sys.stdlib_module_names and name not in sys.modules)
+
+
+def _codes(c: types.CodeType):
+    yield c
+    for x in c.co_consts:
+        if isinstance(x, types.CodeType):
+            yield from _codes(x)
+
+
+class Signal:
+    """A signal's function with everything it carries besides what it is given: its code, closure, defaults and attributes, and of its own module(s) the
+    names its code mentions, through every function of its own it calls.
+
+    `fresh()` is a copy of the function and of all that, as it was when this object was made: a memo, a counter or a table it changes while it is asked is
+    gone the next time, so an answer cannot be remembered from a call that saw more. `ask` runs such a copy, in a thread of its own (the frames that call it
+    hold the whole history). `describe` is its identity: a hash of the code and of each thing carried, and how many values those are.
+    Not seen: state inside installed packages, files, other processes, and what is looked up by a name put together at run time."""
+
+    def __init__(self, fn: Callable):
+        self.fn, self.names, before = fn, set(), -1
+        while before != len(self.names):  # a function found late may mention names of a module visited early
+            before = len(self.names)
+            self._visit(fn, {})
+
+    # ---- what is reachable
+    def _parts(self, v) -> list[tuple[str, object]]:
+        if isinstance(v, types.FunctionType):
+            if not _own(v.__globals__):
+                return []
+            out = [(n, c.cell_contents) for n, c in zip(v.__code__.co_freevars, v.__closure__ or ()) if _filled(c)]
+            out += [(f"default {i}", x) for i, x in enumerate(v.__defaults__ or ())] + list((v.__kwdefaults__ or {}).items()) + list(vars(v).items())
+            return out + [(n, v.__globals__[n]) for n in sorted(self.names) if n in v.__globals__]
+        if isinstance(v, types.ModuleType):
+            return [(n, vars(v)[n]) for n in sorted(self.names) if n in vars(v)] if _own(vars(v)) else []
+        if isinstance(v, functools.partial):
+            return [("function", v.func), *((f"argument {i}", x) for i, x in enumerate(v.args)), *v.keywords.items()]
+        if isinstance(v, types.MethodType):
+            return [("function", v.__func__), ("self", v.__self__)]
+        if isinstance(v, _LRU):
+            return [("function", v.__wrapped__)]
+        if isinstance(v, type):
+            return [(k, x) for k, x in sorted(vars(v).items()) if k not in ("__dict__", "__weakref__", "__doc__", "__module__", "__qualname__", "__firstlineno__", "__static_attributes__")] if _own_class(v) else []
+        if isinstance(v, (staticmethod, classmethod)):
+            return [("function", v.__func__)]
+        if isinstance(v, property):
+            return [("get", v.fget)]
+        if isinstance(v, dict):
+            return [(str(k), x) for k, x in sorted(v.items(), key=lambda kx: repr(kx[0]))]
+        if isinstance(v, (set, frozenset)):
+            return [("", x) for x in sorted(v, key=repr)]
+        if isinstance(v, (list, tuple, collections.deque)):
+            return [("", x) for x in v]
+        if isinstance(v, (*_ATOMS, np.ndarray, types.BuiltinFunctionType)):
+            return []
+        if isinstance(v, (np.random.Generator, np.random.RandomState)):
+            return []
+        slots = [(k, getattr(v, k)) for c in type(v).__mro__ for k in getattr(c, "__slots__", ()) or () if isinstance(k, str) and hasattr(v, k)]
+        return [("class", type(v)), *slots, *sorted(getattr(v, "__dict__", {}).items())]
+
+    def _visit(self, v, seen: dict) -> None:
+        if isinstance(v, (*_ATOMS, np.ndarray)) or id(v) in seen:
+            return
+        seen[id(v)] = v
+        if isinstance(v, types.FunctionType) and _own(v.__globals__):
+            for c in _codes(v.__code__):
+                self.names.update(c.co_names)
+        for _, x in self._parts(v):
+            self._visit(x, seen)
+
+    # ---- identity
+    def _feed(self, v, h, seen: dict) -> int:
+        """Put a value into a hash; returns how many single values it holds."""
+        if isinstance(v, _ATOMS):
+            h.update(f"{type(v).__name__} {v!r};".encode())
+            return max(1, v.bit_length() // 64) if type(v) is int else max(1, len(v) // 16) if isinstance(v, (str, bytes)) else 1
+        if id(v) in seen:
+            h.update(b"again;")
+            return 0
+        seen[id(v)] = v
+        if isinstance(v, np.ndarray):
+            h.update(f"array {v.dtype} {v.shape};".encode() + (np.ascontiguousarray(v).tobytes() if v.dtype != object else repr(v.tolist()).encode()))
+            return int(v.size)
+        if isinstance(v, (np.random.Generator, np.random.RandomState)):
+            h.update(repr(v.bit_generator.state if isinstance(v, np.random.Generator) else v.get_state()).encode())
+            return 1
+        n = 0
+        if isinstance(v, types.FunctionType) and _own(v.__globals__):
+            for c in _codes(v.__code__):
+                h.update(c.co_code + repr((c.co_names, c.co_varnames, c.co_freevars, [x for x in c.co_consts if not isinstance(x, (types.CodeType, tuple, frozenset))])).encode())
+                for x in c.co_consts:
+                    if isinstance(x, (tuple, frozenset)):  # a table typed into the code; a few words are the names of keyword arguments
+                        m = self._feed(x, h, {})
+                        n += m if len(x) > 8 or not all(isinstance(y, str) for y in x) else 0
+                n += max(0, sum(not isinstance(x, (types.CodeType, tuple, frozenset)) for x in c.co_consts) - CARRIED_MAX // 2)  # a long {day: answer} is compiled to single constants
+        parts = self._parts(v)
+        h.update(f"{type(v).__module__}.{type(v).__qualname__} {getattr(v, '__module__', '')}.{getattr(v, '__qualname__', '')} {len(parts)};".encode() if not isinstance(v, types.FunctionType) or not parts
+                 else f"function {len(parts)};".encode())
+        for k, x in parts:
+            h.update(f"{k}=".encode())
+            n += max(1, self._feed(x, h, seen)) if isinstance(v, (dict, list, tuple, set, frozenset, collections.deque)) else self._feed(x, h, seen)
+        return n
+
+    def describe(self) -> dict:
+        """{sha, code, carries: {name: [values, hash]}, values}: the function's identity, whatever file and line it stands on."""
+        code, carries, todo, seen = hashlib.sha256(f"py{sys.version_info[0]}.{sys.version_info[1]};".encode()), {}, [("signal", self.fn)], {}
+        values = 0
+        while todo:
+            name, v = todo.pop(0)
+            if isinstance(v, types.FunctionType) and _own(v.__globals__):
+                if id(v) in seen:
+                    continue
+                seen[id(v)] = v
+                bare = types.FunctionType(v.__code__, {"__name__": "__main__", "__builtins__": {}}, "f", None, tuple(types.CellType() for _ in v.__closure__ or ()) or None)
+                values += Signal._feed(_NAMELESS, bare, code, {})
+                todo += [(k, x) for k, x in self._parts(v)]
+                continue
+            h = hashlib.sha256()
+            n = self._feed(v, h, {})
+            if n or isinstance(v, (dict, list, set, collections.deque)):
+                k = name if name not in carries or carries[name][1] == h.hexdigest()[:12] else f"{name} ({len(carries)})"
+                values += n if k not in carries else 0
+                carries[k] = [n, h.hexdigest()[:12]]
+            else:
+                code.update(name.encode() + h.digest())
+        c = code.hexdigest()[:16]
+        return {"sha": hashlib.sha256((c + json.dumps(carries, sort_keys=True)).encode()).hexdigest()[:16], "code": c, "carries": carries, "values": values}
+
+    # ---- a copy that has never been asked
+    def _copy(self, v, memo: dict):
+        if isinstance(v, (*_ATOMS, types.BuiltinFunctionType, type)):
+            return v
+        if id(v) in memo:
+            return memo[id(v)][1]
+
+        def keep(new):
+            memo[id(v)] = (v, new)
+            return new
+        if isinstance(v, types.FunctionType):
+            if not _own(v.__globals__):
+                return keep(v)
+            cells = [memo[id(c)][1] if id(c) in memo else memo.setdefault(id(c), (c, types.CellType()))[1] for c in v.__closure__ or ()]
+            new = keep(types.FunctionType(v.__code__, self._space(v.__globals__, memo), v.__name__, None, tuple(cells) or None))
+            for c, old in zip(cells, v.__closure__ or ()):
+                if _filled(old) and not _filled(c):
+                    c.cell_contents = self._copy(old.cell_contents, memo)
+            new.__defaults__ = self._copy(v.__defaults__, memo)
+            new.__kwdefaults__ = self._copy(v.__kwdefaults__, memo)
+            new.__qualname__, new.__module__ = v.__qualname__, v.__module__
+            for k, x in vars(v).items():
+                setattr(new, k, self._copy(x, memo))
+            return new
+        if isinstance(v, types.ModuleType):
+            if not _own(vars(v)):
+                return keep(v)
+            new = keep(types.ModuleType(v.__name__))
+            vars(new).update(self._space(vars(v), memo))
+            return new
+        if isinstance(v, functools.partial):
+            return keep(functools.partial(self._copy(v.func, memo), *(self._copy(x, memo) for x in v.args), **{k: self._copy(x, memo) for k, x in v.keywords.items()}))
+        if isinstance(v, _LRU):
+            return keep(functools.lru_cache(**v.cache_parameters())(self._copy(v.__wrapped__, memo)))
+        if isinstance(v, types.MethodType):
+            return keep(types.MethodType(self._copy(v.__func__, memo), self._copy(v.__self__, memo)))
+        if type(v) is tuple:
+            return keep(tuple(self._copy(x, memo) for x in v))
+        if isinstance(v, np.ndarray) and v.dtype != object:
+            return keep(np.array(v))
+        if isinstance(v, (dict, list, collections.deque)):
+            try:
+                new = keep(copy.copy(v))
+                for k in list(v) if isinstance(v, dict) else range(len(v)):
+                    new[k] = self._copy(v[k], memo)
+                return new
+            except Exception:
+                return keep(v)
+        try:
+            return keep(copy.deepcopy(v))
+        except Exception:  # a lock, a file, a generator: it stays the same object, and `describe` sees whether it changes
+            return keep(v)
+
+    def _space(self, g: dict, memo: dict) -> dict:
+        """A module's namespace with the names the signal mentions copied."""
+        if id(g) in memo:
+            return memo[id(g)][1]
+        new = dict(g)
+        memo[id(g)] = (g, new)
+        for n in self.names:
+            if n in g and n != "__builtins__":
+                new[n] = self._copy(g[n], memo)
+        return new
+
+    def fresh(self) -> Callable:
+        return self._copy(self.fn, {})
+
+    def ask(self, data: LabData, sym: str, params: dict):
+        return _apart(self.fresh(), data, sym, copy.deepcopy(params))
+
+
+def _filled(c) -> bool:
+    try:
+        c.cell_contents
+        return True
+    except ValueError:
+        return False
+
+
+def _own_class(c: type) -> bool:
+    m = sys.modules.get(c.__module__)
+    return c.__module__ == "__main__" or (m is not None and _own(vars(m)))
+
+
+_NAMELESS = Signal(len)  # hashes a function's code alone
+
+
+def _apart(fn, *args):
+    """Call a function in a thread of its own. Its frames lead to nothing of the caller's."""
+    box: dict = {}
+
+    def go():
+        try:
+            with np.errstate(all="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                box["value"] = fn(*args)
+        except BaseException as err:
+            box["error"] = err
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    t.join()
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
 
 
 def custom_entries(out, data: LabData, name: str) -> tuple[np.ndarray, np.ndarray]:
@@ -438,7 +759,7 @@ def signals(spec: dict, data: LabData) -> tuple[np.ndarray, np.ndarray]:
     S = len(data)
     nm = data.n_minutes.astype(int)
     if e["type"] == "custom":
-        return custom_entries(CUSTOM[e["name"]](data, sym, e.get("params", {})), data, e["name"])
+        return custom_entries(Signal(CUSTOM[e["name"]]).ask(seal(data), sym, e.get("params", {})), data, e["name"])
     if e["type"] == "time":
         ent = np.where(e["at"] < nm, e["at"], -1)
         if spec["direction"] in ("long", "short"):
@@ -543,8 +864,9 @@ def _stop_level(spec_part: dict | None, data: LabData, sym: str, dirn: np.ndarra
 def _walk(O, H, L, C, V, last, nm, row, ent, dirn, xmin, sf, sa, tf, ta, rf, ra, slv, tol, bounds):
     """Per trade i, in session row[i]: walk the bars from the fill to the exit. Returns entry price, for the conservative (stop first) and optimistic
     (target first) bounds the exit price, exit minute and reason (codes in REASONS), the fill minute, and of the conservative one the longest run of missing
-    minutes the position was held through, how many minutes after the due exit its price was printed (negative: the last close before it was used), and the
-    column of the minute-price table its exit belongs to (390: the close). A minute exists when V says so. An unresolved exit has a reason and no price."""
+    minutes the position was held through, how many minutes after the due exit its price was printed (negative: the last close before it was used), the
+    column of the minute-price table its exit belongs to (390: the close), and how many minutes were missing in all while it was held. A minute exists when V
+    says so. An unresolved exit has a reason and no price."""
     n = ent.shape[0]
     epx = np.full(n, np.nan)
     fm = np.full(n, -1, np.int64)
@@ -554,6 +876,7 @@ def _walk(O, H, L, C, V, last, nm, row, ent, dirn, xmin, sf, sa, tf, ta, rf, ra,
     hole = np.zeros(n, np.int64)
     late = np.zeros(n, np.int64)
     col = np.full(n, -1, np.int64)
+    gone = np.zeros(n, np.int64)
     for i in range(n):
         s = row[i]
         e = ent[i]
@@ -583,12 +906,14 @@ def _walk(O, H, L, C, V, last, nm, row, ent, dirn, xmin, sf, sa, tf, ta, rf, ra,
             done = False
             run = 0
             longest = 0
+            missed = 0
             lag = 0
             c = -1
             t = e
             while t <= lb and t < end:
                 if not V[s, t]:
                     run += 1
+                    missed += 1
                     t += 1
                     continue
                 if run > longest:
@@ -629,11 +954,9 @@ def _walk(O, H, L, C, V, last, nm, row, ent, dirn, xmin, sf, sa, tf, ta, rf, ra,
                 if t <= lb:
                     lag = t - end
                     longest = max(longest, run + lag)
+                    missed += lag
                     xm[bound, i], c = t, t
-                    if lag <= tol:
-                        xpx[bound, i], why[bound, i] = O[s, t], 3
-                    else:
-                        why[bound, i] = 5
+                    xpx[bound, i], why[bound, i] = O[s, t], (3 if lag <= tol else 5)
                 else:  # nothing printed from the exit minute on: the close of the last bar, if that is recent enough
                     lag = -(end - lb)
                     xm[bound, i], c = lb, lb + 1
@@ -649,8 +972,8 @@ def _walk(O, H, L, C, V, last, nm, row, ent, dirn, xmin, sf, sa, tf, ta, rf, ra,
                 else:
                     why[bound, i] = 6
             if bound == 0:
-                hole[i], late[i], col[i] = longest, lag, c
-    return epx, xpx, xm, why, fm, hole, late, col
+                hole[i], late[i], col[i], gone[i] = longest, lag, c, missed
+    return epx, xpx, xm, why, fm, hole, late, col, gone
 
 
 _walk_fast = njit(cache=True, nogil=True)(_walk) if njit else _walk
@@ -704,12 +1027,12 @@ def execute(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, use_nu
     fn, q = _walk_fast if use_numba else _walk, tape(data, sym)
     O, H, L, C = (np.ascontiguousarray(b.bars[i]) if not b.bars[i].flags.c_contiguous else b.bars[i] for i in range(4))
     nm = data.n_minutes.astype(np.int64)
-    epx, xpx, xm, why, fm, hole, late, col = fn(O, H, L, C, q["valid"], q["last"], nm, np.arange(S), ent, dirn, xmin, sf, sa, tf, ta, rf, ra, slv, HOLE_TOLERANCE, 2)
+    epx, xpx, xm, why, fm, hole, late, col, gone = fn(O, H, L, C, q["valid"], q["last"], nm, np.arange(S), ent, dirn, xmin, sf, sa, tf, ta, rf, ra, slv, HOLE_TOLERANCE, 2)
     due = np.where(xmin >= 0, xmin, nm)
     why = np.where((why == 6) & (b.last_bar >= np.minimum(due, nm - 1 - HOLE_TOLERANCE)) & (b.last_bar > q["last"]), 7, why)  # the tape goes on, without a usable price
     # entry_min is the minute filled (what the drift baseline and the placebo must use); signal_min the minute the signal
     # asked for (what a custom signal returned, compared by the replay audit). They differ only when bars are missing.
-    return {"entry_px": epx, "exit_px": xpx, "exit_min": xm, "reason": why, "entry_min": fm, "signal_min": ent, "direction": dirn, "hole": hole, "late": late, "exit_col": col,
+    return {"entry_px": epx, "exit_px": xpx, "exit_min": xm, "reason": why, "entry_min": fm, "signal_min": ent, "direction": dirn, "hole": hole, "late": late, "exit_col": col, "missing": gone,
             "due_min": due, "levels": (sf, sa, tf, ta, rf, ra, slv)}
 
 
@@ -782,10 +1105,10 @@ def excess_bp(spec: dict, data: LabData, ex: dict, net: np.ndarray, mask: np.nda
 NOT_AUDITED = "not audited: the evaluation failed before the audit"
 AUDIT_GROUPS = 30  # sessions changed in one replay are this many apart, so that windows of up to 24 earlier sessions stay as they were
 AUDIT_AHEAD = 4  # sessions after each audited one that are changed with it
-AUDIT_SAMPLE = 12  # sessions replayed on a history that ends with them, whatever the grouped replays say
-AUDIT_CONFIRM = 24  # suspicious sessions replayed one by one on a history that ends with them
-AUDIT_SECONDS = 120.0  # after this no new grouped replay is started, and after twice this no suspicion is replayed; the result says how many were covered
-_audits: dict = {}  # (signal function, params, symbol, data, rounds) -> result: a grid over exits audits its signal once
+AUDIT_SAMPLE = 40  # sessions, spread over the whole history, replayed on a history that ends with them: nothing later is known, however far ahead a rule looks
+AUDIT_ROUNDS = 2  # replays of every session: one cut at the entry, one elsewhere. The same for a grid row and for a full evaluation: either can become a candidate
+AUDIT_SECONDS = 300.0  # an audit that cannot be finished in this time is not passed
+_audits: dict = {}  # (the signal's identity, params, symbol, data, rounds, sample) -> result: a grid over exits audits its signal once
 
 
 def _keep(key, value: dict) -> dict:
@@ -801,137 +1124,189 @@ def _differs(e0, d0, e1, d1, cut):
     return (f0 != f1) | (f0 & f1 & ((e0 != e1) | (d0 != d1)))
 
 
-def _audit(ask, data: LabData, rounds: int, sample: int, seed: int, grouped: bool, only: np.ndarray | None = None) -> dict:
+def _audit(ask, data: LabData, rounds: int, sample: int, seed: int | None, grouped: bool, only: np.ndarray | None = None) -> dict:
     """Replay a decision rule on histories whose future was taken away or replaced, and compare what it had decided by then.
 
-    ask(history) -> (entry minutes, directions). For a session with an entry the cut is its entry minute (and, in later rounds, a random minute before it);
-    for one without, a minute at which the rule trades on other days, or a random one. What was decided by the cut must be the same; nothing may appear at or
-    before it, and nothing may vanish. Three kinds of future: the tape stops at the cut; a strong move up; a strong move down (with other volumes, later
-    sessions, dividends, splits and VIX, and every aggregate computed again: data.Replay).
-      1. `sample` sessions, half without an entry, each alone: on a history that ENDS with that session, or one that goes on with only what follows the cut
-         changed. Every earlier session must also keep its answer.
-      2. all sessions (`grouped`), 1 in AUDIT_GROUPS changed per replay. A difference here is a suspicion only: a rule that averages yesterday's bars
-         rightly answers otherwise when yesterday was changed.
-      3. up to AUDIT_CONFIRM of the suspicions, one by one as in 1. Only a difference when nothing before the cut was touched is a failure."""
+    ask(history) -> (entry minutes, directions), always on a private copy (data.Replay). Its answer on the whole history, asked the same way, is what the
+    evaluation uses (`_e`, `_d`). Every session is cut once per round: at its entry in one round; in the other shortly or long after it, where the entry must
+    still stand, or before it, where nothing may be said yet. A session without an entry is cut where a session with one would be. So neither the cut nor
+    what follows it (another real day, joined on) tells a rule whether it had traded. What was decided by the cut must be the same.
+      1. `sample` sessions spread over the whole history, half with an entry, each alone: nothing at all is known after it, or it goes on otherwise.
+      2. all sessions (`grouped`), 1 in AUDIT_GROUPS changed per replay. A difference here is a suspicion only: a rule that averages yesterday's bars rightly
+         answers otherwise when yesterday was changed.
+      3. every suspicion again, with the same future and fewer and fewer sessions changed with it, until it is gone or stands with nothing before it changed.
+         Only the latter is a failure, and none is left open.
+    `passed` is True only when all of this was done. The seed is new each time and recorded: a rule cannot be tried until it slips through one fixed draw."""
     t0 = time.perf_counter()
-    S, nm, rng = len(data), data.n_minutes.astype(np.int64), np.random.default_rng(seed)
-    out = {"kind": "replay", "audited": True, "passed": False, "sessions": S}
-    e0, d0 = ask(data)
-    e1, d1 = ask(data)
+    seed = secrets.randbits(32) if seed is None else int(seed)
+    S, nm, rng, rep = len(data), data.n_minutes.astype(np.int64), np.random.default_rng(seed), Replay(data, seed)
+    out = {"kind": "replay", "audited": True, "passed": False, "sessions": S, "seed": seed}
+    e0, d0 = ask(rep.asof([]))
+    t1 = time.perf_counter()
+    e1, d1 = ask(rep.asof([]))
+    one = time.perf_counter() - t1
     out.update(_e=e0, _d=d0)
     if not (np.array_equal(e0, e1) and np.array_equal(d0, d1)):
         return {**out, "reason": "it gives different answers on the same history, so nothing about it can be checked", "changed_after_noise": [], "changed_after_cut": [], "perturbed_sessions": 0}
     pool = np.arange(S) if only is None else np.flatnonzero(only)
     fired = e0[pool][e0[pool] >= 0]
-    rep, runs, checked, noise, cutoff, errors = Replay(data, seed), 0, np.zeros(S, bool), set(), set(), []
+    runs, seen, alone_, noise, cutoff, errors, unfinished = 0, np.zeros(S, int), np.zeros(S, bool), set(), set(), [], None
+    least = sample + (rounds * min(AUDIT_GROUPS, S) if grouped else 0)
+    if one * least > AUDIT_SECONDS:
+        unfinished = f"one answer takes {one:.2g} s and the audit needs at least {least} of them, in {AUDIT_SECONDS:.0f} s"
+    half = rng.random(S) < 0.5
 
     def cuts(rnd: int) -> np.ndarray:
-        c = np.minimum(rng.choice(fired, S), nm - 1) if fired.size else rng.integers(1, nm)
-        c = np.where(rng.random(S) < 1 / 3, rng.integers(1, nm), c)
-        return np.where(e0 >= 0, e0 if rnd % 2 == 0 else rng.integers(0, np.maximum(e0, 0) + 1), np.maximum(c, 1))
+        at = np.minimum(np.where(e0 >= 0, e0, rng.choice(fired, S) if fired.size else rng.integers(1, nm)), nm - 1)
+        after = at + np.ceil(np.exp(rng.random(S) * np.log(np.maximum(nm - at, 1)))).astype(np.int64)  # one minute later as likely as an hour later; nm: only later sessions are changed
+        before = np.where(e0 >= 0, rng.integers(0, at + 1), rng.integers(1, nm + 1))
+        there = half if rnd % 2 == 0 else ~half
+        if rounds == 1:
+            there = rng.random(S) < 0.6
+        return np.where(there, at, np.where(rng.random(S) < 0.7, np.minimum(after, nm), before))
+
+    def late() -> bool:
+        nonlocal unfinished
+        if unfinished is None and time.perf_counter() - t0 > AUDIT_SECONDS:
+            unfinished = f"{int((seen[pool] >= rounds).sum())} of {pool.size} sessions were replayed in {AUDIT_SECONDS:.0f} s"
+        return unfinished is not None
 
     def replay(changes, ahead, end):
         """The rule's answer on one changed history; a rule that cannot take a tape that stops is asked again with one that goes on."""
         nonlocal runs
         for soft in (False, True):
             runs += 1
+            then = rep.asof([(s, c, (h or 1) if soft else h, *key) for s, c, h, *key in changes], AUDIT_AHEAD if soft else ahead, None if soft else end)
             try:
-                return ask(rep.asof([(s, c, (h or 1) if soft else h) for s, c, h in changes], ahead, end))
+                return ask(then)
             except Exception as err:
                 last = f"{type(err).__name__}: {err}"[:160]
             finally:
                 rep.restore()
         raise SpecError(last)
 
-    def alone(s: int, c: int, how: int, goes_on: bool = False) -> bool:
-        """One session on the history that ends with it, or on one that goes on with that session's later bars and the sessions after it changed and nothing
-        before the cut touched. True when something decided by then came out otherwise."""
-        try:
-            e, d = replay([(s, c, how)], AUDIT_AHEAD if goes_on else 0, None if goes_on else s)
-        except SpecError as err:
-            if s >= BASELINE_MIN_SESSIONS or s >= S // 4:  # with a few weeks of history a rule may have nothing to work with
-                errors.append({"date": str(data.dates[s]), "error": str(err)})
-            return False
-        checked[s] = True
-        before = np.flatnonzero((e[:s] != e0[:s]) | (d[:s] != d0[:s]))
-        if before.size:
-            cutoff.update(int(i) for i in before[-3:])
-        if bool(_differs(e0[s], d0[s], e[s], d[s], c)):
-            noise.add(s)
-        return bool(before.size) or s in noise
+    def compare(changes, e, d) -> np.ndarray:
+        """Which of the changed sessions came out otherwise. No session before the first of them may have moved at all."""
+        first = changes[0][0]
+        moved = np.flatnonzero((e[:first] != e0[:first]) | (d[:first] != d0[:first]))
+        cutoff.update(int(i) for i in moved[-3:])
+        r, c = np.array([x[0] for x in changes]), np.array([x[1] for x in changes])
+        return _differs(e0[r], d0[r], e[r], d[r], c)
 
     c0 = cuts(0)
-    late = pool[pool >= min(S // 4, S - 1)]
-    for part in (late[e0[late] >= 0], late[e0[late] < 0]):
-        for k, s in enumerate(rng.choice(part, size=min(sample // 2, part.size), replace=False)):
-            alone(int(s), int(c0[s]), (0, 1, -1)[k % 3], goes_on=bool(k % 2))
-    suspicious: list[tuple] = []
-    tried = 0
+    for part in (pool[e0[pool] >= 0], pool[e0[pool] < 0]):
+        k = min((sample + 1) // 2, part.size)
+        edges = np.linspace(0, part.size, k + 1).astype(int)
+        for i in range(k):
+            if noise or cutoff or late():
+                break
+            s = int(part[rng.integers(edges[i], edges[i + 1])])
+            x = [(s, int(c0[s]), (0, 1, -1, 2, 0, -2)[i % 6], rounds)]
+            try:
+                bad = compare(x, *replay(x, AUDIT_AHEAD if i % 4 == 1 else 0, None if i % 4 == 1 else s))
+            except SpecError as err:
+                errors.append({"date": str(data.dates[s]), "error": str(err)})
+                break
+            alone_[s] = True
+            if bad[0]:
+                noise.add(s)
+    suspicious: dict[tuple, tuple] = {}
+    raised = again = 0
     if grouped and not (noise or cutoff or errors):
         for rnd in range(rounds):
             c = c0 if rnd == 0 else cuts(rnd)
-            for g in range(min(AUDIT_GROUPS, S)):
-                if time.perf_counter() - t0 > AUDIT_SECONDS:
+            for g in rng.permutation(min(AUDIT_GROUPS, S)):
+                if cutoff or errors or late():
                     break
                 rows = np.arange(g, S, AUDIT_GROUPS)
-                how = rng.choice([0, 1, -1], rows.size, p=[0.2, 0.4, 0.4])
+                how = rng.choice([0, 1, -1, 2, -2], rows.size, p=[0.16, 0.21, 0.21, 0.21, 0.21])
+                x = [(int(s), int(c[s]), int(h), rnd) for s, h in zip(rows, how)]
                 try:
-                    e, d = replay([(int(s), int(c[s]), int(h)) for s, h in zip(rows, how)], AUDIT_AHEAD, None)
+                    bad = compare(x, *replay(x, AUDIT_AHEAD, None))
                 except SpecError as err:
                     errors.append({"date": None, "error": str(err)})
                     break
-                checked[rows] = True
-                bad = _differs(e0[rows], d0[rows], e[rows], d[rows], c[rows])
-                suspicious += [(int(s), int(c[s]), int(h)) for s, h in zip(rows[bad], how[bad]) if only is None or only[s]]
-        order = rng.permutation(len(suspicious))[:AUDIT_CONFIRM]
-        for i in ([int(np.argmin([s for s, _, _ in suspicious]))] if suspicious else []) + [int(x) for x in order]:
-            if tried and time.perf_counter() - t0 > 2 * AUDIT_SECONDS:
+                seen[rows] += 1
+                suspicious.update({(q[0], rnd): q for q, b in zip(x, bad) if b and (only is None or only[q[0]])})
+        raised, width = len(suspicious), 2 * AUDIT_GROUPS
+        while suspicious and not (noise or cutoff or errors):  # each pass changes sessions twice as far apart as the one before; at the end, one at a time
+            todo = sorted(suspicious.values())
+            while todo and not (noise or cutoff or errors or late()):
+                pick, rest = [], []
+                for q in todo:
+                    (pick if not pick or q[0] - pick[-1][0] >= width else rest).append(q)
+                todo, again = rest, again + 1
+                try:
+                    bad = compare(pick, *replay(pick, AUDIT_AHEAD, None))
+                except SpecError as err:
+                    errors.append({"date": None, "error": str(err)})
+                    break
+                if bad[0]:  # nothing before this one was changed
+                    noise.add(pick[0][0])
+                for q, b in zip(pick, bad):
+                    if not b:
+                        del suspicious[(q[0], q[3])]
+            if unfinished is not None:
                 break
-            (s, cut, how), tried = suspicious[i], tried + 1
-            if alone(s, cut, how, goes_on=True) or alone(s, cut, how) or alone(s, cut, -how if how else 1):
-                break
-    ok = not (noise or cutoff or errors)
-    out.update(passed=ok, sessions_checked=int(checked[pool].sum()), with_entry=int((checked & (e0 >= 0))[pool].sum()), without_entry=int((checked & (e0 < 0))[pool].sum()), perturbed_sessions=int(checked.sum()),
-               replays=runs, suspicions=len(suspicious), suspicions_replayed_alone=tried, changed_after_noise=[str(data.dates[i]) for i in sorted(noise)[:10]], changed_after_cut=[str(data.dates[i]) for i in sorted(cutoff)[:10]])
+            width *= 2
+    checked = (seen >= rounds) if grouped else alone_
+    ok = not (noise or cutoff or errors or suspicious or unfinished) and (not grouped or bool(checked[pool].all()))
+    out.update(passed=ok, sessions_checked=int(checked[pool].sum()), with_entry=int((checked & (e0 >= 0))[pool].sum()), without_entry=int((checked & (e0 < 0))[pool].sum()), perturbed_sessions=int((alone_ | (seen > 0)).sum()),
+               replays=runs, suspicions=raised, suspicions_replayed_alone=again, changed_after_noise=[str(data.dates[i]) for i in sorted(noise)[:10]], changed_after_cut=[str(data.dates[i]) for i in sorted(cutoff)[:10]])
     if errors:
-        out.update(errors=errors[:3], reason=f"it fails on the history as it stood on {errors[0]['date'] or 'some days'} ({errors[0]['error']})")
+        out["errors"] = errors[:3]
+    if not ok and not (noise or cutoff):
+        out["reason"] = (f"it fails on the history as it stood on {errors[0]['date'] or 'some days'} ({errors[0]['error']})" if errors else
+                         f"the audit was not finished: {unfinished}. A slow rule needs a longer limit (strategy.AUDIT_SECONDS), or fewer computations per call")
     if ok and grouped and fired.size:  # does it read what it is given at all?
         try:
             e, d = replay([(int(s), 0, int(h)) for s, h in zip(range(0, S, 7), rng.choice([1, -1], S))], 0, None)
             out["reads_its_data"] = bool((e != e0).any() or (d != d0).any())
             if not out["reads_its_data"]:
-                out["note"] = "Its entries did not react to any change of the bars it is given: it is a calendar rule, or it reads data from somewhere else, which no replay can see."
+                out["note"] = "Its entries did not react to any change of the bars it is given: it is a calendar rule, or it takes them from what it carries."
         except SpecError:
             out["reads_its_data"] = None
     out["seconds"] = round(time.perf_counter() - t0, 3)
     return out
 
 
-def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int = 2, sample: int = AUDIT_SAMPLE, seed: int = 11) -> dict:
-    """The audit of a custom signal's own entries (before masks and filters), kept per function, params, symbol and data."""
-    fn = CUSTOM[name]
-    key = (fn, repr(sorted((params or {}).items(), key=lambda x: str(x[0]))) if isinstance(params, dict) else repr(params), sym, content_key(data), sample, seed)
-    for r in range(4, rounds - 1, -1):  # a more thorough audit already made also answers
-        kept = _audits.get((key, r))
-        if kept is not None:
-            return {**kept, "kept": True}
-
-    def ask(d: LabData):
-        with np.errstate(all="ignore"), warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return custom_entries(fn(d, sym, copy.deepcopy(params)), d, name)
-    return _keep((key, rounds), _audit(ask, data, rounds, sample, seed, grouped=True))
+def audit_signal(name: str, params: dict, sym: str, data: LabData, rounds: int = AUDIT_ROUNDS, sample: int = AUDIT_SAMPLE, seed: int | None = None) -> dict:
+    """The audit of a custom signal's own entries (before masks and filters), kept per identity of the signal (code and everything it carries), params, symbol
+    and data. `_e` and `_d` are its answers: the evaluation trades these, so what is evaluated is what was audited. `signal` is that identity."""
+    sig = Signal(CUSTOM[name])
+    who, own = sig.describe(), Signal._feed(_NAMELESS, params or {}, hashlib.sha256(), {})
+    who = {"name": name, **who, "in_params": own, **({"outside": OUTSIDE[name]} if name in OUTSIDE else {})}
+    key = ("signal", who["sha"], json.dumps(params, sort_keys=True, default=str), sym, content_key(data), rounds, sample, OUTSIDE.get(name))
+    kept = _audits.get(key)
+    if kept is not None:
+        return {**kept, "kept": True}
+    total = who["values"] + own
+    if total > CARRIED_MAX and name not in OUTSIDE:
+        where = sorted([("its params", own), *((k, n) for k, (n, _) in who["carries"].items())], key=lambda x: -x[1])[0]
+        return {"kind": "replay", "audited": False, "passed": False, "signal": who, "reason": f"it carries {total} values besides the history ({where[1]} of them in {where[0]}). The answers for single days can be "
+                f"written into a table, and no replay can tell. Say what it is and when it was known: register_signal({name!r}, outside=\"...\"); up to {CARRIED_MAX} values need no statement"}
+    a = {**_audit(lambda d: custom_entries(sig.ask(d, sym, params), d, name), data, rounds, sample, seed, grouped=True), "signal": who}
+    if Signal(CUSTOM[name]).describe()["sha"] != who["sha"]:
+        a.update(passed=False, reason="it changed something it carries while it was asked, so its answers depend on the calls before")
+    if total > CARRIED_MAX:
+        a["note"] = f"It carries {total} values besides the history, stated to be: {OUTSIDE[name]}. Nothing checked that. " + a.get("note", "")
+    return _keep(key, a)
 
 
 def decide(spec: dict, data: LabData) -> tuple[np.ndarray, np.ndarray]:
     """What a normalised spec decides in every session of a history: its signal, filters, and the figures its exits need, each as known at that minute."""
     ent, dirn = signals(spec, data)
+    ent = _narrow(spec, data, ent, dirn)
+    return ent, np.where(ent >= 0, dirn, 0).astype(np.int64)
+
+
+def _narrow(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray) -> np.ndarray:
+    """The entries of a signal that the filters leave and whose exits are ready."""
     ent = apply_filters(spec, data, ent)
-    ent = np.where(_ready(spec, data, ent, dirn), ent, -1)
-    return ent.astype(np.int64), np.where(ent >= 0, dirn, 0).astype(np.int64)
+    return np.where(_ready(spec, data, ent, dirn), ent, -1).astype(np.int64)
 
 
-def audit_spec(spec: dict, data: LabData, sample: int = AUDIT_SAMPLE, seed: int = 11, grouped: bool = False, only: np.ndarray | None = None) -> dict:
+def audit_spec(spec: dict, data: LabData, sample: int = 12, seed: int | None = None, grouped: bool = False, only: np.ndarray | None = None) -> dict:
     """The same audit of a whole spec, built-in entries included: signal, direction, filters and the ranges its exits need. A full evaluation runs it."""
     used = [spec["symbol"]] + ([spec["other"]] if spec.get("other") in data.symbols else [])
     if spec["entry"]["type"] == "custom":
@@ -974,26 +1349,30 @@ def audit_inputs(spec: dict, data: LabData, ent: np.ndarray, sample: int = 6, se
         rows = np.flatnonzero(ent >= 0)
         rows = rng.choice(rows, size=min(sample, rows.size), replace=False)
         for s in rows:
-            then = decision_inputs(spec, rep.asof([(int(s), int(ent[s]), 0)], 0, int(s)), ent[: s + 1])
+            then = decision_inputs(spec, rep.asof([(int(s), int(ent[s]), 0)], 0, int(s)), ent)
             bad += [f"{k} on {data.dates[s]}" for k in now if not np.isclose(now[k][s], then[k][s], rtol=1e-9, atol=1e-9, equal_nan=True)]
             rep.restore()
         kept = _keep(key, {"passed": not bad, "inputs": sorted(now), "sessions_checked": int(rows.size), **({"changed": bad[:10]} if bad else {})})
     return kept
 
 
-def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, seed: int = 11, cuts: int = 3, rounds: int = 2) -> dict:
-    """The look-ahead audit of an evaluation with a custom signal: the signal itself replayed as of its decisions, with and without an entry (`_audit`; kept
-    per signal, params and data, so the rows of a grid over exits share it); that the entries evaluated are the ones it gives; and the filters' and exits'
-    own figures as of each entry. `passed` is True only when all of it was done and nothing changed. What it cannot see: a rule that takes its
-    answers from outside the history it is given (`reads_its_data` False says that nothing it was given mattered)."""
-    a = audit_signal(spec["entry"]["name"], spec["entry"].get("params", {}), spec["symbol"], data, rounds, max(2, 4 * cuts), seed)
+def check_custom(spec: dict, data: LabData, ent: np.ndarray, dirn: np.ndarray, seed: int | None = None, rounds: int = AUDIT_ROUNDS, mask: np.ndarray | None = None) -> dict:
+    """The look-ahead audit of an evaluation with a custom signal: the signal itself replayed as of its decisions, with and without an entry (`audit_signal`;
+    kept, so the rows of a grid over exits share it); that the entries evaluated are the ones it gives, none other and, within `mask`, none left out but by
+    the filters; and the filters' and exits' own figures as of each entry. `passed` is True only when all of it was done and nothing changed. What it cannot
+    see is what a signal knows from outside the history: it says how much it carries (`signal`) and refuses a table nobody accounts for."""
+    a = audit_signal(spec["entry"]["name"], spec["entry"].get("params", {}), spec["symbol"], data, rounds, seed=seed)
     out = {k: v for k, v in a.items() if not k.startswith("_")}
     ent, dirn = np.asarray(ent).astype(np.int64), np.asarray(dirn).astype(np.int64)
-    other = (ent >= 0) & ((ent != a["_e"]) | (dirn != a["_d"]))
-    if out["passed"] and other.any():
-        out.update(passed=False, reason=f"the entries evaluated are not the ones it gives when it is asked again ({int(other.sum())} sessions, first {data.dates[np.flatnonzero(other)[0]]})")
     if out["passed"]:
-        out["inputs"] = audit_inputs(spec, data, ent, seed=seed)
+        other = (ent >= 0) & ((ent != a["_e"]) | (dirn != a["_d"]))
+        if mask is not None:
+            want = _narrow(spec, data, a["_e"], a["_d"])
+            other |= mask & (want >= 0) & (ent < 0)
+        if other.any():
+            out.update(passed=False, reason=f"the entries evaluated are not the ones it gives when it is asked again ({int(other.sum())} sessions, first {data.dates[np.flatnonzero(other)[0]]})")
+    if out["passed"]:
+        out["inputs"] = audit_inputs(spec, data, ent)
         if not out["inputs"]["passed"]:
             out.update(passed=False, reason=f"a filter or an exit reads a figure not known at the entry: {', '.join(out['inputs']['changed'][:3])}")
     return out
@@ -1006,10 +1385,10 @@ def _refusal(name: str, chk: dict) -> str:
 
 
 # ----------------------------------------------------------------------------- evaluation
-def run(spec: dict, data: LabData, mask: np.ndarray, use_numba: bool = True, _via=None) -> dict:
+def run(spec: dict, data: LabData, mask: np.ndarray, use_numba: bool = True, _via=None, entries: tuple | None = None) -> dict:
     """Signals, filters, execution and per-session returns of one normalised spec, restricted to `mask` (no figures are
-    recorded: the public entry points are `evaluate` and `evaluate_grid`)."""
-    asked, dirn = signals(spec, data)
+    recorded: the public entry points are `evaluate` and `evaluate_grid`). `entries`: the signal's answers, when they have already been given (audited)."""
+    asked, dirn = signals(spec, data) if entries is None else entries
     ent = np.where(mask, apply_filters(spec, data, asked), -1)
     dirn = np.where(ent >= 0, dirn, 0)
     ex = execute(spec, data, ent, dirn, use_numba, _via)
@@ -1032,7 +1411,6 @@ def _bounds(spec: dict, data: LabData, r: dict, rows: np.ndarray) -> list[dict]:
       bp_at_last_price  as if it had been closed at that bar's close
       bp_worst, bp_best that price moved by the most adverse and the most favourable move ANY whole, full-length session of the split made from its own close
                         of that bar to the due exit (or not moved, if all went one way), stopped at the rule's own stop (or trailing level) or target when that is nearer
-      later_px          the first price printed after the due exit, when there is one (reason delayed), and bp_at_later_price: worst and best cover it too
     All net of the usual costs. The moves come from the whole split, later sessions too: this says how much is not known, it is no signal."""
     sym, ex, out = spec["symbol"], r["ex"], []
     b, q, nm = data.symbols[sym], tape(data, sym), data.n_minutes.astype(int)
@@ -1069,38 +1447,53 @@ def _bounds(spec: dict, data: LabData, r: dict, rows: np.ndarray) -> list[dict]:
             goal = p0 + d * (tf[i] * p0 + ta[i])
             t["bp_worst"] = bp(float(level) if stopped else bad, p0, d, stopped)
             t["bp_best"] = bp(float(goal) if np.isfinite(goal) and d * (good - goal) > 0 else good, p0, d)
-        if t["reason"] == "delayed":
-            m = int(ex["exit_min"][0, i])
-            t.update(later_min=m, later_px=float(b.open[i, m]), bp_at_later_price=bp(float(b.open[i, m]), p0, d))
-            if t["bp_worst"] is not None:
-                t.update(bp_worst=min(t["bp_worst"], t["bp_at_later_price"]), bp_best=max(t["bp_best"], t["bp_at_later_price"]))
         out.append(t)
+    return out
+
+
+STATUSES = ("clean", "tolerated", "late_start", "thin", "held_through_hole", "delayed_exit", "late_fill", "unresolved")
+
+
+def _status(spec: dict, data: LabData, ex: dict) -> np.ndarray:
+    """[S] what the tape did to each trade, as an index into STATUSES (the last one that applies); -1 where there is none."""
+    q, tol, why = tape(data, spec["symbol"]), HOLE_TOLERANCE, ex["reason"][0]
+    delay, held = ex["entry_min"] - ex["signal_min"], np.maximum(ex["exit_min"][0] - ex["entry_min"], 0)
+    out = np.where(why > 0, 0, -1)
+    for k, hit in enumerate(((delay > 0) | (ex["hole"] > 0) | (ex["late"] != 0), ~q["open_ok"], ex["missing"] > np.maximum(tol, THIN_SHARE * held), ex["hole"] > tol,
+                             why == DELAYED, delay > tol, why >= UNRESOLVED), start=1):
+        out = np.where((why > 0) & hit, k, out)
     return out
 
 
 def tape_report(spec: dict, data: LabData, r: dict, detail: int = 5) -> dict:
     """What the tape did to the trades of a run: figures that stand beside the mean, never inside it.
-    clean / tolerated     trades priced on time; tolerated ones met a hole of at most HOLE_TOLERANCE minutes (at the fill, while held, or at the exit)
+    clean / tolerated     trades priced on time; tolerated ones met holes of at most HOLE_TOLERANCE minutes (at the fill, while held, or at the exit)
+    late_start            priced on time in a session whose tape starts late
     early_close           trades closed by a scheduled 13:00 close
-    held_through_hole     closed on time after a longer halt or hole; late_fill: filled at the first bar after one. Both are in the mean; `mean_bp_without` is it without them
+    held_through_hole     closed on time after a longer halt or hole; late_fill: filled at the first bar after one; delayed_exit: due during one and closed at the first
+                          price after it; thin: more than THIN_SHARE of the minutes held are missing, in holes of any size, and a stop hit in one of them cannot be
+                          seen. All are in the mean, at prices that were printed; `mean_bp_without` is it without them
+    missing_minutes       how many of the minutes held have no bar, over all trades
     unresolved            no usable exit price: in no mean. How many, why, when, and the mean with them at the last price, at worst and at best (`_bounds`)
     no_fill               signals at a minute after which the tape has no bar before the exit: no trade was made of them
     inputs_unknown        signals whose filter or exit figure was not known by then"""
     ex, net, mask, tol = r["ex"], r["net"][1.0], r["mask"], HOLE_TOLERANCE
-    done, open_ = np.isfinite(net) & mask, (ex["reason"][0] >= UNRESOLVED) & mask
-    delay = ex["entry_min"] - ex["signal_min"]
-    late, held = done & (delay > tol), done & (ex["hole"] > tol)
-    touched = done & ~late & ~held & ((delay > 0) | (ex["hole"] > 0) | (ex["late"] != 0))
+    done, open_, state = np.isfinite(net) & mask, (ex["reason"][0] >= UNRESOLVED) & mask, _status(spec, data, ex)
+    at = {k: done & (state == i) for i, k in enumerate(STATUSES)}
     early = done & (ex["reason"][0] == 4) & (data.n_minutes < MINUTES)
     none = mask & (ex["signal_min"] >= 0) & (ex["entry_min"] < 0) & (ex["signal_min"] < ex["due_min"])
     when = lambda m: [str(x) for x in data.dates[m][:50]]
-    out = {"tolerance_minutes": tol, "clean": int((done & ~late & ~held & ~touched).sum()), "tolerated": int(touched.sum()), "unresolved": {"trades": int(open_.sum())}}
+    out = {"tolerance_minutes": tol, "clean": int(at["clean"].sum()), "tolerated": int(at["tolerated"].sum()), "unresolved": {"trades": int(open_.sum())}}
     if early.any():
         out["early_close"] = int(early.sum())
-    if late.any() or held.any():
-        rest = done & ~late & ~held
-        out.update(late_fill={"trades": int(late.sum()), "dates": when(late)}, held_through_hole={"trades": int(held.sum()), "dates": when(held)},
-                   mean_bp_without=float(net[rest].mean()) if rest.any() else None)
+    if at["late_start"].any():
+        out["late_start"] = {"trades": int(at["late_start"].sum()), "dates": when(at["late_start"])}
+    real = ("thin", "held_through_hole", "delayed_exit", "late_fill")
+    if any(at[k].any() for k in real):
+        rest = done & ~np.logical_or.reduce([at[k] for k in real])
+        out.update({k: {"trades": int(at[k].sum()), "dates": when(at[k])} for k in real}, mean_bp_without=float(net[rest].mean()) if rest.any() else None)
+    if (done & (ex["missing"] > 0)).any():
+        out["missing_minutes"] = {"missing": int(ex["missing"][done].sum()), "of": int(np.maximum(ex["exit_min"][0] - ex["entry_min"], 0)[done].sum())}
     if none.any():
         out["no_fill"] = {"signals": int(none.sum()), "dates": when(none)}
     if r["inputs_unknown"].any():
@@ -1122,7 +1515,7 @@ def quick_metrics(net: np.ndarray, net2: np.ndarray, net4: np.ndarray, opt: np.n
     against the whole split's average path, `excess_trailing_mean_bp` against that of the sessions before each trade (over the trades that have one)."""
     t = np.isfinite(net)
     n = int(t.sum())
-    odd = {REASONS[k]: int((reasons == k).sum()) for k in range(UNRESOLVED, len(REASONS)) if (reasons == k).any()}  # unresolved: named only when there are any
+    odd = {REASONS[k]: int((reasons == k).sum()) for k in range(DELAYED, len(REASONS)) if (reasons == k).any()}  # delayed or unresolved: named only when there are any
     if n == 0:
         return {"trades": 0, **({"exits": odd} if odd else {})}
     x = net[t]
@@ -1140,7 +1533,7 @@ def quick_metrics(net: np.ndarray, net2: np.ndarray, net4: np.ndarray, opt: np.n
             "excess_mean_bp": float(np.nanmean(excess[t])) if np.isfinite(excess[t]).any() else None, "per_10k_usd": float(x.mean()), "win_rate": float((x > 0).mean()), "profit_factor": float(wins / losses) if losses > 0 else None,
             "sharpe_annual": float(daily.mean() / sd * math.sqrt(252)) if sd > 0 else None, "max_drawdown_bp": float((np.maximum.accumulate(np.concatenate([[0], eq]))[1:] - eq).max()),
             "worst_day_bp": float(x.min()), "cvar5_bp": float(np.sort(x)[: max(1, int(math.ceil(P.CVAR_LEVEL * n)))].mean()), "t_naive": float(x.mean() / (x.std(ddof=1) / math.sqrt(n))) if n > 1 and x.std() > 0 else None,
-            "exits": {**{REASONS[k]: int((rc == k).sum()) for k in range(1, UNRESOLVED)}, **odd}, "sessions": int(dates.size), "by_year": years,
+            "exits": {**{REASONS[k]: int((rc == k).sum()) for k in range(1, DELAYED)}, **odd}, "sessions": int(dates.size), "by_year": years,
             **({} if trailing is None else {"excess_trailing_mean_bp": float(np.nanmean(trailing[t])) if np.isfinite(trailing[t]).any() else None, "excess_trailing_trades": int(np.isfinite(trailing[t]).sum())})}
 
 
@@ -1151,22 +1544,49 @@ def _view(data: LabData, split: str, role: str, asset: str = "underlying"):
 
 def trade_list(spec: dict, data: LabData, r: dict, mask: np.ndarray) -> list[dict]:
     """The trades of a run, one dict each: session, fill minute and price, exit minute, price and reason (conservative
-    bound), direction, net bp at 1x costs. `status` is clean, tolerated, late_fill, held_through_hole or unresolved; `early_close` says a scheduled 13:00
+    bound), direction, net bp at 1x costs, and how many of the minutes held have no bar. `status` is one of STATUSES; `early_close` says a scheduled 13:00
     close ended it. An unresolved trade has no exit price and no net figure: it carries what `_bounds` knows about it instead."""
-    ex, net, tol, out = r["ex"], r["net"][1.0], HOLE_TOLERANCE, []
+    ex, net, state, out = r["ex"], r["net"][1.0], _status(spec, data, r["ex"]), []
     rows = np.flatnonzero((np.isfinite(net) | (ex["reason"][0] >= UNRESOLVED)) & mask)
     marks = {b["date"]: b for b in _bounds(spec, data, r, rows[ex["reason"][0][rows] >= UNRESOLVED])}
     for i in rows:
-        delay, hole, t = int(ex["entry_min"][i] - ex["signal_min"][i]), int(ex["hole"][i]), str(data.dates[i])
+        t = str(data.dates[i])
         row = {"date": t, "signal_min": int(ex["signal_min"][i]), "entry_min": int(ex["entry_min"][i]), "entry_px": float(ex["entry_px"][i]),
                "exit_min": int(ex["exit_min"][0, i]), "exit_px": float(ex["exit_px"][0, i]), "reason": REASONS[int(ex["reason"][0, i])],
-               "direction": int(ex["direction"][i]), "net_bp": float(net[i]),
-               "status": "late_fill" if delay > tol else "held_through_hole" if hole > tol else "tolerated" if delay or hole or ex["late"][i] else "clean",
+               "direction": int(ex["direction"][i]), "net_bp": float(net[i]), "status": STATUSES[int(state[i])], "missing_minutes": int(ex["missing"][i]),
                "early_close": bool(ex["reason"][0, i] == 4 and data.n_minutes[i] < MINUTES)}
         if t in marks:
             row.update(exit_min=None, exit_px=None, net_bp=None, status="unresolved", **{k: v for k, v in marks[t].items() if k not in row})
         out.append(row)
     return out
+
+
+def _same_signal(registry, candidate: dict | None, who: dict) -> None:
+    """A candidate is a function, not a name: after development it is evaluated only with the code, and everything the code carries, that its development
+    evaluation had. (A row recorded before signals had an identity says nothing about it; then there is nothing to compare.)"""
+    dev = registry.get(candidate["development_evaluation"]) if candidate and candidate.get("development_evaluation") else {}
+    was = dev.get("signal")
+    if was and was.get("sha") != who["sha"]:
+        a, b = was.get("carries") or {}, who["carries"]
+        odd = [k for k in sorted({*a, *b}) if (a.get(k) or [0, None])[1] != (b.get(k) or [0, None])[1]] + (["its code"] if was.get("code") != who["code"] else [])
+        raise P.ProtocolError(f"The custom signal {who['name']!r} is not the function this candidate was developed with ({', '.join(odd)} changed since {dev['id']}): "
+                              "evaluate it on development and put it forward as a candidate of its own.")
+
+
+def _entries(s: dict, v: LabData, row: dict, before=None) -> tuple | None:
+    """The audited answers of a custom signal (None for a built-in entry). `row` gets the signal's identity and the audit; one that does not pass raises, so
+    no figure of it is ever computed."""
+    e = s["entry"]
+    if e["type"] != "custom":
+        return None
+    row["signal"] = {"name": e["name"], **Signal(CUSTOM[e["name"]]).describe()}
+    if before is not None:
+        before(row["signal"])
+    a = audit_signal(e["name"], e.get("params", {}), s["symbol"], v)
+    row["lookahead_check"] = {k: x for k, x in a.items() if not k.startswith("_")}
+    if a.get("passed") is not True:
+        raise P.ProtocolError(_refusal(e["name"], row["lookahead_check"]))
+    return a["_e"], a["_d"]
 
 
 def evaluate(spec: dict, data: LabData, split: str = "development", *, registry, team: str, family: str, role: str = "research", token: str | None = None,
@@ -1187,9 +1607,9 @@ def evaluate(spec: dict, data: LabData, split: str = "development", *, registry,
     # what the row says if nothing below replaces it. A built-in figure is masked until the minute it is known, and replayed on full evaluations only
     base["lookahead_check"] = {"kind": "built-in", "audited": False} if s["entry"]["type"] != "custom" else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
     try:
-        r = run(s, v, mask, _via=_EVALUATOR)
+        r = run(s, v, mask, _via=_EVALUATOR, entries=_entries(s, v, base, lambda who: _same_signal(registry, cand, who)))
         if s["entry"]["type"] == "custom":
-            chk = base["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"])
+            chk = base["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"], mask=mask)
             if chk.get("passed") is not True:
                 raise P.ProtocolError(_refusal(s["entry"]["name"], chk))
         elif full:
@@ -1265,24 +1685,21 @@ def evaluate_grid(base: dict, axes: dict[str, list], data: LabData, split: str =
             rows.append({**common, "spec": raw, "spec_hash": spec_hash(raw), "status": "invalid", "error": str(err)[:300]})
             vecs.append(np.full((2, int(mask.sum())), np.nan))
             continue
-        chk = {"kind": "built-in", "audited": False}
+        it = {"lookahead_check": {"kind": "built-in", "audited": False} if s["entry"]["type"] != "custom" else {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}}
         try:
-            if s["entry"]["type"] == "custom":
-                chk = {"kind": "replay", "audited": False, "passed": False, "reason": NOT_AUDITED}
-            r = run(s, v, mask, _via=_EVALUATOR)
-            if s["entry"]["type"] == "custom":  # every row with a custom signal is audited; the replays are kept per signal, params and data
-                chk = {**chk, "reason": "not audited: the audit itself failed"}
-                chk = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"], rounds=1)
+            r = run(s, v, mask, _via=_EVALUATOR, entries=_entries(s, v, it))
+            if s["entry"]["type"] == "custom":  # every row with a custom signal is audited, as thoroughly as a full evaluation; the replays are kept per signal, params and data
+                chk = it["lookahead_check"] = check_custom(s, v, r["ex"]["signal_min"], r["ex"]["direction"], mask=mask)
                 if chk.get("passed") is not True:
                     raise P.ProtocolError(_refusal(s["entry"]["name"], chk))
             net, exc = r["net"][1.0][mask], r["excess"][mask]
             m = quick_metrics(net, r["net"][2.0][mask], r["net"][4.0][mask], r["net_optimistic"][mask], exc, r["ex"]["reason"][0][mask], sess, r["excess_trailing"][mask])
             m["tape"] = tape_report(s, v, r)
         except Exception as err:  # one configuration that fails is a failed trial, not a lost grid
-            rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "failed", "error": f"{type(err).__name__}: {err}"[:300], "lookahead_check": chk})
+            rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "failed", "error": f"{type(err).__name__}: {err}"[:300], **it})
             vecs.append(np.full((2, int(mask.sum())), np.nan))
             continue
-        rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "ok", "lookahead_check": chk, "metrics": m})
+        rows.append({**common, "spec": s, "spec_hash": spec_hash(s), "status": "ok", **it, "metrics": m})
         vecs.append(np.stack([net, exc]))
     stored = registry.record(rows, np.stack(vecs) if vecs else np.zeros((0, 2, int(mask.sum()))))
     g = registry.record_grid(family, team, split, base, axes, [r["id"] for r in stored])

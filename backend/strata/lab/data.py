@@ -13,11 +13,13 @@ What is known when:
   daily             the daily record's bars, for reference; a session's own daily bar is known only after its close
 
 What the tape does not say (`tape`, `missing_before`): a session can start late, stop early or have holes, and a session can be missing from the store
-altogether. A minute counts as a bar only when its four prices are positive numbers. Up to HOLE_TOLERANCE missing minutes are harmless and are counted;
-more than that is a halt or a hole, and what depended on it is said to be unknown instead of being read off a neighbouring price.
+altogether. A minute counts as a bar only when its four prices are positive numbers, its high is not below its low, and it is not the last price repeated with nothing traded: a feed that
+stopped and goes on printing its last price at volume 0 is a tape that stopped. Up to HOLE_TOLERANCE missing minutes are harmless and are counted; more than
+that is a halt or a hole, and what depended on it is said to be unknown instead of being read off a neighbouring price.
 
 What was known at a moment (`Replay`): a private copy of a history in which everything after a minute of a session is taken away or replaced, and every
 derived figure (first and last bar, daily record, later previous closes, dividends, splits, VIX) is rebuilt from what is left. The look-ahead audit runs on it.
+What stays is the exchange calendar: the dates and lengths of later sessions are published in advance.
 
 The arrays are cached on disk under <data folder>/cache/lab/<fingerprint>/ and memory-mapped read-only. The fingerprint is
 built from the size and modification time of every store file the loader reads and from each dataset's HEAD manifest, so a
@@ -118,8 +120,21 @@ def missing_before(data: LabData) -> np.ndarray:
     return data.features[key]
 
 
+def _repeats(b: SymbolBars, V: np.ndarray) -> np.ndarray:
+    """[S, 390] minutes that only repeat the last price: one price all minute, equal to the close before it (or the first of the session), and nothing traded
+    (volume 0 or missing). Whether a minute is one is known when it has passed: it is compared with earlier minutes only."""
+    flat = V & ~(b.volume > 0) & (b.high == b.low) & (b.open == b.close)
+    rows = np.flatnonzero(flat.any(axis=1))
+    if rows.size:
+        v, c = V[rows], np.asarray(b.close)[rows]
+        last = np.maximum.accumulate(np.where(v, np.arange(MINUTES)[None, :], -1), axis=1)
+        before = np.concatenate([np.full((rows.size, 1), -1), last[:, :-1]], axis=1)
+        flat[rows] &= (before < 0) | (np.take_along_axis(c, np.maximum(before, 0), axis=1) == c)
+    return flat
+
+
 def tape(data: LabData, sym: str) -> dict:
-    """How complete each session of a symbol is, from its bars: `valid` [S, 390] (the four prices are positive numbers), `first` and `last` valid minute (-1:
+    """How complete each session of a symbol is, from its bars: `valid` [S, 390] (a price was made: see the module text), `first` and `last` valid minute (-1:
     none), `missing` scheduled minutes without a valid bar, `longest_hole` between the first and the last, and three yes/no answers per session:
     `open_ok` (the first bar is at most HOLE_TOLERANCE minutes after 09:30), `close_ok` (the last one reaches the scheduled close, 13:00 on a shortened
     session, within HOLE_TOLERANCE) and `prev_ok` (the row before is the previous exchange session and its tape reached its close). These describe the
@@ -131,6 +146,8 @@ def tape(data: LabData, sym: str) -> dict:
             V = np.arange(MINUTES)[None, :] < nm[:, None]
             for i in range(4):
                 V = V & (b.bars[i] > 0) & (b.bars[i] < np.inf)
+            V = V & (b.high >= b.low)
+            V = V & ~_repeats(b, V)
         some = V.any(axis=1) if S else np.zeros(0, bool)
         first = np.where(some, np.argmax(V, axis=1), -1).astype(np.int64)
         last = np.where(some, MINUTES - 1 - np.argmax(V[:, ::-1], axis=1), -1).astype(np.int64)
@@ -162,81 +179,129 @@ def content_key(data: LabData) -> str:
     return data.features[key]
 
 
-_replays = itertools.count(1)
+_views = itertools.count(1)
+
+
+def _read_only(a: np.ndarray) -> np.ndarray:
+    """The same numbers through a read-only buffer: unlike a view, it cannot be made writable again."""
+    return np.asarray(memoryview(a).toreadonly())
+
+
+def seal(data: LabData) -> LabData:
+    """The history as it is handed to a signal: an object of its own, with read-only bars, its own copy of every small array and of the table of symbols, and an
+    empty feature cache. What the signal does to it reaches neither the evaluator nor the next signal. Its fingerprint is new each time and of one form for
+    the whole history and for every replay, so that neither can be told from the other by it."""
+    small = lambda a: _read_only(np.array(a))
+    syms = {k: SymbolBars(k, _read_only(b.bars), small(b.last_bar), small(b.first_bar), small(b.dividend), small(b.split), small(b.prev_close_adj), small(b.daily), b.adjustment)
+            for k, b in data.symbols.items()}
+    return LabData(np.array(data.dates), small(data.n_minutes), small(data.vix_prev), syms, f"{data.fingerprint}:view{next(_views)}", dict(data.source))
 
 
 class Replay:
-    """A private, writable copy of a history, to ask what a decision would have been had the future been different or not there yet.
+    """A private copy of a history, to ask what a decision would have been had the future been different or not there yet.
 
-    `asof(cuts, ahead, end)` returns a LabData in which, for each (session, minute, how), every symbol's bars from that minute on are gone (how 0: the tape
-    stops there) or replaced by a strong move up (+1) or down (-1) with other volumes, the `ahead` sessions after it are replaced too, and every derived
-    figure that depends on what was changed is computed again: first and last bar, the daily record of the session (gone when the tape stops), the previous
-    close of the sessions after it, their dividends, splits and VIX. `end` cuts the history after that row: later sessions do not exist. Each result has a
-    fingerprint of its own (a signal that keeps results by fingerprint must not be handed its old ones) and an empty feature cache. The arrays are shared
-    with this object: use one result at a time and call `restore()` before the next."""
+    `asof(cuts, ahead, end)` returns a LabData in which, for each cut (session, minute, how[, key]), every symbol's bars from that minute on are gone (how 0:
+    the tape stops there) or replaced, and so are the `ahead` sessions after it; every derived figure that depends on what was changed is computed again: first
+    and last bar, the daily record of the session (gone when the tape stops), the previous close of the sessions after it, their dividends, splits and VIX.
+    `end`: nothing is known after that session: later rows keep their date and scheduled length (the exchange calendar is public) and have no bars.
+
+    What replaces the bars is what another whole session did over the same minutes, as it was (+1) or mirrored (-1), with a little noise, joined to the last
+    price before the cut: the changed history looks like any other, and nothing in it says where the cut was. +2 and -2 add a drift of up to 5% over the rest
+    of the day, other volumes, a dividend, a split and a jump of the VIX, for a rule that reacts to large moves only. The same (session, minute, how, key)
+    always gives the same future.
+
+    `asof([])` is the history itself. Each result has an empty feature cache and a fingerprint of its own (a signal that keeps results by fingerprint must not
+    be handed its old ones). The arrays are shared with this object: use one result at a time and call `restore()` before the next."""
 
     def __init__(self, data: LabData, seed: int = 11):
-        self.src, self.rng = data, np.random.default_rng(seed)
+        self.src, self.seed, self._key = data, int(seed), itertools.count(1)
         self.nm = data.n_minutes.astype(np.int64)
         self.vix = np.array(data.vix_prev, float)
         self.b = {k: {"bars": np.array(v.bars, dtype=np.float64, order="C"), "last": np.array(v.last_bar), "first": np.array(v.first_bar), "div": np.array(v.dividend, float),
                       "split": np.array(v.split, float), "prev": np.array(v.prev_close_adj, float), "daily": np.array(v.daily, float)} for k, v in data.symbols.items()}
         self.touched: set[int] = set()
+        self.blank = len(data)
+        whole = {k: (self.nm == MINUTES) & (tape(data, k)["missing"] == 0) for k in data.symbols}
+        both = np.logical_and.reduce(list(whole.values())) if whole else np.zeros(0, bool)
+        self.donors = {k: np.flatnonzero(both if both.sum() >= 5 else w) for k, w in whole.items()}  # the same day for every symbol, when there are enough: they move together
 
-    def _change(self, k: str, s: int, c: int, how: int) -> None:
+    def _path(self, k: str, c: int, n: int, how: int, rng, pick: float, push: float) -> tuple[np.ndarray, np.ndarray]:
+        """(log of open, high, low, close against the last price, volume) of n made-up minutes from minute c on."""
+        rows = self.donors[k]
+        if rows.size:
+            j = int(rows[int(pick * rows.size)])
+            d = np.asarray(self.src.symbols[k].bars[:, j, max(c - 1, 0):c + n], float)
+            x, v = np.log(d[:4, -n:] / (d[3, 0] if c else d[0, 0])), d[4, -n:]
+        else:
+            z = np.cumsum(rng.normal(0, 0.0008, n))
+            o = np.concatenate([[0.0], z[:-1]])
+            x, v = np.stack([o, np.maximum(o, z) + 1e-4, np.minimum(o, z) - 1e-4, z]), np.round(np.exp(rng.normal(8, 0.5, n)))
+        if how < 0:
+            x = np.stack([-x[0], -x[2], -x[1], -x[3]])
+        x = x * rng.uniform(0.8, 1.25)
+        add = np.cumsum(rng.normal(0, 5e-5, n)) + push * np.arange(1, n + 1) / n
+        was = np.concatenate([[0.0], add[:-1]])
+        return x + np.stack([was, np.maximum(was, add), np.minimum(was, add), add]), v
+
+    def _change(self, k: str, s: int, c: int, how: int, rng, pick: float, push: float) -> None:
         """Bars c.. of session s of symbol k, and that session's own aggregates."""
         q, nm = self.b[k], int(self.nm[s])
         B = q["bars"]
-        if how == 0 or c >= nm:
+        if how == 0:
             B[:, s, c:] = np.nan
-        else:
-            n, rng = nm - c, self.rng
+        elif c < nm:
+            n = nm - c
             known = B[3, s, :c][np.isfinite(B[3, s, :c])]
-            ref = float(known[-1]) if known.size else float(q["prev"][s]) if np.isfinite(q["prev"][s]) and q["prev"][s] > 0 else 100.0
-            jump = how * rng.uniform(0.002, 0.01)
-            path = ref * np.exp(jump + how * rng.uniform(0.03, 0.12) * np.arange(1, n + 1) / n + np.cumsum(rng.normal(0, 0.0008, n)))
-            o = np.concatenate([[ref * math.exp(jump)], path[:-1]])
-            vols = B[4, s, :c][np.isfinite(B[4, s, :c])]
-            v = max(1.0, float(np.median(vols)) if vols.size else 1000.0) * 10 ** rng.uniform(-2, 2) * rng.uniform(0.5, 1.5, n)
-            B[:, s, c:nm] = np.stack([o, np.maximum(o, path) * (1 + rng.uniform(0, 0.001, n)), np.minimum(o, path) * (1 - rng.uniform(0, 0.001, n)), path, np.round(v) + 1])
+            prev = float(q["prev"][s]) if np.isfinite(q["prev"][s]) and q["prev"][s] > 0 else 100.0
+            ref = float(known[-1]) if known.size else prev * math.exp(rng.normal(0, 0.004))
+            x, v = self._path(k, c, n, how, rng, pick, push)
+            own, theirs = B[4, s, :c][B[4, s, :c] > 0], v[v > 0]
+            size = (float(np.median(own)) / float(np.median(theirs)) if own.size and theirs.size else 1.0) * (10 ** rng.uniform(-1.5, 1.5) if abs(how) > 1 else 1.0)
+            B[:4, s, c:nm] = ref * np.exp(x)
+            B[4, s, c:nm] = np.round(np.nan_to_num(v) * size) + 1
         have = np.flatnonzero(np.isfinite(B[3, s]))
         q["first"][s], q["last"][s] = (have[0], have[-1]) if have.size else (-1, -1)
-        if how == 0 or not have.size:
+        if not have.size or (how == 0 and c < nm):
             q["daily"][:, s] = np.nan
-        else:
-            q["daily"][:, s] = [B[0, s, have[0]] * (1 + how * 0.004), np.nanmax(B[1, s]) * 1.0005, np.nanmin(B[2, s]) * 0.9995, B[3, s, have[-1]] * (1 + how * 0.001), np.nansum(B[4, s]) * 1.01 + 1]
+        elif c < nm:
+            q["daily"][:, s] = [B[0, s, have[0]], np.nanmax(B[1, s]), np.nanmin(B[2, s]), B[3, s, have[-1]] * (1 + rng.normal(0, 2e-4)), np.nansum(B[4, s]) * rng.uniform(1.0, 1.02)]
 
     def asof(self, cuts, ahead: int = 0, end: int | None = None) -> LabData:
-        S = len(self.src)
-        for s, c, how in cuts:
-            for k in self.b:
-                self._change(k, s, c, how if k == next(iter(self.b)) or how == 0 else int(self.rng.choice([-1, 1])))
-            self.touched.add(s)
-            for j in range(s + 1, min(S, s + 1 + ahead)):
-                for k, q in self.b.items():
-                    q["div"][j] = 0.0 if how == 0 else float(self.rng.choice([0.0, 0.9]))
-                    q["split"][j] = 1.0 if how == 0 else float(self.rng.choice([1.0, 2.0]))
-                    self._change(k, j, 0, 0 if how == 0 else int(self.rng.choice([-1, 1])))
+        S, first = len(self.src), next(iter(self.b))
+        for s, c, how, *key in cuts:
+            s, c, how = int(s), int(c), int(how)
+            rng = np.random.default_rng((self.seed, s, c, how + 2, key[0] if key else next(self._key)))
+            for j in range(s, min(S, s + 2 + ahead)):  # the session, those after it, and what is read off the last of them one day later
                 self.touched.add(j)
-            for j in range(s + 1, min(S, s + 2 + ahead)):  # what is read off the changed sessions one day later
-                self.vix[j] = np.nan if how == 0 else abs(self.vix[j] if np.isfinite(self.vix[j]) else 20.0) * math.exp(self.rng.normal(0, 0.5))
-                for k, q in self.b.items():
-                    was = q["bars"][3, j - 1, q["last"][j - 1]] if q["last"][j - 1] >= 0 else np.nan
-                    q["prev"][j] = (was if self.src.symbols[k].adjustment == "split" else was / q["split"][j]) - q["div"][j]
-                self.touched.add(j)
-        n = S if end is None else end + 1
-
-        def ro(a):
-            v = a.view()
-            v.flags.writeable = False
-            return v
-        syms = {k: SymbolBars(k, ro(q["bars"][:, :n]), ro(q["last"][:n]), ro(q["first"][:n]), ro(q["div"][:n]), ro(q["split"][:n]), ro(q["prev"][:n]), ro(q["daily"][:, :n]),
-                              self.src.symbols[k].adjustment) for k, q in self.b.items()}
-        return LabData(self.src.dates[:n], self.src.n_minutes[:n], ro(self.vix[:n]), syms, f"{self.src.fingerprint}:asof{next(_replays)}", dict(self.src.source))
+                if j > s:
+                    for k, q in self.b.items():
+                        if j <= s + ahead:
+                            at = int(rng.integers(S))
+                            q["div"][j] = 0.0 if how == 0 else float(rng.choice([0.0, 0.9])) if abs(how) > 1 else float(self.src.symbols[k].dividend[at])
+                            q["split"][j] = 1.0 if how == 0 else float(rng.choice([1.0, 2.0])) if abs(how) > 1 else float(self.src.symbols[k].split[at])
+                        was = q["bars"][3, j - 1, q["last"][j - 1]] if q["last"][j - 1] >= 0 else np.nan
+                        q["prev"][j] = (was if self.src.symbols[k].adjustment == "split" else was / q["split"][j]) - q["div"][j]
+                    v = self.vix[j] if np.isfinite(self.vix[j]) else 20.0
+                    self.vix[j] = np.nan if how == 0 else abs(v) * math.exp(rng.normal(0, 0.5 if abs(how) > 1 else 0.08))
+                if j <= s + ahead:
+                    side = how if j == s else abs(how) * int(rng.choice([-1, 1]))
+                    pick, push = float(rng.random()), float(np.sign(side) * rng.uniform(0.003, 0.05)) if abs(how) > 1 else 0.0
+                    for k in self.b:  # the other symbols go the same way, or, in one replay in four, their own
+                        apart = k != first and how and rng.random() < 0.25
+                        self._change(k, j, c if j == s else 0, -side if apart else side, rng, float(rng.random()) if apart else pick, -push if apart else push)
+        if end is not None and end + 1 < S:
+            self.blank = n = end + 1
+            self.vix[n:] = np.nan
+            for q in self.b.values():
+                q["bars"][:, n:] = np.nan
+                for name, v in (("daily", np.nan), ("last", -1), ("first", -1), ("div", 0.0), ("split", 1.0), ("prev", np.nan)):
+                    q[name][..., n:] = v
+        syms = {k: SymbolBars(k, *(_read_only(q[x]) for x in ("bars", "last", "first", "div", "split", "prev", "daily")), self.src.symbols[k].adjustment) for k, q in self.b.items()}
+        return LabData(np.array(self.src.dates), _read_only(np.array(self.src.n_minutes)), _read_only(self.vix), syms, f"{self.src.fingerprint}:view{next(_views)}", dict(self.src.source))
 
     def restore(self) -> None:
-        rows = np.array(sorted(self.touched), np.int64)
-        if rows.size:
+        parts = [np.array(sorted(j for j in self.touched if j < self.blank), np.int64), slice(self.blank, None)]
+        for rows in parts:
             self.vix[rows] = self.src.vix_prev[rows]
             for k, q in self.b.items():
                 v = self.src.symbols[k]
@@ -245,6 +310,7 @@ class Replay:
                 for name, a in (("last", v.last_bar), ("first", v.first_bar), ("div", v.dividend), ("split", v.split), ("prev", v.prev_close_adj)):
                     q[name][rows] = a[rows]
         self.touched.clear()
+        self.blank = len(self.src)
 
 
 # ----------------------------------------------------------------------------- fingerprint
