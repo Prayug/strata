@@ -93,3 +93,43 @@ def test_a_list_as_of_a_date_does_not_speak_for_a_later_session(tmp_path, monkey
     assert answer(of(st, MON, days=4, strike={"type": "fixed", "strike": 563})) == ("confirmed", [565])
     asks(st, FRI, 567.4, 0, 0)
     assert answer(of(st, FRI)) == ("confirmed", [567]), "once Friday's own list is asked for"
+
+
+# ------------------------------------------------------------------------------------------------ 2. 517.50 among whole dollars
+def test_a_lone_multiple_of_2_50_names_no_half_dollar_steps(tmp_path):
+    """As SPY calls a month out on 11 April 2024: 516, 517, 517.50, 518 were stored. The two half steps around 517.50 were taken for the spacing there, so
+    516.50 might be missing and a share price of 516.30 bought nothing. V14 had bought the call at 516."""
+    stored = [*rng(513, 517), 517.5, 518]
+    lone = Ladder(stored, 516.3)
+    assert [lone.nearer(x) for x in (516.3, 516.6, 515.4, 517.2, 517.6)] == [None] * 5 and lone.crossing(513, 517) is None
+    assert Ladder([512, 512.5, 513, 514, 515, 516, 517, 518], 514).nearer(513.6) is None, "from above as well"
+    assert answer(on_ladder(tmp_path / "a", 516.30, stored, symbol="XYZ", request=lambda k: None)) == ("confirmed", [516])
+
+
+@pytest.mark.parametrize("stored, price, missing", [
+    ([*rng(513, 517), 517.5, 518, 518.5, 519, 520], 516.6, 516.5),  # other half dollars are listed around it
+    ([*rng(512, 515), 515.5, 516, 517, 517.5, 518, 519], 516.6, 516.5),
+    ([50, 52.5, 55, 57.5, 60, 65, 70, 75, 80, 85, 90], 62.3, 62.5),  # steps of 2.50 are steps
+    ([530, 535, 540, 545, 546, 547, 548, 550, 555], 548.71, 549),  # dollars among five-dollar steps
+])
+def test_steps_that_are_really_finer_still_hold(tmp_path, stored, price, missing):
+    assert Ladder(stored, price).nearer(price) == missing
+    assert answer(on_ladder(tmp_path, price, stored, symbol="XYZ", request=lambda k: None)) == ("empty", [GAP])
+
+
+def test_a_saved_trade_beside_finer_steps_is_told_and_one_beside_517_50_is_not(tmp_path, monkeypatch):
+    """Version 7.3.0 held the usual spacing against both. The first is refused now, and its saved answer was told no more than the number of its engine."""
+    before = lambda self, i: self.usual  # noqa: E731  (the rule of 7.3.0)
+    for name, stored, price, takes in (("wings", [530, 535, 540, 545, 546, 547, 548, 550, 555], 548.71, None), ("lone", [*rng(513, 517), 517.5, 518], 516.30, 516)):
+        with monkeypatch.context() as m:
+            m.setattr(Ladder, "_step_at", before)
+            old = on_ladder(tmp_path / name, price, stored, symbol="XYZ", request=lambda k: None)
+        assert answer(old) == ("confirmed", [takes or 548])
+        AF.clear()
+        old = {**old, "symbol": "XYZ", "engine_version": "7.3.0"}
+        assert AF.corrections(old)[1][1].startswith("May be affected: an entry is now left out where the strikes stored beside"), "undecided without the stored strikes"
+        said = AF.corrections(old, MarketStore(tmp_path / name / "market"))
+        assert [level for level, _ in said] == (["older"] if takes else ["older", "affected"]), said
+        if not takes:
+            assert said[1][1].startswith("Its only entry was on a strike although a nearer one may be missing from the stored prices (2024-11-26 at 10:00, leg p: the money (548.71), "
+                                         "traded 548, and 549 may be listed)."), said

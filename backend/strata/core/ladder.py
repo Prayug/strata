@@ -17,7 +17,8 @@ What shows that no strike is missing between two neighbouring stored strikes, in
      hole. Where the expiration has other strikes than whole dollars, a half dollar may be listed too, unless the stored strikes themselves
      show that it is not (`_unlisted`).
   3. Anywhere else: the ladder's usual spacing, the median distance between neighbours; beside two equal finer steps, that finer one ($1 strikes
-     inside $5 wings: with 549 missing between 548 and 550 the median, 5, saw nothing wrong with trading 548 for a price of 548.71).
+     inside $5 wings: with 549 missing between 548 and 550 the median, 5, saw nothing wrong with trading 548 for a price of 548.71). The two
+     half steps around 517.50 among whole dollars are not such steps (`_alone`).
 
 A strike the store knows of (stored for the other right, on the provider's list beside a stored one, or defined and asked for by this moment) and does
 not hold here is missing whatever these say."""
@@ -76,8 +77,14 @@ class Ladder:
     def _step_at(self, i: int) -> float:
         """The spacing that holds between the stored strikes i - 1 and i, or beyond an end (0, or their number)."""
         g = np.diff(self.lk)
-        beside = [(g[n], g[m]) for n, m in ((i - 2, i - 3), (i, i + 1)) if min(n, m) >= 0 and max(n, m) < g.size]
-        return min([self.usual, *(float(x) for x, y in beside if abs(x - y) <= EPS)])
+        beside = [(g[n], g[m], self.lk[max(n, m)]) for n, m in ((i - 2, i - 3), (i, i + 1)) if min(n, m) >= 0 and max(n, m) < g.size]
+        wide = 0 < i <= g.size and g[i - 1] > self.usual + EPS  # a hole, in which the next multiple of 2.50 may be missing too
+        return min([self.usual, *(float(x) for x, y, k in beside if abs(x - y) <= EPS and (wide or not self._alone(float(k), x)))])
+
+    def _alone(self, k: float, step: float) -> bool:
+        """A multiple of 2.50 that is listed on its own among whole dollars: 516, 517, 517.50, 518 do not say that 516.50 may be missing."""
+        near = self.both[(np.abs(self.both - k) < 2.5 - EPS) & (np.abs(self.both - k) > EPS)]
+        return abs(step - 0.5) <= EPS and abs(k / 2.5 - round(k / 2.5)) <= 1e-9 and bool((np.abs(near - np.round(near)) <= 1e-9).all())
 
     def _place(self, price: float) -> int:
         return int(np.searchsorted(self.lk, price - EPS))

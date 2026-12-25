@@ -1389,6 +1389,35 @@ def _gap_that_was_none(rec: dict, store=None) -> bool | None | str:
             "A new run takes such an entry, so its trades and every figure can change.")
 
 
+def _beside_finer_steps(rec: dict, store=None) -> bool | None | str:
+    """Entries on the nearest stored strike, within half the usual spacing of the ladder, where a nearer strike may be missing all the same: the strikes
+    beside it are stored closer together ($1 strikes inside $5 wings), or the provider's list names one. Near the price of SPY, QQQ and IWM, in the
+    expirations of the coming week, the exchange's own step holds (`_nearer_listed`). Undecided without a store, unless each strike is within a
+    quarter of a dollar of what its rule names."""
+    from strata.data.providers.sources import STRIKE_STEP
+    from strata.engine.selection import NEAR_PCT, SHORT_DAYS
+    of, (by_label, flat), sym = _opened(rec), _leg_rules(rec), str(rec.get("symbol"))
+    found, named, unsure = [], [], False
+    for t in of:
+        rules, spot, day = by_label.get(t.get("strategy")) or flat, t.get("entry_spot"), str(t.get("entry_date"))[:10]
+        for l in _options(t) if isinstance(spot, (int, float)) else ():
+            right, exp, k = str(l.get("right"))[:1], str(l.get("expiration"))[:10], float(l["strike"])
+            tg = _hole_target(rules.get(str(l.get("id"))) or {}, float(spot), right)
+            soon = sym in STRIKE_STEP and (date.fromisoformat(exp) - date.fromisoformat(day)).days <= SHORT_DAYS
+            if tg is None or abs(k - tg[0]) <= 0.25 + 1e-9 or (soon and abs(tg[0] - spot) <= spot * NEAR_PCT / 100):
+                continue
+            now, unsure = _shown(store, sym, day, exp, right, float(spot)) if store is not None else None, unsure or store is None
+            if now is None or abs(k - tg[0]) > now.usual / 2 + 1e-9 or (missing := now.nearer(tg[0])) is None:
+                continue
+            found.append(t)
+            named.append(f"{day} at {str(t.get('entry_time'))[11:16]}, leg {l.get('id')}: {tg[1]}, traded {k:g}, and {missing:g} may be listed")
+    if not found:
+        return None if unsure else False
+    who, more = _who(list({id(t): t for t in found}), of), f"; and {len(named) - 3:,} more" if len(named) > 3 else ""
+    return (f"{who} on a strike although a nearer one may be missing from the stored prices ({'; '.join(named[:3])}{more}). Such an entry is now left out, so its trades and "
+            "every figure can change.")
+
+
 def _more_than_it_is_worth(rec: dict) -> bool | str:
     """Trades closed at prices that add up to more than their position can ever be worth, counted as gains in full."""
     from strata.plan import insight as I
@@ -1657,6 +1686,8 @@ FIXES: tuple[Fix, ...] = (
     Fix("strike-gap-that-was-none", "7.4.0", ("backtest",), _gap_that_was_none,
         "An entry left out because a nearer strike might be missing from the stored prices is now taken where the provider's own list of contracts shows that none is. Its trades and "
         "every figure can change.", uses_store=True),
+    Fix("strike-beside-finer-steps", "7.4.0", ("backtest",), _beside_finer_steps,
+        "An entry is now left out where the strikes stored beside its own are closer together than the rest, so that a nearer one may be missing.", uses_store=True),
     Fix("gain-past-the-most", "7.4.0", ("backtest",), _more_than_it_is_worth, "A gain past the most a position can be worth is no longer counted."),
     Fix("fills-under-a-cent", "7.4.0", ("backtest",), _fills_under_a_cent, "How many fills had a slippage of less than a cent is now said.", changes="report"),
 )
