@@ -1662,7 +1662,10 @@ class Massive(OptionBarSource):
                         raw[c["ticker"]] = c
             ck.parent.mkdir(parents=True, exist_ok=True)
             ck.write_text(json.dumps(raw))
-        out = [replace(self.parse_contract(c), listed_at=_made_at(ck)) for c in raw.values()]
+        # the list of that date and not of today: it says nothing of a later session, on which other strikes may have been listed
+        end = cal.session_bounds(as_of)[1] if cal.is_trading_day(as_of) else datetime.combine(as_of, datetime.min.time(), cal.ET)
+        made = min(_made_at(ck), end.astimezone(timezone.utc))
+        out = [replace(self.parse_contract(c), listed_at=made) for c in raw.values()]
         return sorted([c for c in out if c.right in rights and c.expiration >= as_of and not c.adjusted], key=lambda c: (c.expiration, c.right, c.strike))
 
     def batches(self, todo):
