@@ -267,8 +267,10 @@ def register_prospective(registry, candidate: str, by: str) -> dict:
 def lookahead_of(registry, row: dict) -> tuple[bool | None, str]:
     """Whether the signal of a recorded evaluation was checked for look-ahead, and what says so: (True, False, or None when nothing does; words).
     A registered Python signal is a program: only a recorded check says anything about it, its own evaluation's or that of another evaluation of the
-    same rules whose signal had the same source (`signal_sha`, where the rows name one). The lab's own entries hold no program of a team: the evaluator
-    knows the minute at which each of their inputs is known and enters after it."""
+    same rules whose signal had the same source (`signal_sha`, where the rows name one). Of those, the checks made on the same split speak for it: until
+    2026-12-11 the check itself refused honest signals on validation, and those refusals say nothing about development. One that failed beside one that
+    passed leaves it open. The lab's own entries hold no program of a team: the evaluator knows the minute at which each of their inputs is known and
+    enters after it."""
     spec = row.get("spec") if isinstance(row.get("spec"), dict) else {}
     ran = lambda r: isinstance(r.get("lookahead_check"), dict) and r["lookahead_check"].get("passed") is not None
     if ran(row):
@@ -285,11 +287,13 @@ def lookahead_of(registry, row: dict) -> tuple[bool | None, str]:
         return True, "one of the lab's own entries, entered only after the minute its inputs are known"
     sha = row.get("signal_sha")
     others = [r for r in registry.rows(spec=row.get("spec_hash")) if r["id"] != row.get("id") and ran(r) and not (sha and r.get("signal_sha") and r["signal_sha"] != sha)]
-    failed = next((r for r in others if not r["lookahead_check"]["passed"]), None)
-    if failed:
-        return False, f"the check recorded with evaluation {failed['id']} of the same rules failed"
-    if others:
-        return True, f"the check recorded with evaluation {others[0]['id']} of the same rules"
+    others = [r for r in others if r.get("split") == row.get("split")] or others
+    failed = next((r["id"] for r in others if not r["lookahead_check"]["passed"]), None)
+    passed = next((r["id"] for r in others if r["lookahead_check"]["passed"]), None)
+    if failed and passed:
+        return None, f"of the checks of the same rules one failed ({failed}) and one passed ({passed}), and nothing says which version of the signal this evaluation ran"
+    if failed or passed:
+        return bool(passed), f"the check recorded with evaluation {failed or passed} of the same rules" + (" failed" if failed else "")
     return None, f"its signal is the program {entry.get('name')!r}, and no look-ahead check of it is recorded"
 
 

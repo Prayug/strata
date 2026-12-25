@@ -207,6 +207,24 @@ def test_a_failed_check_of_the_same_rules_rejects_every_row_of_them(bars, tmp_pa
     assert E15.verdict(reg, grid_row["id"])["verdict"] == "failed a look-ahead check"
 
 
+def test_a_check_refused_on_validation_says_nothing_about_development_and_two_that_disagree_leave_it_open(tmp_path):
+    """Six candidates of the V13 programme were refused on validation by a defect of the check itself, after passing it on development."""
+    reg = Registry(tmp_path / "lab")
+    s = {"symbol": "SPY", "entry": {"type": "custom", "name": "x"}}
+    row = dict(team="T", family="f", spec=s, spec_hash=spec_hash(s), split="development", status="ok", metrics={})
+    z = np.zeros((1, 2, 50))
+    grid = reg.record([row], z)[0]
+    reg.record([{**row, "split": "validation", "status": "failed", "lookahead_check": {"passed": False}}], z)
+    assert LB.lookahead_of(reg, grid)[0] is False  # nothing else is known of these rules: the cautious reading
+    good = reg.record([{**row, "lookahead_check": {"passed": True}}], z)[0]
+    ok, basis = LB.lookahead_of(reg, grid)
+    assert ok is True and good["id"] in basis
+    reg.record([{**row, "status": "failed", "lookahead_check": {"passed": False}}], z)
+    ok, basis = LB.lookahead_of(reg, grid)
+    assert ok is None and "one failed" in basis and "one passed" in basis
+    assert LB.lookahead_of(reg, good)[0] is True  # its own check is its own
+
+
 def test_a_check_of_another_version_of_the_signal_is_not_a_check_of_this_one(tmp_path):
     reg = Registry(tmp_path / "lab")
     s = {"symbol": "SPY", "entry": {"type": "custom", "name": "x"}}
