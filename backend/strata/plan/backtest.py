@@ -2225,8 +2225,8 @@ def _run(plan: S.Backtest, store=None, auditor=None, calculators=None) -> dict:
         notes.append(f"On {in_gap} of the {len(mlist)} entry moments the strike the plan asks for falls in a gap of the strikes stored for that "
                      f"session: no stored strike lies within half their usual spacing (the median distance between neighbouring stored strikes{known}), "
                      "or a count of strikes would cross a wider gap. A nearer strike may exist that is not stored, so no trade was taken rather "
-                     "than a different contract. Where one request to the provider's list of contracts named the strikes on both sides of the price, none "
-                     "is missing between them and the nearest is traded; here the store does not show that. The strike may still have been the listed one.")
+                     "than a different contract. Where the strikes on both sides of the price stood next to each other on the provider's list of contracts, "
+                     "none is missing and the nearest is traded; here the store does not show that. The strike may still have been the listed one.")
     unsaid = (rec.get("coverage") or {}).get("entries_moment_not_recorded")
     if unsaid:
         notes.append(_not_recorded_note(unsaid, len(trades) + len(unresolved)))
@@ -2451,6 +2451,7 @@ def _notes(plan: S.Backtest, cov: dict, f: dict, trades: list[dict], diag: dict,
     c = plan.costs
     out.append(f"Costs: ${c.commission_per_contract:.2f} a contract each time it is bought or sold, and every option fill {c.slippage_percent:g}% worse than the recorded price "
                + (f"plus ${c.slippage_dollars:.2f} a share " if c.slippage_dollars else "")
+               + (f"and never less than ${c.slippage_at_least:g} a share worse " if c.slippage_at_least else "")
                + ("(the price of the last trade printed in the five minutes before the moment)." if cov["mode"] == "intraday" else
                   "(the ask when buying, the bid when selling)." if cov["mode"] == "end_of_day" else "(the model's ask when buying, bid when selling)."))
     if cov["mode"] == "end_of_day" and (plan.exits.profit_target or plan.exits.stop_loss):

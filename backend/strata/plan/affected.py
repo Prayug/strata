@@ -629,8 +629,9 @@ def _shown(store, symbol: str, day: str, exp: str, right: str, spot: float):
         hit = _proofs.get(key)
     if hit is None or time.monotonic() - hit[0] >= SESSIONS_KEPT_SECONDS:
         try:
-            ix, defs = store.option_bar_index(symbol), store.read_contracts(store.option_dataset(symbol, "trade"))
-            rows = LD.evidence(ix, defs).select("date", "expiration", "right", "strike", "request", "made_up").sort("strike").partition_by("date", "expiration", as_dict=True)
+            ds = store.option_dataset(symbol, "trade")
+            ix, defs = store.option_bar_index(symbol), store.read_contracts(ds)
+            rows = LD.evidence(ix, defs, store.read_listed(ds)).select("date", "expiration", "right", "strike", "above", "below", "made_up").sort("strike").partition_by("date", "expiration", as_dict=True)
             hit = (time.monotonic(), {(str(d), str(e)): part for (d, e), part in rows.items()}, LD.known_strikes(ix, defs))
         except Exception:  # noqa: BLE001  (no index, or one that does not name its contracts: nothing is shown)
             hit = (time.monotonic(), {}, {})
@@ -643,8 +644,24 @@ def _shown(store, symbol: str, day: str, exp: str, right: str, spot: float):
     if mine.is_empty():
         return None
     near = (date.fromisoformat(exp) - date.fromisoformat(day)).days <= LD.SHORT_DAYS
-    return LD.Ladder(mine["strike"].to_numpy(), spot, STRIKE_STEP.get(symbol) if near else None, other["strike"].to_numpy(), mine["request"].to_numpy(),
-                     other["request"].to_numpy(), mine["made_up"].to_numpy(), LD.known_by(hit[2], date.fromisoformat(exp), date.fromisoformat(day)))
+    return LD.Ladder(mine["strike"].to_numpy(), spot, STRIKE_STEP.get(symbol) if near else None, other["strike"].to_numpy(), mine["above"].to_numpy(),
+                     other["above"].to_numpy(), mine["made_up"].to_numpy(), [*LD.known_by(hit[2], date.fromisoformat(exp), date.fromisoformat(day)), *part["below"]])
+
+
+def _taken_today(now, want: float, n: int = 0, points: float = 0.0, from_leg: bool = False) -> float | None:
+    """The strike the engine takes today, over the strikes stored by now, for a leg named by a price, or by a number of listed strikes (or dollars)
+    from it or from another leg's strike. None where it takes none, and where the store cannot say. The strike a saved trade took is held
+    against it: strikes stored since then may show that a nearer one was listed all along (V15, review: such a trade was called right)."""
+    if now is None:
+        return None
+    ks = now.lk.tolist()
+    first = min(ks, key=lambda k: (abs(k - want), k))
+    if (abs(first - want) > 1e-6 if from_leg else now.nearer(want) is not None):
+        return None
+    i = ks.index(first) + n
+    if not 0 <= i < len(ks) or (n and now.crossing(first, ks[i]) is not None):
+        return None
+    return next((k for k in ks if abs(k - ks[i] - points) <= 1e-6), None)
 
 
 _halves: dict = {}  # (symbol, step) -> (the ladders read, those of them that hold a strike between the whole steps)
@@ -726,7 +743,7 @@ def _ladder_holes(rec: dict, store=None) -> bool | None | str:
                 continue  # beyond the stored range: a different rule (the band), not a hole
             if min(abs(k - want) for k in ks) <= step / 2 + 1e-9:
                 continue
-            if (now := _shown(store, str(rec["symbol"]), day, str(l.get("expiration") or "")[:10], right, spot or want)) is not None and now.nearer(want) is None:
+            if _taken_today(_shown(store, str(rec["symbol"]), day, str(l.get("expiration") or "")[:10], right, spot or want), want) == float(l["strike"]):
                 continue  # V15: the store shows that no nearer strike was listed; the engine takes this one
             below, above = max((k for k in ks if k < want), default=None), min((k for k in ks if k > want), default=None)
             found.append(f"trade {t.get('id')} ({rec['symbol']} {day} {str(t.get('entry_time') or '')[11:16]}, leg {l.get('id')}: {words} lies "
@@ -858,7 +875,7 @@ def _nearer_listed(rec: dict, store=None) -> bool | None | str:
                 continue
             off, room = abs(at[str(l.get("id"))] - tg[0] - points), abs(n) * step + (0 if from_leg else step / 2)
             now = _shown(store, sym, day, exp, right, float(spot)) if off > room + 1e-9 and store is not None else None
-            if now is not None and (from_leg or now.nearer(tg[0]) is None) and (not n or now.crossing(tg[0], at[str(l.get("id"))]) is None):
+            if _taken_today(now, tg[0], n, points, from_leg) == at[str(l.get("id"))]:
                 continue  # V15: the store shows that no nearer strike was listed; the engine takes this one
             if off > room + 1e-9:
                 found.append(t)
@@ -1343,8 +1360,8 @@ def _never_carried_out(rec: dict) -> bool | None:
 
 # ----------------------------------------------------------------------------- 7.4.0 (V15)
 def _gap_that_was_none(rec: dict, store=None) -> bool | None | str:
-    """Entries left out for a gap in the stored strikes where the store shows that there is none: on a day the record names, one request to the
-    provider's list named every two neighbours that the price passed. Undecided for the days it does not name, and without a store."""
+    """Entries left out for a gap in the stored strikes where the store shows that there is none: on a day the record names, every two neighbours that
+    the price passed stood next to each other on the provider's list. Undecided for the days it does not name, and without a store."""
     n = sum(k for why, k in _skipped(rec).items() if "falls in a gap" in why)
     if not n or _source(rec) != "options":
         return False

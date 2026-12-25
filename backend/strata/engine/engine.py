@@ -1492,21 +1492,21 @@ class Backtester:
             else:
                 defs = self.store.read_contracts(ds)
                 self.__dict__.setdefault("_known_cache", {})[sym] = ladder.known_strikes(idx, defs)
-                x = (ladder.evidence(idx, defs)
+                x = (ladder.evidence(idx, defs, self.store.read_listed(ds))
                      .select(pl.col("date").cast(pl.Int32).alias("d"), pl.col("expiration").cast(pl.Int32).alias("e"), (pl.col("right") == "C").alias("c"),
-                             pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"), "request", "made_up")
-                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min(), pl.col("request").max(), pl.col("made_up").any()).sort(["d", "e", "c", "k"]))
+                             pl.col("strike").cast(pl.Float64).alias("k"), pl.col("asked_ts").fill_null(0).alias("a"), "above", "below", "made_up")
+                     .group_by(["d", "e", "c", "k"]).agg(pl.col("a").min(), pl.col("above").max(), pl.col("below").max(), pl.col("made_up").any()).sort(["d", "e", "c", "k"]))
                 dn = x["d"].to_numpy().astype(np.int64)
                 cache[sym] = (dn, x["e"].to_numpy().astype(np.int64), x["c"].to_numpy(), x["k"].to_numpy().astype(float), x["a"].to_numpy().astype(np.int64),
-                              x["request"].to_numpy(), x["made_up"].to_numpy(), {})
+                              x["above"].to_numpy(), x["below"].to_numpy(), x["made_up"].to_numpy(), {})
         got = cache[sym]
         if got is None:
             return None
-        dn, e, c, k, asked, request, made_up, by_day = got
+        dn, e, c, k, asked, above, below, made_up, by_day = got
         n = day_num(d)
         if n not in by_day:
             a, b = int(np.searchsorted(dn, n)), int(np.searchsorted(dn, n, side="right"))
-            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "request": request[a:b], "made_up": made_up[a:b],
+            by_day[n] = {"e": e[a:b], "c": c[a:b], "k": k[a:b], "asked": asked[a:b], "above": above[a:b], "below": below[a:b], "made_up": made_up[a:b],
                          "last": int(asked[a:b].max()), "listed": {}, "how": {}} if b > a else None
         return by_day[n]
 
@@ -1523,7 +1523,7 @@ class Backtester:
         if n not in day["listed"]:
             out: dict = {}
             how: dict = {}
-            ee, cc, kk, rr, mm = (day[x][known] for x in ("e", "c", "k", "request", "made_up"))
+            ee, cc, kk, rr, mm = (day[x][known] for x in ("e", "c", "k", "above", "made_up"))
             cut = np.flatnonzero((ee[1:] != ee[:-1]) | (cc[1:] != cc[:-1])) + 1
             for s0, s1 in zip(np.r_[0, cut], np.r_[cut, ee.size]) if n else ():
                 out[(int(ee[s0]), bool(cc[s0]))] = kk[s0:s1]
@@ -1538,7 +1538,9 @@ class Backtester:
         if self._listed_strikes(sym, d, t) is None:
             return None
         day, names = self._index_day(sym, d), self.__dict__["_known_cache"][sym]
-        return Listing(STRIKE_STEP.get(sym), day["how"][int((day["asked"] <= t).sum())], lambda e: ladder.known_by(names, from_day_num(e), d))
+        by_now = day["asked"] <= t
+        return Listing(STRIKE_STEP.get(sym), day["how"][int(by_now.sum())],
+                       lambda e: np.concatenate([ladder.known_by(names, from_day_num(e), d, t), day["below"][by_now & (day["e"] == e)]]))
 
     def _known_by_the_open(self, sym: str, d: date, exact: set, spans: list) -> bool:
         """Whether a contract of these expirations (dates, or first and last of a range) had been asked for by the session's open."""

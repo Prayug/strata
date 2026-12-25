@@ -8,15 +8,18 @@ exchange (`step`), its own price and its own list of strikes.
 
 What shows that no strike is missing between two neighbouring stored strikes, in this order:
 
-  1. One request to the provider's list of contracts named both of them. Such a request returns every strike listed between its two ends, so
-     nothing is listed between them, however far apart they are and whatever other strikes the expiration has (`complete`, `evidence`).
+  1. The provider's own list of contracts had the one next above the other. A download keeps the neighbours on the list of each contract it stores,
+     so this holds however far apart the two are and whatever other strikes the expiration has; and a neighbour on the list that is not stored
+     is missing, for any symbol. What was stored before V15 has no such record. There only the download of a whole band shows it, which
+     kept every strike it was told of (`complete`, `evidence`), and never what a question kept: a run of strikes around each leg, and two runs
+     of one download can have a hole between them.
   2. Near the money of SPY, QQQ and IWM, in the expirations of the coming week (`step`): every whole dollar is listed, so a missing one is a
      hole. Where the expiration has other strikes than whole dollars, a half dollar may be listed too, unless the stored strikes themselves
      show that it is not (`_unlisted`).
   3. Anywhere else: the ladder's usual spacing, the median distance between neighbours.
 
-A strike the store knows of (stored for the other right, or defined and asked for on this session or an earlier one) and does not hold here is
-missing whatever these say."""
+A strike the store knows of (stored for the other right, on the provider's list beside a stored one, or defined and asked for by this moment) and does
+not hold here is missing whatever these say."""
 from __future__ import annotations
 
 import math
@@ -49,15 +52,18 @@ class Ladder:
 
     `step`     how far apart the exchange is known to list them near `spot`, else None
     `other`    the strikes stored for the other right: a strike is listed for calls and puts alike
-    `request`, `other_request`  for each of them which request to the provider's list named it (see `evidence`; 0: not known)
+    `above`, `other_above`  for each of them the strike that the provider's list had next above it (see `evidence`): 0 where that is not known,
+               and negative where the list was not kept and only the extent of the download shows it
     `made_up`  for each strike whether the application put its contract's name together itself, dollar by dollar: such strikes show nothing
-    `known`    every strike of the expiration that the store knows to have been listed by this session"""
+    `known`    every strike of the expiration that the store knows to have been listed by this moment"""
 
-    def __init__(self, lk, spot: float = 0.0, step: float | None = None, other=None, request=None, other_request=None, made_up=None, known=None,
+    def __init__(self, lk, spot: float = 0.0, step: float | None = None, other=None, above=None, other_above=None, made_up=None, known=None,
                  usual: float | None = None):
         self.lk, self.other = np.asarray(lk, float), NONE if other is None else np.asarray(other, float)
         self.usual, self.spot, self.step = usual or spacing(self.lk), spot, step
-        self.request, self.other_request, self.made_up, self.known = request, other_request, made_up, NONE if known is None else known
+        self.above, self.other_above, self.made_up = above, other_above, made_up
+        told = [x[x > 0] for x in (np.asarray(x, float) for x in (above, other_above) if x is not None) if x.size]
+        self.known = np.concatenate([NONE if known is None else np.asarray(known, float), *told])  # the provider's list had these as well
         both = np.concatenate([self.lk, self.other]) if self.other.size else self.lk
         self.both = both
         self.halves = step is not None and bool((np.abs(both / step - np.round(both / step)) > 1e-9).any())
@@ -71,7 +77,7 @@ class Ladder:
         return self.step is not None and any(abs(p - self.spot) <= self.spot * NEAR_PCT / 100 for p in prices)
 
     def knows(self, k: float) -> bool:
-        """Whether the store knows a strike to be listed: it is stored for the other right, or was asked for on this session or an earlier one."""
+        """Whether the store knows a strike to be listed: it is stored for the other right, was on the provider's list, or was asked for by this moment."""
         return any(ks.size and np.min(np.abs(ks - k)) <= EPS for ks in (self.other, self.known))
 
     def _between(self, ks: np.ndarray, low: float, high: float) -> list[float]:
@@ -82,28 +88,21 @@ class Ladder:
         return sorted(set(self._between(self.other, low, high)) | set(self._between(self.known, low, high)))
 
     @staticmethod
-    def _named_together(ks: np.ndarray, request, a: float, b: float) -> int:
-        """The request that named both strikes, 0 when none is known to have."""
-        if request is None or not ks.size:
-            return 0
-        i, j = int(np.searchsorted(ks, a - EPS)), int(np.searchsorted(ks, b - EPS))
-        if j >= ks.size or abs(ks[i] - a) > EPS or abs(ks[j] - b) > EPS or request[i] != request[j]:
-            return 0
-        return int(request[i])
+    def _next(ks: np.ndarray, above, a: float) -> float:
+        """What is known of the strike listed next above the stored strike a: `above`, 0 when nothing is."""
+        i = int(np.searchsorted(ks, a - EPS)) if above is not None else ks.size
+        return float(above[i]) if i < ks.size and abs(ks[i] - a) <= EPS else 0.0
 
     def complete(self, a: float, b: float) -> bool:
-        """Whether the store shows that nothing is listed between the neighbours a and b: one request to the provider's list named both, for the
-        calls or for the puts. A question keeps only some of the strikes it was told of, a run around each leg, and two runs of one download can
-        have a hole between them. So a gap wider than one step is shown only by what was asked for by the session's open, for calls and puts."""
+        """Whether the store shows that nothing is listed between the neighbours a and b, for the calls or for the puts: the provider's list had b
+        next above a. Where only the extent of a download says so (a negative `above`), no more is believed than that a half dollar is not
+        listed, or that neighbours at the usual distance are neighbours: never that a whole step near the money is missing from the list."""
         if self._seen(a, b):
             return False
-        mine, others = self._named_together(self.lk, self.request, a, b), self._named_together(self.other, self.other_request, a, b)
-        if not mine and not others:
-            return False
-        if b - a <= (self.step if self.near(a, b) else self.usual) + EPS:
+        nexts = self._next(self.lk, self.above, a), self._next(self.other, self.other_above, a)
+        if any(abs(n - b) <= EPS for n in nexts):
             return True
-        on_other = all(self.other.size and np.min(np.abs(self.other - k)) <= EPS for k in (a, b))
-        return on_other and max(mine, others) > 0
+        return any(abs(n + b) <= EPS for n in nexts) and not (_multiples(a, b, self.step) if self.near(a, b) else b - a > self.usual + EPS)
 
     def _unlisted(self, half: float) -> bool:
         """Do the stored strikes show that this half step is not listed: the two whole steps on each side are stored, from a provider's list, and
@@ -144,10 +143,10 @@ class Ladder:
         if far <= EPS:
             return None
         if self.near(want):
-            found = self.unstored(a, b, True) if inside else self._may_be(want - far, want + far)
+            found = self.unstored(a, b, True) if inside else self._may_be(want - far, want + far) + self._seen(want - far, want + far)
         elif not inside:
-            found = [] if far <= self.usual / 2 + EPS else [a + math.copysign(self.usual, want - a)]
-            return found[0] if found else None
+            found = self._seen(want - far, want + far) or ([] if far <= self.usual / 2 + EPS else [a + math.copysign(self.usual, want - a)])
+            return min(found, key=lambda k: abs(k - want)) if found else None
         elif far <= self.usual / 2 + EPS:
             found = self._seen(a, b)
         else:  # further than half the usual spacing from both: whatever is missing there may be nearer
@@ -185,40 +184,94 @@ class Ladder:
 
 
 # ----------------------------------------------------------------------------- what the store holds of how its strikes came into it
-def evidence(index, definitions):
-    """The option-bar index with two more columns, one value for each (session, contract):
+BATCH = 100  # contracts in one price request of a download (OptionBarSource.batch_size): a longer one is cut into full batches and a rest
+WHOLE_BAND = 80  # contracts of one session that a download must have stored at once before it is looked at as a whole band
+BAND_EXPIRATIONS = 3  # expirations of it that must end at the same two strikes, for calls and puts
+BAND_WIDTH = 0.035  # and how far apart those are, as a share of the price: the band is 2% either side of the previous close
 
-      request  a number that two contracts of one session share only when one request to the provider's list named both; negative when the
-               request belonged to a question asked at a moment of that session, 0 when it is not known. It is read from `fetched_at` (contracts
-               named by different requests never share it: OptionBarSource.acquire), the moment asked for, and the definition's `source`.
+
+def _bands(x):
+    """For what was stored before V15, which has no record of the provider's list: the next strike above each contract in the download of a whole
+    band (the Data page: every contract of a week's expirations between two strikes), with the sign `Ladder.complete` reads. {row `_i`: `_band`}.
+
+    The time of a batch (`fetched_at`) names no request to the list: the contracts of every leg and every entry of a question are fetched
+    together. A band is told from a question by its shape. It comes as full batches and a rest, in the order of the contracts' names, within
+    minutes; three expirations or more, for calls and puts alike, end at the same two strikes, as far apart as the band is wide; and nothing of
+    it was asked for at a moment of the session. That is no proof as the list itself is: one question of six legs in three expirations, entered
+    at several prices, could look like it. So of such a band the sign is positive only where another expiration of it has a strike between the
+    two (the request covered that place, and this expiration has none there), and negative where nothing else of it says so."""
+    import polars as pl
+    batch = x.group_by("date", "fetched_at").agg(pl.len().alias("n"), pl.col("occ").min().alias("first"), pl.col("occ").max().alias("last")).sort("date", "fetched_at")
+    goes_on = ((pl.col("n").shift(1).over("date") == BATCH) & (pl.col("first") > pl.col("last").shift(1).over("date"))
+               & (pl.col("fetched_at") - pl.col("fetched_at").shift(1).over("date") <= pl.duration(minutes=5)))
+    batch = batch.with_columns((~goes_on.fill_null(False)).cum_sum().alias("load")).select("date", "fetched_at", "load")
+    y = x.filter(~pl.col("made_up") & (pl.col("_source") != "") & (pl.col("_asked") == 0)).join(batch, on=["date", "fetched_at"])
+    call, k = pl.col("right") == "C", pl.col("strike")
+    ends = (y.group_by("load", "expiration").agg(k.filter(call).min().alias("low"), k.filter(call).max().alias("high"), k.filter(~call).min().alias("low_p"),
+                                                 k.filter(~call).max().alias("high_p"), pl.len().alias("n"))
+            .with_columns(pl.col("n").sum().over("load")).filter((pl.col("low") == pl.col("low_p")) & (pl.col("high") == pl.col("high_p"))))
+    whole = (ends.group_by("load", "low", "high").agg(pl.len().alias("alike"), pl.col("n").first())
+             .filter((pl.col("alike") >= BAND_EXPIRATIONS) & (pl.col("n") >= WHOLE_BAND)
+                     & (pl.col("high") - pl.col("low") >= BAND_WIDTH * (pl.col("high") + pl.col("low")) / 2)).select("load").unique())
+    y = y.join(whole, on="load", how="semi").sort("load", "expiration", "right", "strike")
+    every = y.select("load", "strike").unique().sort("load", "strike").with_columns(k.shift(-1).over("load").alias("any"))
+    after = k.shift(-1).over("load", "expiration", "right")
+    y = y.with_columns(after.alias("after")).join(every, on=["load", "strike"], how="left")
+    return y.select("_i", pl.when(pl.col("any") < pl.col("after") - EPS).then("after").otherwise(-pl.col("after")).fill_null(0.0).alias("_band"))
+
+
+def evidence(index, definitions, listed=None):
+    """The option-bar index with three more columns, one value for each (session, contract):
+
+      above    what is known of the strike that the provider's list of contracts had next above this one, for the same expiration and right (see
+               `Ladder`): from the list itself, kept at the download (`listed`: store.LISTED_SCHEMA), by the first one made after the session
+               had closed, which names every strike that was listed on it. Else from the download of a whole band (`_bands`). Else 0.
+      below    the strike the list had next below this one, 0 where no list was kept: a strike that is listed (`Ladder`: `known`)
       made_up  the application put the contract's name together itself, because the provider no longer listed it."""
     import polars as pl
-    n = index.height
-    if "fetched_at" not in index.columns or definitions is None or definitions.is_empty() or "occ" not in index.columns or not n:
-        return index.with_columns(pl.lit(0, dtype=pl.Int64).alias("request"), pl.lit(False).alias("made_up"))
-    src = definitions.select("occ", pl.col("source").fill_null("").alias("_source")).unique(subset=["occ"], keep="last")
+
+    from strata.core import calendar as cal
+    if "fetched_at" not in index.columns or definitions is None or definitions.is_empty() or "occ" not in index.columns or index.is_empty():
+        return index.with_columns(pl.lit(0.0).alias("above"), pl.lit(0.0).alias("below"), pl.lit(False).alias("made_up"))
+    source = pl.col("source") if "source" in definitions.columns else pl.lit("")
+    src = definitions.select("occ", source.fill_null("").alias("_source")).unique(subset=["occ"], keep="last")
     asked = pl.col("asked_ts").fill_null(0) if "asked_ts" in index.columns else pl.lit(0, dtype=pl.Int64)
-    x = index.join(src, on="occ", how="left", maintain_order="left").with_columns(asked.alias("_asked"), pl.col("_source").fill_null(""))
-    named = pl.col("_source").str.contains("constructed")
-    number = pl.struct("fetched_at", "_asked").rank("dense").cast(pl.Int64)
-    shown = (pl.col("_source") != "") & ~named & pl.col("fetched_at").is_not_null()
-    return x.with_columns(pl.when(~shown).then(0).when(pl.col("_asked") > 0).then(-number).otherwise(number).alias("request"), named.alias("made_up")).drop("_source", "_asked")
+    x = (index.with_row_index("_i").join(src, on="occ", how="left", maintain_order="left").with_columns(asked.alias("_asked"), pl.col("_source").fill_null(""))
+         .with_columns(pl.col("_source").str.contains("constructed").alias("made_up")))
+    x = x.join(_bands(x.filter(pl.col("fetched_at").is_not_null())), on="_i", how="left", maintain_order="left")
+    if listed is None or listed.is_empty():
+        x = x.with_columns(pl.lit(None, dtype=pl.Float64).alias("_above"), pl.lit(None, dtype=pl.Float64).alias("_below"))
+    else:
+        days = x["date"].unique().to_list()
+        ends = pl.DataFrame({"date": days, "_end": [cal.session_bounds(d)[1] if cal.is_trading_day(d) else None for d in days]},
+                            schema={"date": pl.Date, "_end": pl.Datetime("us", "UTC")})
+        closed = x.select("_i", "date", "occ").join(ends, on="date", how="left").drop_nulls("_end").sort("_end")
+        for side in ("above", "below"):  # a list that ended at this strike says nothing of that side; the next one may
+            told = listed.filter(pl.col(side).is_not_null()).select("occ", pl.col(side).alias(f"_{side}"), "listed_at").sort("listed_at")
+            x = x.join(closed.join_asof(told, left_on="_end", right_on="listed_at", by="occ", strategy="forward", check_sortedness=False).select("_i", f"_{side}"),
+                       on="_i", how="left", maintain_order="left")
+    of = lambda *known: pl.when(pl.col("made_up")).then(0.0).otherwise(pl.coalesce(*known, pl.lit(0.0)))  # noqa: E731
+    return x.with_columns(of("_above", "_band").alias("above"), of("_below").alias("below")).drop("_i", "_source", "_asked", "_band", "_above", "_below")
 
 
-def known_strikes(index, definitions) -> dict[date, list[tuple[float, date]]]:
-    """{expiration: [(strike, the first session it was asked for on)]} of every contract the store knows, whatever its right. A strike first asked
-    for on a later session may have been listed later, and is not held against an earlier one; one that is defined and was never asked for has
-    the earliest date there is."""
+def known_strikes(index, definitions) -> dict[date, list[tuple[float, date, int]]]:
+    """{expiration: [(strike, the first session it was asked for on, the first moment of that session)]} of every contract the store knows,
+    whatever its right. A strike first asked for on a later session, or at a later moment of the same one, may have been listed later, and is not
+    held against an earlier entry; one that is defined and was never asked for has the earliest date there is."""
     import polars as pl
     if definitions is None or definitions.is_empty():
         return {}
-    first = index.group_by("expiration", "strike").agg(pl.col("date").min().alias("first"))
-    x = definitions.filter(~pl.col("source").fill_null("").str.contains("constructed")).select("expiration", "strike").unique().join(first, on=["expiration", "strike"], how="left")
-    out: dict[date, list[tuple[float, date]]] = {}
-    for e, k, d in x.sort("expiration", "strike").iter_rows():
-        out.setdefault(e, []).append((float(k), d or date.min))
+    asked = pl.col("asked_ts").fill_null(0) if "asked_ts" in index.columns else pl.lit(0, dtype=pl.Int64)
+    first = index.select("expiration", "strike", "date", asked.alias("at")).group_by("expiration", "strike").agg(
+        pl.col("date").min().alias("first"), pl.col("at").filter(pl.col("date") == pl.col("date").min()).min())
+    named = definitions.filter(~pl.col("source").fill_null("").str.contains("constructed")) if "source" in definitions.columns else definitions
+    x = named.select("expiration", "strike").unique().join(first, on=["expiration", "strike"], how="left")
+    out: dict[date, list[tuple[float, date, int]]] = {}
+    for e, k, d, t in x.sort("expiration", "strike").iter_rows():
+        out.setdefault(e, []).append((float(k), d or date.min, int(t or 0)))
     return out
 
 
-def known_by(known: dict, expiration: date, session: date) -> np.ndarray:
-    return np.array([k for k, first in known.get(expiration, ()) if first <= session], float)
+def known_by(known: dict, expiration: date, session: date, at: int | None = None) -> np.ndarray:
+    """The strikes of `known_strikes` that were known by the second `at` of a session (None: by its end)."""
+    return np.array([k for k, first, t in known.get(expiration, ()) if first < session or (first == session and (at is None or t <= at))], float)

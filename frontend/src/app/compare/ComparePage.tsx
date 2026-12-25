@@ -105,8 +105,10 @@ export default function ComparePage() {
   );
 }
 
-/** Slippage in dollars a share stays on top of every percentage: ["A pays its $0.05 a share on top"]. */
-const perShare = (i: Item) => (i.what_if?.asked.slippage_dollars ? [`${i.letter} pays its $${i.what_if.asked.slippage_dollars.toFixed(2)} a share on top`] : []);
+/** Slippage in dollars a share stays on top of every percentage, and a least slippage is kept at each: ["A pays its $0.05 a share on top"]. */
+const perShare = (i: Item) => [
+  ...(i.what_if?.asked.slippage_dollars ? [`${i.letter} pays its $${i.what_if.asked.slippage_dollars.toFixed(2)} a share on top`] : []),
+  ...(i.what_if?.asked.slippage_at_least ? [`${i.letter} keeps its least slippage of $${i.what_if.asked.slippage_at_least} a share`] : [])];
 
 function Choice({ label, options, value, onPick, testid, disabled }: { label: string; options: [string, string][]; value: string; onPick: (k: string) => void; testid: string; disabled?: boolean }) {
   return <div className="opts" role="group" aria-label={label}>{options.map(([k, words]) => <button key={k} aria-pressed={value === k} disabled={disabled} onClick={() => onPick(k)} data-testid={`${testid}-${k}`}>{words}</button>)}</div>;

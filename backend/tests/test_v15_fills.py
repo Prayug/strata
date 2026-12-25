@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from strata.engine import engine as E
-from strata.plan import affected as AF, compare as CP, insight as I, library as L, render, schema as S, validate as V, words as W
+from strata.plan import affected as AF, breakeven as BE, compare as CP, insight as I, library as L, render, schema as S, validate as V, whatif as WI, words as W
 from strata.plan.result import plan_json
 from tests import fix_a_fixture as fx
 from tests.test_v14_options import D, leg, one_day
@@ -130,3 +130,38 @@ def test_a_least_slippage_is_a_cost_setting_of_its_own():
     assert got["ids"] == ["c", "d"] and "slippage_at_least" not in got["costs"] and "at 1 other cost setting;" in got["note"]
     got = L.comparison_offer([of("a", "1", least), of("b", "2", least), of("c", "1", plain)])
     assert got["ids"] == ["a", "b"] and got["costs"]["slippage_at_least"] == 0.01 and "at least $0.01 a share" in got["what"]
+
+
+FLOOR = {"commission_per_contract": 0.7, "slippage_percent": 3, "slippage_at_least": 0.05}
+
+
+def test_a_least_slippage_is_said_wherever_the_costs_are(tmp_path):
+    """Bought at 0.20 and sold at 0.28, each five cents worse: 0.25 and 0.23, and $1.40 in commissions, a loss of $3.40. At 3% alone the trade makes $5.16, so it
+    is the five cents that take the profit. The review found every one of these places speaking of the 3% only."""
+    r = call(tmp_path, FLOOR, 0.20, 0.28)
+    assert round(r["figures"]["net_pnl"], 4) == -3.4 and round(sum(x["pnl"] for x in CP.recost({**r, "_trades": [{**t, "slippage_at_least": 0} for t in r["_trades"]]}, 0.7, 3, 0)), 4) == 5.16
+    assert any("every option fill 3% worse than the recorded price and never less than $0.05 a share worse (the price of the last trade" in n for n in r["notes"]), r["notes"]
+    said = I.break_even_finding(r)["text"]
+    assert "the plan's slippage of 3.0%, at least $0.05 a share, alone already takes the whole profit" in said
+    assert "No break-even slippage is given: the plan's least slippage of $0.05 a share already takes what is left of the profit, however low the percentage." in said
+    w = WI.rows(r)
+    assert [(x["label"], round(x["net"], 2)) for x in w["costs"]] == [("0% slippage", 6.6)] + [(f"{p}% slippage, at least $0.05 a share", -3.4) for p in (1, 3, 5, 10)]
+    assert w["asked"]["slippage_at_least"] == 0.05 and WI.sentence(w) == "It would have made money only without slippage."
+
+
+def test_a_break_even_slippage_with_a_least_one(tmp_path):
+    """1.00 and 2.00: 100 - 300x less $1.40 is nothing at 32.87%, far above what the five cents ask for."""
+    r = call(tmp_path, FLOOR, 1.00, 2.00)
+    b = BE.break_even(r)
+    assert b["slippage_percent"]["value"] == pytest.approx(98.6 / 3, abs=0.01) and b["plan"]["slippage_at_least"] == 0.05
+    assert "slippage of about 32.9% of every price paid or received (with the plan's commission of $0.70 a contract each side) and never less than $0.05 a share" in I.break_even_finding(r)["text"]
+
+
+def test_a_comparison_at_one_cost_says_who_keeps_a_least_slippage(tmp_path):
+    plain, least = call(tmp_path / "a", {**FLOOR, "slippage_at_least": None}, 0.20, 0.28), call(tmp_path / "b", FLOOR, 0.20, 0.28)
+    plain.update(result_id="aaaaaaaaaaa1", question="Plain"), least.update(result_id="bbbbbbbbbbb1", question="Least")
+    v = CP.view([plain, least], {"slippage_percent": 1.0})
+    assert [round(v["scopes"]["full"]["items"][i]["net"], 2) for i in ("aaaaaaaaaaa1", "bbbbbbbbbbb1")] == [6.12, -3.4]
+    assert "Not all of them pay the same at these costs: Plain has no least slippage, Least keeps its own least slippage of $0.05 a share." in v["notes"]
+    assert v["cost_grid"]["how"].endswith("without running the tests again, keeping each test's own least slippage.")
+    assert not any("least slippage" in n for n in CP.view([plain, {**plain, "result_id": "ccccccccccc1"}], {"slippage_percent": 1.0})["notes"])

@@ -17,9 +17,11 @@ def _g(x: float) -> str:
     return f"{x:g}"
 
 
-def _slip(percent: float, dollars: float | None) -> str:
-    """One slippage in a sentence. A plan that also pays dollars a share pays them at every percentage, at 0% too."""
-    return f"{_g(percent)}% slippage" + (f" plus {W._dollars(dollars)} a share" if dollars else "")
+def _slip(percent: float, dollars: float | None, least: float | None = None) -> str:
+    """One slippage in a sentence. A plan that also pays dollars a share pays them at every percentage, at 0% too. One that sets a least slippage
+    pays that wherever it pays any."""
+    return (f"{_g(percent)}% slippage" + (f" plus {W._dollars(dollars)} a share" if dollars else "")
+            + (f", at least ${least:g} a share" if least and (percent or dollars) else ""))
 
 
 def _why_not(rec: dict, why: str) -> str:
@@ -45,15 +47,16 @@ def rows(rec: dict, costs: dict | None = None, days: set[str] | None = None) -> 
         if len(pnls) > n and sum(p for p, _ in pnls[:n]) > 0:  # without trades that lost money together, the rest would look better than the whole
             fewer.append({"id": f"best{n}", "label": label, "net": net - sum(p for p, _ in pnls[:n]), "dates": [d for _, d in pnls[:n]]})
     c = CP.costs_setting(rec)
-    more = c["slippage_dollars"] or 0
-    out = {"asked": {"net": sum(float(r["pnl"]) for r in own), "trades": len(own), "slippage_percent": c["slippage_percent"], "slippage_dollars": more or None, "commission": c["commission_per_contract"]},
+    more, least = c["slippage_dollars"] or 0, c.get("slippage_at_least")
+    out = {"asked": {"net": sum(float(r["pnl"]) for r in own), "trades": len(own), "slippage_percent": c["slippage_percent"], "slippage_dollars": more or None, "commission": c["commission_per_contract"],
+                     **({"slippage_at_least": least} if least else {})},
            "trades": fewer, "costs": [], "why_not": None}
     ok, why = CP.recostable(rec)
     if not ok or c["slippage_percent"] is None:
         return {**out, "why_not": _why_not(rec, why) or "Its costs are not recorded."}
     for s in sorted({*SLIPPAGE, float(c["slippage_percent"])}):
         if n := CP.turned(rec, s, more):
-            out["why_not"] = out["why_not"] or (f"At {_slip(s, more)}, {n:,} of its trades would have opened for a debit where its target or stop is written for a credit (or the reverse). "
+            out["why_not"] = out["why_not"] or (f"At {_slip(s, more, least)}, {n:,} of its trades would have opened for a debit where its target or stop is written for a credit (or the reverse). "
                                                 "A run at that slippage gives no figure either.")
             continue
         try:
@@ -61,7 +64,7 @@ def rows(rec: dict, costs: dict | None = None, days: set[str] | None = None) -> 
         except ValueError as e:  # the account could not have taken every trade at these costs
             out["why_not"] = str(e)
             continue
-        out["costs"].append({"id": f"slip{_g(s)}", "label": _slip(s, more).replace(" slippage plus", " plus"), "slippage_percent": s, "net": sum(r["pnl"] for r in got), "asked": s == float(c["slippage_percent"])})
+        out["costs"].append({"id": f"slip{_g(s)}", "label": _slip(s, more, least).replace(" slippage plus", " plus"), "slippage_percent": s, "net": sum(r["pnl"] for r in got), "asked": s == float(c["slippage_percent"])})
     return out
 
 
@@ -69,8 +72,8 @@ def sentence(w: dict | None) -> str | None:
     """The one thing the rows say, or None when nothing changes sign. An amount counts as the cent it is: exactly nothing is no loss."""
     if not w:
         return None
-    asked, more = w["asked"], w["asked"].get("slippage_dollars")
-    net, at, made = round(asked["net"], 2), lambda r: _slip(r["slippage_percent"], more), lambda r: round(r["net"], 2)  # noqa: E731
+    asked, more, least = w["asked"], w["asked"].get("slippage_dollars"), w["asked"].get("slippage_at_least")
+    net, at, made = round(asked["net"], 2), lambda r: _slip(r["slippage_percent"], more, least), lambda r: round(r["net"], 2)  # noqa: E731
     if net > 0:
         for r in w["trades"]:
             if made(r) <= 0:

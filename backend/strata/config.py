@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # 7.4.0: V15, after stored answers were replayed against the raw prices (plan/affected.py names what each changes). A strike is refused for a
-#        hole in the stored strikes only where one can be: one request to the provider's list of contracts that named two neighbouring strikes
+#        hole in the stored strikes only where one can be: the provider's list of contracts, on which two neighbouring strikes stood side by side,
 #        shows that nothing is listed between them. Before, a half dollar anywhere in the expiration made the rule ask for strikes that did
 #        not exist, and 570 of its 573 refusals at the money were wrong, mostly on Fridays; so was the example the rule was made for (7.2.2:
 #        SPY 2025-03-31, where 547 and 550 were the strikes there were). The engine and its check now ask one implementation (core/ladder.py):

@@ -155,6 +155,13 @@ def _in_hole(lk, want: float, step: float | None = None) -> tuple[float, float] 
     return (lk if isinstance(lk, Ladder) else Ladder(lk, usual=step)).hole(want)
 
 
+def _beyond(ladder: Ladder, want: float) -> bool:
+    """Whether a price lies beyond the stored strikes so far that the last of them is not shown to be the nearest listed one: more than half a
+    spacing away, or with a strike that is known to be listed nearer to it (V15: the provider's list had one next to the last stored strike)."""
+    low, high, half = float(ladder.lk[0]), float(ladder.lk[-1]), ladder.around(want) / 2 + 1e-9
+    return not low - half <= want <= high + half or (not low <= want <= high and ladder.nearer(want) is not None)
+
+
 def _gap_between(lk, i: int, j: int, step: float | None = None) -> tuple[float, float] | None:
     """The first pair of neighbouring stored strikes between positions i and j (both included) with a strike that may be missing between them:
     counting "N strikes" across it would count only the strikes that happen to be stored. None when there is none."""
@@ -165,8 +172,8 @@ def _gap_between(lk, i: int, j: int, step: float | None = None) -> tuple[float, 
 class Listing(NamedTuple):
     """What the store and the application know of the strikes of one symbol beside the stored ones, for one session and moment."""
     step: float | None  # how far apart the exchange lists them near the money in short expirations; None for a symbol of which it is not known
-    rows: dict  # {(expiration day number, is call): (the request that named each stored strike, whether the application made its name up)}, as `listed`
-    known: Callable[[int], np.ndarray]  # expiration day number -> the strikes of it that the store knows to have been listed by this session
+    rows: dict  # {(expiration day number, is call): (the strike listed next above each stored one, as far as known, whether the application made its name up)}, as `listed`
+    known: Callable[[int], np.ndarray]  # expiration day number -> the strikes of it that the store knows to have been listed by this moment
 
 
 def _ladder(listed: dict, e: int, is_call: bool, spot: float, today_n: int, grid: "Listing | None", traded: np.ndarray | None = None) -> Ladder | None:
@@ -179,12 +186,12 @@ def _ladder(listed: dict, e: int, is_call: bool, spot: float, today_n: int, grid
         return None
     if grid is None:
         return Ladder(lk, spot, None, listed.get((int(e), not is_call)))
-    request, made_up = grid.rows.get((int(e), is_call)) or (None, None)
-    if request is not None and lk is not own:  # a strike that only its trades name came with no request that is known
+    above, made_up = grid.rows.get((int(e), is_call)) or (None, None)
+    if above is not None and lk is not own:  # of a strike that only its trades name, nothing is known of what is listed above it
         at = np.minimum(np.searchsorted(own, lk), own.size - 1)
         same = own[at] == lk
-        request, made_up = np.where(same, request[at], 0), np.where(same, made_up[at], False)
-    return Ladder(lk, spot, grid.step if int(e) - today_n <= SHORT_DAYS else None, listed.get((int(e), not is_call)), request,
+        above, made_up = np.where(same, above[at], 0.0), np.where(same, made_up[at], False)
+    return Ladder(lk, spot, grid.step if int(e) - today_n <= SHORT_DAYS else None, listed.get((int(e), not is_call)), above,
                   (grid.rows.get((int(e), not is_call)) or (None, None))[0], made_up, grid.known(int(e)))
 
 
@@ -220,9 +227,7 @@ def _listed_choice(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot:
         return None, f"leg {leg.id}: no {leg.right} contracts for {from_day_num(e)} are listed in the stored chain for this session"
     lk = ladder.lk
     if sm.method == "atm_offset":
-        step = ladder.around(spot)
-        half = step / 2 + 1e-9
-        if not (float(lk[0]) - half <= spot <= float(lk[-1]) + half):
+        if _beyond(ladder, spot):
             return None, f"leg {leg.id}: the underlying ({spot:.2f}) is outside the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
         hole = _in_hole(ladder, spot)
         if hole is not None:
@@ -275,9 +280,7 @@ def _listed_nearest(leg: LegSpec, e: int, lk: "Ladder | np.ndarray | None", spot
         what = f"{sm.value:g}% out of the money is strike {want:.2f}, which"
     else:
         want, what = float(sm.value), f"strike {sm.value:g}"
-    step = ladder.around(want)
-    half = step / 2 + 1e-9
-    if not (float(lk[0]) - half <= want <= float(lk[-1]) + half):
+    if _beyond(ladder, want):
         return None, f"leg {leg.id}: {what} lies beyond the stored strike range {float(lk[0]):g}-{float(lk[-1]):g} for this session"
     hole = _in_hole(ladder, want)
     if hole is not None:

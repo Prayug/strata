@@ -671,7 +671,9 @@ def _add_contracts(cur: list[S.Contract], new: list[S.Contract]) -> None:
             at[c.occ] = len(cur)
             cur.append(c)
         else:
-            cur[i] = replace(cur[i], asked_ts=first_asked(cur[i].asked_ts, c.asked_ts))
+            was = cur[i]  # one of the two lists may have ended at this strike: what both say together is as old as the older one
+            cur[i] = replace(was, asked_ts=first_asked(was.asked_ts, c.asked_ts), below=c.below if was.below is None else was.below, above=c.above if was.above is None else was.above,
+                             listed_at=min((x for x in (was.listed_at, c.listed_at) if x is not None), default=None))
 
 
 def trade_contracts(source: S.OptionBarSource, client, store: MarketStore, sym: str, legs: list[dict], sig: dict, hold: int, widen: int = 0) -> tuple[dict[date, list[S.Contract]], list[str]]:
@@ -718,7 +720,7 @@ def trade_contracts(source: S.OptionBarSource, client, store: MarketStore, sym: 
             tol = dte_tolerance(dte)  # the same distance the engine accepts on selectively stored data: what is fetched is what can be traded
             e_lo, e_hi = (d + timedelta(days=dte), d + timedelta(days=dte)) if exact else (d + timedelta(days=max(0, (leg.get("dte_min") or dte) - tol)), d + timedelta(days=(leg.get("dte_max") or dte) + tol))
         try:
-            cs = source.list_contracts(client, sym, d, e_lo, e_hi, lo, hi, (leg["right"],))
+            cs = S.as_listed(source.list_contracts(client, sym, d, e_lo, e_hi, lo, hi, (leg["right"],)))
         except S.SourceError as e:
             notes.append(f"{d}: {str(e)[:160]}")
             continue
@@ -796,6 +798,7 @@ def acquire_trades(store: MarketStore, req: dict, signals: list[dict], source_na
         # Nothing to download. A stored pair that a later signal had asked for becomes known at this signal's own second: to the caller
         # it is a contract it did not have before, so it is counted with the pairs obtained and not with those it could use already.
         n = store.note_asked(store.option_dataset(sym, "trade", src.name), S.moments_of(wanted))
+        store.note_listed(store.option_dataset(sym, "trade", src.name), [c for cs in wanted.values() for c in cs])
         rep["result"] = {"pairs_requested": est["pairs_requested"], "pairs_cached": est["pairs_cached"] - n, "pairs_ok": n, "pairs_empty": 0, "pairs_unavailable": 0, "pairs_failed": 0,
                          "bars": 0, "requests": 0, "pages": 0, "rejected": {}, "errors": [], "out_of_window": []}
     return rep

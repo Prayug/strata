@@ -1230,21 +1230,23 @@ def break_even_finding(record: dict) -> dict | None:
            "net_at_guide_costs": (b["guide"] or {}).get("net"),
            "net_at_commission_break_even": b["commission"].get("net_there"), "net_at_slippage_break_even": b["slippage_percent"].get("net_there")}
     guide = ""
+    floor = f"${pl['slippage_at_least']:g} a share" if pl.get("slippage_at_least") else ""
     if b["guide"] is not None:
         g = b["guide"]
+        kept = f", with the plan's least slippage of {floor}," if floor else ""
         if g["net"] is None:
-            guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the result "
+            guide = (f" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage){kept} the result "
                      f"would need a new run: {g['why']}")
         else:
             made = f"made {money(g['net'])}" if round(g["net"], 2) > 0 else (f"lost {money(-g['net'])}" if round(g["net"], 2) < 0 else "made nothing")
-            guide = (" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage) the same "
+            guide = (f" At the costs the guide uses when none are given ($0.70 a contract each side and 3% slippage){kept} the same "
                      f"trades would have {made}.")
     if b["loses_before_costs"]:
         lost = b["before_costs"] < 0
         text = (f"{lead}Before any cost these trades {'lost ' + money(-b['before_costs']) if lost else 'made nothing'}, "
                 f"so there is no break-even cost: {'it loses before any cost' if lost else 'any cost at all turns them into a loss'}." + guide)
         return _finding("break_even", "caution", "It loses before any cost" if lost else "It makes nothing before any cost", text, num)
-    held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "")
+    held_slip = pct(pl["slippage_percent"]) + (f" plus {money(pl['slippage_dollars'])}" if pl["slippage_dollars"] else "") + (f", at least {floor}" if floor else "")
     cm, sl = b["commission"], b["slippage_percent"]
     if cm.get("value") is not None:
         c_words = f"a commission of about ${cm['value']:,.2f} a contract each time one is bought or sold"
@@ -1262,14 +1264,14 @@ def break_even_finding(record: dict) -> dict | None:
     if c_words:
         parts.append(f"{c_words} (with the plan's slippage of {held_slip})")
     if s_words:
-        parts.append(f"{s_words} (with the plan's commission of {money(pl['commission_per_contract'])} a contract each side)")
+        parts.append(f"{s_words} (with the plan's commission of {money(pl['commission_per_contract'])} a contract each side)" + (f" and never less than {floor}" if floor else ""))
     text = f"{lead}Before any cost these trades made {money(b['before_costs'])}."
     parts = [x.replace(" (with the plan's slippage of 0.0%)", " (and no slippage)").replace(
         " (with the plan's commission of $0.00 a contract each side)", " (and no commission)") for x in parts]
     if parts:
         text += " They would still have broken even with " + ", or with ".join(parts) + "."
     held_comm = f"{money(pl['commission_per_contract'])} a contract each side"
-    for name, a, other in (("commission", cm, f"the plan's slippage of {held_slip}"), ("slippage", sl, f"the plan's commission of {held_comm}")):
+    for name, a, other in (("commission", cm, f"the plan's slippage of {held_slip}{',' if floor else ''}"), ("slippage", sl, f"the plan's commission of {held_comm}")):
         if a.get("none"):
             text += f" No break-even {name} is given: {other} alone already takes the whole profit."
         elif a.get("value") is None and not a.get("above_max") and a.get("why"):

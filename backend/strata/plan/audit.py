@@ -346,25 +346,27 @@ class _Data:
         if not self.index_full():
             return None
         if self._names is None:
+            con = told = None
             try:
-                con = self.store.read_contracts(self.store.option_dataset(self.sym, "trade", res="1m"))
+                key = self.store.option_dataset(self.sym, "trade", res="1m")
+                con, told = self.store.read_contracts(key), self.store.read_listed(key)
             except Exception:  # noqa: BLE001  (a store without definitions says nothing about them)
-                con = None
+                pass
             self._names = known_strikes(self.index_frame(), con)
-            self._how = evidence(self.index_frame(), con).partition_by("date", as_dict=True)
+            self._how = evidence(self.index_frame(), con, told).partition_by("date", as_dict=True)
         if d not in self._ix_ladders:
             part, ladders = self._how.get((d,)), {}
             later = self.asked_later(d)
-            for e, k, r, request, made_up in () if part is None else part.select("expiration", "strike", "right", "request", "made_up").iter_rows():
+            for e, k, r, *how in () if part is None else part.select("expiration", "strike", "right", "above", "made_up", "below").iter_rows():
                 k = round(float(k), 3)
-                ladders.setdefault((e, r), {})[k] = later.get((e, k, r), 0), request, made_up
+                ladders.setdefault((e, r), {})[k] = later.get((e, k, r), 0), *how
             self._ix_ladders[d] = ladders
         of = lambda r: [(k, *x) for k, x in sorted(self._ix_ladders[d].get((exp, r), {}).items()) if x[0] <= at]  # noqa: E731
         mine, others = of(right), of("P" if right == "C" else "C")
         if not mine:
             return None
         return Ladder([x[0] for x in mine], spot or 0.0, 1.0 if self.sym in EVERY_DOLLAR and spot and (exp - d).days <= SHORT_DAYS else None,
-                      [x[0] for x in others], [x[2] for x in mine], [x[2] for x in others], [x[3] for x in mine], known_by(self._names, exp, d))
+                      [x[0] for x in others], [x[2] for x in mine], [x[2] for x in others], [x[3] for x in mine], [*known_by(self._names, exp, d, at), *(x[4] for x in mine + others)])
 
     def listed(self, d: date, exp: date, right: str, at: int) -> list[float] | None:
         """The strikes LISTED in the index for (session, expiration, right), whatever their status, that had been asked for by the

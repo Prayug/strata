@@ -267,21 +267,28 @@ The strict rules (`exact_strike_offsets`): a neighbouring strike is never taken 
   Otherwise the moment gives no trade, with the reason "falls in a gap of the strikes stored for this session ... a nearer
   strike may exist that is not stored" (section 4). Before, the nearest listed strike was taken however far away it was
   (the 524 call as "at the money" with SPY at 514.61), and the audit confirmed it; it now checks the hole on every trade.
-- **What shows that no strike is missing (V15, engine 7.4.0, `backend/strata/core/ladder.py`).** One request to the provider's list of
-  contracts returns every strike listed between its two ends. So two neighbouring strikes that one request named have nothing listed
-  between them, however far apart they are and whatever other strikes the expiration has, and the nearer of them is traded. The store
-  knows which strikes came together: contracts named by one request share the moment they were fetched (`fetched_at` in the index), and a
-  contract whose name the application put together itself says so (`source` in the definitions) and shows nothing. A question that asked for
-  prices keeps a run of strikes around each of its legs, so a pair further apart than one step counts only when it was asked for by the
-  session's open and both strikes are there for calls and puts. A strike the store knows of (from the other right, or from this session or
-  an earlier one) and does not hold here is missing whatever else is shown. Until 7.3.0 a half dollar anywhere in the expiration made the rule
-  ask for half dollars around the price as well: 570 of the 573 at-the-money strikes it refused on the stored data were the nearest listed ones.
+- **What shows that no strike is missing (V15, engine 7.4.0, `backend/strata/core/ladder.py`).** The provider's list of contracts names every
+  strike between its two ends. A download keeps, for each contract it stores, the strikes that the list had next to it and when the list was
+  made (`listed.parquet`; the first list made after a session had closed speaks for that session). So two stored strikes that stood next to
+  each other on the list have nothing listed between them, however far apart they are and whatever other strikes the expiration has, and the
+  nearer of them is traded; and a strike the list had beside a stored one, and that is not stored, is missing, for any symbol. A contract whose name the application put
+  together itself says so (`source` in the definitions) and shows nothing.
+- **What was stored before V15 has no such list.** The moment a contract was fetched (`fetched_at`) does not say which list named it: a question
+  keeps a run of strikes around each leg and each entry and fetches them all together, and two of those runs can have a hole between them. Only
+  the download of a whole band shows something, because it kept every contract it was told of. It is known by its shape: full batches of 100 and
+  a rest within minutes, nothing of it asked for at a moment of the session, and at least three expirations that end at the same two strikes
+  for calls and puts, 3.5% of the price or more apart. Two neighbours of one such band have nothing between them when another expiration of it
+  has a strike there, or when no whole dollar near the money (elsewhere: no usual step) lies between them. Anything else is judged by the
+  rules below. This is a conclusion and not a record: downloading a session again from the Data page puts the list in its place.
+- A strike the store knows of (from the other right, or asked for by this moment of the session or on an earlier one) and does not hold here is
+  missing whatever else is shown. Until 7.3.0 a half dollar anywhere in the expiration made the rule ask for half dollars around the price as
+  well: 570 of the 573 at-the-money strikes it refused on the stored data were the nearest listed ones.
 - Where the store does not show it, the rules below decide, and in doubt they refuse (V13, fix 4, the lead's ruling): a hole can be a strike
   that was never downloaded or a strike that does not exist, and trading the neighbour would put a different contract in the result under the
   plan's name. Skipping the moment leaves it out and says so, with the words that a nearer strike MAY exist that is not stored.
 - **Near the money the exchange's own step is used (V14).** For SPY, QQQ and IWM, within 3% of the share's price and up to a week from
-  the expiration, every whole dollar is listed. So a whole dollar missing there is a hole however thin the stored ladder is, unless one
-  request shows that it was not listed: on 2025-03-31 SPY had 547 and 550 and nothing between, and at 548.69 the 550 put is "at the money".
+  the expiration, every whole dollar is listed. So a whole dollar missing there is a hole however thin the stored ladder is, unless the
+  list or a whole band shows that it was not listed: on 2025-03-31 SPY had 547 and 550 and nothing between, and at 548.69 the 550 put is "at the money".
   The other way round, a run of neighbouring whole dollars with no half dollar around it counts as complete although the same
   ladder lists half dollars elsewhere: IWM on 2024-03-01 lists 197 to 200 by $0.50, then whole dollars and multiples of $2.50, and at
   204.43 the 204 put, which V13 refused, is bought. Further out, for longer expirations and for every other symbol, the median rule holds.

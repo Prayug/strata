@@ -306,7 +306,8 @@ def affordable_at(record: dict, commission_per_contract: float, slippage_percent
     ok, why, _ = _account_use(record, pnls)
     if ok:
         return True, ""
-    return False, f"At {_cost_words({'commission_per_contract': commission_per_contract, 'slippage_percent': slippage_percent, 'slippage_dollars': slippage_dollars})}: {why[0].lower()}{why[1:]}"
+    at = {**costs_setting(record), "commission_per_contract": commission_per_contract, "slippage_percent": slippage_percent, "slippage_dollars": slippage_dollars}
+    return False, f"At {_cost_words(at)}: {why[0].lower()}{why[1:]}"
 
 
 # ----------------------------------------------------------------------------- recalculating
@@ -865,10 +866,10 @@ def cost_grid(records: list[dict], oks: dict | None = None, common: list[str] | 
         shared[r["result_id"]] = cells_common
         if why_not:
             empty[r["result_id"]] = f"{len(why_not)} of the cells are left empty, because they need a new run. {why_not[0]}"
-    extra = any(costs_setting(r)["slippage_dollars"] for r in ok)
+    own = " and ".join(w for k, w in (("slippage_dollars", "each test's own slippage in dollars a share"), ("slippage_at_least", "each test's own least slippage")) if any(costs_setting(r).get(k) for r in ok))
     out = {"slippage_percent": list(GRID_SLIPPAGE), "commission": list(GRID_COMMISSION), "net": net,
             "how": ("Recalculated from the recorded prices of each trade at each commission and slippage, without running the tests again"
-                    + (", keeping each test's own slippage in dollars a share." if extra else "."))}
+                    + (f", keeping {own}." if own else "."))}
     if keep is not None:
         out["common"] = shared
     if empty:
@@ -910,6 +911,8 @@ def view(records: list[dict], costs: dict | None = None, called: dict[str, str] 
         if costs and not done:
             why_not = why_not or why
             notes.append(f"{names[r['result_id']]} is shown at its own costs: {why_not[0].lower()}{why_not[1:]}")
+    if costs and (least := [(names[it["id"]], it["costs_setting"].get("slippage_at_least")) for it in items if it["recosted"]]) and len({x for _, x in least}) > 1:
+        notes.append("Not all of them pay the same at these costs: " + ", ".join(f"{n} keeps its own least slippage of ${x:g} a share" if x else f"{n} has no least slippage" for n, x in least) + ".")
     every = sorted({str(x["date"]) for rs in rows.values() for x in rs})
     sets_of = [{str(x["date"]) for x in rs} for rs in rows.values()]
     common = sorted(set.intersection(*sets_of)) if sets_of else []

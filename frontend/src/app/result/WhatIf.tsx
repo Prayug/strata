@@ -3,7 +3,7 @@
 import { date as fmtDate, moneyWhole } from "@/pages/v12/format";
 
 export interface WhatIfRow { id: string; label: string; net: number; asked?: boolean; dates?: string[]; slippage_percent?: number }
-export interface WhatIfView { asked: { net: number; trades: number; slippage_percent: number | null; slippage_dollars?: number | null; commission: number | null }; trades: WhatIfRow[]; costs: WhatIfRow[]; why_not: string | null; sentence: string | null }
+export interface WhatIfView { asked: { net: number; trades: number; slippage_percent: number | null; slippage_dollars?: number | null; slippage_at_least?: number; commission: number | null }; trades: WhatIfRow[]; costs: WhatIfRow[]; why_not: string | null; sentence: string | null }
 
 export function WhatIf({ w }: { w: WhatIfView }) {
   const rows = [

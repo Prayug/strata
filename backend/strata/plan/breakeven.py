@@ -59,7 +59,7 @@ def break_even(record: dict) -> dict | None:
     """The break-even costs of a confirmed backtest, or None for a withheld result, a study, or a backtest without trades.
 
     {"recostable": bool, "why": str (when not), "before_costs": float, "loses_before_costs": bool,
-     "plan": {commission_per_contract, slippage_percent, slippage_dollars},
+     "plan": {commission_per_contract, slippage_percent, slippage_dollars, and slippage_at_least where the plan sets one: kept at every slippage},
      "commission": {"value": float | None, "above_max": bool, "none": bool, "why": str},
      "slippage_percent": {... the same},
      "guide": {"net": float | None, "why": str} | None   (only when the plan's costs are below the guide's)}"""
@@ -72,10 +72,10 @@ def break_even(record: dict) -> dict | None:
     if not ok:
         return {"recostable": False, "why": why}
     c = compare.costs_setting(record)
-    comm, spct, susd = c["commission_per_contract"] or 0.0, c["slippage_percent"] or 0.0, c["slippage_dollars"] or 0.0
+    comm, spct, susd, least = c["commission_per_contract"] or 0.0, c["slippage_percent"] or 0.0, c["slippage_dollars"] or 0.0, c.get("slippage_at_least") or 0.0
     before = _net(trades, 0.0, 0.0, 0.0)
     out: dict = {"recostable": True, "why": "", "before_costs": round(before, 2), "loses_before_costs": round(before, 2) <= 0,
-                 "plan": {"commission_per_contract": comm, "slippage_percent": spct, "slippage_dollars": susd}, "guide": None}
+                 "plan": {"commission_per_contract": comm, "slippage_percent": spct, "slippage_dollars": susd, **({"slippage_at_least": least} if least else {})}, "guide": None}
     if comm < GUIDE["commission_per_contract"] or spct < GUIDE["slippage_percent"]:
         net, gwhy = _checked(record, GUIDE["commission_per_contract"], GUIDE["slippage_percent"], GUIDE["slippage_dollars"])
         out["guide"] = {"net": None if net is None else round(net, 2), "why": gwhy, **GUIDE}
@@ -83,12 +83,14 @@ def break_even(record: dict) -> dict | None:
         out["commission"] = out["slippage_percent"] = {"value": None, "above_max": False, "none": False, "why": "it loses before any cost"}
         return out
 
-    def axis(f, top: float, at) -> dict:
+    def axis(f, top: float, at, low: float = 0.0) -> dict:
         if f(0.0) <= 0:
             return {"value": None, "above_max": False, "none": True, "why": "the other cost alone already takes the whole profit"}
+        if low and f(low) <= 0:  # the least slippage is paid as soon as there is any: from nothing to it the result jumps
+            return {"value": None, "above_max": False, "none": False, "why": f"the plan's least slippage of ${least:g} a share already takes what is left of the profit, however low the percentage"}
         if f(top) > 0:
             return {"value": None, "above_max": True, "none": False, "why": ""}
-        x = _bisect(f, 0.0, top)
+        x = _bisect(f, low, top)
         if x is None:
             return {"value": None, "above_max": False, "none": False, "why": "the break-even point could not be found to within $1"}
         net, cwhy = _checked(record, *at(x))
@@ -97,5 +99,5 @@ def break_even(record: dict) -> dict | None:
         return {"value": x, "net_there": round(net, 2), "above_max": False, "none": False, "why": ""}
 
     out["commission"] = axis(lambda x: _net(trades, x, spct, susd), COMMISSION_MAX, lambda x: (x, spct, susd))
-    out["slippage_percent"] = axis(lambda x: _net(trades, comm, x, susd), SLIPPAGE_MAX, lambda x: (comm, x, susd))
+    out["slippage_percent"] = axis(lambda x: _net(trades, comm, x, susd), SLIPPAGE_MAX, lambda x: (comm, x, susd), 1e-9 if least else 0.0)
     return out
